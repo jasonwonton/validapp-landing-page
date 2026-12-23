@@ -13,6 +13,12 @@ const messageRows = [
 const commentRows = COMMENTS_FROM.map(key => [key, COMMENTS_FROM_TITLES[key], COMMENTS_FROM_DETAILS[key]]);
 const wordKey = word => word.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu, " ");
 
+function checkedWords(result) {
+    if (!Array.isArray(result?.words) || !result.words.every(word => typeof word === "string")
+        || !Number.isInteger(result.limit) || !Number.isInteger(result.max_chars)) throw new Error();
+    return result;
+}
+
 function options(rows, current, busy) {
     return rows.map(([key, title, detail]) => `<button type="button" class="fy-privacy-option" data-haptic="selection" data-pick="${key}"
         aria-pressed="${current === key}" ${busy ? "disabled" : ""}>
@@ -99,13 +105,13 @@ export function createPrivacyCards(editor, identity, api) {
         }
     }
 
-    function detail(title) {
-        screen = profileDetail(title, editor, () => comments.busy || (words && wordBusy));
+    function detail(title, busy) {
+        screen = profileDetail(title, editor, busy);
         return screen.querySelector(".fy-setup-body");
     }
 
     function openComments() {
-        const body = detail("Who can comment");
+        const body = detail("Who can comment", () => comments.busy);
         function draw() {
             body.innerHTML = `<p class="fy-setup-detail">Who can comment on this profile's posts. You can change it for one post when you post it.</p>
                 <section class="fy-setup-card fy-privacy-card">${options(commentRows, comments.current, comments.busy)}</section>
@@ -131,17 +137,43 @@ export function createPrivacyCards(editor, identity, api) {
         draw();
     }
 
-    async function updateWords(next) {
+    function hasWord(value) {
+        const key = wordKey(value);
+        return words.words.some(word => wordKey(word) === key);
+    }
+
+    async function updateWords(change) {
         if (!active() || wordBusy) return;
         wordBusy = true;
         wordError = null;
         try {
-            const result = await (next ? api.setBlockedWords(id, next) : api.blockedWords(id));
-            if (!Array.isArray(result?.words) || !Number.isInteger(result.limit) || !Number.isInteger(result.max_chars)) throw new Error();
-            words = result;
+            if (change) {
+                const next = change.add ? [...words.words, change.add] : words.words.filter(word => word !== change.remove);
+                words = checkedWords(await api.setBlockedWords(id, next));
+            } else {
+                words = checkedWords(await api.blockedWords(id));
+                if (draft && hasWord(draft)) draft = "";
+            }
             return true;
         } catch (error) {
-            if (error?.status !== 404 || next) wordError = next ? "Couldn’t save your blocked words. Try again." : "Couldn’t load your blocked words. Try again.";
+            if (!active() || error?.staleAccount) return false;
+            if (!change) {
+                if (error?.status !== 404) wordError = "Couldn’t load your blocked words. Try again.";
+                return false;
+            }
+            // Each PUT replaces the entire list. A lost reply must never leave
+            // a stale list editable, or the next change can undo the last one.
+            const refused = error?.status >= 400 && error.status < 500 && error.status !== 408;
+            if (!refused) {
+                words = await api.blockedWords(id).then(checkedWords).catch(() => null);
+                if (!active()) return false;
+                if (!words) {
+                    wordError = EDIT_COPY.settingUnconfirmed;
+                    return false;
+                }
+                if (change.add ? hasWord(change.add) : !hasWord(change.remove)) return true;
+            }
+            wordError = "Couldn’t save your blocked words. Try again.";
             return false;
         } finally {
             wordBusy = false;
@@ -150,10 +182,10 @@ export function createPrivacyCards(editor, identity, api) {
     }
 
     function openWords() {
-        const body = detail("Blocked words");
+        const body = detail("Blocked words", () => wordBusy);
         const trimmed = () => draft.trim().replace(/\s+/gu, " ");
         const canAdd = () => !wordBusy && words && words.words.length < words.limit && trimmed()
-            && [...trimmed()].length <= words.max_chars && !words.words.some(word => wordKey(word) === wordKey(trimmed()));
+            && [...trimmed()].length <= words.max_chars && !hasWord(trimmed());
         function draw() {
             const list = words?.words || [];
             body.innerHTML = `<p class="fy-setup-detail">Comments on your posts that use these words or phrases are hidden from everyone else. Only you see your list.</p>
@@ -175,21 +207,21 @@ export function createPrivacyCards(editor, identity, api) {
         body.onsubmit = async event => {
             event.preventDefault();
             if (!canAdd() || !active()) return;
-            const saved = updateWords([...words.words, trimmed()]);
+            const saved = updateWords({ add: trimmed() });
             draw();
             if (await saved) draft = "";
-            draw();
+            if (active() && body.isConnected) draw();
         };
         body.onclick = async event => {
             const button = event.target.closest("button");
             if (!button || wordBusy || !active()) return;
             if (button.hasAttribute("data-retry")) await updateWords();
             else if (button.hasAttribute("data-remove")) {
-                const saved = updateWords(words.words.filter((_, index) => index !== Number(button.dataset.remove)));
+                const saved = updateWords({ remove: words.words[Number(button.dataset.remove)] });
                 draw();
                 await saved;
             } else return;
-            draw();
+            if (active() && body.isConnected) draw();
         };
         draw();
     }
