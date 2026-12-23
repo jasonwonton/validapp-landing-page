@@ -541,8 +541,11 @@ export function createFriends({
             if (!enabled() || !getUserId()) return null;
             return (store.state.friends || await store.loadFriends())?.total;
         },
-        start, mountChats, open: openPage, renderProfileAction, reset, enabled, offerWave,
+        start, mountChats, open: openPage, renderProfileAction, reset, enabled, offerWave, styled: ensureStylesheet,
         setRequestReviewer(review) { reviewRequest = review; },
+        /** Chats' invitations for the page's top, and where an answer to one goes (chat/index.js). */
+        setRequestSource: pages.setRequestSource,
+        requestsChanged: () => pages.refresh(),
         /** Someone blocked or reported elsewhere (the safety pack): off every list. */
         forget: (personId) => store.forget(personId),
         /** Add me links (add-link/): the card an opened link names, and the account's own link. */

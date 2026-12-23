@@ -1,5 +1,5 @@
 // This sheet belongs only to an explicit sign-in or signup, never session restoration.
-import { connectAdds } from "../contacts/adds.js";
+import { personCard } from "../chat/creation-friends.js";
 import { inviteByText } from "../contacts/invite.js";
 import { COPY, countsLine, friendsOnValid, phoneKey } from "../contacts/model.js";
 import { mediaImageMarkup } from "../media-url.js";
@@ -118,8 +118,6 @@ export async function openFriendsClassmatesSheet({
     dialog.addEventListener("click", event => {
         const invite = event.target.closest("[data-onboarding-invite]");
         if (invite) void inviteFromOnboarding(invite);
-        const add = event.target.closest("[data-onboarding-add]");
-        if (add) adds?.act(add.dataset.personId, add.dataset.onboardingAdd);
         if (event.target.closest("[data-onboarding-retry]")) {
             state.signupContactUpload = retryUpload();
             void fill();
@@ -134,7 +132,7 @@ export async function openFriendsClassmatesSheet({
         controls.abort();
         resolve();
     }, { once: true }));
-    let adds = null, friends = [], contacts = null, classmatesResult = null;
+    let adds = null, friends = [], classmates = [], contacts = null, classmatesResult = null;
     dialog.showModal();
     await fill();
     await closed;
@@ -168,7 +166,7 @@ export async function openFriendsClassmatesSheet({
         }
         const contactRows = Array.isArray(contacts) ? contacts : [];
         friends = friendsOnValid(contactRows, { userId, isBlocked: (id) => contactsHost.blockedIds().includes(String(id)) });
-        const classmates = (classmatesResult?.classmates || []).filter((classmate) => String(classmate.user_id) !== String(userId));
+        classmates = (classmatesResult?.classmates || []).filter((classmate) => String(classmate.user_id) !== String(userId));
         const hasContactAccess = contactRows.length > 0 || state.signupPickedContacts.length > 0;
         state.onboardingFriendsOnValid = new Set(contactRows.filter((contact) => contact?.is_six7_user).map((contact) => String(contact.phone_number || "").toLowerCase()));
         const schoolName = state.profile?.school_name || "";
@@ -182,12 +180,12 @@ export async function openFriendsClassmatesSheet({
             parts.push(...friends.map((friend) => {
                 const letters = initials({ first_name: friend.first, last_name: friend.name.split(/\s+/)[1] || "" });
                 const photo = friend.avatar && mediaImageMarkup([api.assetURL(friend.avatar)], { initials: letters });
-                return `<div class="friends-classmates-row"><span class="friends-classmates-avatar" aria-hidden="true">${photo || escapeHTML(letters)}</span><span class="friends-classmates-copy"><strong>${escapeHTML(friend.name)}</strong><small>${escapeHTML(countsLine(friend) || friend.school || "Friend on Valid")}</small></span><span data-onboarding-friend="${escapeHTML(friend.id)}"></span></div>`;
+                return `<div class="friends-classmates-row"><span class="friends-classmates-avatar" aria-hidden="true">${photo || escapeHTML(letters)}</span><span class="friends-classmates-copy"><strong>${escapeHTML(friend.name)}</strong><small>${escapeHTML(countsLine(friend) || friend.school || "Friend on Valid")}</small></span>${addSlot(friend.id)}</div>`;
             }));
         }
         if (classmates.length) {
             parts.push(friendsSectionHeader(`Classmates on Valid (${classmates.length})`));
-            parts.push(...classmates.map((classmate) => `<div class="friends-classmates-row">${avatarMarkup(classmate, "friends-classmates-avatar")}<span class="friends-classmates-copy"><strong>${escapeHTML(displayName(classmate))}</strong><small>${escapeHTML(classmate.username || "")}</small>${schoolName ? `<em>${escapeHTML(schoolName)}</em>` : ""}</span></div>`));
+            parts.push(...classmates.map((classmate) => `<div class="friends-classmates-row">${avatarMarkup(classmate, "friends-classmates-avatar")}<span class="friends-classmates-copy"><strong>${escapeHTML(displayName(classmate))}</strong><small>${escapeHTML(classmate.username || "")}</small>${schoolName ? `<em>${escapeHTML(schoolName)}</em>` : ""}</span>${addSlot(classmate.user_id)}</div>`));
         } else if (friends.length) {
             parts.push(friendsSectionHeader("Classmates on Valid"));
             parts.push(friendsInviteCard("No classmates yet", "Invite your classmates to join!"));
@@ -197,21 +195,23 @@ export async function openFriendsClassmatesSheet({
         }
         $("#friendsClassmatesList").innerHTML = parts.join("");
         $("#friendsClassmatesContinue").classList.remove("hidden");
-        if (friends.length && !adds) {
-            adds = await connectAdds(contactsHost, {
-                signal, attribute: "data-onboarding-add", current: () => current() && dialog.open,
-                find: (id) => friends.find((friend) => friend.id === id), refresh: drawAdds,
-            }).catch(() => null);
-        }
-        drawAdds();
+        if (adds) return adds.fill();
+        if (!friends.length && !classmates.length) return;
+        adds = await contactsHost.offerAdds({
+            root: $("#friendsClassmatesList"), noticesAfter: $("#friendsClassmatesList"), signal, current: () => current() && dialog.open,
+            find: findPerson,
+        }).catch(() => null);
     }
 
-    /** The iPhone's Add on each friend; only the pill changes, so nothing being tapped moves. */
-    function drawAdds() {
-        for (const place of dialog.querySelectorAll("[data-onboarding-friend]")) {
-            const friend = friends.find((item) => item.id === place.dataset.onboardingFriend);
-            const markup = (friend && adds?.markup(friend)) || "";
-            if (place.innerHTML !== markup) place.innerHTML = markup;
-        }
+    /** Add on everyone found (friends/rows.js); a friend from the viewer's own contacts is known already. */
+    function findPerson(id) {
+        const friend = friends.find((item) => item.id === id);
+        if (friend) return { person: personCard(friend), isContact: true };
+        const classmate = classmates.find((item) => String(item.user_id) === id);
+        return classmate ? { person: classmate } : null;
+    }
+
+    function addSlot(id) {
+        return `<span class="add-slot" data-add-slot="${escapeHTML(id)}" hidden></span>`;
     }
 }

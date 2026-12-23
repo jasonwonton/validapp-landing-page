@@ -16,6 +16,3 @@ function ensure(href, key) {
 }
 
 export const ensureContactsStylesheet = () => ensure(new URL("./styles.css", import.meta.url).href, "contacts-styles");
-
-/** The Add pill's own look; friends/index.js finds this link and doesn't add another. */
-export const ensureFriendsStylesheet = () => ensure(new URL("../friends/styles.css", import.meta.url).href, "friends-styles");

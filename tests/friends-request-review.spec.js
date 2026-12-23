@@ -76,7 +76,7 @@ test("Friends opens a matched pending invitation for review without accepting", 
     await page.emulateMedia({colorScheme:"light"});
     await page.setViewportSize({width:320,height:850});
     await openFriends(page);
-    await expect(requests(page).locator(".friends-requests h2")).toHaveAccessibleName("Added you, 2");
+    await expect(requests(page).locator(".friends-requests h2")).toHaveAccessibleName("Requests, 3");
     await expect(requests(page).locator('[data-friends-request="classmate-3"] [data-friends-act=follow-back]')).toHaveText("Add back");
     await expect(sender(page)).not.toHaveAttribute("aria-description", "Opens their profile", {timeout:800});
     await sender(page).click();
@@ -106,13 +106,35 @@ test("a held message stays hidden even when its chat has an older preview", asyn
     expect(await page.evaluate(() => window.responses)).toEqual([]);
 });
 
-for (const kind of ["legacy","accepted","changed sender","blocked chat","disabled"]) test("profile fallback for " + kind, async ({page}) => {
-    await openFriends(page,{legacy:kind==="legacy"});
+test("a friend's plain invitation opens with their own words, as it did from Requests", async ({page}) => {
+    await openFriends(page,{legacy:true});
+    await sender(page).click();
+    await expect(review(page).locator("[data-invite-title]")).toHaveText("Chat invite");
+    await expect(review(page).locator("[data-wave-back]")).toBeVisible();
+    await expect(profile(page)).toBeHidden();
+    await review(page).getByRole("button",{name:"Back to Friends"}).click();
+    await expect(sender(page)).toBeVisible();
+    expect(await page.evaluate(() => window.responses)).toEqual([]);
+});
+
+test("a request whose chat was joined is no longer waiting", async ({page}) => {
+    await openFriends(page);
+    await page.evaluate(async path => {
+        const {ensureView} = await import(path);
+        ensureView().store.state.chats.find(c => c.id === "chat-wave").membership_status = "accepted";
+    },modulePath("routes/chats.js"));
+    await requests(page).getByRole("button",{name:"Back",exact:true}).click();
+    await page.locator("[data-open-friends]").click();
+    await expect(requests(page).locator(".friends-requests h2")).toHaveAccessibleName("Requests, 2");
+    await expect(sender(page)).toHaveCount(0);
+});
+
+for (const kind of ["changed sender","blocked chat","disabled"]) test("profile fallback for " + kind, async ({page}) => {
+    await openFriends(page);
     await page.evaluate(async ({path,kind}) => {
         const {ensureView} = await import(path);
         const {store} = ensureView();
         const chat = store.state.chats.find(c => c.id === "chat-wave");
-        if (kind === "accepted") chat.membership_status = "accepted";
         if (kind === "changed sender") chat.owner_user_id = "classmate-1";
         if (kind === "blocked chat") chat.has_viewer_blocked_member = true;
         if (kind === "disabled") window.flags.enable_web_chats = false;

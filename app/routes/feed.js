@@ -59,7 +59,7 @@ export function createFeedView(context) {
     }
     const ensureStoriesView = () => {
         if (!storiesView && state.config?.enable_stories === true && state.config?.enable_web_stories === true) {
-            storiesView = createStoriesView({ root: $("#storiesRoot"), api, getUser: () => api.user, getProfile: () => state.profile, getConfig: () => state.config, escapeHTML, showToast, onCreate: context.openStoryCamera, openProfile: context.openPersonProfile });
+            storiesView = createStoriesView({ root: $("#storiesRoot"), api, getUser: () => api.user, getProfile: () => state.profile, getConfig: () => state.config, escapeHTML, showToast, onCreate: context.openStoryCamera, openProfile: context.openPersonProfile, offerAdds: context.offerAdds });
         }
         return storiesView;
     };

@@ -41,7 +41,7 @@ for (const theme of ['light', 'dark']) for (const width of [320, 393, 440]) {
         await expect(directory.locator('.classmate-picker-row')).toHaveCount(6);
         await expect(directory.locator('.classmate-picker-copy small').first()).toHaveText('Senior (C/O 2027)');
         await page.evaluate(() => document.fonts.ready);
-        for (const selector of ['h2', '.sheet-heading-control', '.classmate-picker-copy strong', '.classmate-picker-copy small', '.classmate-row-meta strong', '.classmate-row-meta small']) {
+        for (const selector of ['h2', '.sheet-heading-control', '.classmate-picker-copy strong', '.classmate-picker-copy small', '.classmate-row-meta']) {
             expect(await contrast(directory.locator(selector).first()), selector).toBeGreaterThanOrEqual(4.5);
         }
         const first = directory.locator('.classmate-picker-row').first();
@@ -58,7 +58,7 @@ for (const theme of ['light', 'dark']) for (const width of [320, 393, 440]) {
         await page.screenshot({ path: `artifacts/classmates/${theme}-${width}-${testInfo.project.name}.png`, animations: 'disabled' });
         await directory.getByPlaceholder('Search classmates...').fill('Maya');
         await expect(directory.locator('.classmate-picker-row')).toHaveCount(1);
-        await directory.locator('.classmate-picker-row').click();
+        await directory.locator('[data-directory-classmate]').click();
         const profile = page.getByRole('dialog', { name: 'Profile', exact: true });
         await expect(profile).toBeVisible();
         await profile.getByRole('button', { name: 'Back to classmates' }).click();

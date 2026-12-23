@@ -174,7 +174,7 @@
 .signup-welcome-step .primary-button { max-width: 360px; margin-top: clamp(24px, 8vh, 80px); }
 
 /* FriendsAndClassmatesView / InviteFriendsView */
-.friends-classmates-sheet { --friends-accept: #34c759; position: fixed; inset: 0; width: 100%; max-width: none; height: var(--visual-viewport-height, 100dvh); max-height: none; margin: 0; padding: 0; border: 0; background: var(--aqua); color: var(--ink); }
+.friends-classmates-sheet { position: fixed; inset: 0; width: 100%; max-width: none; height: var(--visual-viewport-height, 100dvh); max-height: none; margin: 0; padding: 0; border: 0; background: var(--aqua); color: var(--ink); }
 .friends-classmates-sheet::backdrop { background: var(--aqua); }
 .friends-classmates-content { width: min(560px, calc(100% - 32px)); height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 0 max(16px, env(safe-area-inset-bottom)); }
 .friends-classmates-logo { width: 140px; height: auto; justify-self: center; }

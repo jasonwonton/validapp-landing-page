@@ -5,7 +5,6 @@
 
 import { confirmSheet } from "../ui-dialogs.js";
 import { personCard } from "../chat/creation-friends.js";
-import { connectAdds } from "./adds.js";
 import { COPY, countsLine, friendsOnValid, rowCounts, showsSwitch } from "./model.js";
 import { ensureContactsStylesheet } from "./stylesheet.js";
 import {
@@ -14,13 +13,14 @@ import {
 
 const PAGE = 50;
 
-export function createContactsScreen(host, { settings, invite, isBlocked, reward, replaceTrailing }) {
+export function createContactsScreen(host, { settings, invite, isBlocked, reward, contactCard }) {
     let screen = null, adds = null, visit = null;
     let view = fresh();
     let changes = 0; // of the switch: a list read before one is out of date
 
     function fresh() {
-        return { tab: "not-on", limit: PAGE, loading: true, failed: false, settings: null, switchUsed: false, saving: false, switchFailed: false, invited: new Set() };
+        // On Valid first when there is anyone there, until a tab is picked.
+        return { tab: null, limit: PAGE, loading: true, failed: false, settings: null, switchUsed: false, saving: false, switchFailed: false, invited: new Set() };
     }
 
     const isOpen = () => Boolean(screen && !screen.classList.contains("hidden"));
@@ -58,10 +58,10 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         render();
         host.openScreen(screen);
         void host.refreshInviteStatus(isOpen);
-        void connectAdds(host, {
-            signal: own.signal, current: () => current() && visit === own && isOpen(),
-            find: (id) => onValid().find((friend) => friend.id === id), refresh: renderPills,
-        }).then((controls) => { if (visit === own) { adds = controls; renderPills(); } }).catch(() => null);
+        void host.offerAdds({
+            root: screen.querySelector("[data-contacts-content]"), noticesAfter: screen.querySelector(".contacts-page"),
+            signal: own.signal, current: () => current() && visit === own && isOpen(), find: (id) => contactCard(onValid(), id),
+        }).then((controls) => { if (visit === own) adds = controls; }, () => null);
         return load(own, current);
     }
 
@@ -124,8 +124,6 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
     }
 
     function onClick(event) {
-        const add = event.target.closest("[data-contacts-add]");
-        if (add) return void adds?.act(add.dataset.personId, add.dataset.contactsAdd);
         const button = event.target.closest("[data-contacts-invite]");
         if (button) {
             const id = button.dataset.contactsInvite;
@@ -162,10 +160,11 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         if (!screen) return;
         const friends = onValid(), others = host.invitable();
         const any = friends.length + others.length > 0;
+        const tab = view.tab || (friends.length ? "on" : "not-on");
         const loading = view.loading && !any;
         const setting = showsSwitch(view.settings, view.switchUsed);
         put("[data-contacts-switch]", setting ? switchMarkup({ enabled: view.settings.enabled, saving: view.saving, failed: view.switchFailed }) : "");
-        put("[data-contacts-tabs]", any ? tabsMarkup({ tab: view.tab, notOnValid: others.length, onValid: friends.length }) : "");
+        put("[data-contacts-tabs]", any ? tabsMarkup({ tab, notOnValid: others.length, onValid: friends.length }) : "");
         const bar = screen.querySelector("[data-contacts-bar]");
         bar.hidden = !(any && offersPicker());
         // Friends chosen while everybody is being let go would go with them.
@@ -173,7 +172,8 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         put("[data-contacts-content]", loading ? loadingMarkup()
             : view.failed && !any ? emptyMarkup({ detail: COPY.loadFailed, buttons: buttonMarkup.action("reload", "primary-button", COPY.tryAgain) })
                 : !any ? nobody()
-                    : view.tab === "on" ? onValidTab(friends) : notOnValidTab(others));
+                    : tab === "on" ? onValidTab(friends) : notOnValidTab(others));
+        adds?.fill();
     }
 
     const drawn = new Map();
@@ -208,15 +208,8 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
     function onValidTab(friends) {
         if (!friends.length) return complete() ? emptyMarkup({ title: COPY.noneOnValid, detail: COPY.noneOnValidDetail }) : emptyMarkup({ detail: COPY.morePeople });
         return sectionMarkup("", friends.slice(0, view.limit).map((friend) => friendRowMarkup(friend, {
-            avatar: host.assetURL(friend.avatar), pill: adds?.markup(friend) || "", opens: true,
+            avatar: host.assetURL(friend.avatar), opens: true,
         }))) + more(friends.length);
-    }
-
-    function renderPills() {
-        if (!isOpen() || view.tab !== "on") return;
-        for (const friend of onValid().slice(0, view.limit)) {
-            replaceTrailing(screen.querySelector(`[data-key="friend-${CSS.escape(friend.id)}"]`), adds?.markup(friend) || "");
-        }
     }
 
     function reset() {

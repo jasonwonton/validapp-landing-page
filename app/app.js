@@ -4211,7 +4211,7 @@ async function openSchoolRoster({ targeted = false, targetBack = false, restore 
             api, current, signal, list, title, search, status, targeted, loadBlockedPeople,
             blocked: () => state.blockedPeopleRead?.ready ? state.playBlockedUserIds : null,
             sortClassmatesLikeIOS, classmatePickerRowMarkup, displayName, escapeHTML, appSymbolMarkup, uiIcon,
-            activeBoost, cost: () => auraCost("targeted"), normalizedProfileGender, gender: state.profile?.gender,
+            avatarMarkup, formatGrade, offerAdds, isContact: id => state.contactClassmateIds?.has(id) === true, activeBoost, cost: () => auraCost("targeted"), normalizedProfileGender, gender: state.profile?.gender,
             onAccess(access) {
                 state.classmatesStatus = access;
                 renderSchoolCard();
@@ -4280,6 +4280,15 @@ function friends() {
         throw error;
     });
     return friendsPromise;
+}
+
+// Add beside the people a list shows (friends/rows.js), once it is open. Null with Friends off.
+async function offerAdds(options) {
+    if (!friendsMayShow()) return null;
+    const account = accountScope();
+    const [rows, ready] = await Promise.all([import("./friends/rows.js"), friends()]);
+    if (!account() || !options.current()) return null;
+    return rows.offerAdds({ ...options, friends: ready, api, loadBlocks: loadBlockedPeople, blocked: (id) => repeatPartnerBlocked(api.user?.id, id) });
 }
 
 // Add me links (add-link/): ?add=<username> kept for a day and opened after sign-in; the profile's Share.
@@ -6576,7 +6585,7 @@ function prepareFeedView() {
                 commentControlMarkup, personalInboxUnreadCounts,
                 askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
-                openPersonProfile: (person) => openClassmateProfile(person.user_id, person),
+                openPersonProfile: (person) => openClassmateProfile(person.user_id, person), offerAdds,
                 isBlocked: repeatPartnerBlocked, isLocked: isFeedVoteLocked, schoolInvite,
                 deliverWave: async entry => {
                     const route = await preloadCameraRoute();
@@ -6844,7 +6853,7 @@ function openReactorList(target, comment = null) {
     };
     showReactions ||= bindReactionLedger({
         dialog: $("#reactorListDialog"), list: $("#reactorList"), ensureBlocks: loadBlockedPeople, blocked: repeatPartnerBlocked,
-        openProfile: openFeedRowProfile, reactions: REACTION_BY_TYPE, avatar: avatarMarkup, time: shortRelativeTime, esc: escapeHTML,
+        openProfile: openFeedRowProfile, reactions: REACTION_BY_TYPE, avatar: avatarMarkup, time: shortRelativeTime, esc: escapeHTML, offerAdds,
     });
     showReactions({ viewer, valid, read: comment?.read || ((offset, limit, cursor) => type === "poll"
         ? api.getFeedReactors(viewer, id, "", offset, limit, cursor)
@@ -11053,7 +11062,7 @@ const contactsHost = {
         state.playNeedsFriends = false;
         void loadPlay();
     },
-    friends: async () => (friendsMayShow() ? friends() : null), loadBlocks: () => loadBlockedPeople(),
+    offerAdds, loadBlocks: () => loadBlockedPeople(),
     blockedIds: () => state.playBlockedUserIds || [], assetURL: (path) => api.assetURL(path),
     openScreen: (screen) => openDetailScreen(screen), closeScreen: (screen, options) => closeDetailScreen(screen, options),
     openProfile: (person) => openClassmateProfile(person.user_id, person, { unavailableToast: true }),
@@ -11398,7 +11407,7 @@ function chatsRouteContext() {
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
         isBlocked: repeatPartnerBlocked, ensureBlocks: loadBlockedPeople,
         // Chats → Requests: the Friends store's add requests beside the invitations.
-        getFriends: () => (friendsMayShow() ? friends() : null),
+        getFriends: () => (friendsMayShow() ? friends() : null), offerAdds,
         openProfile: (person, options) => openClassmateProfile(person.user_id, person, options), safety: safetyFlows,
         onPlay: async () => {
             if (!state.profile?.school_id) return showToast('Join a school to play the Game of the Week.');

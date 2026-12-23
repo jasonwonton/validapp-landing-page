@@ -74,7 +74,7 @@ function displayName(author = {}) {
 
 // The Story rail's + opens the live camera with My Story ticked in Send to
 // (FeedView onCreate → CameraFirstFlowView(startsWithStory: true)).
-export function createStoriesView({ root, api, getUser, getProfile = getUser, getConfig = () => null, escapeHTML, showToast, onCreate = null, openProfile = null }) {
+export function createStoriesView({ root, api, getUser, getProfile = getUser, getConfig = () => null, escapeHTML, showToast, onCreate = null, openProfile = null, offerAdds = null }) {
     let authors = [];
     let loading = false;
     let lastLoaded = 0;
@@ -158,7 +158,7 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
             safeURL: (value) => safeURL(value, api),
             onViewed: () => renderRail(),
             onChanged: () => activate({ force: true }),
-            openProfile,
+            openProfile, offerAdds,
         })).catch((error) => {
             viewerPromise = null;
             throw error;

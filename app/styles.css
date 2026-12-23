@@ -51,7 +51,7 @@
 * { box-sizing: border-box; }
 .ui-icon { display: inline-block; width: 24px; height: 24px; flex: 0 0 auto; vertical-align: middle; }
 .ui-icon[data-ui-icon="heart"] { fill: currentColor; }
-.profile-poll-copy .ui-icon, .classmate-row-meta .ui-icon, .poll-summary-votes .ui-icon { width: 16px; height: 16px; }
+.profile-poll-copy .ui-icon, .poll-summary-votes .ui-icon { width: 16px; height: 16px; }
 .photo-edit-badge .ui-icon { width: 17px; height: 17px; }
 .profile-streak .ui-icon { width: 14px; height: 14px; }
 .play-streak-chip .ui-icon { width: 18px; height: 18px; }
@@ -1098,10 +1098,12 @@ h3 { font-size: 1.45rem; }
 .classmate-picker-shell > .status-message:empty { display: none; }
 .classmate-directory-search { margin: 0; }
 .classmate-directory-list { min-height: 0; }
-.classmate-row-meta { display: grid; justify-items: center; gap: 2px; color: var(--ink); }
-.classmate-row-meta > strong { display: flex; align-items: center; gap: 4px; font-size: .88rem; }
-.classmate-row-meta > strong > span { color: var(--heart-pink); font-family: system-ui, sans-serif; font-size: .78rem; }
-.classmate-row-meta > small { color: var(--muted); font-size: .75rem; white-space: nowrap; }
+div.classmate-directory-row { display: flex; gap: 10px; padding: 0 14px 0 0; cursor: default; }
+.classmate-directory-person { flex: 1; min-width: 0; min-height: 70px; display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: center; gap: 12px; padding: 12px 0 12px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.classmate-directory-line { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.classmate-directory-line > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.classmate-row-meta { display: flex; align-items: center; gap: 4px; color: var(--ink); font-size: .875rem; }
+.classmate-row-meta > .ui-icon { width: 13px; height: 13px; color: var(--heart-pink); }
 .classmate-ask-indicator { width: 18px; height: 18px; display: grid; place-items: center; flex: 0 0 18px; align-self: center; color: var(--peach-pressed); line-height: 0; }
 .classmate-ask-indicator .ask-me-symbol { width: 18px; height: 18px; display: block; }
 .classmate-ask-button { display: flex; align-items: center; justify-content: center; gap: 9px; margin: 5px 4px 5px 0; border: 3px solid var(--outline); color: var(--ink); text-decoration: none; box-shadow: 4px 5px 0 var(--ink); }
@@ -1805,7 +1807,7 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 
 .classmate-picker-list { min-height: 0; display: grid; align-content: start; flex: 1 1 auto; gap: 12px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px calc(12px + env(safe-area-inset-bottom)); }
 .classmate-picker-row { width: 100%; min-height: 72px; display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--picker-border); border-radius: 14px; background: var(--white); color: var(--ink); cursor: pointer; text-align: left; font: inherit; box-shadow: none; }
-.classmate-picker-row:active { background: #fff8ef; }
+button.classmate-picker-row:active { background: #fff8ef; }
 .classmate-picker-row:disabled { cursor: default; opacity: .55; }
 #tbhTargetList .classmate-picker-row:disabled { opacity: 1; background: transparent; color: var(--muted); }
 #tbhTargetList .classmate-picker-row:disabled .classmate-picker-avatar { opacity: .65; }
@@ -1815,7 +1817,6 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .classmate-picker-copy strong, .classmate-picker-copy small { overflow-wrap: anywhere; }
 .classmate-picker-copy strong { font-size: 1.0625rem; line-height: 1.2; }
 .classmate-picker-copy small, .classmate-picker-trailing small { color: var(--muted); font-size: .875rem; }
-.classmate-picker-trailing .classmate-row-meta > small { font-size: .75rem; }
 .classmate-picker-trailing { min-width: 34px; display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
 .classmate-picker-chevron { padding-bottom: 3px; color: var(--muted); font-size: 1.8rem; line-height: 1; }
 .classmate-picker-search { min-height: 44px; flex: 0 0 auto; margin: 0 0 12px; border: 1px solid var(--picker-border); border-radius: 12px; background: var(--white); }
@@ -1852,12 +1853,13 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .reactor-list-dialog .sheet-heading { min-height: 52px; padding: 0 18px; }
 .reactor-list-dialog .sheet-heading-control { justify-self: end; color: var(--dark-teal); min-width: 44px; }
 .reactor-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 18px max(12px, var(--safe-bottom)); }
-.reactor-row { display: grid; width: 100%; grid-template-columns: 38px minmax(0, 1fr) 38px; align-items: center; gap: 11px; min-height: 56px; padding: 9px 0; border: none; background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.reactor-row { display: flex; align-items: center; gap: 10px; }
+.reactor-row > [data-reactor-id] { display: grid; flex: 1; min-width: 0; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 11px; min-height: 56px; padding: 9px 0; border: none; background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
 .reactor-row + .reactor-row { border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
 .reactor-row .row-avatar { width: 38px; height: 38px; }
 .reactor-row strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
 .reactor-row time { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
-.reactor-row > span:last-child { display: grid; place-items: center; height: 32px; border-radius: 16px; font-size: 20px; background: color-mix(in srgb, var(--dark-teal) 10%, transparent); }
+.reactor-mark { display: grid; flex: 0 0 38px; place-items: center; height: 32px; border-radius: 16px; font-size: 20px; background: color-mix(in srgb, var(--dark-teal) 10%, transparent); }
 .reactor-status:not(:empty) { padding: 18px 0; text-align: center; color: var(--muted); }
 .reactor-status:only-child { padding-top: min(12dvh, 106px); }
 .reactor-status strong { color: var(--ink); font-size: 18px; }
@@ -2033,7 +2035,7 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 :root[data-theme="dark"] .ask-url > strong,
 :root[data-theme="dark"] .nomination-cost.active,
 :root[data-theme="dark"] .signup-library-button { color: #ffc58f; }
-:root[data-theme="dark"] .classmate-picker-row:active { background: var(--mint); }
+:root[data-theme="dark"] button.classmate-picker-row:active { background: var(--mint); }
 :root[data-theme="dark"] .classmate-picker-dialog,
 :root[data-theme="dark"] .classmate-picker-page { --picker-border: rgba(245,251,251,.2); }
 /* Beats the dark translucent-surface rule for .school-feed-controls button above. */

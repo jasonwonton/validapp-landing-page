@@ -76,15 +76,17 @@ for (const [name, trigger, picker, key] of [
         expect(await rows.count()).toBeLessThanOrEqual(50);
         await dialog.locator("#" + picker + "Search").fill("Zoe");
         await expect(rows).toHaveCount(1);
-        await expect(rows).toHaveAttribute(key, "classmate-zoe");
+        // A classmate's row is a card with Add beside the person; a boost's is one button.
+        const person = dialog.locator(`[${key}="classmate-zoe"]`);
+        await expect(person).toHaveCount(1);
         await expect(rows).toContainText("Zoe Reed");
-        await expect(rows).toBeEnabled();
+        await expect(person).toBeEnabled();
         for (const colorScheme of ["light", "dark"]) {
             await page.emulateMedia({ colorScheme });
             await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
             await page.screenshot({ path: info.outputPath(picker + "-" + colorScheme + ".png"), animations: "disabled", scale: "css" });
         }
-        await rows.click();
+        await person.click();
         if (picker === "classmateDirectory") {
             await expect(page.locator("#classmateProfileDialog")).toBeVisible();
             await expect(page.locator("#classmateProfileCard")).toContainText("Zoe Reed");

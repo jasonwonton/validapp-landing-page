@@ -24,6 +24,8 @@ export const COPY = Object.freeze({
     following: "Following",
     requested: "Requested",
     requestsTitle: "Added you",
+    // With a chat invitation among them (FriendRequestsSection.title).
+    requestsMixedTitle: "Requests",
     findFriends: "Find friends",
     loadFailed: "Couldn't load your friends.",
     unfriendFailed: "Couldn't unfriend. Try again.",
@@ -39,7 +41,7 @@ export const COPY = Object.freeze({
     searchPrompt: "Search people by name or @username",
     friendsSection: "Friends",
     peopleSection: "People",
-    requestsLabel: (count) => `Added you, ${count}`,
+    requestsLabel: (title, count) => `${title}, ${count}`,
     seeAll: (count) => `See all ${count}`,
     openProfile: "Open profile",
     opensFriendsList: "Opens your friends list",

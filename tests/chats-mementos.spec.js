@@ -56,7 +56,7 @@ test("Chats lazy-loads its feature bundle and shows unread conversations and inv
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await expect(page.locator(".chat-list").getByText("Weekend Crew", { exact: true })).toBeVisible();
-    // Invitations wait in Requests (ChatRequestsInboxRow); their buttons live there.
+    // Invitations wait in Requests (ChatRequestsInboxRow); their buttons live on the Friends page.
     await expect(page.locator("[data-open-requests]")).toContainText("Requests");
     await expect(page.locator(".chat-list").getByText("Maya Chen invited you · 6 people")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
@@ -70,11 +70,11 @@ test("declining an invitation removes it from the authoritative chat list", asyn
     await signInToDemo(page);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.locator("[data-open-requests]").click();
-    await page.locator('[data-chat-screen="requests"] article.friends-request').filter({ hasText: "Art Club" }).locator(".friends-request-person").click();
+    await page.locator('#friendsScreen article.friends-request').filter({ hasText: "Art Club" }).locator(".friends-request-person").click();
     // Decline is immediate on iOS: no confirmation, straight back to Chats.
     await page.getByRole("button", { name: "Decline" }).click();
-    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
-    await expect(page.locator('[data-chat-screen="requests"]').getByText("Art Club", { exact: true })).toHaveCount(0);
+    await expect(page.locator("#friendsScreen")).toBeVisible();
+    await expect(page.locator("#friendsScreen").getByText("Art Club", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
 });
 
