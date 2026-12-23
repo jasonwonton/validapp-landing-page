@@ -211,8 +211,7 @@ async function quizFixture(page) {
             window.linkOpens.push(action);
             if (action.op === "rating") {
                 if (window.legacy && action.challenge) throw { status: 422 };
-                return { rating: 1288, challenger: { name: "Maya", profile_picture_url: "/quiz/brain.svg",
-                    ...(window.hiddenRating ? {} : { rating: 1364 }) } };
+                return { rating: 1288, challenger: { name: "Maya", profile_picture_url: "/quiz/brain.svg", rating: 1364 } };
             }
             if (window.legacy && action.challenge) throw { status: 404 };
             return { phase: "result", mode: "friend", match: "ticket", score: 410, rival_score: 320, correct: 4 };
@@ -226,21 +225,22 @@ test("Smartest School opens the permitted challenge preview and returns to chat"
     const link = await sendLink(page, "https://validapp.lol/quiz/?c=" + challengeCode);
     await link.click();
     await expect(game.getByText("Beat Maya’s score")).toBeVisible();
-    await expect(game.locator(".sq-current")).toHaveText("Your Elo 1288 · Maya’s Elo 1364");
+    // An older server sends no score to beat. The rating never takes its place.
+    await expect(game).not.toContainText("Elo");
     await expect(game.locator(".sq-hero .sq-avatar img")).toHaveAttribute("src", /brain.svg/);
     for (const colorScheme of ["light", "dark"]) {
         await page.emulateMedia({ colorScheme });
         await page.screenshot({ path: info.outputPath("member-quiz-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
     }
     expect(await page.evaluate(() => window.linkOpens)).toEqual([{ op: "rating", challenge: challengeCode }]);
-    await game.getByRole("button", { name: "Play challenge" }).click();
+    await game.getByRole("button", { name: "Play", exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.linkOpens.at(-1))).toEqual({ op: "join", challenge: challengeCode });
     await game.getByRole("button", { name: "Close" }).click();
     await expect(page.locator(".chat-room-title strong")).toHaveText("Noah Williams");
-    await page.evaluate(() => { window.hiddenRating = true; });
-    await link.click();
+    // The picture page's address opens the same challenge.
+    await (await sendLink(page, "https://validapp.lol/quiz/c/" + challengeCode)).click();
     await expect(game.getByText("Beat Maya’s score")).toBeVisible();
-    await expect(game.locator(".sq-current")).toHaveText("Your Elo 1288");
+    expect(await page.evaluate(() => window.linkOpens.at(-1))).toEqual({ op: "rating", challenge: challengeCode });
     await game.getByRole("button", { name: "Close" }).click();
     await page.locator(".chat-composer textarea").fill("validapp.lol/quiz");
     await page.getByRole("button", { name: "Send message", exact: true }).click();
@@ -256,8 +256,7 @@ test("Smartest School still plays on legacy servers and leaves an expired challe
     await page.evaluate(() => { window.legacy = true; });
     await (await sendLink(page, "https://validapp.lol/quiz/?c=" + challengeCode)).click();
     await expect(game.getByText("Beat my score")).toBeVisible();
-    await expect(game.locator(".sq-current")).toHaveText("Your Elo 1288");
-    await game.getByRole("button", { name: "Play challenge" }).click();
+    await game.getByRole("button", { name: "Play", exact: true }).click();
     await game.getByRole("button", { name: "New match" }).click();
     await expect.poll(() => page.evaluate(() => window.linkOpens.at(-1))).toEqual({ op: "join" });
     expect(page.context().pages()).toHaveLength(1);

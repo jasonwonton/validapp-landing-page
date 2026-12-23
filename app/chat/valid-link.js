@@ -18,8 +18,10 @@ export function chatTarget(href) {
     try { url = new URL(href); } catch { return null; }
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
         !["validapp.lol", "www.validapp.lol"].includes(url.host)) return null;
-    if (url.origin === "https://validapp.lol" && /^\/quiz\/?$/.test(url.pathname)) {
-        const codes = url.searchParams.getAll("c");
+    // A challenge is /quiz/c/<id>, or /quiz/?c=<id> in older links.
+    const quiz = url.origin === "https://validapp.lol" && /^\/quiz(?:\/c\/([^/]+))?\/?$/.exec(url.pathname);
+    if (quiz) {
+        const codes = quiz[1] ? [quiz[1]] : url.searchParams.getAll("c");
         if (codes.length > 1 || (codes.length && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(codes[0]))) return null;
         return { kind: "quiz", value: codes[0] || null };
     }
