@@ -74,7 +74,7 @@ test("replacing the row does not permit duplicate writes or leak a late success 
     await page.waitForFunction(() => !!fixture.release);
     await page.evaluate(() => { fixture.render(); });
     await expect(button).toBeDisabled();
-    await page.evaluate(async () => { await fixture.tap(); fixture.current = false; fixture.release(); await fixture.pending; fixture.render(); });
+    await page.evaluate(async () => { await fixture.tap(); fixture.current = false; fixture.release(); await fixture.pending; });
     await expect(button).toBeEnabled();
     await expect(button).toHaveText("Follow back");
     expect(await page.evaluate(() => [fixture.calls.length, fixture.updates.length])).toEqual([1, 0]);

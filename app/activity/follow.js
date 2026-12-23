@@ -4,7 +4,8 @@ import { isForYouProfile } from "./model.js";
 
 const titles = { follow: "Follow back", requested: "Requested", following: "Following" };
 // The bell can rebuild a row during a write. Lock the edge, not the DOM node.
-const pending = new Set();
+const pending = new Map();
+let sequence = 0;
 
 function edge(item) {
     if (item?.kind !== "profile_followed" || item.anonymous || (item.actor_count ?? 1) !== 1 ||
@@ -21,7 +22,8 @@ export function followButton(item) {
     const pair = edge(item);
     if (!pair) return "";
     const state = item.follow_back;
-    return `<button type="button" class="activity-follow" data-activity-follow="${state}" data-haptic="selection"${pending.has(pair.key) ? " disabled" : ""}><span>${titles[state]}</span></button>`;
+    const wait = pending.get(pair.key);
+    return `<button type="button" class="activity-follow" data-activity-follow="${state}" data-haptic="selection"${wait ? ` disabled data-activity-wait="${wait}"` : ""}><span>${titles[state]}</span></button>`;
 }
 
 export async function changeFollow({ item, owner, current, button }) {
@@ -31,7 +33,8 @@ export async function changeFollow({ item, owner, current, button }) {
     const before = item.follow_back;
     if (button.dataset.activityFollow !== before) return;
     button.disabled = true;
-    pending.add(key);
+    const wait = ++sequence;
+    pending.set(key, wait);
     try {
         // Keep the signed-out or For You-off bell free of For You code.
         const gate = await import("../for-you/profile-gate.js");
@@ -73,5 +76,11 @@ export async function changeFollow({ item, owner, current, button }) {
     } finally {
         pending.delete(key);
         button.disabled = false;
+        // A different visit may have rendered this edge while the original
+        // was pending. Unlock its own button without applying stale data.
+        for (const row of document.querySelectorAll(`button[data-activity-wait="${wait}"]`)) {
+            delete row.dataset.activityWait;
+            row.disabled = false;
+        }
     }
 }
