@@ -56,7 +56,7 @@ async function mountLongConversation(page, { deepLink = false } = {}) {
             showToast: () => {},
         });
         if (shouldDeepLink) history.replaceState(null, "", "/app/?signin=1&chat=window-chat&message=history-10");
-        await view.activate({});
+        await view.activate({ isCurrent: () => true });
         if (!shouldDeepLink) await view.openChat(chat.id, { updateHistory: false });
         return { stored: view.store.messages().length };
     }, deepLink);

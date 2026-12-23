@@ -279,17 +279,17 @@ test("two or three live games show as tiles that open their own game", async ({ 
     await expect(page.getByRole("dialog", { name: "Game of the Week" }).getByRole("heading", { name: "Air High Five" })).toBeVisible();
 });
 
-test("the game home shows Best, Rank and the Friend Leaderboard before a round", async ({ page }) => {
+test("the game home shows Your best, This week and the leaderboard before a round", async ({ page }) => {
     await signIn(page);
     await page.locator("#weeklyGameRoot [data-weekly-game-open]").click();
     const home = page.getByRole("dialog", { name: "Game of the Week" });
-    await expect(home.locator(".weekly-game-home-stats")).toContainText("31Best");
-    await expect(home.locator(".weekly-game-home-stats")).toContainText("#4Rank");
-    const rows = home.locator(".weekly-game-rank-row");
-    await expect(rows).toHaveCount(4);
-    await expect(rows.first().locator(".weekly-game-rank")).toHaveText("\u{1F947}");
-    await expect(rows.last()).toContainText("Jules Rivera (you)");
-    await expect(rows.last()).toHaveClass(/pinned/);
+    await expect(home.locator(".weekly-game-home-stats")).toContainText("31Your best");
+    await expect(home.locator(".weekly-game-home-stats")).toContainText("#4This week");
+    // A podium for the top three, then rows, this player's in peach.
+    await expect(home.locator(".game-board-place:not(.open)")).toHaveCount(3);
+    await expect(home.locator(".game-board-row")).toHaveCount(2);
+    await expect(home.locator(".game-board-row.me")).toContainText("Jules Rivera");
+    await expect(home.locator(".game-board-row.me")).toContainText("You");
     await expect(page.getByRole("dialog", { name: "Weekly game" })).toHaveCount(0);
     await home.getByRole("button", { name: "Play", exact: true }).click();
     const round = page.getByRole("dialog", { name: "Weekly game" });

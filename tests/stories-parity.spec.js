@@ -373,7 +373,7 @@ test("a 9:16 Story and its caption sit in the camera's window; a wide photo is w
     expect((await viewer.locator(".story-window").boundingBox()).height).toBeCloseTo(box.height, 0);
     await page.setViewportSize({ width: 412, height: 915 });
     await viewer.locator(".story-reply input").blur();
-    await page.keyboard.press("ArrowRight");
-    await expect(viewer.locator(".story-backdrop")).toBeVisible();
+    await page.mouse.click(300, 400);
+    await expect(viewer.locator(".story-backdrop")).toBeVisible({ timeout: 3000 });
     expect((await viewer.locator(".story-window").boundingBox()).height).toBe(915);
 });
