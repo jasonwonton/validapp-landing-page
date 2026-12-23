@@ -162,6 +162,10 @@ function start(host, owner, profile, options) {
     return session;
 }
 
+// A row's Block can outlive this folder or even an inbox visit. Its effect
+// applies across the account's profiles, never across sign-in sessions.
+const rowActivity = new WeakMap();
+
 function inbox(context, folder, select, find) {
     const { actor, screen, valid, read, show, base, request } = context;
     const pane = screen.querySelector(".dm-pane");
@@ -175,24 +179,39 @@ function inbox(context, folder, select, find) {
         <p role="status"></p><button class="fy-follow-button" data-more hidden></button>
         ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.hand}Blocked profiles${ICONS.back}</button>`}
     </div>`;
-    if (!received) {
+    const account = context.host.getAPI();
+    let activity = rowActivity.get(account);
+    if (!activity || activity.revision !== account.sessionRevision) {
+        activity = { revision: account.sessionRevision, pending: 0, shortcut: null };
+        rowActivity.set(account, activity);
+    }
+    const blocks = pane.querySelector("[data-dm-blocks]");
+    let openingBlocks = false;
+    if (blocks) {
         pane.querySelector("[data-new-message]").onclick = find;
-        const blocks = pane.querySelector("[data-dm-blocks]");
+        activity.shortcut = blocks;
+        blocks.disabled = activity.pending > 0;
         blocks.onclick = async () => {
-            if (blocks.disabled || !valid()) return;
-            blocks.disabled = true;
+            if (blocks.disabled || activity.pending || !valid() || document.hidden) return;
+            openingBlocks = blocks.disabled = true;
             try {
                 const [setupAPI, { ensureSetupStyles }, { openBlockedProfiles }] = await Promise.all([
                     forYouSetupAPI(), import("../for-you/setup.js"), import("../for-you/profiles-manage.js"),
                 ]);
                 await ensureSetupStyles();
-                if (valid() && !document.hidden && blocks.isConnected && setupAPI) {
+                if (!valid() || activity.pending || document.hidden || !blocks.isConnected || !setupAPI) return;
+                screen.inert = true;
+                try {
                     await openBlockedProfiles({ setupAPI, screens: context.host });
+                } finally {
+                    screen.inert = false;
                 }
             } catch (_) {
                 if (valid()) showToast("Couldn't load blocked profiles.");
             } finally {
-                blocks.disabled = false;
+                openingBlocks = false;
+                blocks.disabled = activity.pending > 0;
+                if (valid() && blocks.isConnected && !document.hidden && !blocks.disabled) blocks.focus({ preventScroll: true });
             }
         };
     }
@@ -232,8 +251,10 @@ function inbox(context, folder, select, find) {
             row.innerHTML = inboxRowMarkup(room, menu.getAttribute("aria-describedby"));
         }
         async function manage() {
-            if (!valid() || !entry.isConnected || acting || document.hidden) return;
+            if (!valid() || !entry.isConnected || acting || openingBlocks || document.hidden) return;
             acting = true;
+            activity.pending++;
+            if (activity.shortcut) activity.shortcut.disabled = true;
             menu.setAttribute("aria-busy", "true");
             try {
                 const result = await actions.menu(room);
@@ -254,6 +275,8 @@ function inbox(context, folder, select, find) {
                 showToast(error.detail?.message || "Couldn't do that. Try again.");
             } finally {
                 acting = false;
+                activity.pending--;
+                if (!activity.pending && activity.shortcut) activity.shortcut.disabled = false;
                 menu.removeAttribute("aria-busy");
                 if (dirty && valid()) refresh();
             }
@@ -357,6 +380,7 @@ function inbox(context, folder, select, find) {
     return () => {
         stop();
         actions.close();
+        if (activity.shortcut === blocks) activity.shortcut = null;
         clearTimeout(hold);
         clearTimeout(refreshTimer);
         document.removeEventListener("visibilitychange", refresh);

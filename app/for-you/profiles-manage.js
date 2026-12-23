@@ -569,7 +569,7 @@ export async function openBlockedProfiles({ setupAPI, screens }) {
     const state = { blocks: [], cursor: null, loaded: false, loading: false, error: null };
     const screen = screenElement("fy-blocks-screen", MANAGE_COPY.blockedTitle);
     screen.innerHTML = `<header class="fy-screen-bar">
-            <button class="fy-icon-button" type="button" data-blocks="back" aria-label="${esc(COPY.back)}">${ICONS.back}</button>
+            <button class="fy-icon-button" type="button" data-blocks="back" data-focus-on-open aria-label="${esc(COPY.back)}">${ICONS.back}</button>
             <strong></strong><span></span>
         </header>
         <div class="fy-follows-body">

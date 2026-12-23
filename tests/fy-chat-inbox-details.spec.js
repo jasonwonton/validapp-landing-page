@@ -80,3 +80,56 @@ test("Older inbox responses omit unknown details and Blocked profiles opens only
     await expect(dm(page).locator(".dm-entry")).toHaveCount(1);
     await expect(shortcut(page)).toHaveCount(0);
 });
+
+test("Blocked profiles waits for the row Block PUT across inbox folder changes", async ({ page }) => {
+    await openInbox(page);
+    await page.evaluate(async path => {
+        const { forYouScreens, forYouSetupAPI } = await import(path);
+        const { api } = forYouScreens();
+        const request = api.request;
+        let committed = false;
+        api.request = async (url, options) => {
+            if (!url.endsWith("/block") || options.method !== "PUT") return request(url, options);
+            await new Promise(resolve => { window.finishRowBlock = resolve; });
+            const response = await request(url, options);
+            committed = true;
+            return response;
+        };
+        const setup = await forYouSetupAPI();
+        const blocks = setup.blocks;
+        setup.blocks = async options => {
+            const page = await blocks(options);
+            if (committed) page.blocks.push({ id: "fresh-block", shown_username: "leo_on_keys" });
+            return page;
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    await dm(page).locator("[data-row-menu]").first().click();
+    await page.locator('dialog[open] [data-sheet-action="block"]').click();
+    await page.locator("dialog[open] .ui-sheet-confirm").click();
+    await page.waitForFunction(() => Boolean(window.finishRowBlock));
+    await expect(shortcut(page)).toBeDisabled();
+    await dm(page).locator("[data-folder=requests]").click();
+    await dm(page).locator("[data-folder=inbox]").click();
+    await expect(shortcut(page)).toBeDisabled();
+    await shortcut(page).evaluate(button => button.click());
+    expect(await blockCalls(page)).toHaveLength(0);
+    await page.evaluate(() => window.finishRowBlock());
+    await expect(shortcut(page)).toBeEnabled();
+    await shortcut(page).click();
+    await expect(page.locator(".fy-blocks-screen")).toContainText("@leo_on_keys");
+    expect((await blockCalls(page)).map(r => r.method)).toEqual(["GET"]);
+});
+
+test("Keyboard focus follows Blocked profiles and returns to its shortcut", async ({ page }) => {
+    await openInbox(page);
+    await shortcut(page).focus();
+    await page.keyboard.press("Enter");
+    const back = page.locator(".fy-blocks-screen [data-blocks=back]");
+    await expect(back).toBeFocused();
+    await expect(dm(page)).toHaveJSProperty("inert", true);
+    await page.keyboard.press("Enter");
+    await expect(back).toHaveCount(0);
+    await expect(dm(page)).toHaveJSProperty("inert", false);
+    await expect(shortcut(page)).toBeEnabled();
+    await expect(shortcut(page)).toBeFocused();
+});
