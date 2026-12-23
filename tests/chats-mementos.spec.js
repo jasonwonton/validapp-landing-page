@@ -148,7 +148,7 @@ test("a Memento in the chat can reply, react, and safely reshare its authoritati
     await expect(page.locator(".chat-reply-draft")).toContainText("Memento");
     await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
     await viewer.getByRole("button", { name: /React/ }).click();
-    await expect(page.locator('[data-message-id="msg-n2"] .chat-reaction-cluster')).toContainText("❤️");
+    await expect(page.locator('[data-message-id="msg-n2"] .chat-reaction-cluster [data-mark="love"]')).toBeVisible();
     await expect(page.locator('[data-message-id="msg-n2"] .chat-reaction-count')).toHaveText("2");
     const before = await page.locator(".memento-label").count();
     await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
@@ -192,7 +192,8 @@ test("chat sends reconcile optimistic identity and support replies and reactions
     await message.getByRole("button", { name: "Message actions" }).click();
     await expect(message.locator(".chat-message-actions")).toBeVisible();
     await message.getByRole("button", { name: "React love" }).click();
-    await expect(message.locator(".chat-reaction-summary")).toContainText("❤️ 1");
+    await expect(message.locator('.chat-reaction-summary [data-mark="love"]')).toBeVisible();
+    await expect(message.locator(".chat-reaction-count")).toHaveText("1");
     await message.getByRole("button", { name: "View reactions" }).click();
     const reactors = page.getByRole("dialog", { name: "Message reactions" });
     await expect(reactors).toContainText("Maya Chen");

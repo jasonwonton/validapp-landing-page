@@ -5,7 +5,7 @@
 // answer over, so this module may load beside it.
 //
 //   ask      once per account: why, the upload note, Choose Friends
-//   picks    their names at once, then who is on Valid (Add) and who isn't (Invite)
+//   picks    their names at once, then who is on Valid (Add) and everyone else (Invite)
 //
 // Closing the picker says nothing. Numbers stay in memory for this tab and
 // account; nothing here stores, logs or shows one.
@@ -13,7 +13,7 @@
 import { createFeatureRequest } from "../feature-request.js";
 import { connectAdds } from "./adds.js";
 import { inviteByText } from "./invite.js";
-import { COPY, addPicks, pendingRows, phoneKey, readSettings, rowCounts, countsLine, sortPicks } from "./model.js";
+import { COPY, addPicks, pendingRows, phoneKey, readSettings, sortPicks } from "./model.js";
 import { createContactsScreen } from "./screen.js";
 import { ensureContactsStylesheet } from "./stylesheet.js";
 import { uploadContacts } from "./upload.js";
@@ -45,7 +45,8 @@ export function createContacts(host) {
 
     function noPicks() {
         // hashes: number → the server's hash ("" for one it didn't keep). sorted: null until the server answers.
-        return { people: [], hashes: new Map(), sorted: null, placed: new Set(), invited: new Set(), running: false, error: null };
+        // sending: the upload request on its way.
+        return { people: [], hashes: new Map(), sorted: null, placed: new Set(), invited: new Set(), running: false, sending: null, error: null };
     }
 
     const isBlocked = (id) => host.blockedIds().includes(String(id));
@@ -172,7 +173,9 @@ export function createContacts(host) {
 
     /** Uploads whatever the server doesn't have yet (picks made meanwhile too), then asks it who is on Valid. */
     async function upload() {
-        const mine = picks, userId = host.userId(), current = host.scope(), api = host.getAPI();
+        const mine = picks, userId = host.userId(), signedIn = host.scope(), api = host.getAPI();
+        // Over, too, once these picks are let go: the switch went off.
+        const current = () => signedIn() && mine === picks;
         if (mine.running) return render();
         mine.running = true;
         mine.error = null;
@@ -180,7 +183,8 @@ export function createContacts(host) {
         try {
             let sent = 0;
             for (let rows; (rows = pendingRows(mine.people, mine.hashes)).length;) {
-                const { hashes, error } = await uploadContacts(api, userId, rows, { current, wait: host.demoMode ? 0 : 1000 });
+                mine.sending = uploadContacts(api, userId, rows, { current, wait: host.demoMode ? 0 : 1000 });
+                const { hashes, error } = await mine.sending;
                 if (!current()) return;
                 for (const [phone, hash] of hashes) mine.hashes.set(phone, hash);
                 host.rememberNumbers(hashes.map(([phone, hash]) => [hash, phone]));
@@ -198,7 +202,7 @@ export function createContacts(host) {
             if (current()) mine.error = error;
         } finally {
             mine.running = false;
-            if (current() && mine === picks) {
+            if (current()) {
                 render();
                 // Picked while the list was being read.
                 if (!mine.error && pendingRows(mine.people, mine.hashes).length) void upload();
@@ -217,7 +221,7 @@ export function createContacts(host) {
     }
 
     function inviteRow(person, invites = true) {
-        return inviteRowMarkup({ id: person.id, name: person.name, invited: picks.invited.has(person.id), invites, lines: [countsLine(rowCounts(person.row))] });
+        return inviteRowMarkup({ id: person.id, name: person.name, invited: picks.invited.has(person.id), invites });
     }
 
     function render() {
@@ -228,15 +232,14 @@ export function createContacts(host) {
         const limited = picks.error?.detail?.code === "contacts_rate_limited" && picks.error.detail.message;
         status.innerHTML = statusMarkup({ phase, message: limited || "" });
         dialog.dataset.phase = phase;
-        const sorted = picks.sorted || { onValid: [], notOnValid: [], unknown: [] };
+        const sorted = picks.sorted || { onValid: [], others: [] };
         const waiting = picks.people.filter((person) => !picks.placed.has(person.id));
         const list = dialog.querySelector("[data-contacts-list]");
         const top = list.scrollTop;
-        list.innerHTML = sectionMarkup("", waiting.map((person) => inviteRow(person, Boolean(limited))))
+        // Past the daily limit nobody more is checked: they join the others, with Invite.
+        list.innerHTML = sectionMarkup("", limited ? [] : waiting.map((person) => inviteRow(person, false)))
             + sectionMarkup(sorted.onValid.length ? `${COPY.onValid} (${sorted.onValid.length})` : "", sorted.onValid.map(friendRow))
-            + sectionMarkup(COPY.notOnValid, sorted.notOnValid.map((person) => inviteRow(person)))
-            // The server didn't say: no claim either way.
-            + sectionMarkup("", sorted.unknown.map((person) => inviteRow(person)));
+            + sectionMarkup(COPY.inviteFriends, [...(limited ? waiting : []), ...sorted.others].map((person) => inviteRow(person)));
         list.scrollTop = top;
         if (phase === "done" && sorted.onValid.length) {
             status.innerHTML = `<span class="visually-hidden">${escapeHTML(`${COPY.onValid} (${sorted.onValid.length})`)}</span>`;
@@ -254,7 +257,7 @@ export function createContacts(host) {
     // MARK: - Invite
 
     async function invitePick(button) {
-        const person = [...(picks.sorted?.notOnValid || []), ...(picks.sorted?.unknown || []), ...picks.people].find((item) => item.id === button.dataset.contactsInvite);
+        const person = [...(picks.sorted?.others || []), ...picks.people].find((item) => item.id === button.dataset.contactsInvite);
         if (!person) return;
         const mine = picks;
         await invite(button, { phone: person.phones[0], row: person.row, done: () => mine.invited.add(person.id) });
@@ -292,11 +295,34 @@ export function createContacts(host) {
     const settings = {
         async read() { return readSettings(await request(`/users/${encodeURIComponent(host.userId())}/contact-settings`)); },
         async write(enabled) {
-            return readSettings(await request(`/users/${encodeURIComponent(host.userId())}/contact-settings`, {
+            const save = async () => readSettings(await request(`/users/${encodeURIComponent(host.userId())}/contact-settings`, {
                 method: "PUT", body: JSON.stringify({ web_contacts_enabled: enabled }),
             }));
+            return enabled ? save() : letGo(save);
         },
     };
+
+    /**
+     * The switch goes off. Nothing more is uploaded, and the request already on
+     * its way ends first: the server marks its people as picked, so it has to
+     * hear "off" after them.
+     */
+    async function letGo(save) {
+        const before = picks, running = before.running, current = host.scope();
+        picks = noPicks();
+        await before.sending;
+        try {
+            return await save();
+        } catch (error) {
+            // Still on: what was uploading goes on.
+            if (current() && !picks.people.length) {
+                picks = before;
+                if (running) void upload();
+            }
+            throw error;
+        }
+    }
+
     const screen = createContactsScreen(host, { settings, invite, isBlocked, reward, replaceTrailing });
 
     /** The account left (signed out or switched): nothing of it stays. */

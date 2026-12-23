@@ -311,6 +311,8 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
 
     /** The outbox's own retry (back online, the next attempt is due). */
     async function resume(record) {
+        // Listed for the last account, reached after this one signed in.
+        if (String(record.user_id) !== String(userId())) return;
         const send = sends.get(record.photo_group_id) || track(record, unpackPhotos(record), session());
         return deliver(send);
     }

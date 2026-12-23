@@ -2,10 +2,13 @@ import { CHAT_REACTIONS, escapeChatHTML, messageDateTime } from './models.js';
 import { canSaveMessage } from './history.js';
 import { uiIcon } from '../ui-icons.js';
 import { setRuntimeStyles } from '../runtime-style.js';
+import { reactionMark } from './reaction-marks.js';
+import { currentChoice } from './sticker-reactions.js';
 
 export function messageActionsMarkup(message, { mine, olderReaders, hasLink }) {
     const id = escapeChatHTML(message.id);
     const sent = message.delivery_state === 'sent';
+    const reacted = currentChoice(message);
     const copy = message.kind === 'text' && message.body?.trim();
     const button = (action, label, icon, extra = '') => `<button type="button" data-${action}-message="${id}" ${extra}>${uiIcon(icon)} ${label}</button>`;
     // ChatMessageActionMenu gives tappable media and links their own Save row.
@@ -15,7 +18,7 @@ export function messageActionsMarkup(message, { mine, olderReaders, hasLink }) {
         saved ? 'bookmark-slash' : 'bookmark',
         `class="chat-save-action" aria-label="${saved ? 'Unsave' : 'Save in chat'}" aria-description="${saved ? 'Use this chat’s clearing setting' : 'Keep for everyone in this chat'}"`) : '';
     return `<dialog class="chat-message-actions" aria-label="Message actions">
-        ${sent ? `<div class="chat-reaction-picker">${CHAT_REACTIONS.map(([type, emoji]) => `<button type="button" aria-label="React ${type}" aria-pressed="${message.current_user_reaction === type}" data-react-message="${id}" data-reaction="${type}" class="${message.current_user_reaction === type ? 'active' : ''}">${emoji}</button>`).join('')}</div>` : ''}
+        ${sent ? `<div class="chat-reaction-picker">${CHAT_REACTIONS.map(([type]) => `<button type="button" aria-label="React ${type}" aria-pressed="${reacted === type}" data-react-message="${id}" data-reaction="${type}" class="${reacted === type ? 'active' : ''}">${reactionMark(type, 36)}</button>`).join('')}</div>` : ''}
         ${sent ? '<hr>' : ''}
         ${prominent ? save : ''}
         ${copy || sent ? `<div class="chat-action-pair">${copy ? button('copy', 'Copy', 'copy') : ''}${sent ? button('reply', 'Reply', 'reply') : ''}${prominent ? '' : save}</div>` : ''}
@@ -70,7 +73,7 @@ export function bindMessageActions(root, { onOpen } = {}) {
         });
         message.classList.add('actions-open');
         message.querySelector('[data-message-menu]')?.setAttribute('aria-expanded', 'true');
-        onOpen?.();
+        onOpen?.(dialog);
     }
     root.addEventListener('pointerdown', event => {
         suppressClickUntil = 0;

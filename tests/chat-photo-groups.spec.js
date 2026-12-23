@@ -123,6 +123,9 @@ test("a block that could not be sent waits with one retry, then goes one by one 
     await page.locator('[data-open-chat="chat-noah"]').first().click();
     await expect(retry(page)).toHaveCount(1);
     const [first] = await page.evaluate(() => posts);
+    // Even when choosing several has been turned off since.
+    await room(page, { flag: false });
+    await expect(retry(page)).toHaveCount(1);
     await room(page);
     await expect(retry(page)).toHaveCount(1);
     await expect.poll(() => page.locator(".chat-group-block .chat-media-image").evaluateAll((images) => images.length === 3 && images.every((image) => image.naturalWidth > 1))).toBe(true);

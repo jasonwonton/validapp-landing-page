@@ -152,3 +152,29 @@ test("a video from the library still opens once", async ({ page }) => {
     });
     await starts(page, true);
 });
+
+test("without our camera, a photo just taken in the phone's own menu opens once and an older one stays", async ({ page }) => {
+    await page.addInitScript(() => {
+        navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("denied", "NotAllowedError"); };
+    });
+    await room(page);
+    const library = camera(page).getByRole("button", { name: "Photo library", exact: true });
+    const choose = async (age) => {
+        await expect(camera(page).getByRole("button", { name: /try camera again/i })).toBeVisible();
+        const chooser = page.waitForEvent("filechooser");
+        await library.click();
+        await chooser;
+        await camera(page).locator(".chat-media-file-input").evaluate(async (input, [source, age]) => {
+            const data = new DataTransfer();
+            data.items.add(new File([await (await fetch(source)).blob()], "photo.png", { type: "image/png", lastModified: Date.now() - age }));
+            input.files = data.files;
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+        }, [`../${PHOTO}`, age]);
+    };
+    await openCamera(page);
+    await choose(0);
+    await starts(page, true);
+    await retake(page);
+    await choose(86_400_000);
+    await starts(page, false);
+});

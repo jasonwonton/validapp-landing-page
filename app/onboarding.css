@@ -51,7 +51,7 @@
 .signup-contacts-panel { width: min(100%, 420px); display: grid; justify-items: center; gap: 16px; margin-top: clamp(24px, 6vh, 64px); }
 .signup-contacts-copy { margin: 0; padding-inline: 12px; font-size: 1.15rem; line-height: 1.3; }
 .signup-contacts-privacy { margin: 0; padding-inline: 24px; color: var(--muted); font-size: .88rem; line-height: 1.35; }
-.signup-contacts-privacy a { color: var(--dark-teal); }
+.signup-contacts-privacy a { color: var(--dark-teal); white-space: nowrap; }
 .signup-contacts-panel .primary-button { max-width: 340px; }
 .signup-contacts-continue { min-height: 44px; color: var(--muted); }
 .signup-contacts-done-title { font-size: 1.25rem; }

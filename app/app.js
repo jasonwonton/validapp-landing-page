@@ -145,19 +145,53 @@ function syncForYou() {
 const LEAVES_WITH_ACCOUNT = ["valid:forYou.outbox.", "valid:forYou.pendingProfile:", "valid:forYou.postIngestCaps.",
     "valid:forYou.recentSearches.", "valid:forYou.recentTags.", "valid:play:suggested-invites:"];
 function forgetForYouOutboxes() {
+    void forgetPlayVotes();
     try {
         for (const key of Object.keys(localStorage)) if (LEAVES_WITH_ACCOUNT.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
     // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
     // stopped first, so none writes itself back, then deleted.
     window.dispatchEvent(new Event("valid:for-you-posts-forget"));
+    return deleteLocalDatabase("valid-for-you-posts");
+}
+function deleteLocalDatabase(name) {
     return new Promise((resolve) => {
         try {
-            const request = indexedDB.deleteDatabase("valid-for-you-posts");
+            const request = indexedDB.deleteDatabase(name);
             request.onsuccess = request.onerror = request.onblocked = () => resolve();
         } catch (_) { resolve(); }
         setTimeout(resolve, 1000);
     });
+}
+
+// Votes still waiting to reach the server (play-votes/): sent again when the
+// app opens, comes back or reconnects. The key says some are, so a launch
+// loads nothing otherwise.
+const PLAY_VOTES_WAITING_KEY = "valid:playVotesWaiting";
+let playVotesPromise = null;
+let playVotesLoaded = null;
+function playVotes() {
+    playVotesPromise ||= import("./play-votes/index.js").then(({ createPlayVotes }) => (playVotesLoaded = createPlayVotes({
+        getAPI: () => api, state, accountScope, expectedAura: expectedAuraPerAnswer, protectAura: protectOptimisticEarnedProfile,
+        clearAura: clearOptimisticEarnedProfile, renderHeader: renderProfileHeader, animateAura: animateAuraChange, renderPlay, renderCongrats: renderPlayCongrats,
+        celebrateStreak: showStreakCelebration, refreshProfile, refreshGate: refreshFeedGateStatus, offerRepeatPick,
+    }))).catch((error) => {
+        playVotesPromise = null;
+        throw error;
+    });
+    return playVotesPromise;
+}
+function playVotesMayWait() {
+    if (playVotesLoaded) return true;
+    try { return localStorage.getItem(PLAY_VOTES_WAITING_KEY) === String(api.user?.id); } catch (_) { return false; }
+}
+function resumePlayVotes() {
+    if (api?.user?.id && playVotesMayWait()) void playVotes().then((votes) => votes.resume()).catch(() => null);
+}
+function forgetPlayVotes() {
+    playVotesLoaded?.forget();
+    try { localStorage.removeItem(PLAY_VOTES_WAITING_KEY); } catch (_) { /* storage blocked: nothing was kept */ }
+    return deleteLocalDatabase("valid-play-votes");
 }
 let presenceLifecycle = null;
 let callListenerStarted = false;
@@ -874,6 +908,8 @@ function clearCachedAppState(userId = api.user?.id) {
         try { localStorage.removeItem(`valid:pwa:v1:${userId}:${name}`); }
         catch (_) { /* Session logout still continues. */ }
     }
+    // Contacts invited from Play, by their hash.
+    try { localStorage.removeItem(playInvitedKey(userId)); } catch { /* Storage unavailable. */ }
 }
 
 // A device that was signed in at its last start shows the signed-in frame
@@ -942,7 +978,6 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     inboxSearchModule?.observeSearchPager(null);
     forgetForYouOutboxes();
     if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.forgetAccount()).catch(() => null);
-    dismissVoteFailure();
     state.signedInUserId = null;
     state.firstFeedPage = null;
     commitFeedItems([], { reset: true });
@@ -1457,7 +1492,6 @@ function showSignedOut(message = "") {
     quizDialog?.close();
     weeklyGame?.close();
     resetWeeklyGameEntry();
-    dismissVoteFailure();
     stopPlayInviteRefresh();
     document.querySelector("#playInviteDialog")?.close();
     void presenceLifecycle?.stop();
@@ -1545,6 +1579,7 @@ async function showSignedIn() {
     const waitForFirstRender = state.accountLeftThisPage === true || accountChanged;
     state.accountLeftThisPage = false;
     state.signedInUserId = api.user.id;
+    resumePlayVotes();
     receipts?.close();
     receipts = null;
     resumeReceipts();
@@ -1881,8 +1916,9 @@ async function handleNotificationRoute() {
         switchPanel("feed");
     } else if (notification === "inbox") {
         // anonymous_question_received / _answered: the Ask Me inbox, or the
-        // question or answer itself when the link names one.
-        await openAskInboxFromPush(params);
+        // question or answer itself when the link names one. With open=inbox
+        // (a broadcast) it is the Inbox on All: handleOpenLink opens it next.
+        if (params.get("open") !== "inbox") await openAskInboxFromPush(params);
         // An ask_me_prompt push (six7 web_push.py adds open=): the one-time
         // prompt over the Inbox (iOS AppDestination.askMePrompt).
         if (params.get("open") === "ask_me_prompt") await askMePrompt().then((prompt) => prompt.openPushed()).catch(() => null);
@@ -1940,8 +1976,8 @@ async function handleNotificationRoute() {
     }
     const open = params.get("open");
     for (const name of PUSH_LINK_PARAMS) params.delete(name);
-    // Votes are in shows over the Feed: handleOpenLink opens it next.
-    if (notification === "feed" && open) params.set("open", open);
+    // Votes are in shows over the Feed, the Inbox on All: handleOpenLink opens it next.
+    if (open && (notification === "feed" || open === "inbox")) params.set("open", open);
     history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
 }
 
@@ -2059,8 +2095,20 @@ function handleServiceWorkerMessage(event) {
         // The open room already shows the message through realtime.
         dispatchEvent(new CustomEvent("valid:push-in-active-chat", { detail: message }));
     } else if (message.type === "VALID_PUSH_FOREGROUND") {
-        showInAppPushBanner(message.payload || {});
+        void showPushForThisAccount(message.payload || {});
     }
+}
+
+// A push meant for an account that has since signed out must not show its words
+// to the one here now. Links without `r` (an older server) show as before.
+async function showPushForThisAccount(payload) {
+    const params = new URL(payload.url || "./", location.href).searchParams;
+    if (params.has("r")) {
+        const userId = api?.user?.id;
+        const ours = await import("./push-recipient.js").then(({ linkIsForSignedInAccount }) => linkIsForSignedInAccount(params, userId)).catch(() => false);
+        if (!ours || api?.user?.id !== userId) return;
+    }
+    showInAppPushBanner(payload);
 }
 
 // iOS shows chat pushes as an in-app banner while the app is open; the worker
@@ -4103,7 +4151,7 @@ async function confirmAuraSpend() {
         } else if (purchase.kind === "nominate") await submitNomination(purchase.target);
         else if (purchase.kind === "global") await api.purchaseGlobalBoost(api.user.id);
         else await api.purchaseTargetedBoost(api.user.id, purchase.target.user_id);
-        clearOptimisticEarnedProfile();
+        if (purchase.kind !== "nominate") clearOptimisticEarnedProfile();
         $("#auraSpendDialog").close();
         successHaptic();
         state.pendingAuraPurchase = null;
@@ -4576,7 +4624,7 @@ async function refreshProfilePanelData() {
         const result = results[index];
         if (result.status === "fulfilled") {
             if (request.key === "profile") {
-                state.profile = result.value;
+                state.profile = mergeOptimisticEarnedProfile({ ...result.value });
                 writeAppCache("profile", result.value);
             }
             if (request.key === "currentUser") api.user = { ...api.user, ...result.value };
@@ -8800,6 +8848,7 @@ function accountScope() {
 async function loadPlaySet(roster) {
     const current = accountScope();
     renderPlayLoading();
+    playVotes().catch(() => null);
     try {
         const [config, updated] = await Promise.all([
             state.config ? Promise.resolve(state.config) : api.getConfig().catch(() => ({ ...PLAY_CONFIG_FALLBACK })),
@@ -8819,9 +8868,14 @@ async function loadPlaySet(roster) {
             return;
         }
         state.playNeedsFriends = false;
+        const votes = await playVotes();
+        // A card whose vote is still waiting was answered: it isn't dealt again.
+        const waiting = new Set((await votes.waiting()).map((vote) => String(vote.questionId)));
+        if (!current()) return;
+        votes.resume();
         const questionBatch = await api.getPlayQuestions(api.user.id);
         if (!current()) return;
-        state.questions = questionBatch.questions || [];
+        state.questions = (questionBatch.questions || []).filter((question) => !waiting.has(String(question.id)));
         state.playChoiceHistory = [];
         $("#playStatus").textContent = "";
         renderPlay();
@@ -8844,104 +8898,6 @@ function renderPlayLoadFailure(message) {
     setPlayHeaderVisible(false);
     $("#playStatus").textContent = "";
     $("#playCard").innerHTML = `<div class="play-load-failure" role="alert"><span class="play-load-failure-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.9 18.2A2 2 0 0 0 3.6 21h16.8a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path class="play-load-failure-mark" d="M12 9v4.5M12 17h.01"/></svg></span><h2>Unable to Load Questions</h2><p>${escapeHTML(message)}</p><button class="primary-button" type="button" data-retry-play-load>Try Again</button></div>`;
-}
-
-// PlayView.VoteFailureBanner + PlayViewModel.retryFailedVotes: a vote that
-// failed floats a banner over Play; "Try again" resends every retryable one
-// (same client_request_id, so a vote the server did store is not counted twice).
-const VOTE_INVALID_STATUS = 422;
-// VoteSubmitRetryPolicy + RetryDelayPolicy: before the banner, a vote is resent
-// on its own (same client_request_id), at most 3 attempts, only when it cannot
-// have reached the vote handler (no connection, 429, 503 with Retry-After),
-// after Retry-After plus a jittered 0.5 s then 1 s; a Retry-After over 10 s
-// fails now. A 409 means an earlier attempt (or device) stored it.
-const VOTE_MAX_ATTEMPTS = 3;
-const VOTE_RETRY_BASE_S = 0.5;
-const VOTE_RETRY_CAP_S = 2;
-const VOTE_MAX_RETRY_AFTER_S = 10;
-const voteAlreadyRecorded = (error) => Number(error?.status) === 409;
-function voteRejectedBeforeWrite(error) {
-    const status = Number(error?.status);
-    if (Number.isInteger(status) && status > 0) return status === 429 || (status === 503 && Number.isFinite(Number(error?.retryAfterSeconds)) && error?.retryAfterSeconds !== null);
-    return error?.name !== "AbortError";
-}
-function voteRetryDelayMs(attempt, retryAfterSeconds, random = Math.random) {
-    const floor = Number.isFinite(Number(retryAfterSeconds)) && retryAfterSeconds !== null ? Math.max(0, Number(retryAfterSeconds)) : 0;
-    if (floor > VOTE_MAX_RETRY_AFTER_S) return null;
-    const ceiling = Math.min(VOTE_RETRY_BASE_S * 2 ** Math.max(0, attempt - 1), VOTE_RETRY_CAP_S);
-    return Math.round((floor + random() * ceiling) * 1000);
-}
-/** { result } when stored, { alreadyRecorded: true } on a 409; throws the last failure. */
-async function submitVoteWithRetry(userId, payload, { sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
-    for (let attempt = 1; ; attempt += 1) {
-        // A resend would carry the next account's session.
-        if (api.user?.id !== userId) throw Object.assign(new Error("The account changed."), { name: "AbortError" });
-        try {
-            return { result: await api.answerQuestion(userId, payload) };
-        } catch (error) {
-            if (voteAlreadyRecorded(error)) return { alreadyRecorded: true };
-            const delay = attempt < VOTE_MAX_ATTEMPTS && voteRejectedBeforeWrite(error) ? voteRetryDelayMs(attempt, error?.retryAfterSeconds) : null;
-            if (delay === null) throw error;
-            await sleep(delay);
-        }
-    }
-}
-
-function voteFailureRetryable(error) {
-    const status = Number(error?.status);
-    if (!Number.isInteger(status) || status === 0) return error?.name !== "AbortError";
-    return status === 408 || status === 429 || status >= 500;
-}
-
-function reportVoteFailure(payload, error) {
-    const userId = api.user?.id;
-    if (!userId) return;
-    state.failedVotes = (state.failedVotes || []).filter((vote) => vote.userId === userId);
-    if (voteFailureRetryable(error)) state.failedVotes.push({ userId, payload });
-    const message = Number(error?.status) === VOTE_INVALID_STATUS ? "This question was skipped." : userMessage(error, "Please try again.");
-    state.voteFailure = { userId, message, retryable: state.failedVotes.length };
-    renderVoteFailureBanner();
-}
-
-function renderVoteFailureBanner() {
-    const panel = $("#playPanel");
-    let banner = $("#voteFailureBanner");
-    const failure = state.voteFailure?.userId === api.user?.id ? state.voteFailure : null;
-    if (!failure) return void banner?.remove();
-    if (!banner) {
-        banner = document.createElement("div");
-        banner.id = "voteFailureBanner";
-        banner.className = "vote-failure-banner";
-        banner.setAttribute("role", "alert");
-        banner.addEventListener("click", (event) => {
-            if (event.target.closest("[data-retry-failed-votes]")) retryFailedVotes();
-            else if (event.target.closest("[data-dismiss-vote-failure]")) dismissVoteFailure();
-        });
-        panel.append(banner);
-    }
-    const count = failure.retryable;
-    banner.innerHTML = `<span class="vote-failure-icon" aria-hidden="true">!</span><span class="vote-failure-copy"><strong>${count > 1 ? `${count} votes didn't go through` : "Your vote didn't go through"}</strong><small>${escapeHTML(failure.message)}</small></span>${count > 0 ? `<button class="vote-failure-retry" type="button" data-retry-failed-votes>Try again</button>` : ""}<button class="vote-failure-dismiss" type="button" data-dismiss-vote-failure aria-label="Dismiss">${uiIcon("close")}</button>`;
-}
-
-function dismissVoteFailure() {
-    state.failedVotes = [];
-    state.voteFailure = null;
-    renderVoteFailureBanner();
-}
-
-function retryFailedVotes() {
-    const userId = api.user?.id;
-    const votes = (state.failedVotes || []).filter((vote) => vote.userId === userId);
-    dismissVoteFailure();
-    for (const vote of votes) {
-        void submitVoteWithRetry(userId, vote.payload).then(() => {
-            if (api.user?.id !== userId) return;
-            refreshProfile();
-            refreshFeedGateStatus();
-        }).catch((error) => {
-            if (api.user?.id === userId) reportVoteFailure(vote.payload, error);
-        });
-    }
 }
 
 function shufflePlayChoices() {
@@ -9039,25 +8995,24 @@ function nominateClassmate(candidateId) {
 }
 
 async function submitNomination({ candidate, question }) {
-    const result = await api.answerQuestion(api.user.id, answerPayload({
+    const current = accountScope();
+    const cost = auraCost("nominate");
+    const votes = await playVotes();
+    const vote = await votes.save(question, answerPayload({
         questionId: question.id,
         selected: candidate,
         choices: choicesForQuestion(question),
         isNomination: true,
         clientRequestId: crypto.randomUUID?.(),
-    }));
-    clearOptimisticEarnedProfile();
-    if (state.profile && Number.isFinite(Number(result.total_aura_points))) {
-        state.profile.aura_points = Number(result.total_aura_points);
-        state.profile.current_streak = Math.max(0, Number(result.current_streak ?? state.profile.current_streak ?? 0));
-        state.profile.streak_multiplier = Math.max(1, Number(result.streak_multiplier ?? state.profile.streak_multiplier ?? 1));
-        renderProfileHeader();
-    }
+    }), { cost });
+    if (!current()) return;
+    // On the device: the card is answered now and the request follows, as on the
+    // iPhone. Otherwise the sheet waits for the server.
+    if (!vote.saved) await votes.sendNow(vote);
+    if (!current()) return;
     $("#nominationDialog").close();
-    animateAuraChange(-auraCost("nominate"));
     if (state.questions[state.questionIndex] === question && beginPlayTransition(question, { voted: true })) schedulePlayAdvance(question, PLAY_ANSWER_HOLD_MS);
-    refreshProfile();
-    refreshFeedGateStatus();
+    if (vote.saved) votes.send(vote);
 }
 
 // iOS PlayViewModel.selectAnswer: medium haptic, instant selection, every choice
@@ -9107,12 +9062,24 @@ async function answerPlayQuestion(choiceId) {
     if (!question || state.playTransition) return;
     const choices = choicesForQuestion(question);
     const selected = choices.find((choice) => choice.id === choiceId);
-    if (!selected || !beginPlayTransition(question, { voted: true })) return;
+    if (!selected || !beginPlayTransition(question)) return;
+    const current = accountScope();
+    const votes = playVotesLoaded;
+    // On the device before the card shows as answered (recordDurableVote).
+    const vote = await votes.save(question, answerPayload({
+        questionId: question.id,
+        selected,
+        choices,
+        clientRequestId: crypto.randomUUID?.(),
+        ...(playFriendsLoaded ? playFriendsLoaded.voteFields(selected, question.id) : playFriendsVoteFields(state.config, selected, { viewerId: api.user?.id })),
+    }));
+    if (!current()) return;
+    $("#playCard .play-actions")?.classList.add("answered");
     const selectedButton = $(`[data-choice="${CSS.escape(choiceId)}"]`);
     const previousAura = Math.max(0, Number(state.profile?.aura_points || 0));
     const previousStreak = Math.max(0, Number(state.profile?.current_streak || 0));
     const previousMultiplier = Math.max(1, Number(state.profile?.streak_multiplier || 1));
-    const expectedAura = expectedAuraPerAnswer();
+    const expectedAura = vote.aura;
     $$(".choice-button").forEach((button) => button.classList.toggle("selected", button.dataset.choice === choiceId));
     haptic("medium");
     if (state.profile && expectedAura > 0) {
@@ -9127,72 +9094,17 @@ async function answerPlayQuestion(choiceId) {
     const invitePrompt = votePromptInvite(selected);
     if (invitePrompt) void promptVoteInvite(question, invitePrompt);
     else schedulePlayAdvance(question, PLAY_ANSWER_HOLD_MS);
-    const payload = answerPayload({
-        questionId: question.id,
-        selected,
-        choices,
-        clientRequestId: crypto.randomUUID?.(),
-        ...(playFriendsLoaded ? playFriendsLoaded.voteFields(selected, question.id) : playFriendsVoteFields(state.config, selected, { viewerId: api.user?.id })),
-    });
+    votes.send(vote);
+}
+
+function offerRepeatPick(prompt) {
     const current = accountScope();
-    try {
-        const submitted = await submitVoteWithRetry(api.user.id, payload);
-        if (!current()) return;
-        if (submitted.alreadyRecorded) {
-            // PlayViewModel.handleAlreadyRecordedVote: stored already; the server's numbers come with the next read.
-            recordPollParticipation(api.user?.id, true);
-            refreshProfile();
-            refreshFeedGateStatus();
-            return;
-        }
-        const { result } = submitted;
-        const prompt = result.repeat_pick;
-        const canOffer = () => current() && playChatsEnabled() && state.config.repeat_pick_connect_enabled === true &&
-            !repeatPartnerBlocked(api.user.id, prompt.target_user_id);
-        if (prompt && canOffer()) {
-            // A missed optional prompt must never retry an accepted vote.
-            void import("./repeat-picks/play.js")
-                .then(({ offer }) => offer(api, prompt, canOffer, openChatFromElsewhere))
-                .catch(() => {});
-        }
-        const auraEarned = Math.max(0, Number(result.aura_points_earned ?? expectedAura));
-        const earnedDifference = auraEarned - expectedAura;
-        state.playAuraEarned = Math.max(0, state.playAuraEarned + earnedDifference);
-        if (state.profile) {
-            const serverTotal = Number(result.total_aura_points);
-            const reconciledAura = Math.max(0, Number(state.profile.aura_points || 0) + earnedDifference);
-            state.profile.aura_points = Number.isFinite(serverTotal) ? Math.max(reconciledAura, serverTotal) : reconciledAura;
-            state.profile.current_streak = Math.max(0, Number(result.current_streak ?? state.profile.current_streak ?? previousStreak));
-            state.profile.streak_multiplier = Math.max(1, Number(result.streak_multiplier ?? state.profile.streak_multiplier ?? previousMultiplier));
-            protectOptimisticEarnedProfile(state.profile.aura_points, state.profile.current_streak, state.profile.streak_multiplier);
-            renderProfileHeader();
-        }
-        if (earnedDifference !== 0) animateAuraChange(earnedDifference);
-        if (state.playComplete && !state.playTransition) renderPlayCongrats();
-        if (Number(state.profile?.current_streak || 0) > previousStreak) {
-            showStreakCelebration(state.profile.current_streak, state.profile.streak_multiplier);
-        }
-        // A vote went through: polls are on for this account.
-        recordPollParticipation(api.user?.id, true);
-        refreshProfile();
-        refreshFeedGateStatus();
-    } catch (error) {
-        if (!current()) return;
-        // A vote refused because polls are off: remember it and show "Polls are off" (iOS drops the card quietly).
-        if (isPollsOffRefusal(error)) recordPollParticipation(api.user?.id, false);
-        // Keep moving like iOS; only take back the aura this vote promised.
-        state.playAuraEarned = Math.max(0, state.playAuraEarned - expectedAura);
-        if (state.profile && expectedAura > 0) {
-            state.profile.aura_points = Math.max(previousAura, Number(state.profile.aura_points || 0) - expectedAura);
-            clearOptimisticEarnedProfile();
-            renderProfileHeader();
-            animateAuraChange(-expectedAura);
-        }
-        if (state.playComplete && !state.playTransition) renderPlayCongrats();
-        if (isPollsOffRefusal(error)) return void renderPlay();
-        if (error?.name === "AbortError") return;
-        reportVoteFailure(payload, error);
-    }
+    const canOffer = () => current() && playChatsEnabled() && state.config.repeat_pick_connect_enabled === true &&
+        !repeatPartnerBlocked(api.user.id, prompt.target_user_id);
+    // A missed optional prompt must never retry an accepted vote.
+    if (canOffer()) void import("./repeat-picks/play.js")
+        .then(({ offer }) => offer(api, prompt, canOffer, openChatFromElsewhere))
+        .catch(() => {});
 }
 
 // enable_invite_after_vote; with enable_invite_suggestions on, only once the
@@ -11144,6 +11056,7 @@ const contactsHost = {
         state.mementoInviteNumbers = null;
         state.contactClassmateIds.clear();
         writeAppCache("contact-classmates", []);
+        contactsHost.arrived([]);
     },
     // Play, invites, New Chat and Send To have the new friends at once. A card
     // being answered keeps its four people.
@@ -11291,6 +11204,7 @@ async function requestAccountDeletion(event) {
     setButtonLoading(button, false);
     const hidden = result?.hidden_from_polls === true;
     try { localStorage.setItem(accountDeletionHidesKey(api.user.id), hidden ? "1" : "0"); } catch { /* The note falls back to the default wording. */ }
+    void forgetPlayVotes();
     api.user.deletion_requested_at = result?.requested_at || new Date().toISOString();
     state.accountDeletionScheduledFor = result?.scheduled_for || null;
     $("#deleteAccountDialog").close();
@@ -11385,7 +11299,7 @@ async function confirmSignOut() {
         const userId = api.user?.id;
         const unsent = userId ? await import("./chat/outbox.js")
             .then(async ({ listChatTextOutbox, listChatMediaOutbox }) => (await listChatTextOutbox(userId)).length + (await listChatMediaOutbox(userId)).length)
-            .catch(() => 0) : 0;
+            .catch(() => 0) + (playVotesMayWait() ? await playVotes().then(async (votes) => (await votes.waiting()).length).catch(() => 0) : 0) : 0;
         if (unsent > 0 && !await confirmSheet({
             title: "Sign out?",
             message: unsent === 1 ? "You have 1 unsent item that will be discarded." : `You have ${unsent} unsent items that will be discarded.`,
@@ -11411,6 +11325,7 @@ async function resetAfterSignOut() {
     // Here, not in clearCachedAppState: a start that finds no session must keep
     // a sign-up in progress (its draft is read when the sign-up opens).
     clearSignupDraft();
+    void forgetPlayVotes();
     // For You stops before anything else: no watch event is recorded after this.
     await forYouPromise?.then((forYou) => forYou.reset()).catch(() => null);
     if (addLinksPromise || addLinkWaiting()) await addLinks().then((links) => links.reset()).catch(() => null);
@@ -11424,7 +11339,7 @@ async function resetAfterSignOut() {
     await import("./chat/outbox.js")
         .then(({ clearChatOutboxes }) => clearChatOutboxes(userId))
         .catch(() => null);
-    await forgetForYouOutboxes();
+    await Promise.all([forgetForYouOutboxes(), forgetPlayVotes()]);
     clearQuestionSubmissionState();
     api.clearSession();
     if (!ended && !signOutPending()) {
@@ -13602,6 +13517,7 @@ function bindEvents() {
     addEventListener("online", updateNetworkStatus);
     addEventListener("online", retryFailedPanelRoute);
     addEventListener("online", retryPendingPlaySkips);
+    addEventListener("online", resumePlayVotes);
     addEventListener("online", resumeReceipts);
     addEventListener("online", () => { if (sessionRestorePending) void restoreOrStartAuthFlow(); });
     $("#retrySessionButton").addEventListener("click", restoreOrStartAuthFlow);
@@ -13617,6 +13533,7 @@ function bindEvents() {
         }
         if (document.visibilityState === "visible") {
             resumeReceipts();
+            resumePlayVotes();
             const invite = rewardReturn;
             rewardReturn = null;
             if (invite?.current() && invite.visible()) void refreshInviteStatus(invite.visible);

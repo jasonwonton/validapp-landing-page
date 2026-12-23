@@ -44,11 +44,11 @@ test("chat reactors show avatars, times and open the right person's profile", as
     const list = sheet(page);
     const row = list.getByRole("button", { name: /Maya Chen/ });
     await expect(row).toContainText("3m");
-    await expect(row).toContainText("😂");
-    await expect.poll(() => row.locator("img").evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(row.locator("b img")).toHaveAttribute("alt", "😂");
+    await expect.poll(() => row.locator(".chat-avatar img").evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
     await expect(list.getByRole("button", { name: /Noah Williams/ })).toContainText("2h");
     await expect(list.getByRole("button", { name: /Ava Patel/ })).toContainText("1d");
-    await expect(list.locator("img")).toHaveCount(1);
+    await expect(list.locator(".chat-avatar img")).toHaveCount(1);
     for (const colorScheme of ["light", "dark"]) {
         await page.emulateMedia({ colorScheme });
         await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
