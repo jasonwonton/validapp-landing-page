@@ -145,7 +145,7 @@ test("iOS school ranks, Known for artwork and visitor disclosures stay readable 
     await expect(page.locator("#profileKnownFor .known-rank").first()).toHaveText("#1");
     await page.locator("[data-school-classmate]").first().click();
     await expect(page.locator(".visitor-cards")).toContainText("Maya sees your name");
-    await expect(page.locator(".visitor-cards")).toContainText("Grade and gender shown");
+    await expect(page.locator(".visitor-cards")).toContainText("Maya won’t see your name.");
     await expect(page.locator("#classmateAllTimePolls .known-rank").first()).toHaveText("#1");
     await expect.poll(() => page.locator("#classmateProfileDialog").evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
 });

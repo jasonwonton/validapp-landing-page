@@ -671,7 +671,7 @@ export class DemoAPI {
         }
         if (userId !== "demo-user") {
             const classmate = this.classmates.find((candidate) => candidate.user_id === userId);
-            if (classmate) return { ...classmate };
+            if (classmate) return { school_id: this.profile.school_id, ...classmate };
         }
         return { ...this.profile };
     }

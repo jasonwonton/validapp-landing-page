@@ -124,7 +124,7 @@ for (const theme of ["light", "dark"]) test(`a late privacy read keeps Aura focu
     }, modulePath("demo-api.js"));
     await page.getByRole("button", { name: /^sign in$/i }).click();
     const aura = page.locator(".profile-v4 [data-profile-stat='aura']");
-    const school = page.locator("#profileCard .profile-school-meta");
+    const school = page.locator("#profileCard .profile-school-meta-item").filter({ hasText: "Westview" });
     await expect(aura).toBeFocused();
     await expect(school).toBeVisible();
     await page.waitForFunction(() => typeof window.hideSchool === "function");

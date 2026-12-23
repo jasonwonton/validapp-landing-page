@@ -12,6 +12,9 @@ import { fileURLToPath } from "node:url";
 // (route modules, comments, chat outbox...) or is listed below as deliberately
 // network-only. The worker never runtime-caches unlisted responses.
 const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
+    ["profile/page.js", "Profile's New, Known for and checklist cards need live Inbox, poll and TBH reads"],
+    ["profile/photo.js", "a classmate's enlarged photo comes with their live profile"],
+    ["settings/school-email-badge.js", "the badge draws only what a live profile or chat answer says"],
     ["memento/school-feed.js", "School Memento cards need a fresh audience-filtered feed response"],
     ["memento/school-offer.js", "Sharing a daily Memento to School requires a live eligibility check"],
     ["chat/request-preview.js", "Request conversation previews require a live pending request and must never be cached"],
