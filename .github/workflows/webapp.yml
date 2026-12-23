@@ -1,24 +1,70 @@
 name: Valid Web App
 
+# Every pull request and push to main: quick checks, the whole suite on Android
+# Chromium, and the core flows on the packaged app. Desktop Chrome, Firefox and
+# WebKit run every night and on demand (Actions > Valid Web App > Run workflow).
 on:
   pull_request:
   push:
     branches:
       - main
-      - validapp-webapp
+  schedule:
+    - cron: '17 9 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request stops its last run. A run on main always finishes.
 concurrency:
-  group: valid-web-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: valid-web-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The zone the suite is written and run in elsewhere; some tests are about "today".
+  TZ: America/Los_Angeles
 
 jobs:
-  static-release-checks:
+  quick-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The commit and its parent: a pull request's merge, and the branch it merges into.
+          fetch-depth: 2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Check the version and the published release files
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base='HEAD^1'
+          # A push can carry several commits: compare with what main was.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            git fetch --depth=1 origin "$BEFORE"
+            base="$BEFORE"
+          fi
+          npm run test:release-files -- "$base"
+      - run: npm run build
+      - run: npm run test:node
+        env:
+          VALID_DIST: ${{ github.workspace }}/dist
+      - run: npm run test:performance
+        env:
+          VALID_DIST: ${{ github.workspace }}/dist
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Add numbers here when a shard nears 15 minutes; nothing else counts them.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -27,21 +73,52 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npm run test:static-origin
-      - run: npm run test:auth-recovery
-      - run: npm run test:staging
-      - run: npm run test:seo
-      - run: npm run test:shell
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- --project=android --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-android-${{ matrix.shard }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
-  browser-journeys:
+  packaged-app:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Run the core flows on the bundle people get
+        env:
+          PLAYWRIGHT_DIST: dist
+        run: npm run test:e2e -- --project=android tests/core-flows.spec.js tests/app-shell.spec.js tests/csp-runtime.spec.js tests/startup-speed.spec.js tests/chats-ios-flows.spec.js tests/feed-for-you.spec.js tests/signup-parity.spec.js
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-packaged-app
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  desktop:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
+      # Leave runners free for pull requests.
+      max-parallel: 8
       matrix:
+        project: [desktop, desktop-firefox, desktop-webkit]
+        shard: [1, 2, 3, 4, 5, 6]
         include:
-          - project: android
-            browser: chromium
           - project: desktop
             browser: chromium
           - project: desktop-firefox
@@ -50,9 +127,6 @@ jobs:
             browser: webkit
     steps:
       - uses: actions/checkout@v5
-        with:
-          # Compare the PR merge with the base tree. A normal push keeps the original order.
-          fetch-depth: 2
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -60,39 +134,14 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - name: Run changed browser specs in fresh processes without retries
-        run: |
-          # Exercise the PR before unrelated failures can stop the suite.
-          changed=()
-          rest=()
-          for spec in tests/*.spec.js; do
-            if [[ "$spec" == "tests/deployed-origin.spec.js" ]]; then
-              continue
-            fi
-            if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet HEAD^1 HEAD -- "$spec"; then
-              changed+=("$spec")
-            else
-              rest+=("$spec")
-            fi
-          done
-          # Keep failures from every changed file, then fail the job if any failed.
-          failed=0
-          for spec in "${changed[@]}"; do
-            npm run test:e2e -- --project=${{ matrix.project }} "$spec" --retries=0 --output="test-results/${spec##*/}" || failed=1
-          done
-          if (( failed )); then exit 1; fi
-          for spec in "${rest[@]}"; do printf '%s\0' "$spec"; done > "$RUNNER_TEMP/remaining-specs"
-      - name: Run remaining browser specs in fresh processes without retries
-        run: |
-          while IFS= read -r -d '' spec; do
-            npm run test:e2e -- --project=${{ matrix.project }} "$spec" --retries=0 < /dev/null
-          done < "$RUNNER_TEMP/remaining-specs"
+      - run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/6
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-${{ matrix.project }}-failure-artifacts
+          name: playwright-${{ matrix.project }}-${{ matrix.shard }}
           path: test-results/
           if-no-files-found: ignore
+          retention-days: 7
 
   passkey-integration:
     if: vars.SIX7_INTEGRATION_ENABLED == 'true'
