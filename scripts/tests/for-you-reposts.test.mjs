@@ -346,16 +346,43 @@ test("queued Undo aborts recovery and sends a single removal", async () => {
     assert.equal(reposts.retryFor(post), undefined);
 });
 
-for (const mode of ["wrong id", "not saved", "missing", "offline", "actor", "disabled", "reset", "owner"]) {
+// post_saves is keyed by user and post. Only the initial public write is
+// profile-specific. A recovery read must never repeat it on another profile.
+for (const confirmed of [true, false]) {
+    test("switching profiles during recovery never republishes, saved_by_me=" + confirmed, async () => {
+        const { api, post, calls, changes, states, reposts, selection } = setup();
+        api.setRepost = async (...args) => {
+            calls.push([selection.identity_id, ...args]);
+            throw { status: 503 };
+        };
+        let reads = 0;
+        api.post = async id => {
+            reads++;
+            selection.identity_id = "another";
+            reposts.sync();
+            return { id, saved_by_me: confirmed, counts: { saves: 13 } };
+        };
+        await reposts.toggle(post);
+        assert.deepEqual(calls, [["a", post.id, true, true]]);
+        assert.equal(reads, 1);
+        assert.equal(post.saved_by_me, confirmed);
+        assert.equal(post.counts.saves, confirmed ? 13 : 7);
+        assert.equal(states.at(-1).failed, !confirmed);
+        assert.equal(changes.length, confirmed ? 1 : 0);
+        assert.equal(reposts.preview(post.id), undefined);
+        assert.equal(reposts.retryFor(post), undefined);
+    });
+}
+
+for (const mode of ["wrong id", "not saved", "missing", "offline", "disabled", "reset", "owner"]) {
     test("a lost write never confirms an untrusted or stale result: " + mode, async () => {
-        const { api, post, calls, changes, reposts, config, selection } = setup();
+        const { api, post, calls, changes, reposts, config } = setup();
         api.setRepost = async (...args) => { calls.push(args); throw { status: 503 }; };
         let reads = 0;
         api.post = async (id, { signal }) => {
             reads++;
             if (mode === "offline") throw { status: 408 };
             if (mode === "missing") return { id };
-            if (mode === "actor") selection.identity_id = "another";
             if (mode === "disabled") config.for_you_saves_enabled = false;
             if (mode === "owner") api.userId = () => "another";
             if (mode === "reset") { reposts.reset(); assert.equal(signal.aborted, true); }
