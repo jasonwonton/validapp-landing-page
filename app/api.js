@@ -880,7 +880,7 @@ export class ValidAPI {
 
     answerQuestion(userId, payload) {
         return this.request(`/users/${userId}/question-answers`, {
-            method: "POST",
+            method: "POST", retryAfterOnUnavailable: true,
             body: JSON.stringify(payload),
         });
     }
