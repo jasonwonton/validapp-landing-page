@@ -8300,9 +8300,15 @@ function renderPlay() {
     $("#playProgress").textContent = `Question ${Math.min(state.questionIndex + 1, state.questions.length)} of ${state.questions.length}`;
     const artworkURL = api.assetURL(question.image_url);
     const submitter = playQuestionAttribution(question, api.user?.id);
-    const reveal = submitter.kind === "anonymous" && !submitter.viewerIsAuthor && question.can_reveal_submitter
+    const reveal = canRevealPlaySubmitter(question, submitter)
         ? `<button class="play-reveal-submitter" type="button" data-play-reveal-submitter aria-label="Reveal who submitted this question"><img src="../assets/app/crown.webp" width="22" height="22" alt="" decoding="async"><span>Reveal</span></button>` : "";
-    const attribution = submitter.kind !== "none" ? `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url)}${reveal}<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button><div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${question.is_anonymous ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${question.is_anonymous ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${PERSON_SAFETY_COPY.block}</button>`}</div></div></div>` : "";
+    // Preserve reporting for a global submission without suggesting a local author.
+    const named = submitter.kind === "named" && !question.is_anonymous;
+    const actions = submitter.kind !== "none" || question.is_user_submitted === true
+        ? `<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button>
+            <div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${!named ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${!named ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${PERSON_SAFETY_COPY.block}</button>`}</div></div>` : "";
+    const attribution = submitter.kind === "none" ? actions
+        : `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url)}${reveal}${actions}</div>`;
     const remainingSkips = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
     const previousCard = card.dataset.questionId && card.dataset.questionId !== String(question.id) ? card.querySelector(":scope > .play-card") : null;
     card.innerHTML = `<article class="play-card">
@@ -8903,7 +8909,10 @@ function retryPendingPlaySkips() {
 
 async function moderatePlayQuestion(action) {
     const question = state.questions[state.questionIndex];
-    if (!question?.is_user_submitted) return;
+    if (!question) return;
+    const submitter = playQuestionAttribution(question, api.user?.id);
+    if (submitter.kind === "none" && question.is_user_submitted !== true) return;
+    if (action === "block" && (submitter.kind !== "named" || question.is_anonymous)) return;
     if (action !== "block") {
         // PlayGameView.reportConfiguration: categories, then details; sent from the sheet.
         const flows = await safetyFlows();
@@ -8927,11 +8936,16 @@ async function moderatePlayQuestion(action) {
     }
 }
 
+function canRevealPlaySubmitter(question, submitter) {
+    return submitter.kind === "anonymous" && !submitter.viewerIsAuthor
+        && question.can_reveal_submitter === true && !question.question_submitter_revealed;
+}
+
 // PlayGameView.anonymousSubmitterRow: God Mode's crown "Reveal" on an
 // anonymous question, with the reveal or aura confirm first.
 async function revealPlayQuestionSubmitter(button) {
     const question = state.questions[state.questionIndex];
-    if (!question?.can_reveal_submitter || question.submitter_revealed) return;
+    if (!question || !canRevealPlaySubmitter(question, playQuestionAttribution(question, api.user?.id))) return;
     if (api.user?.subscribed_user !== true) return openGodModePitch();
     const remaining = Math.max(0, Number(state.profile?.remaining_reveals || 0));
     const cost = Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST));
@@ -8943,7 +8957,7 @@ async function revealPlayQuestionSubmitter(button) {
     button.disabled = true;
     try {
         const result = await api.revealQuestionSubmitter(api.user.id, question.id);
-        Object.assign(question, { submitter_revealed: true, submitted_by_name: result.full_name, submitted_by_user_id: result.submitted_by_user_id, submitted_by_avatar_url: result.profile_picture_url });
+        Object.assign(question, { question_submitter_revealed: true, submitted_by_name: result.full_name, submitted_by_user_id: result.submitted_by_user_id, submitted_by_avatar_url: result.profile_picture_url });
         if (state.profile) {
             state.profile.remaining_reveals = Math.max(0, Number(result.remaining_reveals || 0));
             if (Number.isFinite(Number(result.total_aura_points))) state.profile.aura_points = Number(result.total_aura_points);

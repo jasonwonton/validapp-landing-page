@@ -8,12 +8,11 @@ import {
 } from "../../app/question-attribution.js";
 
 // An anonymous question reads "Someone at your school" to everyone, its author
-// included. These payloads are what the API sends each viewer.
+// included. Cover both current payloads and older responses.
 const AUTHOR = "00000000-0000-0000-0000-00000000000a";
 const CLASSMATE = "00000000-0000-0000-0000-00000000000b";
 
-// GET /questions/unanswered, as the server shapes it for the author of an
-// anonymous question: their own name, avatar and ID, marked revealed.
+// Older Play responses included the anonymous author's own identity.
 const playForAuthor = { id: 42, question_text: "Who makes you laugh?", is_school_question: true, is_user_submitted: true, is_anonymous: true, submitted_by_user_id: AUTHOR, submitted_by_name: "Jamie Rivera", submitted_by_avatar_url: "https://example.invalid/me.jpg", can_reveal_submitter: false, question_submitter_revealed: true };
 // ...and for anyone else: no name, no ID.
 const playForClassmate = { ...playForAuthor, submitted_by_user_id: null, submitted_by_name: null, submitted_by_avatar_url: null, can_reveal_submitter: true, question_submitter_revealed: false };
@@ -60,4 +59,25 @@ test("editorial questions have no attribution; legacy rows without a flag follow
 
 test("the hint is the agreed copy", () => {
     assert.equal(AUTHOR_ANONYMITY_HINT, "Your name is hidden from classmates");
+});
+
+test("Play requires viewer school context even on user-submitted global copies", () => {
+    for (const is_school_question of [false, undefined, null, "false"]) {
+        for (const payload of [playForClassmate, playForAuthor, { ...playForAuthor, is_anonymous: false }]) {
+            assert.deepEqual(playQuestionAttribution({ ...payload, is_school_question }, CLASSMATE), { kind: "none" });
+        }
+    }
+});
+
+test("Play keeps legacy school submissions and infers anonymity when the flags are missing", () => {
+    const question = { is_school_question: true, is_user_submitted: null, is_anonymous: null, submitted_by_user_id: AUTHOR };
+    assert.deepEqual(playQuestionAttribution(question, AUTHOR), { kind: "anonymous", viewerIsAuthor: true });
+    assert.deepEqual(playQuestionAttribution({ ...question, submitted_by_name: "Jamie" }, CLASSMATE), { kind: "named", name: "Jamie" });
+});
+
+test("Play restores an authorized reveal from the question API and still protects the author", () => {
+    const question = { ...playForAuthor, question_submitter_revealed: true };
+    assert.deepEqual(playQuestionAttribution(question, CLASSMATE), { kind: "named", name: "Jamie Rivera" });
+    assert.deepEqual(playQuestionAttribution(question, AUTHOR), { kind: "anonymous", viewerIsAuthor: true });
+    assert.deepEqual(playQuestionAttribution({ ...question, question_submitter_revealed: false }, CLASSMATE), { kind: "anonymous", viewerIsAuthor: false });
 });
