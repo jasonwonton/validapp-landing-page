@@ -21,6 +21,9 @@ async function openContacts(page) {
 test("Choose Friends: names at once, then Add and Invite, and everyone is in the app without a reload", async ({ page }) => {
     await signIn(page, "web");
     const screen = await openContacts(page);
+    await expect(screen.getByRole("button", { name: "Choose Friends" })).toBeVisible();
+    // Nothing to show or hide yet, so no switch.
+    await expect(screen.getByRole("switch")).toHaveCount(0);
     await screen.getByRole("button", { name: "Choose Friends" }).click();
     const sheet = page.locator("#contactsSheet");
     await expect(sheet.getByRole("heading", { name: "Find your friends" })).toBeVisible();
@@ -29,7 +32,7 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
 
     await expect(sheet.getByRole("heading", { name: "Friends Selected!" })).toBeVisible();
     await expect(sheet.getByRole("heading", { name: "Friends on Valid (3)" })).toBeVisible();
-    await expect(sheet.getByRole("heading", { name: "Not on Valid yet" })).toBeVisible();
+    await expect(sheet.getByRole("heading", { name: "Invite Friends" })).toBeVisible();
     // No number is in the page.
     expect(await sheet.innerHTML()).not.toMatch(/555-?01/);
 
@@ -52,6 +55,7 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
     await expect(sheet).toHaveCount(0);
     await expect(screen.getByRole("tab", { name: "Not on Valid (3)" })).toBeVisible();
     await expect(screen.getByRole("tab", { name: "On Valid (3)", exact: true })).toBeVisible();
+    await expect(screen.getByRole("switch", { name: "Show all my contacts" })).toHaveAttribute("aria-checked", "true");
 
     // Explained once: the next tap goes straight to the picker.
     await page.evaluate(() => { window.__demoPickedContacts = [{ name: ["Casey Demo"], tel: ["4155550112"] }]; });
@@ -66,6 +70,12 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
     await expect(screen).toBeHidden();
     const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
     expect(kept).not.toMatch(/555-?01/);
+
+    // Who was invited is remembered for this account only.
+    const invited = (count) => page.waitForFunction((count) => Object.keys(localStorage).filter((key) => key.startsWith("valid:play:suggested-invites:")).length === count, count, { timeout: 5000 });
+    await invited(1);
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await invited(0);
 });
 
 test("a failed upload keeps the picks with one Try again", async ({ page }) => {
@@ -76,7 +86,7 @@ test("a failed upload keeps the picks with one Try again", async ({ page }) => {
     await sheet.getByRole("button", { name: "Choose Friends" }).click();
     await expect(sheet.getByText("Your contacts didn't sync. Check your connection and try again.")).toBeVisible();
     await expect(sheet.getByText("Zara Novak")).toBeVisible();
-    await expect(sheet).not.toContainText("Not on Valid yet");
+    await expect(sheet.getByRole("heading", { name: "Invite Friends" })).toHaveCount(0);
     await sheet.getByRole("button", { name: "Try again" }).click();
     await expect(sheet.getByRole("heading", { name: "Friends on Valid (3)" })).toBeVisible();
     await expect(sheet.getByRole("button", { name: "Try again" })).toHaveCount(0);
@@ -93,6 +103,29 @@ test("a server that says nothing about the picks is never read as nobody on Vali
     await expect(sheet).not.toContainText("on Valid");
 });
 
+test("somebody the server leaves out looks exactly like somebody who isn't on Valid", async ({ page }) => {
+    await signIn(page, "web");
+    const screen = await openContacts(page);
+    // Sol is uploaded and never listed. Zara is listed, with mutuals and votes.
+    await page.evaluate(() => {
+        window.__demoPickedContacts = [["Lena Ortiz", 120], ["Sol Reyes", 126], ["Zara Novak", 123], ["Theo Lindqvist", 124]].map(([name, last]) => ({ name: [name], tel: [`4155550${last}`] }));
+    });
+    await screen.getByRole("button", { name: "Choose Friends" }).click();
+    const sheet = page.locator("#contactsSheet");
+    await sheet.getByRole("button", { name: "Choose Friends" }).click();
+    const others = sheet.getByRole("region", { name: "Invite Friends" }).getByRole("listitem");
+    await expect(others.locator("strong")).toHaveText(["Sol Reyes", "Zara Novak", "Theo Lindqvist"]);
+    await expect(sheet.getByRole("region")).toHaveCount(2);
+    const rows = () => others.evaluateAll((items) => items.map((item) => item.outerHTML
+        .replaceAll(item.querySelector("strong").textContent, "NAME").replace(/pick-\d+/g, "ID").replace(/>[A-Z]{2}</, ">AB<")));
+    expect(new Set(await rows()).size).toBe(1);
+    for (const name of ["Sol Reyes", "Zara Novak", "Theo Lindqvist"]) {
+        await sheet.getByRole("button", { name: `Invite ${name}` }).click();
+        await expect(others.filter({ hasText: name })).toContainText("Invited");
+    }
+    expect(new Set(await rows()).size).toBe(1);
+});
+
 test("with the switch off only the picks show, everyone with it on, nobody after it is turned off", async ({ page }) => {
     await signIn(page, "iphone");
     const screen = await openContacts(page);
@@ -105,9 +138,88 @@ test("with the switch off only the picks show, everyone with it on, nobody after
     await toggle.click();
     const confirm = page.getByRole("dialog", { name: "Turn this off?" });
     await expect(confirm).toContainText("This empties your contacts on the web, including the friends you picked.");
-    await confirm.getByRole("button", { name: "Turn Off" }).click();
+    await confirm.getByRole("button", { name: "Turn off" }).click();
     await expect(screen.getByRole("button", { name: "Choose Friends" })).toBeVisible();
     await expect(screen.getByRole("tab")).toHaveCount(0);
+    // It can be turned back on, now or on the next visit.
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await page.goBack();
+    await expect(screen).toBeHidden();
+    await page.locator("#findContactsButton").click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await toggle.click();
+    await expect(screen.getByRole("tab", { name: "Not on Valid (61)" })).toBeVisible();
+});
+
+test("a saved switch stays saved when the list can't be read after it", async ({ page }) => {
+    await signIn(page, "iphone-on");
+    const screen = await openContacts(page);
+    const toggle = screen.getByRole("switch", { name: "Show all my contacts" });
+    await expect(screen.getByRole("tab", { name: "Not on Valid (61)" })).toBeVisible();
+    await page.evaluate(() => {
+        window.__demoContactsReadError = true;
+        window.addEventListener("valid:contacts-changed", () => { window.contactsChanged = true; });
+    });
+    await toggle.click();
+    await page.getByRole("button", { name: "Turn off" }).click();
+    // Everybody goes at once, here and in Play, invites, New Chat and Send To.
+    await expect(screen.getByRole("tab")).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: "Choose Friends" })).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(screen).not.toContainText("save your change");
+    expect(await page.evaluate(() => window.contactsChanged)).toBe(true);
+
+    await toggle.click();
+    await expect(screen.getByText("Couldn't load your contacts.")).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(screen).not.toContainText("save your change");
+    await page.evaluate(() => { window.__demoContactsReadError = false; });
+    await screen.getByRole("button", { name: "Try again" }).click();
+    await expect(screen.getByRole("tab", { name: "Not on Valid (61)" })).toBeVisible();
+
+    // A save that fails says so, and nothing moves.
+    await page.evaluate(() => { window.__demoContactSettingsError = true; });
+    await toggle.click();
+    await page.getByRole("button", { name: "Turn off" }).click();
+    await expect(screen).toContainText("save your change");
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(screen.getByRole("tab", { name: "Not on Valid (61)" })).toBeVisible();
+});
+
+test("turning the switch off stops an upload, and nobody in it comes back as picked", async ({ page }) => {
+    await signIn(page, "iphone-on");
+    const screen = await openContacts(page);
+    // 300 people: two requests. The first is held open while the switch goes off.
+    await page.evaluate(() => {
+        window.uploads = 0;
+        const held = new Promise((resolve) => { window.finishUpload = resolve; });
+        window.__demoContactsUpload = () => { window.uploads += 1; return held; };
+        window.__demoPickedContacts = ["415", "510", "650"].flatMap((area) => Array.from({ length: 100 }, (_, index) => ({ name: ["Riley Demo"], tel: [`${area}55501${String(index).padStart(2, "0")}`] })));
+    });
+    await screen.getByRole("button", { name: "Choose More Friends" }).click();
+    const sheet = page.locator("#contactsSheet");
+    await sheet.getByRole("button", { name: "Choose Friends" }).click();
+    await expect.poll(() => page.evaluate(() => window.uploads)).toBe(1);
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await screen.getByRole("switch").click();
+    await page.getByRole("button", { name: "Turn off" }).click();
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.finishUpload());
+
+    const empty = async () => {
+        await expect(screen.getByRole("button", { name: "Choose Friends" })).toBeVisible();
+        await expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+        await expect(screen.getByRole("tab")).toHaveCount(0);
+    };
+    await empty();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.uploads)).toBe(1);
+    // The server has nobody marked as picked either.
+    await page.goBack();
+    await expect(screen).toBeHidden();
+    await page.locator("#findContactsButton").click();
+    await page.waitForTimeout(300);
+    await empty();
 });
 
 test("Samsung: a card under sign-in that keeps the invite, and stays away after Not now", async ({ page }) => {

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { chromeLink } from "../../app/contacts/chrome.js";
 import { messagesLink } from "../../app/contacts/invite.js";
-import { addPicks, friendsOnValid, pendingRows, readSettings, showsSwitch, sortPicks } from "../../app/contacts/model.js";
+import { COPY, addPicks, friendsOnValid, pendingRows, readSettings, showsSwitch, sortPicks } from "../../app/contacts/model.js";
 import { uploadContacts } from "../../app/contacts/upload.js";
+import { noteMarkup } from "../../app/contacts/view.js";
 import { contactUploadPayload } from "../../app/play-choices.js";
 
 const pick = (...people) => contactUploadPayload(people.map(([name, ...tel]) => ({ name: [name], tel })));
@@ -17,7 +19,7 @@ test("picks add up over several trips to the picker, once per person", () => {
     assert.deepEqual(pendingRows(both, new Map([["4155550111", hash("a")], ["4155550112", ""]])).map((row) => row.phone_number.slice(-10)), ["4155550114", "4155550113"]);
 });
 
-test("only what the server said is claimed about the picked people", () => {
+test("everyone picked who isn't shown on Valid is one list, in the order picked, with nothing to tell them apart", () => {
     const people = addPicks([], pick(["Riley Demo", "4155550111"], ["Casey Demo", "4155550112"], ["Theo Demo", "4155550113"], ["Blocked Demo", "4155550114"]));
     const hashes = new Map([["4155550111", hash("a")], ["4155550112", hash("b")], ["4155550113", hash("c")], ["4155550114", hash("d")]]);
     const rows = [
@@ -27,21 +29,32 @@ test("only what the server said is claimed about the picked people", () => {
     ];
     const sorted = sortPicks({ people, hashes, rows, userId: "me", isBlocked: (id) => id === "blocked" });
     assert.deepEqual(sorted.onValid.map((friend) => friend.id), ["riley"]);
-    assert.deepEqual(sorted.notOnValid.map((person) => person.name), ["Casey Demo"]);
-    assert.deepEqual(sorted.unknown, []);
-    // An older server gives a browser an empty list: nobody is called "not on Valid".
+    // Not on Valid, left out by the server, blocked by the viewer: all here.
+    assert.deepEqual(sorted.others.map((person) => person.name), ["Casey Demo", "Theo Demo", "Blocked Demo"]);
+    // An older server gives a browser an empty list.
     const silent = sortPicks({ people, hashes, rows: [], userId: "me" });
-    assert.deepEqual([silent.onValid.length, silent.notOnValid.length, silent.unknown.length], [0, 0, 4]);
+    assert.deepEqual([silent.onValid.length, silent.others.length], [0, 4]);
     assert.deepEqual(friendsOnValid(rows, { userId: "riley", isBlocked: () => false }).map((friend) => friend.id), ["blocked"]);
 });
 
-test("the switch shows only where it changes something, or is on", () => {
+test("the switch shows only with contacts for it to show or hide, and stays once used", () => {
     const shows = (enabled, contacts, picked) => showsSwitch(readSettings({ web_contacts_enabled: enabled, contact_count: contacts, picked_contact_count: picked }));
     assert.equal(shows(false, 40, 2), true);
     assert.equal(shows(false, 2, 2), false);
     assert.equal(shows(true, 2, 2), true);
+    assert.equal(shows(true, 0, 0), false);
+    assert.equal(shows(false, 0, 0), false);
+    assert.equal(showsSwitch(readSettings({ web_contacts_enabled: false, contact_count: 0, picked_contact_count: 0 }), true), true);
+    assert.equal(showsSwitch(null, true), false);
     assert.equal(showsSwitch(readSettings(null)), false);
     assert.equal(showsSwitch(readSettings({ detail: "Not Found" })), false);
+});
+
+test("the privacy line is the server's, else one sentence, the same at sign-up", async () => {
+    assert.match(noteMarkup("Server <words>."), /^Server &lt;words&gt;\. <a href="[^"]*privacy-policy\.html"/);
+    for (const none of [undefined, null, "  "]) assert.ok(noteMarkup(none).startsWith(`${COPY.note} <a `));
+    const page = await readFile(new URL("../../app/index.html", import.meta.url), "utf8");
+    assert.ok(page.includes(`class="signup-contacts-privacy">${COPY.note} <a href="../privacy-policy.html"`));
 });
 
 test("an upload tries a busy server once more, and stops for an account that left", async () => {
@@ -51,6 +64,13 @@ test("an upload tries a busy server once more, and stops for an account that lef
     const failed = await uploadContacts(busy, "me", rows, { wait: 0 });
     assert.equal(calls, 2);
     assert.equal(failed.error.status, 503);
+    calls = 0;
+    // Stopped while it waits to try again: nothing more is sent.
+    let on = true;
+    const stopping = uploadContacts(busy, "me", rows, { current: () => on, wait: 5 });
+    on = false;
+    assert.equal((await stopping).error.status, 503);
+    assert.equal(calls, 1);
     calls = 0;
     // The server echoes the number as it was sent; the key is its last ten digits.
     const echo = { addContacts: async () => [{ phone_number: "+1 (415) 555-0120", hashed_phone_number: "AB" }] };

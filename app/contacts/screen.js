@@ -17,9 +17,10 @@ const PAGE = 50;
 export function createContactsScreen(host, { settings, invite, isBlocked, reward, replaceTrailing }) {
     let screen = null, adds = null, visit = null;
     let view = fresh();
+    let changes = 0; // of the switch: a list read before one is out of date
 
     function fresh() {
-        return { tab: "not-on", limit: PAGE, loading: true, failed: false, settings: null, saving: false, switchFailed: false, invited: new Set() };
+        return { tab: "not-on", limit: PAGE, loading: true, failed: false, settings: null, switchUsed: false, saving: false, switchFailed: false, invited: new Set() };
     }
 
     const isOpen = () => Boolean(screen && !screen.classList.contains("hidden"));
@@ -38,7 +39,11 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         screen.addEventListener("click", onClick);
         // Under the profile screen in the page's order, so a profile opened from here draws on top.
         document.getElementById("classmateProfileDialog").before(screen);
-        window.addEventListener("valid:contacts-changed", () => { if (isOpen() && !view.loading) render(); });
+        window.addEventListener("valid:contacts-changed", () => {
+            if (!isOpen() || view.loading) return;
+            render();
+            if (!view.saving) void recount();
+        });
     }
 
     async function open() {
@@ -61,17 +66,29 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
     }
 
     async function load(own = visit, current = host.scope()) {
-        const live = () => current() && visit === own;
+        const live = () => current() && visit === own, since = changes;
         view.loading = true;
         view.failed = false;
         render();
         const [rows, answer] = await Promise.allSettled([host.getAPI().getAllContacts(host.userId()), settings.read(), host.loadBlocks()]);
         if (!live()) return;
+        if (since !== changes) return load(own, current);
         view.loading = false;
         view.failed = rows.status === "rejected";
         // A server without the setting answers 404: no switch.
-        view.settings = answer.status === "fulfilled" ? answer.value : null;
+        if (answer.status === "fulfilled") view.settings = answer.value;
         if (!view.failed) host.arrived(rows.value);
+        render();
+    }
+
+    /** People were just picked: the switch may have something to do now. */
+    async function recount() {
+        const own = visit, current = host.scope(), before = view.settings;
+        if (!before) return;
+        const answer = await settings.read().catch(() => null);
+        // A tap on the switch meanwhile has the newer answer.
+        if (!answer || !current() || visit !== own || view.settings !== before) return;
+        view.settings = answer;
         render();
     }
 
@@ -85,22 +102,25 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         if (!enabled && !await confirmSheet({ title: COPY.offTitle, message: COPY.offMessage, confirmLabel: COPY.offConfirm, cancelLabel: COPY.cancel, signal: own.signal })) return;
         if (!current() || visit !== own) return;
         view.saving = true;
+        view.switchUsed = true;
         view.switchFailed = false;
         view.settings = { ...before, enabled };
         render();
-        try {
-            const saved = await settings.write(enabled);
-            if (!current()) return;
-            if (!enabled) host.forgetContacts();
-            const rows = await host.getAPI().getAllContacts(host.userId());
-            if (!current()) return;
-            host.arrived(rows);
-            if (visit === own) view.settings = saved || view.settings;
-        } catch {
-            if (current() && visit === own) { view.settings = before; view.switchFailed = true; }
-        } finally {
-            if (current() && visit === own) { view.saving = false; render(); }
+        let saved = null, failed = false;
+        try { saved = await settings.write(enabled); } catch { failed = true; }
+        if (!current()) return;
+        if (visit === own) {
+            view.settings = failed ? before : saved || view.settings;
+            view.switchFailed = failed;
         }
+        if (!failed) {
+            changes += 1;
+            // Off: everybody goes now. The server has nobody left to read.
+            if (!enabled) { view.failed = false; host.forgetContacts(); }
+        }
+        if (visit === own) { view.saving = false; render(); }
+        // Saved, whether or not the list can be read now.
+        if (!failed && enabled) await load();
     }
 
     function onClick(event) {
@@ -143,12 +163,13 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         const friends = onValid(), others = host.invitable();
         const any = friends.length + others.length > 0;
         const loading = view.loading && !any;
-        const setting = showsSwitch(view.settings);
+        const setting = showsSwitch(view.settings, view.switchUsed);
         put("[data-contacts-switch]", setting ? switchMarkup({ enabled: view.settings.enabled, saving: view.saving, failed: view.switchFailed }) : "");
         put("[data-contacts-tabs]", any ? tabsMarkup({ tab: view.tab, notOnValid: others.length, onValid: friends.length }) : "");
         const bar = screen.querySelector("[data-contacts-bar]");
         bar.hidden = !(any && offersPicker());
-        put("[data-contacts-bar]", bar.hidden ? "" : buttonMarkup.action("choose", "secondary-button", COPY.chooseMore));
+        // Friends chosen while everybody is being let go would go with them.
+        put("[data-contacts-bar]", bar.hidden ? "" : buttonMarkup.action("choose", "secondary-button", COPY.chooseMore, view.saving && !view.settings.enabled));
         put("[data-contacts-content]", loading ? loadingMarkup()
             : view.failed && !any ? emptyMarkup({ detail: COPY.loadFailed, buttons: buttonMarkup.action("reload", "primary-button", COPY.tryAgain) })
                 : !any ? nobody()
@@ -174,16 +195,18 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         return total > view.limit ? buttonMarkup.action("more", "secondary-button contacts-more", COPY.showMore) : "";
     }
 
+    /** The whole list is here, so "All Contacts on Valid!" is true. */
+    const complete = () => view.settings?.enabled && !view.loading && !view.saving && !view.failed;
+
     function notOnValidTab(others) {
-        // "All Contacts on Valid!" only when the whole list is here.
-        if (!others.length) return view.settings?.enabled ? emptyMarkup({ icon: "check", title: COPY.allOnValid, detail: COPY.allOnValidDetail }) : emptyMarkup({ detail: COPY.morePeople });
+        if (!others.length) return complete() ? emptyMarkup({ icon: "check", title: COPY.allOnValid, detail: COPY.allOnValidDetail }) : emptyMarkup({ detail: COPY.morePeople });
         return reward() + sectionMarkup("", others.slice(0, view.limit).map((contact) => inviteRowMarkup({
             id: rowKey(contact), name: contact.name, invited: view.invited.has(rowKey(contact)), lines: [countsLine(rowCounts(contact))],
         }))) + more(others.length);
     }
 
     function onValidTab(friends) {
-        if (!friends.length) return view.settings?.enabled ? emptyMarkup({ title: COPY.noneOnValid, detail: COPY.noneOnValidDetail }) : emptyMarkup({ detail: COPY.morePeople });
+        if (!friends.length) return complete() ? emptyMarkup({ title: COPY.noneOnValid, detail: COPY.noneOnValidDetail }) : emptyMarkup({ detail: COPY.morePeople });
         return sectionMarkup("", friends.slice(0, view.limit).map((friend) => friendRowMarkup(friend, {
             avatar: host.assetURL(friend.avatar), pill: adds?.markup(friend) || "", opens: true,
         }))) + more(friends.length);

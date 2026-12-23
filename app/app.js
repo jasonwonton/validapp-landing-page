@@ -872,6 +872,8 @@ function clearCachedAppState(userId = api.user?.id) {
         try { localStorage.removeItem(`valid:pwa:v1:${userId}:${name}`); }
         catch (_) { /* Session logout still continues. */ }
     }
+    // Contacts invited from Play, by their hash.
+    try { localStorage.removeItem(playInvitedKey(userId)); } catch { /* Storage unavailable. */ }
 }
 
 // A device that was signed in at its last start shows the signed-in frame
@@ -11137,6 +11139,7 @@ const contactsHost = {
         state.mementoInviteNumbers = null;
         state.contactClassmateIds.clear();
         writeAppCache("contact-classmates", []);
+        contactsHost.arrived([]);
     },
     // Play, invites, New Chat and Send To have the new friends at once. A card
     // being answered keeps its four people.

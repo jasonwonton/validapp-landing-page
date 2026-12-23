@@ -230,7 +230,7 @@
 .send-to-sheet[open] { animation: send-to-enter .26s cubic-bezier(.2,.8,.2,1); }
 .send-to-sheet::backdrop { background: rgba(0,0,0,.45); }
 @keyframes send-to-enter { from { transform: translateY(40px); opacity: .4; } to { transform: none; opacity: 1; } }
-.send-to-content { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.send-to-content { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
 .send-to-header { display: grid; grid-template-columns: 80px minmax(0, 1fr) 80px; align-items: center; min-height: 52px; padding: 6px 12px 0; }
 .send-to-header h2 { margin: 0; font-size: 18px; text-align: center; }
 .send-to-cancel { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 17px; text-align: left; cursor: pointer; }
@@ -272,7 +272,7 @@
 .send-to-tag-row .ui-icon:last-child { width: 16px; height: 16px; color: var(--muted); }
 .send-to-empty, .send-to-cap, .story-tags-prompt { margin: 18px 0; color: var(--muted); text-align: center; }
 .send-to-cap { margin: 8px 0 0; font-size: 14px; }
-.send-to-bar { display: grid; gap: 6px; padding: 10px 16px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid rgba(0,0,0,.08); background: var(--aqua); }
+.send-to-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 10px 16px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid rgba(0,0,0,.08); background: var(--aqua); }
 .send-to-summary, .send-to-caption { margin: 0; overflow: hidden; color: var(--muted); font-size: 14px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .send-to-summary[hidden], .send-to-caption[hidden] { display: none; }
 .send-to-send { width: 100%; min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 10px 0 22px; border: 2px solid #000; border-radius: 28px; background: var(--peach); color: var(--on-peach); box-shadow: 0 4px 0 #000; font: inherit; font-size: 19px; cursor: pointer; }
@@ -281,6 +281,8 @@
 /* The title centres on the pill: a spacer as wide as the arrow disc on its left. */
 .send-to-send-title { flex: 1; overflow: hidden; padding-left: 48px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .send-to-send { padding: 0 10px; }
+/* "Choose where to send" whole, and still centred, on the narrowest phones. */
+@media (max-width: 359px) { .send-to-send { font-size: 17px; } }
 .send-to-send-disc { width: 36px; height: 36px; flex: 0 0 36px; display: grid; place-items: center; border-radius: 50%; background: #000; color: #fff; }
 .send-to-send:disabled .send-to-send-disc { background: rgba(0,0,0,.35); }
 .send-to-send-disc .ui-icon { width: 18px; height: 18px; stroke-width: 3; }
