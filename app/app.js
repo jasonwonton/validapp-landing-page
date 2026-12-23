@@ -9218,7 +9218,7 @@ function renderAskSettings(link, restricted) {
         ? "Your link is off while your Ask Me access is restricted."
         : "Turn this on when you are ready. You can switch it off again anytime.";
     const activeDescription = link.is_active && !restricted
-        ? "People can ask from your profile or shared link."
+        ? (unknown ? "You can still turn off your link." : "People can ask from your profile or shared link.")
         : "Your profile and shared links will not accept messages.";
     $("#askLinkCard").innerHTML = `<article class="ask-link-card">
         <div class="ask-link-heading"><div><strong>Ask Me</strong><span>Allow people with your Ask Me link to send you private questions. You'll see their grade and gender, but not their name. Nothing is posted to your school.</span></div></div>
@@ -9482,18 +9482,30 @@ async function toggleAskLink() {
         showToast(state.askAccess.message || "Your Ask Me access is restricted.");
         return;
     }
+    return updateAskLink(id => api.setAskLinkActive(id, !state.askLink.is_active), "Could not update your link.");
+}
+
+async function rotateAskLink() {
+    const current = accountScope();
+    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", destructive: true })) return;
+    if (!current()) return;
+    return updateAskLink(id => api.rotateAskLink(id), "Could not replace your link.", "New ask me link created");
+}
+
+async function updateAskLink(update, failure, success) {
     if (state.askLinkBusy || !state.askLink) return;
     const current = accountScope();
     state.askLinkBusy = true;
     const card = $("#askLinkCard");
     card.inert = true;
     try {
-        const link = await api.setAskLinkActive(api.user.id, !state.askLink.is_active);
+        const link = await update(api.user.id);
         if (!current()) return;
         state.askLink = link;
         asksView?.syncAskLink(link);
+        if (success) showToast(success);
     } catch (error) {
-        if (current()) showToast(userMessage(error, "Could not update your link."));
+        if (current()) showToast(userMessage(error, failure));
     } finally {
         if (current()) {
             card.inert = false;
@@ -9501,16 +9513,6 @@ async function toggleAskLink() {
             renderAskLink();
         }
     }
-}
-
-async function rotateAskLink() {
-    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", destructive: true })) return;
-    try {
-        state.askLink = await api.rotateAskLink(api.user.id);
-        renderAskLink();
-        asksView?.syncAskLink(state.askLink);
-        showToast("New ask me link created");
-    } catch (error) { showToast(userMessage(error, "Could not replace your link.")); }
 }
 
 function profileOriginalInformation() {

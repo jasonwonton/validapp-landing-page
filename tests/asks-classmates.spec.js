@@ -143,7 +143,7 @@ for (const colorScheme of ["light", "dark"]) {
         await page.evaluate(() => document.fonts.ready);
         expect(await done.evaluate(el => el.offsetWidth >= 44 && el.offsetHeight >= 44 && el.scrollWidth <= el.clientWidth)).toBe(true);
         expect(await composer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-        await page.screenshot({ scale: "css", path: info.outputPath(`ask-composer-${colorScheme}.png`) });
+        await page.screenshot({ animations: "disabled", scale: "css", path: info.outputPath(`ask-composer-${colorScheme}.png`) });
         if (info.project.use.hasTouch) await done.tap();
         else await done.click();
         await expect(text).not.toBeFocused();
