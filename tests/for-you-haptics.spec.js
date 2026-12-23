@@ -1,3 +1,4 @@
+import { serveVideoRanges } from "./fixtures/for-you-video.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -193,9 +194,10 @@ for (const mode of ["disabled", "synthetic", "offscreen", "covered"]) test("A re
 });
 
 test("A repost failure stays silent when double speed hides Retry", async ({ page }) => {
+    await serveVideoRanges(page);
     const retry = await pendingRepost(page);
     const post = page.locator(".fy-layer .fy-page").first();
-    await expect.poll(() => post.locator("video").evaluate(v => !v.paused && v.duration > 0)).toBe(true);
+    await expect.poll(() => post.locator("video").evaluate(v => !v.paused && v.readyState >= 2 && Number.isFinite(v.duration) && v.duration > 0)).toBe(true);
     await post.getByRole("button", { name: "Play at double speed" }).press("Enter");
     await expect(post.locator(".fy-info[inert]")).toHaveCSS("opacity", "0");
     await clearTicks(page);
