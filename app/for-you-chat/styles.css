@@ -141,7 +141,10 @@
 }
 .fy-dm [data-groups] button[data-group]:active { background: var(--tab-selection); }
 .fy-dm [data-group] > span:first-of-type { flex: 1; min-width: 0; }
-.fy-dm [data-group] small { display: block; margin-top: 2px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-dm [data-group] small {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    margin-top: 2px; font-size: 13px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere;
+}
 .fy-dm [data-group]:has(.fy-unread-count) small { font-weight: bold; color: var(--ink); }
 .fy-dm [data-group] .fy-unread-count { background: var(--peach); color: var(--on-peach); padding: 3px 7px; border-radius: 99px; font-size: 13px; }
 .fy-dm [data-group] > svg { width: 15px; height: 15px; transform: rotate(180deg); color: var(--muted); }

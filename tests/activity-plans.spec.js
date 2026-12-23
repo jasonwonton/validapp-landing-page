@@ -99,3 +99,37 @@ test("switching accounts during the cold import cancels the plan lookup", async 
     await expect(plans(page)).toHaveCount(0);
     expect(await calls(page)).toEqual([]);
 });
+
+for (const leave of [true, false]) test("delayed follow request from Notifications, leave = " + leave, async ({ page }) => {
+    const fixture = moduleText("activity/demo.js").replace(/route:\s*"mystery"/,
+        'route:"for_you_follow_requests",identity_id:"d4000000-0000-4000-8000-000000000001"');
+    await page.route(moduleRoute("activity/demo.js"), route => route.fulfill({ contentType: "text/javascript", body: fixture }));
+    await page.goto("/app/?demo=1&signin=1&recap=off&fychat=1&foryou=1&fysetup=private");
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await page.locator("[data-open-notifications]").click();
+    await page.evaluate(async path => {
+        const host = (await import(path)).forYouScreens();
+        const original = host.api.raw;
+        host.api.raw = async (...args) => {
+            const response = await original(...args);
+            if (args[0].endsWith("/posting-identities")) await new Promise(resolve => { window.finishLookup = resolve; });
+            return response;
+        };
+        const open = window.__validForYou.openDestination;
+        window.__validForYou.openDestination = (...args) => open(...args).finally(() => { window.finishedRoute = true; });
+    }, modulePath("for-you/profile-gate.js"));
+    await inbox(page).locator("[data-activity-row]").filter({ hasText: "Something new happened" }).click();
+    await page.waitForFunction(() => !!window.finishLookup, null, { timeout: 3000 });
+    if (leave) await inbox(page).locator("[data-activity-action=close]").click();
+    await page.evaluate(() => finishLookup());
+    await expect.poll(() => page.evaluate(() => !!window.finishedRoute || !!document.querySelector(".fy-requests-screen:not(.hidden)"))).toBe(true);
+    const sheet = page.locator(".fy-requests-screen:not(.hidden)");
+    if (leave) return expect(sheet).toHaveCount(0, { timeout: 900 });
+    const approve = sheet.locator("[data-requests-approve]");
+    await expect(approve.first()).toBeVisible();
+    const count = await approve.count();
+    await approve.first().click();
+    await expect(sheet).toBeVisible();
+    await expect(approve).toHaveCount(count - 1);
+});

@@ -490,13 +490,10 @@ export function createActivityInbox({
         if (isOpen()) closeScreen(screen, { leaving: true });
     }
 
-    async function openPlan(planId, visit, row) {
-        const api = getAPI(), revision = api.sessionRevision;
+    async function openPlan(planId, current) {
         const isCurrent = () => {
             const flags = getConfig();
-            return Boolean(visit && visit === store.visit && visit.row === row && isOpen()
-                && store.userId && store.userId === getUserId() && api === getAPI() && revision === api.sessionRevision
-                && flags?.plans_enabled === true && flags.enable_chats && flags.enable_web_chats);
+            return Boolean(current() && flags?.plans_enabled === true && flags.enable_chats && flags.enable_web_chats);
         };
         if (!isCurrent()) return;
         try {
@@ -514,7 +511,12 @@ export function createActivityInbox({
 
     /** NotificationsScreen.open: the row's dot clears, then its route runs. */
     function openRow(id) {
-        if (store.visit) store.visit.row = id;
+        const visit = store.visit, api = getAPI(), revision = api?.sessionRevision;
+        if (!visit || !api) return;
+        // A late destination cannot cover a newer tap, even on the same row.
+        const tap = visit.tap = {};
+        const current = () => visit === store.visit && visit.tap === tap && isOpen() && store.userId &&
+            store.userId === getUserId() && api === getAPI() && revision === api.sessionRevision;
         if (id.startsWith("new-friend-")) {
             const friend = store.friends.find((candidate) => `new-friend-${candidate.user_id}` === id);
             if (!friend) return;
@@ -546,11 +548,11 @@ export function createActivityInbox({
             leave();
             openChat?.(action.chatId);
         } else if (action.type === "plan") {
-            void openPlan(action.planId, store.visit, id);
+            void openPlan(action.planId, current);
         } else if (action.type === "hook") {
             const hook = hooks[action.name];
             // Until the web has that screen, the row stays put, as an unknown route.
-            if (typeof hook === "function") hook(item.destination);
+            if (typeof hook === "function") hook(item.destination, current);
         }
     }
 

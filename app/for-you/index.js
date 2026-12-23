@@ -761,7 +761,7 @@ export async function createForYou(context) {
     }
 
     /** An Activity row's For You destination (ActivityModels.swift: post, for_you_profile). */
-    async function openDestination(destination = {}, valid) {
+    async function openDestination(destination = {}, valid, signal) {
         const owner = getUserId(), session = getAPI(), revision = session?.sessionRevision;
         const current = () => enabled() && !document.hidden && sameAccount(owner) && session === getAPI()
             && revision === session?.sessionRevision && (!valid || valid());
@@ -775,7 +775,7 @@ export async function createForYou(context) {
         if (!identityId) return;
         if (destination.route === "for_you_profile") return openProfileById({ identityId, current });
         if (destination.route === "for_you_follow_requests") {
-            return openFromLink(destination.route, new URLSearchParams({ identity_id: identityId }), current);
+            return openFromLink(destination.route, new URLSearchParams({ identity_id: identityId }), current, signal);
         }
     }
 
@@ -787,7 +787,7 @@ export async function createForYou(context) {
      * opens the post on its own (openPost), with its comment when the link
      * names one.
      */
-    async function openFromLink(open, params, current) {
+    async function openFromLink(open, params, current, signal) {
         const identityId = params.get("identity_id");
         if (open === "for_you_post") {
             const postId = params.get("post_id");
@@ -810,7 +810,7 @@ export async function createForYou(context) {
             if (!mine) return undefined;
             const { openFollowRequests } = await import("./follow-requests.js");
             return openFollowRequests({
-                identityId, setupAPI, mediaKeys, openScreen: context.openScreen, closeScreen: context.closeScreen, fromPush: true, current,
+                identityId, setupAPI, mediaKeys, openScreen: context.openScreen, closeScreen: context.closeScreen, fromPush: true, current, signal,
                 openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
             });
         }

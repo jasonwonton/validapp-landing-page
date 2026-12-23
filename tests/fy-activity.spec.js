@@ -7,6 +7,13 @@ async function setup(page, mode = "", theme = "light") {
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&fychat=1");
     await page.evaluate(async ({ demo, mode }) => {
         const { DemoAPI } = await import(demo);
+        if (mode === "stream") {
+            window.EventSource = class extends EventTarget {
+                constructor() { super(); window.stream = this; }
+                close() {}
+            };
+            DemoAPI.prototype.chatEventsURL = () => "/fixture";
+        }
         const config = DemoAPI.prototype.getConfig;
         DemoAPI.prototype.getConfig = async function () {
             return { ...await config.call(this), activity_log_enabled: mode !== "flag-off" };
@@ -16,11 +23,10 @@ async function setup(page, mode = "", theme = "light") {
     await expect(page.locator("[data-fy-inbox]")).toBeVisible();
     await page.evaluate(async ({ gate, mode }) => {
         const host = (await import(gate)).forYouScreens();
-        host.activityEnabled ??= () => mode !== "flag-off";
         const original = host.api.request;
         window.fixture = { mode, summary: [], pages: [], writes: [], opened: [] };
         const f = window.fixture;
-        host.openDestination = async (target, valid) => { if (valid()) f.opened.push(target); };
+        if (mode !== "routes") host.openDestination = async (target, valid) => { if (valid()) f.opened.push(target); };
         const kinds = { follows: "profile_follow_requested", likes: "profile_post_liked", comments: "profile_comment_replied", reposts: "profile_post_reposted" };
         host.api.request = async (path, options) => {
             const { pathname, searchParams } = new URL(path, location.origin);
@@ -30,6 +36,8 @@ async function setup(page, mode = "", theme = "light") {
                 actors: [{ identity_kind: "alt", username: "river" + id }], actor_count: 1, unread: id !== 5,
                 post_kind: "video", text: "river" + id + " liked your video.", latest_at: new Date().toISOString(),
                 destination: group === "follows" ? { route: "for_you_follow_requests", identity_id: recipient }
+                    : mode === "routes" ? { route: "post", post_id: "c3000000-0000-4000-8000-000000000004",
+                        root_comment_id: "f6000000-0000-4000-8000-999999999999", identity_id: recipient }
                     : { route: "post", post_id: "video", root_comment_id: "reply", identity_id: recipient },
             });
             if (pathname.endsWith("/activity/for-you") && actor) {
@@ -69,6 +77,11 @@ for (const theme of ["light", "dark"]) test("profile activity uses scoped pages 
     await expect(dm.locator('[data-group="likes"]')).toContainText("river1 liked your video.");
     await expect(dm.locator('[data-group="comments"]')).toContainText("Comments and mentions show up here");
     await expect(dm).not.toContainText("river44");
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    for (const group of ["comments", "reposts"]) {
+        const hint = dm.locator(`[data-group="${group}"] small`);
+        expect(await hint.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+    }
     await page.screenshot({ path: info.outputPath("groups-" + theme + ".png"), animations: "disabled", scale: "css" });
     await dm.locator('[data-group="likes"]').click();
     const rows = dm.locator("[data-activity-row]");
@@ -146,4 +159,54 @@ test("a covered list waits until the dialog closes to read its matching rows", a
     await page.evaluate(() => overlay.close());
     await expect(dm.locator("[data-activity-row]")).toHaveCount(2);
     await expect.poll(() => page.evaluate(() => fixture.writes)).toEqual([{ ids: [1] }]);
+});
+
+test("a group reply opens the actual comment thread over Activity", async ({ page }) => {
+    const dm = await setup(page, "routes");
+    await dm.locator('[data-group="comments"]').click();
+    await dm.locator("[data-activity-row]").first().click();
+    await expect(page.locator("dialog.fy-comments-sheet .fy-c-focus-notice"))
+        .toContainText("Comment no longer available");
+    expect(await page.evaluate(() => fixture.writes)).toEqual([{ ids: [1] }]);
+});
+
+test("switching profiles closes the pending approval sheet before another tap", async ({ page }) => {
+    const dm = await setup(page, "routes");
+    await dm.locator('[data-group="follows"]').click();
+    await dm.locator("[data-activity-row]").first().click();
+    const requests = page.locator(".fy-requests-screen:not(.hidden)");
+    await expect(requests).toBeVisible();
+    await page.evaluate(() => dispatchEvent(new CustomEvent("valid:for-you-profiles")));
+    await expect(dm).toHaveCount(0);
+    await expect(requests).toHaveCount(0, { timeout: 1500 });
+});
+
+test("reconnecting refreshes the profile summary once after a burst", async ({ page }) => {
+    const dm = await setup(page, "stream");
+    await expect(dm.locator("[data-group]")).toHaveCount(4);
+    await page.evaluate(() => {
+        for (const type of ["ready", "resync", "resync"]) {
+            window.stream.dispatchEvent(new MessageEvent("chat", { data: JSON.stringify({ type }) }));
+        }
+    });
+    await expect.poll(() => page.evaluate(() => fixture.summary.length), { timeout: 3600 }).toBe(2);
+    expect(await page.evaluate(() => fixture.writes)).toEqual([]);
+});
+
+test("a live call can retain the stream while background Activity waits for foreground", async ({ page }) => {
+    const dm = await setup(page, "stream");
+    await expect(dm.locator("[data-group]")).toHaveCount(4);
+    await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, value: true });
+        for (const type of ["activity_changed", "resync", "activity_changed"]) {
+            window.stream.dispatchEvent(new MessageEvent("chat", { data: JSON.stringify({ type }) }));
+        }
+    });
+    expect(await page.evaluate(() => fixture.summary.length)).toBe(1);
+    await page.evaluate(() => {
+        delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect.poll(() => page.evaluate(() => fixture.summary.length), { timeout: 1600 }).toBe(2);
+    expect(await page.evaluate(() => fixture.writes)).toEqual([]);
 });

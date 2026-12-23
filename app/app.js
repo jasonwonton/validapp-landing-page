@@ -2661,7 +2661,7 @@ function activityInbox() {
         openInboxFilter: openFeedInboxFilter,
         openPokes: () => void pokes().then((module) => module.open()).catch(() => null),
         // A For You row (a like, a comment, a follow): its post or profile, as the iPhone opens them.
-        openForYou: (destination) => void forYouPromise?.then((forYou) => forYou.openDestination(destination)).catch(() => null),
+        openForYou: (destination, valid) => void forYouPromise?.then(fy => valid() && fy.openDestination(destination, valid)).catch(() => null),
     })).catch((error) => {
         activityInboxPromise = null;
         throw error;

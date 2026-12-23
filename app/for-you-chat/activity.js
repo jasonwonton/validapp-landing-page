@@ -73,7 +73,10 @@ export function activityGroups({ owner, actor, valid, host, request }, card, ope
     }
     function refresh() {
         if (!enabled()) { loadedAt = 0; card.replaceChildren(); }
-        else if (Date.now() - loadedAt >= 30000) void load();
+        else if (!document.hidden && !loading && Date.now() - loadedAt >= 30000) {
+            live.stop();
+            void load();
+        }
     }
     const live = createLiveRefresh(load);
     document.addEventListener("visibilitychange", refresh);
@@ -81,7 +84,13 @@ export function activityGroups({ owner, actor, valid, host, request }, card, ope
     window.addEventListener(PROFILE_ACTIVITY_READ, load);
     void load();
     return {
-        receive: live.receive,
+        receive(event) {
+            // Calls keep the stream alive. Remember a missed event even if a
+            // short background visit ends inside the summary reuse window.
+            loadedAt = 0;
+            if (loading) dirty = true;
+            else if (!document.hidden) live.receive(event);
+        },
         stop() {
             live.stop();
             window.removeEventListener(PROFILE_ACTIVITY_READ, load);
@@ -93,7 +102,8 @@ export function activityGroups({ owner, actor, valid, host, request }, card, ope
 
 export function activityList({ owner, actor, valid, host, request, screen, back }, key, username) {
     const group = groups[key];
-    const current = () => valid() && host.activityEnabled?.() === true;
+    const visit = new AbortController();
+    const current = () => !visit.signal.aborted && valid() && host.activityEnabled?.() === true;
     const visible = () => current() && !document.hidden && !screen.inert && !document.querySelector("dialog[open]") &&
         screen === [...document.querySelectorAll(".detail-screen:not(.hidden)")].at(-1);
     screen.setAttribute("aria-label", group.title + ", @" + username);
@@ -156,7 +166,7 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
         const item = row && items.get(Number(row.dataset.activityRow));
         if (!visible() || opening || !item?.destination) return;
         opening = true;
-        try { await host.openDestination(item.destination, current); }
+        try { await host.openDestination(item.destination, current, visit.signal); }
         catch { if (visible()) showToast("Couldn’t load this. Try again."); }
         finally {
             opening = false;
@@ -174,6 +184,7 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
     document.addEventListener("visibilitychange", refresh);
     void load();
     return () => {
+        visit.abort();
         document.removeEventListener("close", refresh, true);
         window.removeEventListener("valid:config-refreshed", refresh);
         document.removeEventListener("visibilitychange", refresh);
