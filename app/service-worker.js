@@ -11,6 +11,7 @@ const APP_SHELL = [
     "./preferences.js",
     "./settings/appearance.js",
     "./app.js",
+    "./invite-receipts.js",
     "./api.js",
     "./server-clock.js",
     "./installation-id.js",

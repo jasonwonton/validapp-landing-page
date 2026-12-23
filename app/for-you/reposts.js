@@ -4,9 +4,12 @@ import { errorCode, hasForYouProfile } from "./setup-model.js";
 
 // Saves are account actions. Visibility and rate limits are shared with
 // hearts, but only a heart can require the acting profile to follow.
+const RATE_LIMIT = "Too many tries. Wait a moment and try again.";
+const readOnly = error => error?.status === 403 && error.accountReadOnly === true;
 export function reactionNotice(error) {
+    if (readOnly(error)) return "Your account is read-only";
     const code = errorCode(error);
-    if (error?.status === 429 && code === "posts_rate_limited") return "Too many tries. Wait a moment and try again.";
+    if (error?.status === 429 && code === "posts_rate_limited") return RATE_LIMIT;
     // Profile likes return a plain detail, saves return a structured code.
     // A bare 404 can mean the feature was disabled.
     if (error?.status === 404 && (code === "post_unavailable" || error.detail === "This post isn't available." || error.detail === "Post not found")) {
@@ -58,6 +61,9 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
             owner, copies: new Set(), saved: Boolean(post.saved_by_me), count: Number(post.counts?.saves) || 0, tail: Promise.resolve(),
         };
         if (retry && retry !== retryFor(post)) return;
+        if (failure?.owner === owner && failure.id === id && failure.retryAt > Date.now()) {
+            return publish(id, undefined, RATE_LIMIT);
+        }
         // A retry repeats the user's exact intent, even when the last confirmed
         // value still matches it because neither write was acknowledged.
         const saved = retry ? retry.saved : !(entry.preview?.saved ?? entry.saved);
@@ -81,7 +87,7 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
         };
         entry.tail = entry.tail.then(async () => {
             if (!current()) return;
-            let failed = false, writing = false, notice;
+            let failed = false, writing = false, notice, retryAt, retryRemoval = false;
             try {
                 if (profile === undefined) {
                     await ensureSelection();
@@ -104,6 +110,13 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
                 if (current() && isWebOff(error)) turnOff();
                 failed = true;
                 notice = reactionNotice(error);
+                // A temporary write restriction says nothing about the lost
+                // PUT. Preserve the explicit Undo even when showing a notice.
+                retryRemoval = !saved && entry.uncertain && (status === 429 || readOnly(error));
+                if (retryRemoval && status === 429) {
+                    notice = RATE_LIMIT;
+                    retryAt = Date.now() + (error.retryAfterSeconds || 0) * 1000;
+                }
             }
             if (!current()) return;
             if (!failed) {
@@ -118,14 +131,15 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
             const state = { saved: entry.saved, count: entry.count, failed: failed && (saved !== entry.saved || entry.uncertain === true) };
             if (state.failed && wrongProfile(profile)) {
                 if (enabled()) state.notice = retryNotice(profile);
-            } else if (state.failed && notice) state.notice = notice;
+            } else if (state.failed && notice && !retryRemoval) state.notice = notice;
             else if (state.failed && enabled()) {
                 const old = failure;
                 state.retry = { saved, profile };
                 // A fresh server card already at the requested value needs no
                 // retry. Keep only weak references to the affected copies.
                 const unconfirmed = saved === entry.saved ? new WeakSet(entry.copies) : null;
-                failure = { owner, id, request: state.retry, unconfirmed };
+                if (notice) state.notice = notice;
+                failure = { owner, id, request: state.retry, unconfirmed, retryAt };
                 if (old) publish(old.id);
             }
             for (const copy of entry.copies) apply(copy, state);

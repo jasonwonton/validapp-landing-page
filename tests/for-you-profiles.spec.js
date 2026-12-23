@@ -198,7 +198,10 @@ for (const scheme of ["light", "dark"]) {
             else start.append(Object.assign(document.createElement("button"), { type: "button", ariaLabel: "Post to For You" }));
             document.querySelector(".fy-layer [data-fy-header-end]").append(Object.assign(document.createElement("button"), { type: "button", ariaLabel: "Search" }));
         });
-        await page.waitForTimeout(300);
+        // Wrapping takes two ResizeObserver deliveries and an animation frame.
+        // Measure once the wrapped height has reached the post and its controls.
+        await expect(page.locator(".fy-layer .fy-header-row")).toHaveClass(/\bis-compact\b/);
+        await expect(page.locator(".fy-layer")).toHaveCSS("--fy-header-extra", /[1-9]\d*px/);
         const boxes = await page.evaluate(() => {
             const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
             const layer = document.querySelector(".fy-layer");
@@ -356,4 +359,38 @@ test("a lost switch response reconciles the active profile and refreshes hearts 
     expect((await requestsTo(page, r => r.path.endsWith("/like"))).map(r => r.method)).toEqual(["PUT", "PUT"]);
     expect(await requestsTo(page, r => r.method === "PUT" && r.path.endsWith("/for-you-profile-selection"))).toHaveLength(1);
     expect(await requestsTo(page, r => r.path.endsWith("/for-you-profile-posts/refresh"))).toHaveLength(1);
+});
+
+for (const theme of ["light", "dark"]) test("failed feed avatars keep both profile actions in " + theme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    const photo = "**/tests/fixtures/for-you/photo2.jpg";
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route(photo, async route => {
+        await pending;
+        await route.fulfill({ status: 404 });
+    });
+    await signIn(page, "foryou=1");
+    const own = header(page).getByRole("button", { name: "Your For You profile @jules.fy" });
+    const creator = page.locator(".fy-layer .fy-page").first().locator(".fy-avatar-button");
+    try {
+        for (const button of [own, creator]) await expect(button.locator("img")).toHaveAttribute("src", /photo2\.jpg$/);
+    } finally {
+        release();
+    }
+    for (const button of [own, creator]) {
+        await expect(button.locator("img")).toHaveCount(0);
+        await expect(button.locator("svg.fy-icon")).toBeVisible();
+    }
+    await page.screenshot({ path: info.outputPath("profile-fallback-" + theme + ".png"), scale: "css" });
+    await page.unroute(photo);
+    if (theme === "light") {
+        await own.click();
+        await expect(myProfile(page).getByRole("button", { name: "Edit profile" })).toBeVisible();
+    } else {
+        await creator.click();
+        await expect(myProfile(page).locator("[data-fy-profile-menu]")).toBeVisible();
+    }
+    const loaded = myProfile(page).locator(".fy-avatar-profile img");
+    await expect.poll(() => loaded.evaluateAll(images => images.some(img => img.naturalWidth > 0))).toBe(true);
 });

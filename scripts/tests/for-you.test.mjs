@@ -486,3 +486,153 @@ for (const status of [0, 408, 503, 403]) {
         }
     });
 }
+
+function droppedHeart({ status = 408, liked = false, main = false, read, check = () => null } = {}) {
+    const card = post("one", { liked_by_me: liked, counts: { likes: 40 } });
+    if (main) card.owner.identity_kind = "main";
+    const calls = [];
+    let actor = "me",
+        events = 0,
+        failures = 0;
+    let lastFailure;
+    const refresh = async (id, options) => {
+        calls.push(main ? "post" : "refresh");
+        assert.equal(id, card.id);
+        return read ? read(card, options) : { ...card, liked_by_me: !liked, counts: { likes: 46 } };
+    };
+    const hearts = createHearts({
+        api: {
+            userId: () => "viewer",
+            like: async () => {
+                calls.push("PUT");
+                throw { status };
+            },
+            unlike: async () => {
+                calls.push("DELETE");
+                if (liked) throw { status };
+            },
+            post: main ? refresh : undefined,
+            refreshPosts: main ? undefined : async (ids, options) => ({ posts: [await refresh(ids[0], options)] }),
+        },
+        selection: () => ({ identity_id: actor }),
+        enabled: () => true,
+        actorCheck: check,
+        onChange: (_, state) => hearts.apply(card, state),
+    });
+    return {
+        card,
+        calls,
+        switchActor() {
+            actor = "other";
+            hearts.reset();
+        },
+        metrics: () => [events, failures],
+        error: () => lastFailure,
+        toggle: like =>
+            hearts.toggle(
+                card,
+                like,
+                () => events++,
+                error => {
+                    lastFailure = error;
+                    failures++;
+                },
+            ),
+    };
+}
+
+for (const status of [0, 408, 503])
+    for (const main of [true, false])
+        for (const liked of [false, true]) {
+            test(`ambiguous ${liked ? "unlike" : "like"} ${status} reads the saved ${main ? "main" : "creator"} state once`, async () => {
+                const h = droppedHeart({ status, main, liked });
+                await h.toggle(!liked);
+                assert.deepEqual(h.calls, [liked ? "DELETE" : "PUT", main ? "post" : "refresh"]);
+                assert.equal(h.card.liked_by_me, !liked);
+                assert.equal(h.card.counts.likes, 46);
+                assert.deepEqual(h.metrics(), [0, 0]);
+            });
+        }
+
+for (const status of [400, 401, 403, 404, 429])
+    test(`a definite ${status} heart refusal does not refresh`, async () => {
+        const h = droppedHeart({ status });
+        await h.toggle(true);
+        assert.deepEqual(h.calls, ["PUT"]);
+        assert.equal(h.card.liked_by_me, false);
+        assert.deepEqual(h.metrics(), [0, 1]);
+    });
+
+for (const [name, read] of Object.entries({
+    denied: () => {
+        throw { status: 403 };
+    },
+    absent: () => null,
+    different: card => ({ ...card, id: "other" }),
+    unchanged: card => ({ ...card, liked_by_me: false }),
+    missing: () => ({ id: "one" }),
+}))
+    test(`failed heart confirmation (${name}) never fabricates success`, async () => {
+        const h = droppedHeart({ read });
+        await h.toggle(true);
+        assert.equal(h.card.liked_by_me, false);
+        assert.equal(h.card.counts.likes, 40);
+        assert.deepEqual(h.metrics(), [0, 1]);
+    });
+
+for (const switched of [true, false])
+    test(`a late confirmed heart cannot override ${switched ? "a switch" : "an explicit Undo"}`, async () => {
+        let resolve;
+        const h = droppedHeart({
+            read: card =>
+                new Promise(done => {
+                    resolve = () => done({ ...card, liked_by_me: true });
+                }),
+        });
+        const initial = h.toggle(true);
+        await new Promise(done => setImmediate(done));
+        assert.equal(typeof resolve, "function");
+        const next = switched ? h.switchActor() : h.toggle(false);
+        resolve();
+        await Promise.all([initial, next]);
+        assert.equal(h.card.liked_by_me, false);
+        assert.deepEqual(h.calls, switched ? ["PUT", "refresh"] : ["PUT", "refresh", "DELETE"]);
+        assert.deepEqual(h.metrics(), [0, 0]);
+    });
+
+test("a matching heart from a different server profile is not a receipt", async () => {
+    const h = droppedHeart({ check: fresh => (fresh ? Promise.resolve(false) : null) });
+    await h.toggle(true);
+    assert.equal(h.card.liked_by_me, false);
+    assert.deepEqual(h.metrics(), [0, 1]);
+});
+
+test("an explicit parent restriction during confirmation reaches the player", async () => {
+    const error = { status: 404, detail: { code: "for_you_parent_off" } };
+    const h = droppedHeart({
+        read: () => {
+            throw error;
+        },
+    });
+    await h.toggle(true);
+    assert.equal(h.error(), error);
+});
+
+for (const reset of [false, true])
+    test(`a stalled receipt read is cancelled by ${reset ? "sign-out" : "Undo"}`, async () => {
+        let signal;
+        const h = droppedHeart({
+            read: (_, options) =>
+                new Promise((_, reject) => {
+                    signal = options?.signal;
+                    signal?.addEventListener("abort", () => reject({ status: 0 }), { once: true });
+                }),
+        });
+        const first = h.toggle(true);
+        await new Promise(done => setImmediate(done));
+        const next = reset ? h.switchActor() : h.toggle(false);
+        assert.equal(signal?.aborted, true);
+        await Promise.all([first, next]);
+        assert.deepEqual(h.calls, reset ? ["PUT", "refresh"] : ["PUT", "refresh", "DELETE"]);
+        assert.deepEqual(h.metrics(), [0, 0]);
+    });
