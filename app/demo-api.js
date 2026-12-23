@@ -46,14 +46,18 @@ export class DemoAPI {
     }
 
     async getWeeklyGameLeaderboard() {
+        const photo = n => `/tests/fixtures/for-you/photo${n}.jpg`;
+        const me = { user_id: 'demo-user', rank: 4, name: 'Jules Rivera', score: 31, picture_url: null };
         return {
-            unlocked: true, personal_best: 31,
+            unlocked: true, personal_best: 31, resets_at: new Date(Date.now() + 273_900_000).toISOString(),
             entries: [
-                { user_id: 'classmate-1', rank: 1, name: 'Maya Chen', score: 67 },
-                { user_id: 'classmate-2', rank: 2, name: 'Noah Williams', score: 52 },
-                { user_id: 'classmate-3', rank: 3, name: 'Ava Patel', score: 44 },
+                { user_id: 'classmate-1', rank: 1, name: 'Maya Chen', score: 67, picture_url: photo(1) },
+                { user_id: 'classmate-2', rank: 2, name: 'Noah Williams', score: 52, picture_url: photo(2) },
+                { user_id: 'classmate-3', rank: 3, name: 'Ava Patel', score: 44, picture_url: photo(3) },
+                me,
+                { user_id: 'classmate-4', rank: 5, name: 'Eli Brooks', score: 24, picture_url: null },
             ],
-            me: { user_id: 'demo-user', rank: 4, name: 'Jules Rivera', score: 31 },
+            me,
         };
     }
 
