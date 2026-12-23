@@ -28,14 +28,13 @@ export function writablePairs(chats, owner) {
 
 export async function connectFriends(creation, friends, { current, isBlocked, ensureBlocks, render, renderSelection, showToast, openProfile, feedback }) {
     if (!friends?.enabled() || !current()) return;
-    const { store, flows } = friends;
+    const { store } = friends;
     const { signal } = creation.controller;
     const [requests] = await Promise.all([store.loadRequests(), ensureBlocks({ feed: true })]);
     if (!current() || !requests?.can_add_people) return;
     await Promise.all([store.loadAddQuota(), store.loadAllFriends()]);
     if (!current()) return;
 
-    const pending = new Set();
     const active = () => current() && !signal.aborted && creation.mode === "direct" && creation.step === "people";
     const refresh = () => { if (active()) render(); };
 
@@ -85,16 +84,6 @@ export async function connectFriends(creation, friends, { current, isBlocked, en
         return openProfile(personCard(person), { unavailableToast: true });
     }
 
-    function action({ id, name }) {
-        const { state } = store;
-        if (!available(id) || state.requestsError || !state.requests?.outgoingKnown || !state.friendsComplete
-            || state.friendsError || state.friends?.total !== store.friendItems().length) return null;
-        return rowPill({
-            name, relation: store.relation(id) || "none", canAdd: store.card(id)?.can_add !== false,
-            isPublic: store.isPublic(id), addPaused: Boolean(store.addLimitMessage()),
-        });
-    }
-
     // NewChatSend.route: an accepted, writable pair can receive a message
     // without spending an add. Groups never spend one either.
     function quotaNotice(chats) {
@@ -109,18 +98,54 @@ export async function connectFriends(creation, friends, { current, isBlocked, en
         return null;
     }
 
+    const { markup, act } = personActions({
+        store, flows: friends.flows, signal, active, available, refresh, showToast,
+        find: id => creation.people.find(row => row.id === id), working: () => creation.working,
+        attribute: "data-create-friend", offerWave: friends.offerWave,
+    });
+    creation.friendActions = { markup, act, profileRow, showProfile, quotaNotice };
+    window.addEventListener("valid:config-refreshed", refresh, { signal });
+    window.addEventListener("valid:blocked-people-updated", syncBlocks, { signal });
+    window.addEventListener(BLOCK_CHANGE_EVENT, ({ detail }) => {
+        if (current() && detail?.blocked !== false && detail?.personId && sameId(detail.viewerId, creation.owner)) {
+            removeRecipients(id => sameId(id, detail.personId));
+        }
+    }, { signal });
+    store.events.addEventListener("change", ({ detail }) => {
+        if (current() && detail?.personId && store.isForgotten(detail.personId)) {
+            return removeRecipients(id => sameId(id, detail.personId));
+        }
+        refresh();
+    }, { signal });
+    await syncBlocks();
+}
+
+// Main Search uses the same inline controls without New Chat’s Wave prompt.
+export function personActions({ store, flows, signal, active, available, refresh, showToast, find,
+    working = () => false, attribute, offerWave }) {
+    const pending = new Set();
+    function action({ id, name }) {
+        const { state } = store;
+        if (!available(id) || state.requestsError || !state.requests?.outgoingKnown || !state.friendsComplete
+            || state.friendsError || state.friends?.total !== store.friendItems().length) return null;
+        return rowPill({
+            name, relation: store.relation(id) || "none", canAdd: store.card(id)?.can_add !== false,
+            isPublic: store.isPublic(id), addPaused: Boolean(store.addLimitMessage()),
+        });
+    }
+
     function markup(person) {
         return pillMarkup(action(person), {
-            personId: person.id, act: "data-create-friend", busy: pending.has(person.id) || store.isBusy(person.id),
+            personId: person.id, act: attribute, busy: pending.has(person.id) || store.isBusy(person.id),
         });
     }
 
     async function act(id, kind) {
-        const person = creation.people.find(row => row.id === id);
+        const person = find(id);
         const accept = kind === "follow-back";
         const eligible = () => {
             const pill = action(person);
-            return !creation.working && !document.hidden && !store.isBusy(id) && !pill?.disabled
+            return !working() && !document.hidden && !store.isBusy(id) && !pill?.disabled
                 && pill?.kind === (accept ? "follow_back" : "follow");
         };
         if (!person || pending.has(id) || !eligible()) return;
@@ -138,7 +163,7 @@ export async function connectFriends(creation, friends, { current, isBlocked, en
                 ? await flows.followBack(card, { ...options, confirmLabel: COPY.followBack })
                 : await flows.follow(card, options);
             if (!active()) return;
-            if (!accept && available(id) && store.relation(id) === "requested") friends.offerWave(card, result);
+            if (!accept && available(id) && store.relation(id) === "requested") offerWave?.(card, result);
             if (result.message) showToast(result.message);
         } catch {
             if (active()) showToast(COPY.requestNotSent);
@@ -148,19 +173,5 @@ export async function connectFriends(creation, friends, { current, isBlocked, en
         }
     }
 
-    creation.friendActions = { markup, act, profileRow, showProfile, quotaNotice };
-    window.addEventListener("valid:config-refreshed", refresh, { signal });
-    window.addEventListener("valid:blocked-people-updated", syncBlocks, { signal });
-    window.addEventListener(BLOCK_CHANGE_EVENT, ({ detail }) => {
-        if (current() && detail?.blocked !== false && detail?.personId && sameId(detail.viewerId, creation.owner)) {
-            removeRecipients(id => sameId(id, detail.personId));
-        }
-    }, { signal });
-    store.events.addEventListener("change", ({ detail }) => {
-        if (current() && detail?.personId && store.isForgotten(detail.personId)) {
-            return removeRecipients(id => sameId(id, detail.personId));
-        }
-        refresh();
-    }, { signal });
-    await syncBlocks();
+    return { markup, act };
 }

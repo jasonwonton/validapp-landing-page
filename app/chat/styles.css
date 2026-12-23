@@ -1161,11 +1161,27 @@
 .chat-new-group-row small { color: var(--muted); font-size: 13px; }
 .chat-new-group-row > .ui-icon { width: 14px; height: 14px; color: var(--muted); stroke-width: 3; }
 .chat-people-list .chat-person-row { width: 100%; min-height: 64px; grid-template-columns: 44px minmax(0, 1fr) 26px; color: var(--ink); text-align: left; }
+.chat-page-header:has(+ .search-with-people:not(.hidden)) { display: none; }
+.chat-search-people { display: grid; gap: 8px; margin: 12px 0 4px; }
+.chat-search-people h2 { margin: 0 2px; color: var(--muted); font-size: 16px; font-weight: 400; }
+.chat-search-people .chat-person-row {
+    width: 100%; grid-template-columns: 44px minmax(0, 1fr); min-height: 66px;
+    color: var(--ink); text-align: left; font: inherit; min-width: 0;
+}
+.chat-search-people .chat-person-copy small { color: var(--muted); font-size: 13px; }
+.chat-search-people .chat-person-with-action { padding-right: 10px; }
+.chat-search-people:not(.hidden) + .chat-search-results .chat-search-state { display: none; }
+@media (max-height: 640px) {
+    .chat-search-form.search-with-people { margin-bottom: 4px; }
+    .chat-search-people { gap: 4px; margin: 4px 0; }
+    .chat-search-people .chat-person-row { min-height: 56px; padding-block: 4px; }
+    .chat-search-people:not(.hidden) + .chat-search-results { gap: 6px; }
+}
 .chat-person-with-action {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; position: relative;
     padding-right: 46px; border: 2px solid var(--outline); border-radius: 15px; background: var(--white);
 }
-.chat-people-list .chat-person-with-action .chat-person-row {
+:is(.chat-people-list, .chat-search-people) .chat-person-with-action .chat-person-row {
     grid-template-columns: 44px minmax(0, 1fr); min-width: 0; padding-right: 6px; border: 0; background: transparent;
 }
 .chat-person-with-action .chat-person-check { position: absolute; right: 11px; }

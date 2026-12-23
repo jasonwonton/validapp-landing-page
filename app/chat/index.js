@@ -321,6 +321,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <form class="chat-search-form hidden" role="search"><label><span aria-hidden="true">${uiIcon('search')}</span><input type="search" maxlength="100" placeholder="Search chats &amp; messages" aria-label="Search chats &amp; messages" autocomplete="off" enterkeyhint="search"><button type="button" class="chat-search-clear" data-clear-chat-search aria-label="Clear search" hidden>${uiIcon('close')}</button></label><button type="button" data-cancel-chat-search>Cancel</button></form>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="inbox" hidden></div>
                 <div class="chat-list-status" role="status"></div>
+                <section class="chat-search-people hidden" aria-label="People"></section>
                 <div class="chat-search-results hidden" aria-label="Chat search results"></div>
                 <div class="chat-requests-slot"></div>
                 <section class="chat-repeat-picks hidden" aria-live="polite"></section>
@@ -576,6 +577,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         });
     }
     bindRowMenuGestures($('.chat-list'), rowMenuChat, chat => openRowMenu(chat.id));
+    bindRowMenuGestures($('.chat-search-people'),
+        target => target.closest("[data-search-person]"),
+        row => searchSession?.people?.showProfile(row));
     bindRowMenuGestures($('.chat-people-list'),
         target => creation?.friendActions?.profileRow(target),
         row => creation?.friendActions?.showProfile(row));
@@ -863,6 +867,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let searchSession;
     function resetSearch() {
         searchGeneration++;
+        searchSession?.controller.abort();
         searchSession = null;
         $('.chat-search-results').replaceChildren();
         $('.chat-search-form').classList.add('hidden');
@@ -889,7 +894,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     });
     $('[data-focus-chat-search]').addEventListener('click', () => {
         social?.cancelRecent();
-        if (!searchCurrent()) searchSession = { owner: userId(), revision: api.sessionRevision };
+        if (!searchCurrent()) {
+            searchSession = { owner: userId(), revision: api.sessionRevision, controller: new AbortController() };
+            if (getFriends) void startPeopleSearch(searchSession);
+        }
         $('.chat-search-form').classList.remove('hidden');
         $('[data-focus-chat-search]').setAttribute('aria-expanded', 'true');
         $('.chat-search-form input').focus();
@@ -2045,8 +2053,24 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         $(".chat-list-status").textContent = '';
     }
 
+    async function startPeopleSearch(session) {
+        const current = () => searchSession === session && searchCurrent() && activation?.isCurrent() && chatsEnabled();
+        try {
+            const friends = await getFriends();
+            if (!friends?.enabled() || !current()) return;
+            const { peopleSearch } = await import("./people-search.js");
+            if (!current()) return;
+            session.people = peopleSearch({
+                current, api, owner: session.owner, signal: session.controller.signal, friends,
+                input: $(".chat-search-form input"), host: $(".chat-search-people"),
+                isBlocked, ensureBlocks, openProfile, feedback, showToast,
+            });
+        } catch { /* History search still works without the optional directory. */ }
+    }
+
     function searchInput() {
         if (!searchCurrent()) return;
+        searchSession.people?.update();
         searchGeneration++;
         searchSubmitted = false;
         searchResponse = null;
