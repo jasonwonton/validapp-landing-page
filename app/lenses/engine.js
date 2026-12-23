@@ -24,6 +24,8 @@ const SMOOTHING_WINDOW = 45;
 const SMOOTHING_RATE = 10;
 /** Longest side the preview's effect is drawn at (the recording's size). */
 const EFFECT_SIDE = 1280;
+/** A phone that loses the drawing context this often in one camera is not asked again. */
+const MAX_EFFECT_LOSSES = 3;
 // The lenses that cover or treat the face themselves (CameraBeauty leaves them alone).
 const TREATS_FACE = new Set(['puppy', 'cat', 'bear', 'bugEyes', 'tung', 'johnPork', 'gigaChad']);
 const COLOURS_ALL = new Set(['tung', 'gigaChad']);
@@ -94,7 +96,7 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
     let rate = sampleRate, samples = 0, readyDelegate = null;
     let selectGeneration = 0, unavailableReason = null, imagesFor = null;
     // Skin smoothing and the lenses' warps (gl-effects.js), once something needs them.
-    let effects = null, smoothing = false, selfie = false, covers = false;
+    let effects = null, effectLosses = 0, smoothing = false, selfie = false, covers = false;
     let skinShown = 0, skinAt = null, gaps = [], lastTick = null, tickMs = null;
 
     const status = () => ({ state, lenses: available, selected: selected.id, pending: pending?.id ?? null });
@@ -202,10 +204,23 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
     }
 
     async function loadEffects(gpuOnly = false) {
+        dropLostEffects();
         if (effects) return effects;
         const { createPictureEffects } = await import('./gl-effects.js');
-        if (!effects && !destroyed) effects = createPictureEffects({ gpuOnly });
+        if (!effects && !destroyed && effectLosses < MAX_EFFECT_LOSSES) effects = createPictureEffects({ gpuOnly });
         return effects;
+    }
+    function dropLostEffects() {
+        if (!effects?.lost) return false;
+        effects = null; effectLosses += 1;
+        return true;
+    }
+    /** Lost while in use: build new ones, or go back to the plain camera. */
+    async function recoverEffects(kind) {
+        if (await loadEffects(kind === 'skin').catch(() => null) || destroyed || state === 'unavailable') return;
+        smoothing = covers = false;
+        if (selected.needsPicture) void setLens(ORIGINAL_LENS.id);
+        else notify();
     }
 
     /** Smooth skin on selfies, where the phone can: off again if it can't hold 24 fps. */
@@ -262,7 +277,7 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
         }
     }
 
-    function render(ctx, width, height, { mirrored = false, timestamp = performance.now(), analyze = true } = {}) {
+    function render(ctx, width, height, { mirrored = false, timestamp = performance.now(), analyze = true, check = !analyze } = {}) {
         const live = selected !== ORIGINAL_LENS && imagesFor === selected.id;
         if (analyze) { selfie = mirrored; covers = false; }
         const kind = live && hasPictureEffect(selected.kind) ? selected.kind : smoothing && mirrored && !(live && TREATS_FACE.has(selected.kind)) ? 'skin' : null;
@@ -278,7 +293,8 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
             skinShown = faces.length ? Math.min(1, skinShown + Math.max(0, timestamp - (skinAt ?? timestamp)) / 250) : 0;
             skinAt = timestamp;
         }
-        const covered = kind && effects && (faces.length || COLOURS_ALL.has(kind)) ? drawPicture(ctx, kind, faces, width, height, mirrored, analyze) : false;
+        const covered = kind && effects && (faces.length || COLOURS_ALL.has(kind)) ? drawPicture(ctx, kind, faces, width, height, mirrored, analyze, check) : false;
+        if (dropLostEffects()) void recoverEffects(kind);
         if (analyze) covers = covered;
         if (!live || !faces.length) return covered;
         const started = performance.now();
@@ -296,8 +312,9 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
         return true;
     }
 
-    /** The picture with its effect, over the preview or onto a captured frame that `ctx` already holds. */
-    function drawPicture(ctx, kind, faces, width, height, mirrored, preview) {
+    /** The picture with its effect, over the preview or onto a captured frame that `ctx` already holds
+     * (left as it is when the effect fails). `check`: a photo, worth waiting to know it worked. */
+    function drawPicture(ctx, kind, faces, width, height, mirrored, preview, check) {
         const crop = centerCrop(video.videoWidth, video.videoHeight, width / height);
         const scale = preview ? Math.min(1, EFFECT_SIDE / Math.max(width, height), crop.height / height) : 1;
         const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
@@ -305,7 +322,7 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
         const placed = faces.map(face => screenFace(kind === 'skin' ? { ...face, presence: face.presence * skinShown } : face, mapping));
         const result = effects.draw(kind, preview ? video : ctx.canvas, w, h, preview
             ? { faces: placed, mirrored, crop: { x: crop.x / video.videoWidth, y: crop.y / video.videoHeight, width: crop.width / video.videoWidth, height: crop.height / video.videoHeight } }
-            : { faces: placed });
+            : { faces: placed, check });
         if (result) ctx.drawImage(result, 0, 0, width, height);
         return Boolean(result);
     }
