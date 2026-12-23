@@ -285,3 +285,100 @@ test("a pending foreground read is shared and cannot restore another session’s
     await expect(dot(inbox(page))).toHaveCount(0, { timeout: 1300 });
     expect(await page.evaluate(() => resumeReads)).toEqual([other]);
 });
+
+// The same response that draws this inbox's four Activity groups also
+// carries the unread totals of all profiles. A picker opened seconds ago
+// can have the opposite answer.
+async function withActivity(page, unread, width = 320, theme = "light") {
+    await start(page, width, theme, "quiet");
+    await page.evaluate(async ({ path, other, unread }) => {
+        const gate = await import(path);
+        gate.forYouConfig().activity_log_enabled = true;
+        const { api } = gate.forYouScreens();
+        const request = api.request;
+        window.summaryReads = [];
+        window.scopedUnread = unread;
+        api.request = (url, options) => {
+            const { pathname, searchParams } = new URL(url, location.origin);
+            const actor = searchParams.get("identity_id");
+            if (pathname.endsWith("/activity/for-you")) {
+                summaryReads.push(actor);
+                if (actor && window.failGroups) throw new Error("Group summary unavailable");
+                const summary = { enabled: true, profiles: [
+                    { identity_id: "foreign", unread: 4 }, { identity_id: actor, unread: 1 },
+                    { identity_id: other, unread: actor ? scopedUnread : unread ? 0 : 2 },
+                ], groups: actor ? [{ group: "likes", unread: 1 }] : [] };
+                if (actor && window.waitForGroups) return new Promise(resolve => { window.finishGroups = () => resolve(summary); });
+                return summary;
+            }
+            if (url.includes("/for-you-chats?") && actor === other) return { chats: [], requests: { unread: 0 } };
+            return request(url, options);
+        };
+    }, { path: modulePath("for-you/profile-gate.js"), other, unread });
+}
+
+for (const [width, theme, unread] of [[320, "light", 3], [390, "dark", 0]]) test("the visible inbox shares its Activity totals with Chats in " + theme, async ({ page }, info) => {
+    await withActivity(page, unread, width, theme);
+    const actor = "d4000000-0000-4000-8000-000000000001";
+    const count = page.locator(`[data-switcher-use="${other}"] .fy-unread-count`);
+    await main(page).click();
+    await expect.poll(() => page.evaluate(() => summaryReads)).toEqual([null]);
+    await page.locator(`[data-switcher-use="${actor}"]`).click();
+    await expect(page.locator('.fy-dm [data-group="likes"]')).toBeVisible();
+    await expect(dot(inbox(page))).toHaveCount(unread ? 1 : 0, { timeout: 1200 });
+    await expect(page.locator(".fy-dm .dm-row").first()).toBeVisible();
+    await page.screenshot({ path: info.outputPath("inbox-activity-" + theme + ".png"), scale: "css", animations: "disabled" });
+    await inbox(page).click();
+    await expect(page.locator(`[data-switcher-use="${other}"]`)).toBeVisible();
+    if (unread) await expect(count).toHaveText(String(unread));
+    else await expect(count).toHaveCount(0);
+    expect(await page.evaluate(() => summaryReads)).toEqual([null, actor]);
+    await page.locator("[data-switcher=done]").click();
+    await page.evaluate(() => {
+        window.scopedUnread = scopedUnread ? 0 : 2;
+        for (let i = 0; i < 4; i++) stream.dispatchEvent(new MessageEvent("chat", { data: JSON.stringify({ type: "activity_changed" }) }));
+    });
+    await expect.poll(() => page.evaluate(() => summaryReads), { timeout: 3800 }).toEqual([null, actor, actor]);
+    await expect(dot(inbox(page))).toHaveCount(unread ? 0 : 1);
+    await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, value: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.scopedUnread = scopedUnread ? 0 : 3;
+        const now = Date.now;
+        Date.now = () => now() + 31_000;
+        delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(dot(inbox(page))).toHaveCount(unread ? 1 : 0, { timeout: 1600 });
+    expect(await page.evaluate(() => summaryReads)).toEqual([null, actor, actor, actor]);
+});
+
+test("a stale positive on return falls back once if the shared Activity refresh fails", async ({ page }) => {
+    await withActivity(page, 2);
+    await openForYouInbox(page);
+    await expect(dot(inbox(page))).toBeVisible({ timeout: 1200 });
+    await page.evaluate(() => {
+        window.summaryReads.length = 0;
+        window.failGroups = true;
+        const now = Date.now;
+        Date.now = () => now() + 31_000;
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(dot(inbox(page))).toHaveCount(0, { timeout: 1800 });
+    expect(await page.evaluate(() => summaryReads)).toEqual(["d4000000-0000-4000-8000-000000000001", null]);
+});
+
+test("a delayed Activity response cannot restore a dot after leaving the profile", async ({ page }) => {
+    await withActivity(page, 3);
+    await page.evaluate(() => { window.waitForGroups = true; });
+    await openForYouInbox(page);
+    await page.waitForFunction(() => !!window.finishGroups);
+    await page.locator(".fy-dm [data-dm-back]").click();
+    await expect(main(page)).toBeVisible();
+    await page.evaluate(() => window.finishGroups());
+    await main(page).click();
+    const row = page.locator(`[data-switcher-use="${other}"]`);
+    await expect(row).toBeVisible();
+    await expect(row.locator(".fy-unread-count")).toHaveCount(0);
+    expect(await page.evaluate(() => summaryReads)).toHaveLength(2);
+});
