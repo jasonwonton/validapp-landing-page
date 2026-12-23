@@ -37,7 +37,7 @@ const APP_SHELL = [
     "./safety/person-safety.js",
     // Play's Polls are off screen draws offline: its module, markup and stylesheet.
     "./safety/polls-off.js",
-    "./safety/privacy-view.js",
+    "./safety/privacy-shared.js",
     "./safety/stylesheet.js",
     "./safety/styles.css",
     "./ios-install.js",

@@ -92,7 +92,7 @@
 .profile-ask header [role=switch] { width: 54px; justify-content: flex-end; }
 .profile-ask [aria-checked=true] .settings-switch { background: #00464a; }
 :root[data-theme="dark"] .profile-ask [aria-checked=true] .settings-switch { background: #109d83; }
-.profile-ask [aria-checked=true] .settings-switch > span { transform: translateX(18px); }
+.profile-ask [aria-checked=true] .settings-switch > span { background: var(--white); transform: translateX(18px); }
 .profile-ask-story { display: grid; grid-template-columns: min(40%,120px) minmax(0,1fr); gap: 12px; align-items: start; }
 .profile-ask [data-ask-preview] {
     display: grid; place-items: center; min-width: 0; aspect-ratio: 9/16; border: 2px solid var(--outline);

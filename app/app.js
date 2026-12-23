@@ -2377,8 +2377,15 @@ function profileInviteTracker({ goal, progress, reached }) {
         <div class="invite-slots">${slots.join("")}</div>`;
 }
 
+function godModeInviteGoal() {
+    const goal = state.inviteStatus?.god_mode_invite_goal;
+    return Number.isSafeInteger(goal) && goal > 0 ? goal : null;
+}
+
 function profileEarns(invites) {
-    return invites && !invites.reached && state.inviteStatus?.god_mode_invite_goal > 0;
+    if (invites) return !invites.reached;
+    // A missing count hides the tracker but must not strip a known reward origin.
+    return godModeInviteGoal() && state.inviteStatus.god_mode_invite_goal_reached !== true;
 }
 
 // SettingsView+InviteAndPurchases.inviteFriendsSection.
@@ -2386,9 +2393,9 @@ function renderProfileInviteCard() {
     const container = $("#profileInviteCard");
     const invites = godModeInviteProgress();
     const creator = state.config?.enable_god_mode_ugc_program === true;
-    const compact = profileRedesign() && invites && Number.isInteger(invites.goal) && !hasActiveGodMode();
+    const compact = profileRedesign() && !hasActiveGodMode();
     const shareLabel = isAndroidDevice() ? "Share invite link" : "Invite via iMessage";
-    const reward = compact ? profileInviteTracker(invites) : invites
+    const reward = compact && invites ? profileInviteTracker(invites) : invites
         ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
         <div class="profile-invite-progress"><progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} qualifying invites"></progress><small>Qualifying invites: ${invites.progress} / ${invites.goal}</small></div>`
         : `<p class="profile-invite-reward">Bring your friends in to unlock more polls and see more classmates</p>`;
@@ -2654,7 +2661,7 @@ function activityInbox() {
         openInboxFilter: openFeedInboxFilter,
         openPokes: () => void pokes().then((module) => module.open()).catch(() => null),
         // A For You row (a like, a comment, a follow): its post or profile, as the iPhone opens them.
-        openForYou: (destination) => void forYouPromise?.then((forYou) => forYou.openDestination(destination)).catch(() => null),
+        openForYou: (destination, valid) => void forYouPromise?.then(fy => valid() && fy.openDestination(destination, valid)).catch(() => null),
     })).catch((error) => {
         activityInboxPromise = null;
         throw error;
@@ -3070,12 +3077,12 @@ function godModeNeedsPaymentUpdate() {
 function godModeInviteProgress() {
     const status = state.inviteStatus;
     if (!status) return null;
-    const progress = Number(status.god_mode_invite_progress ?? status.aura_reward_progress);
-    const goal = Number(status.god_mode_invite_goal ?? status.aura_reward_goal);
-    if (!Number.isFinite(progress) || !Number.isFinite(goal)) return null;
-    const safeGoal = Math.max(1, goal);
-    const reached = (status.god_mode_invite_goal_reached ?? status.aura_reward_max_reached) === true || progress >= safeGoal;
-    return { progress: Math.max(0, Math.min(progress, safeGoal)), goal: safeGoal, reached };
+    // Aura and God Mode count different signups. Only show a complete God Mode pair.
+    const goal = godModeInviteGoal();
+    const progress = status.god_mode_invite_progress;
+    if (!goal || !Number.isSafeInteger(progress)) return null;
+    const reached = status.god_mode_invite_goal_reached === true || progress >= goal;
+    return { progress: Math.max(0, Math.min(progress, goal)), goal, reached };
 }
 
 // The one-line Earn button's note (GodModePitchView.compactEarnNote): the
@@ -3379,7 +3386,7 @@ function renderEarnGodModeProgress() {
 function renderGodModeEarnChooser() {
     const creator = state.config?.enable_god_mode_ugc_program === true;
     const invites = godModeInviteProgress();
-    const goal = invites?.goal || Math.max(1, Number(state.config?.god_mode_invite_friend_goal || 5));
+    const goal = godModeInviteGoal() || Math.max(1, Number(state.config?.god_mode_invite_friend_goal || 5));
     $("#godModeEarnChooserSubtitle").textContent = creator ? "Choose how you want to unlock reveals." : "Invite friends to unlock reveals.";
     $("#godModeEarnInviteTitle").textContent = `Invite ${goal} friends`;
     $("#godModeEarnInviteSubtitle").textContent = invites
@@ -8300,9 +8307,15 @@ function renderPlay() {
     $("#playProgress").textContent = `Question ${Math.min(state.questionIndex + 1, state.questions.length)} of ${state.questions.length}`;
     const artworkURL = api.assetURL(question.image_url);
     const submitter = playQuestionAttribution(question, api.user?.id);
-    const reveal = submitter.kind === "anonymous" && !submitter.viewerIsAuthor && question.can_reveal_submitter
+    const reveal = canRevealPlaySubmitter(question, submitter)
         ? `<button class="play-reveal-submitter" type="button" data-play-reveal-submitter aria-label="Reveal who submitted this question"><img src="../assets/app/crown.webp" width="22" height="22" alt="" decoding="async"><span>Reveal</span></button>` : "";
-    const attribution = submitter.kind !== "none" ? `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url)}${reveal}<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button><div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${question.is_anonymous ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${question.is_anonymous ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${PERSON_SAFETY_COPY.block}</button>`}</div></div></div>` : "";
+    // Preserve reporting for a global submission without suggesting a local author.
+    const named = submitter.kind === "named" && !question.is_anonymous;
+    const actions = submitter.kind !== "none" || question.is_user_submitted === true
+        ? `<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button>
+            <div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${!named ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${!named ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${PERSON_SAFETY_COPY.block}</button>`}</div></div>` : "";
+    const attribution = submitter.kind === "none" ? actions
+        : `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url)}${reveal}${actions}</div>`;
     const remainingSkips = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
     const previousCard = card.dataset.questionId && card.dataset.questionId !== String(question.id) ? card.querySelector(":scope > .play-card") : null;
     card.innerHTML = `<article class="play-card">
@@ -8903,7 +8916,10 @@ function retryPendingPlaySkips() {
 
 async function moderatePlayQuestion(action) {
     const question = state.questions[state.questionIndex];
-    if (!question?.is_user_submitted) return;
+    if (!question) return;
+    const submitter = playQuestionAttribution(question, api.user?.id);
+    if (submitter.kind === "none" && question.is_user_submitted !== true) return;
+    if (action === "block" && (submitter.kind !== "named" || question.is_anonymous)) return;
     if (action !== "block") {
         // PlayGameView.reportConfiguration: categories, then details; sent from the sheet.
         const flows = await safetyFlows();
@@ -8927,11 +8943,16 @@ async function moderatePlayQuestion(action) {
     }
 }
 
+function canRevealPlaySubmitter(question, submitter) {
+    return submitter.kind === "anonymous" && !submitter.viewerIsAuthor
+        && question.can_reveal_submitter === true && !question.question_submitter_revealed;
+}
+
 // PlayGameView.anonymousSubmitterRow: God Mode's crown "Reveal" on an
 // anonymous question, with the reveal or aura confirm first.
 async function revealPlayQuestionSubmitter(button) {
     const question = state.questions[state.questionIndex];
-    if (!question?.can_reveal_submitter || question.submitter_revealed) return;
+    if (!question || !canRevealPlaySubmitter(question, playQuestionAttribution(question, api.user?.id))) return;
     if (api.user?.subscribed_user !== true) return openGodModePitch();
     const remaining = Math.max(0, Number(state.profile?.remaining_reveals || 0));
     const cost = Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST));
@@ -8943,7 +8964,7 @@ async function revealPlayQuestionSubmitter(button) {
     button.disabled = true;
     try {
         const result = await api.revealQuestionSubmitter(api.user.id, question.id);
-        Object.assign(question, { submitter_revealed: true, submitted_by_name: result.full_name, submitted_by_user_id: result.submitted_by_user_id, submitted_by_avatar_url: result.profile_picture_url });
+        Object.assign(question, { question_submitter_revealed: true, submitted_by_name: result.full_name, submitted_by_user_id: result.submitted_by_user_id, submitted_by_avatar_url: result.profile_picture_url });
         if (state.profile) {
             state.profile.remaining_reveals = Math.max(0, Number(result.remaining_reveals || 0));
             if (Number.isFinite(Number(result.total_aura_points))) state.profile.aura_points = Number(result.total_aura_points);

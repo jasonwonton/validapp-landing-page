@@ -16,6 +16,25 @@ import {
 
 const LOOKUP_DEBOUNCE_MS = 400;
 
+// Keep each unchanged request in place through a refresh. Replacing a pressed
+// button loses the click. Changed identities, warnings and actions must redraw.
+function updateRows(container, incoming) {
+    let current = container.firstElementChild;
+    for (const row of Array.from(incoming.children)) {
+        const next = current?.nextElementSibling;
+        if (!current) container.append(row);
+        else if (current.matches(".friends-requests") && row.matches(".friends-requests")) {
+            updateRows(current, row);
+        } else if (!current.isEqualNode(row)) current.replaceWith(row);
+        current = next;
+    }
+    while (current) {
+        const next = current.nextElementSibling;
+        current.remove();
+        current = next;
+    }
+}
+
 function makeScreen(id, label) {
     const screen = document.createElement("section");
     screen.id = id;
@@ -40,7 +59,7 @@ const isOpen = (screen) => Boolean(screen && !screen.classList.contains("hidden"
  */
 export function createFriendsPages({
     store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat,
-    offerWave = (_, result) => result, postingIdentities = () => false,
+    offerWave = (_, result) => result, postingIdentities = () => false, openRequest,
 }) {
     let page = null;
     let list = null;
@@ -175,7 +194,12 @@ export function createFriendsPages({
         const open = event.target.closest("[data-friends-person]");
         if (open) {
             const person = personById(open.dataset.friendsPerson);
-            if (person) openProfile(person);
+            if (!person) return;
+            if (open.closest("[data-friends-request]")) {
+                if (!isOpen(page) || !sameId(store.state.userId, getUserId()) || store.isForgotten(person.user_id) || busyOf(person)) return;
+                if (store.relation(person.user_id) === "added_you" && openRequest?.(person)) return closeAll({ leaving: true });
+            }
+            openProfile(person);
         }
     }
 
@@ -197,13 +221,18 @@ export function createFriendsPages({
     function render() {
         if (!page) return;
         const segment = suggestionsEnabled() ? view.segment : "friends";
-        page.querySelector("[data-friends-segments]").innerHTML = segmentsMarkup({ segment, showsSuggested: suggestionsEnabled() });
+        // A background refresh between pointerdown and click must not
+        // detach the tab the user is pressing or discard keyboard focus.
+        const tabs = page.querySelector("[data-friends-segments]");
+        const markup = segmentsMarkup({ segment, showsSuggested: suggestionsEnabled() });
+        if (tabs.innerHTML !== markup) tabs.innerHTML = markup;
         page.querySelector("[data-friends-notices]").innerHTML = noticesMarkup({ limit: store.addLimitMessage(), error: view.error });
         const content = page.querySelector("[data-friends-content]");
         content.setAttribute("aria-busy", String(!store.state.requests && !store.state.requestsError));
-        if (isSearching(view.query)) content.innerHTML = searchMarkup();
-        else if (segment === "suggested") content.innerHTML = suggestedMarkup();
-        else content.innerHTML = friendsMarkup();
+        const incoming = document.createElement("template");
+        incoming.innerHTML = isSearching(view.query) ? searchMarkup()
+            : segment === "suggested" ? suggestedMarkup() : friendsMarkup();
+        updateRows(content, incoming.content);
     }
 
     function friendsMarkup() {

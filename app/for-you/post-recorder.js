@@ -77,6 +77,7 @@ export function createRecorder(flow, { entry = null } = {}) {
     let holding = false;
     let tick = 0;
     let micStream = null;
+    let pendingTake = null;
     // One recording across takes: a canvas fed from the preview, and (unless
     // it records without sound) a Web Audio mix the microphone joins per take.
     let canvas = null;
@@ -140,10 +141,15 @@ export function createRecorder(flow, { entry = null } = {}) {
 
     function stopCamera() {
         starting += 1;
+        cancelPendingTake();
+        if (countdown !== null) cancelCountdown();
         for (const track of stream?.getTracks() || []) track.stop();
         stream = null;
         const video = root?.querySelector("[data-fy-rec-preview]");
-        if (video) video.srcObject = null;
+        if (video) {
+            video.srcObject = null;
+            render();
+        }
     }
 
     function releaseMic() {
@@ -155,6 +161,7 @@ export function createRecorder(flow, { entry = null } = {}) {
 
     async function startCamera() {
         stopCamera();
+        if (document.hidden) return;
         const mark = ++starting;
         if (!navigator.mediaDevices?.getUserMedia) return showMessage(NO_CAMERA);
         try {
@@ -166,10 +173,13 @@ export function createRecorder(flow, { entry = null } = {}) {
             video.srcObject = stream;
             await video.play().catch(() => null);
             if (mark !== starting || !root) return;
+            render();
             showMessage(null);
             const capabilities = stream.getVideoTracks()[0]?.getCapabilities?.() || {};
             const flash = root.querySelector("[data-fy-rec-flash]");
-            if (flash) flash.hidden = !capabilities.torch;
+            torch = false;
+            flash.hidden = !capabilities.torch;
+            flash.innerHTML = POST_ICONS.flashOff + "<span>Flash</span>";
         } catch (error) {
             if (mark !== starting) return;
             if (error?.name === "NotAllowedError" || error?.name === "SecurityError") showMessage(CAMERA_DENIED, true);
@@ -212,6 +222,11 @@ export function createRecorder(flow, { entry = null } = {}) {
         return editDraft(flow, model, () => flow.show(createRecorder(flow, { entry })));
     }
 
+    function previewReady() {
+        const video = root?.querySelector("[data-fy-rec-preview]");
+        return stream && video?.srcObject === stream && video.readyState >= 2 && video.videoWidth > 0;
+    }
+
     function render() {
         renderDrafts();
         if (!root || !canRecordHere()) return;
@@ -234,9 +249,11 @@ export function createRecorder(flow, { entry = null } = {}) {
         const shutter = root.querySelector("[data-fy-rec-shutter]");
         shutter.classList.toggle("is-recording", recording);
         shutter.setAttribute("aria-label", recording ? "Stop recording" : "Record");
-        shutter.disabled = !recording && length - seconds < 0.5;
+        shutter.disabled = !recording && (!previewReady() || length - seconds < 0.5);
         root.querySelector("[data-fy-rec-mic-badge]").hidden = !(silent || (recordsWithoutSound() && !micStream));
-        root.querySelector("[data-fy-rec-next]").hidden = recording || countdown !== null || seconds < MINIMUM_SECONDS;
+        const next = root.querySelector("[data-fy-rec-next]");
+        next.hidden = recording || countdown !== null || seconds < MINIMUM_SECONDS;
+        next.disabled = !!pendingTake;
         const upload = root.querySelector("[data-fy-rec-upload]");
         upload.hidden = hasTakes() || countdown !== null;
         const lengths = root.querySelector("[data-fy-rec-lengths]");
@@ -248,7 +265,7 @@ export function createRecorder(flow, { entry = null } = {}) {
         }
         root.querySelector("[data-fy-rec-timer-title]").textContent = timer ? `${timer}s` : "Timer";
         root.querySelector("[data-fy-rec-rail]").classList.toggle("is-hidden", recording);
-        root.querySelector("[data-fy-rec-flip]").disabled = hasTakes();
+        root.querySelector("[data-fy-rec-flip]").disabled = recording || countdown !== null || !!pendingTake;
         const count = root.querySelector("[data-fy-rec-countdown]");
         count.hidden = countdown === null;
         count.textContent = countdown ?? "";
@@ -261,28 +278,45 @@ export function createRecorder(flow, { entry = null } = {}) {
      * the sheet. Resolves a stream, null (record without sound), or undefined
      * (nothing records this time).
      */
-    async function microphone() {
+    async function microphone(current) {
         if (micStream?.getAudioTracks().some((track) => track.readyState === "live")) return micStream;
         const permission = await microphonePermission();
+        if (!current()) return undefined;
         if (recordsWithoutSound() && permission !== "granted") return null;
         if (permission === "granted" || permission === "unknown") {
-            const answer = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch((error) => error);
-            if (answer instanceof MediaStream) { clearRecordWithoutSound(); return (micStream = answer); }
-            return askMicrophone(answer?.name === "NotAllowedError" || answer?.name === "SecurityError" ? "off" : "busy");
+            const answer = await requestMicrophone(current);
+            if (!answer || answer instanceof MediaStream) return answer;
+            return askMicrophone(answer.name === "NotAllowedError" || answer.name === "SecurityError" ? "off" : "busy", current);
         }
-        return askMicrophone(permission === "prompt" ? "primer" : "off");
+        return askMicrophone(permission === "prompt" ? "primer" : "off", current);
     }
 
-    async function askMicrophone(first) {
+    // Permission prompts can outlive the camera, including a hide and return to the same screen.
+    async function requestMicrophone(current) {
+        const answer = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch(error => error);
+        if (!current()) {
+            if (answer instanceof MediaStream) answer.getTracks().forEach(track => track.stop());
+            return undefined;
+        }
+        if (answer instanceof MediaStream) {
+            clearRecordWithoutSound();
+            micStream = answer;
+            watchMicrophone(answer.getAudioTracks()[0]);
+            render();
+        }
+        return answer;
+    }
+
+    async function askMicrophone(first, current) {
         let kind = first;
         // At most one more sheet: a primer whose question was refused, or a retry that failed differently.
-        for (let round = 0; round < 2 && root; round += 1) {
+        for (let round = 0; round < 2 && current(); round += 1) {
             const choice = await microphonePrompt(kind);
-            if (!root) return undefined;
+            if (!current()) return undefined;
             if (choice === "recordWithoutSound") { rememberRecordWithoutSound(); render(); return null; }
             if (choice !== "primary") return undefined;
-            const answer = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch((error) => error);
-            if (answer instanceof MediaStream) { clearRecordWithoutSound(); render(); return (micStream = answer); }
+            const answer = await requestMicrophone(current);
+            if (!answer || answer instanceof MediaStream) return answer;
             const next = answer?.name === "NotAllowedError" || answer?.name === "SecurityError" ? "off" : "busy";
             if (kind !== "primer" && next === kind) return undefined;
             kind = next;
@@ -296,7 +330,9 @@ export function createRecorder(flow, { entry = null } = {}) {
             if (!recorder || micStream?.getAudioTracks()[0] !== track) return;
             void discardTakes();
             releaseMic();
-            void microphonePermission().then((state) => askMicrophone(state === "denied" ? "lostOff" : "lost"));
+            const camera = stream;
+            void microphonePermission().then(state => askMicrophone(state === "denied" ? "lostOff" : "lost",
+                () => camera && stream === camera && !document.hidden && !pendingTake && !recorder));
         }, { once: true });
     }
 
@@ -325,7 +361,7 @@ export function createRecorder(flow, { entry = null } = {}) {
     }
 
     async function pressRecord() {
-        if (!stream || isRecording() || countdown !== null || length - recordedSeconds() < 0.5) return;
+        if (!previewReady() || pendingTake || isRecording() || countdown !== null || length - recordedSeconds() < 0.5) return;
         showMessage(null);
         if (!timer) return startTake();
         countdown = timer;
@@ -341,11 +377,43 @@ export function createRecorder(flow, { entry = null } = {}) {
         }, 1000);
     }
 
+    // Only tear down the encoder if it has no completed takes to preserve.
+    function cancelPendingTake() {
+        if (!pendingTake) return;
+        pendingTake = null;
+        if (takes.length) releaseMic();
+        else {
+            if (recorder && recorder.state !== "inactive") recorder.stop();
+            endRecording();
+        }
+        render();
+    }
+
     async function startTake() {
+        if (!previewReady() || document.hidden || pendingTake || isRecording()) return;
+        const attempt = Symbol();
+        pendingTake = attempt;
+        const current = () => pendingTake === attempt && !document.hidden;
+        render();
+        try {
+            await prepareTake(current);
+        } catch (_) {
+            if (!current()) return;
+            cancelPendingTake();
+            showMessage(CAMERA_FAILED, true);
+        } finally {
+            if (pendingTake === attempt) {
+                pendingTake = null;
+                render();
+            }
+        }
+    }
+
+    async function prepareTake(current) {
         let audio = null;
         if (!recorder || !silent) {
-            audio = await microphone();
-            if (audio === undefined || !root || !stream) { holding = false; return render(); }
+            audio = await microphone(current);
+            if (audio === undefined || !current()) return;
         }
         if (!recorder) {
             const video = root.querySelector("[data-fy-rec-preview]");
@@ -363,27 +431,24 @@ export function createRecorder(flow, { entry = null } = {}) {
                 output.addTrack(audioDestination.stream.getAudioTracks()[0]);
             }
             const type = recorderType();
-            try {
-                recorder = new MediaRecorder(output, type ? { mimeType: type, videoBitsPerSecond: 4_000_000 } : undefined);
-            } catch (_) {
-                recorder = null;
-                return showMessage(CAMERA_FAILED, true);
-            }
+            recorder = new MediaRecorder(output, type ? { mimeType: type, videoBitsPerSecond: 4_000_000 } : undefined);
             chunks = [];
-            recorder.addEventListener("dataavailable", (event) => { if (event.data?.size) chunks.push(event.data); });
+            recorder.addEventListener("dataavailable", event => {
+                if (event.target === recorder && event.data?.size) chunks.push(event.data);
+            });
             recorder.start(1000);
             recorder.pause();
         }
         if (!silent && audio) {
             // This take's microphone joins the recording's sound.
             try { micSource?.disconnect(); } catch (_) { /* gone */ }
-            await audioContext.resume().catch(() => null);
+            await audioContext.resume();
+            if (!current()) return;
             micSource = audioContext.createMediaStreamSource(audio);
             micSource.connect(audioDestination);
-            watchMicrophone(audio.getAudioTracks()[0]);
         }
-        startDrawing();
         recorder.resume();
+        startDrawing();
         takeStartedAt = performance.now();
         clearInterval(tick);
         tick = setInterval(() => {
@@ -424,7 +489,7 @@ export function createRecorder(flow, { entry = null } = {}) {
     }
 
     async function finishRecording() {
-        if (!recorder || isRecording() || recordedSeconds() < MINIMUM_SECONDS) return;
+        if (!recorder || pendingTake || isRecording() || recordedSeconds() < MINIMUM_SECONDS) return;
         const busy = root.querySelector("[data-fy-rec-busy]");
         busy.querySelector("[data-fy-rec-busy-text]").textContent = "Getting your video ready…";
         busy.hidden = false;
@@ -436,6 +501,7 @@ export function createRecorder(flow, { entry = null } = {}) {
 
     /** The recording's canvas, sound mix and microphone let go. */
     function endRecording() {
+        pendingTake = null;
         cancelAnimationFrame(drawing);
         recorder = null;
         chunks = [];
@@ -462,6 +528,7 @@ export function createRecorder(flow, { entry = null } = {}) {
     }
 
     async function close() {
+        cancelPendingTake();
         if (!hasTakes()) return flow.close();
         const { DRAFT_COPY } = await import("./post-drafts.js");
         const choice = await actionSheet({
@@ -563,7 +630,7 @@ export function createRecorder(flow, { entry = null } = {}) {
         const target = event.target;
         if (target.closest("[data-fy-rec-close]")) return void close();
         if (target.closest("[data-fy-rec-flip]")) {
-            if (hasTakes()) return;
+            if (isRecording() || countdown !== null || pendingTake) return;
             facing = facing === "user" ? "environment" : "user";
             return void startCamera();
         }
@@ -621,6 +688,7 @@ export function createRecorder(flow, { entry = null } = {}) {
         async enter(screen) {
             screen.innerHTML = markup();
             root = screen.querySelector("[data-fy-rec]");
+            root.querySelector("[data-fy-rec-preview]")?.addEventListener("loadeddata", render);
             root.addEventListener("click", onClick);
             root.addEventListener("pointerdown", shutterDown);
             root.addEventListener("pointerup", shutterUp);

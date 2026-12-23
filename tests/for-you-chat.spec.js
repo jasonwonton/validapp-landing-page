@@ -1,3 +1,4 @@
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -108,7 +109,7 @@ test("narrow inbox and room fit both themes", async ({ page }, info) => {
 test("Chats opens the active identity inbox, decline and block require confirmation", async ({ page }) => {
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&fychat=1");
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     await button(page, "Requests (1)").click();
     const dm = page.locator(".fy-dm");
     await dm.locator(".dm-row").click();
@@ -188,4 +189,51 @@ test("switching profiles drops an outstanding room load before read or send", as
     await inbox(page);
     await expect(page.locator(".fy-dm .dm-row")).toHaveCount(2);
     expect((await calls(page)).filter(r => /\/(read|messages)(\?|$)/.test(r.path))).toEqual([]);
+});
+
+for (const theme of ["light", "dark"]) test("Hide restores the safety notice and clears visible quotes in " + theme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await start(page);
+    await page.locator("[data-fy-message]").click();
+    const dm = page.locator(".fy-dm");
+    await button(page, "Show").click();
+    const hide = button(page, "Hide");
+    await expect(hide).toBeVisible({ timeout: 1500 });
+    await dm.locator("[data-do=message]").filter({ hasText: "Hidden fixture" }).click();
+    await button(page, "Reply").click();
+    await expect(dm.locator("[data-reply]")).toContainText("Hidden fixture");
+    await dm.locator("textarea").fill("unsent draft");
+    await page.screenshot({ path: info.outputPath("revealed-" + theme + ".png"), scale: "css" });
+    await hide.click();
+    await expect(dm).not.toContainText("Hidden fixture");
+    await expect(dm.locator("[data-reply]")).toBeHidden();
+    await expect(button(page, "Show")).toBeVisible();
+    await expect(button(page, "Block")).toBeVisible();
+    await expect(button(page, "Report")).toBeVisible();
+    await expect(dm.locator("textarea")).toHaveValue("unsent draft");
+    expect(await sends(page)).toHaveLength(0);
+});
+
+for (const left of [0, 2]) test("request quota is visible with " + left + " left", async ({ page }) => {
+    await start(page);
+    await page.evaluate(async ({ path, left }) => {
+        const { api } = (await import(path)).forYouScreens();
+        const request = api.request;
+        api.request = async (url, options) => {
+            const result = await request(url, options);
+            if (result?.identity_id && result?.state) return { ...result, state: "request_sent", can_send: !!left, requests_left: left };
+            return result;
+        };
+    }, { path: modulePath("for-you/profile-gate.js"), left });
+    await page.locator("[data-fy-message]").click();
+    const dm = page.locator(".fy-dm");
+    await expect(dm.locator("[data-title]")).toHaveText(/@.+/);
+    const handle = await dm.locator("[data-title]").textContent();
+    await expect(dm.locator("[data-controls]")).toHaveText(left
+        ? "Message request · 2 left until " + handle + " replies"
+        : "Request sent. You can send more once " + handle + " replies.", { timeout: 1500 });
+    await expect(dm.locator("textarea")).toBeVisible({ visible: !!left });
+    await dm.locator("[data-do=message]").first().click();
+    await expect(button(page, "Reply")).toBeVisible({ visible: !!left });
+    await expect(dm.locator("[data-do=react]")).toHaveCount(0, { timeout: 1500 });
 });

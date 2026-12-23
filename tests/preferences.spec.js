@@ -6,19 +6,59 @@ async function profile(page) {
     await page.getByRole('button', { name: 'Profile', exact: true }).click();
 }
 
-async function contrast(page, selector) {
-    return page.locator(selector).first().evaluate(node => {
+async function contrast(page, selector, property = 'color') {
+    return page.locator(selector).first().evaluate((node, property) => {
         const rgba = value => value.match(/[\d.]+/g).map(Number);
         const over = (front, back) => front.slice(0, 3).map((v, i) => v * (front[3] ?? 1) + back[i] * (1 - (front[3] ?? 1)));
-        const ancestors = []; for (let el = node; el; el = el.parentElement) ancestors.unshift(el);
+        const surface = property === 'backgroundColor' ? node.parentElement : node;
+        const ancestors = []; for (let el = surface; el; el = el.parentElement) ancestors.unshift(el);
         let bg = [255, 255, 255];
         for (const el of ancestors) bg = over(rgba(getComputedStyle(el).backgroundColor), bg);
-        const fg = over(rgba(getComputedStyle(node).color), bg);
+        const fg = over(rgba(getComputedStyle(node)[property]), bg);
         const luminance = rgb => rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
         const a = luminance(fg), b = luminance(bg);
         return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
-    });
+    }, property);
 }
+
+for (const colorScheme of ['light', 'dark']) test(`switch thumbs stay distinct in both positions in ${colorScheme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.emulateMedia({ colorScheme });
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android test browser' });
+        Object.defineProperty(navigator, 'vibrate', { configurable: true, value: () => true });
+    });
+    async function checkSwitch(selector, name) {
+        const toggle = page.locator(selector);
+        const thumb = selector + ' .settings-switch > span';
+        for (const on of [true, false]) {
+            if (!on) await toggle.click();
+            await expect(toggle).toHaveAttribute('aria-checked', String(on));
+            await expect(toggle).toBeEnabled();
+            const state = `${name}-${on ? 'on' : 'off'}-${colorScheme}`;
+            await toggle.screenshot({ path: info.outputPath(state + '.png'), scale: 'css', animations: 'disabled' });
+            const target = await toggle.boundingBox();
+            expect(Math.min(target.width, target.height), state).toBeGreaterThanOrEqual(44);
+            await expect.poll(() => page.locator(thumb).evaluate(node => {
+                const track = node.parentElement.getBoundingClientRect();
+                const knob = node.getBoundingClientRect();
+                return knob.left + knob.width / 2 > track.left + track.width / 2;
+            })).toBe(on);
+            const ratio = await contrast(page, thumb, 'backgroundColor');
+            expect.soft(ratio, state).toBeGreaterThanOrEqual(3);
+        }
+    }
+    await page.goto('/app/?demo=1&signin=1&recap=off&tab=profile&foryou=1');
+    await page.getByRole('button', { name: /^sign in$/i }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+    await checkSwitch('.profile-ask [role=switch]', 'profile');
+    await page.locator('[data-profile-settings]').click();
+    await checkSwitch('#hapticsToggle', 'haptics');
+
+    await page.goto('/app/?demo=1&signin=1&recap=off');
+    await page.getByRole('button', { name: /^sign in$/i }).click();
+    await checkSwitch('[data-ask-card-toggle]', 'inbox');
+});
 
 test('manual appearance overrides the system, survives reload and returns to System', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });

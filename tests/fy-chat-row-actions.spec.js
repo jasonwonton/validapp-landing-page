@@ -1,3 +1,4 @@
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -17,7 +18,7 @@ async function inbox(page, requests = false) {
     await page.setViewportSize({ width:320, height:568 });
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&fychat=1");
     await page.getByRole("button", {name:/^sign in$/i}).first().click();
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     if (requests) await button(page,"Requests (1)").click();
     await expect(dm(page).locator(".dm-row")).toHaveCount(requests ? 1 : 2);
 }
@@ -33,8 +34,10 @@ async function select(page,name) {
 
 test("Reading a request preview never marks it read before Accept", async ({page}) => {
     await inbox(page,true);
+    await expect(dm(page)).toContainText("They won’t know you’ve read them until you accept.", { timeout: 1500 });
     await entry(page).locator(".dm-row").click();
     await expect(button(page,"Accept")).toBeVisible();
+    await expect(dm(page)).toContainText("They won’t know you’ve seen it unless you accept.", { timeout: 1500 });
     expect(await reads(page)).toHaveLength(0);
     await button(page,"Back").click();
     await expect(entry(page).locator("em")).toHaveText("1");

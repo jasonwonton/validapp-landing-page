@@ -6,7 +6,7 @@ import {
     LOCKED_BY_PARENT, POLL_PARTICIPATION_COPY, loadPollParticipation, recordPollParticipation, savePollParticipation,
 } from "./privacy-model.js";
 import { ensureSafetyStylesheet } from "./stylesheet.js";
-import { pollsOffMarkup } from "./privacy-view.js";
+import { pollsOffMarkup } from "./privacy-shared.js";
 
 /**
  * Draws the state into `container` and wires it.

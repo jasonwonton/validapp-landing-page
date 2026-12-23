@@ -1,3 +1,4 @@
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -29,7 +30,7 @@ async function start(page, width = 320, theme = "light", mainChats = "unread", s
         }
     }, { path: modulePath("demo-api.js"), mainChats });
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
-    await expect(page.locator("[data-fy-inbox] .fy-unread-count")).toHaveText("1");
+    await expect(dot(main(page))).toBeVisible();
 }
 
 for (const [width, theme] of [[320, "light"], [390, "dark"]]) test("Chats and For You signal other accounts in " + theme, async ({ page }, info) => {
@@ -38,7 +39,7 @@ for (const [width, theme] of [[320, "light"], [390, "dark"]]) test("Chats and Fo
     expect(await requests(page)).toBe(1);
     await page.locator("#chatsTabBadge").waitFor({ state: "visible" });
     for (const [name, header] of [["main", main(page)], ["inbox", inbox(page)]]) {
-        if (name === "inbox") await page.locator("[data-fy-inbox]").click();
+        if (name === "inbox") await openForYouInbox(page);
         await expect(dot(header)).toBeVisible({ timeout: 1500 });
         await expect(header).toHaveAccessibleName(/@jules.*Another account has something new/);
         expect(await dot(header).evaluate(el => {
@@ -53,7 +54,7 @@ for (const [width, theme] of [[320, "light"], [390, "dark"]]) test("Chats and Fo
 
 test("the shown profile’s own requests do not count as another account", async ({ page }) => {
     await start(page, 320, "light", "quiet");
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     await expect(inbox(page)).toBeVisible();
     await expect(dot(inbox(page))).toHaveCount(0);
 });
@@ -61,7 +62,7 @@ test("the shown profile’s own requests do not count as another account", async
 test("a late main Chats response updates the open For You header", async ({ page }) => {
     await start(page, 320, "light", "delay");
     await page.waitForFunction(() => !!window.releaseMain, null, { timeout: 1500 });
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     await expect(inbox(page)).toBeVisible();
     await expect(dot(inbox(page))).toHaveCount(0);
     await page.evaluate(() => window.releaseMain());
@@ -70,8 +71,6 @@ test("a late main Chats response updates the open For You header", async ({ page
 
 for (const count of [0, 2]) test("only another owned profile’s Activity contributes to the dot, count " + count, async ({ page }) => {
     await start(page, 320, "light", "quiet");
-    await page.locator("[data-fy-inbox]").click();
-    await expect(inbox(page)).toBeVisible();
     await page.evaluate(async ({ path, other, count }) => {
         const { api } = (await import(path)).forYouScreens();
         const request = api.request;
@@ -84,6 +83,8 @@ for (const count of [0, 2]) test("only another owned profile’s Activity contri
             return request(url, options);
         };
     }, { path: modulePath("for-you/profile-gate.js"), other, count });
+    await openForYouInbox(page);
+    await expect(inbox(page)).toBeVisible();
     await inbox(page).click();
     await expect(page.locator('[data-switcher-use][aria-pressed="true"] .fy-unread-count')).toHaveText("3");
     await page.locator("[data-switcher=done]").click();
@@ -94,7 +95,7 @@ for (const count of [0, 2]) test("only another owned profile’s Activity contri
 
 test("only known other profiles can trigger coalesced reads and clear the dot", async ({ page }) => {
     await start(page, 320, "dark", "quiet");
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     await expect(page.locator(".fy-dm .dm-row").first()).toBeVisible();
     await page.evaluate(async ({ path, other }) => {
         const { api } = (await import(path)).forYouScreens();
@@ -123,7 +124,7 @@ test("only known other profiles can trigger coalesced reads and clear the dot", 
 
 for (const mode of ["return", "session", "expired", "profiles", "off"]) test("other account hint just before background: " + mode, async ({ page }) => {
     await start(page, 320, "light", "quiet", "five");
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     await expect(page.locator(".fy-dm .dm-row").first()).toBeVisible();
     await expect(dot(inbox(page))).toHaveCount(0);
     await page.evaluate(async ({ path, other, mode }) => {
@@ -165,7 +166,7 @@ for (const mode of ["return", "session", "expired", "profiles", "off"]) test("ot
 
 for (const flag of ["enable_web_chats", "for_you_chat_enabled"]) test("turning off " + flag + " clears the dot", async ({ page }) => {
     await start(page);
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     await expect(dot(inbox(page))).toBeVisible();
     await page.evaluate(async ({ path, flag }) => {
         (await import(path)).forYouConfig()[flag] = false;
@@ -179,8 +180,6 @@ for (const flag of ["enable_web_chats", "for_you_chat_enabled"]) test("turning o
 async function seedOther(page, source) {
     await start(page, 320, "light", "quiet", "five");
     expect(await requests(page)).toBe(1);
-    await page.locator("[data-fy-inbox]").click();
-    await expect(page.locator(".fy-dm .dm-row").first()).toBeVisible();
     await page.evaluate(async ({ path, source, other }) => {
         const gate = await import(path);
         const { api } = gate.forYouScreens();
@@ -222,10 +221,11 @@ async function seedOther(page, source) {
             return { chats: [], requests: { unread: source === "activity" || (source !== "many" && id !== other) ? 0 : unread } };
         };
     }, { path: modulePath("for-you/profile-gate.js"), source, other });
-    await inbox(page).click();
+    await main(page).click();
     await expect.poll(() => page.evaluate(() => resumeReads.length)).toBe(5);
     await expect(page.locator(`[data-switcher-use="${other}"] .fy-unread-count`)).toHaveText("1");
-    await page.locator("[data-switcher=done]").click();
+    await page.locator('[data-switcher-use="d4000000-0000-4000-8000-000000000001"]').click();
+    await expect(page.locator(".fy-dm .dm-row").first()).toBeVisible();
     await expect(dot(inbox(page))).toBeVisible();
     await page.evaluate(() => { resumeReads.length = 0; });
 }

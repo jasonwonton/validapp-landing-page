@@ -90,7 +90,7 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
                     pending = { ...payload };
                     delete pending.reply_to_message_id;
                     status.innerHTML = "<p>That message can’t be replied to. Tap to send without the reply.</p>";
-                    onRefusal(detail.code, payload.reply_to_message_id);
+                    onRefusal(error, payload.reply_to_message_id);
                 } else status.textContent = detail?.message || "Couldn't send your message.";
                 if (unavailable || !error.status || error.status >= 500 || error.status === 408) {
                     const retry = document.createElement("button");
@@ -100,7 +100,7 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
                     status.append(retry);
                 } else {
                     pending = null;
-                    onRefusal(detail?.code);
+                    if (onRefusal(error)) resetWarning();
                 }
             }
         } finally { sending = false; update(); }

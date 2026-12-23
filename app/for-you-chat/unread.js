@@ -240,12 +240,13 @@ export function watchOtherAccounts(header, actor, ids, mainUnread, visible) {
     return watch(new Map(), visible, false, { header, actor, ids, mainUnread });
 }
 
-export async function watchInbox(button, active, header) {
+export async function watchInbox(header, active) {
     const owner = forYouUserId(), host = forYouScreens();
     const selection = await currentForYouSelection();
     if (!owner || !active() || owner !== forYouUserId() || host !== forYouScreens() || !host?.chatEnabled() ||
         selection?.for_you_mode !== "profile" || !selection.identity_id) return;
-    const buttons = new Map([[selection.identity_id, button]]);
-    const visible = () => active() && button.getClientRects().length && !document.querySelector(".detail-screen:not(.hidden)");
+    // Subscribe to the selected inbox for the title dot. Only picker rows display counts.
+    const buttons = new Map([[selection.identity_id, null]]);
+    const visible = () => active() && header.getClientRects().length && !document.querySelector(".detail-screen:not(.hidden)");
     return watch(buttons, visible, false, { header });
 }

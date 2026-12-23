@@ -33,19 +33,23 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
         return store.add(person, { source });
     }
 
-    /** Follow back / Add back, asking first when their request carries a warning. */
-    async function followBack(person, { confirmLabel = COPY.followBack } = {}) {
+    function requestCard(person) {
         // Their request card when it is listed, else the lookup card's own
         // flags: the warning never depends on the list (AddPeopleModel+Safety.swift:8-21).
         const listed = store.incoming().find((item) => sameId(item.user_id, person.user_id));
         const looked = store.card(person.user_id);
         const usable = looked && !looked.notFound && !looked.failed && sameId(looked.user_id, person.user_id) ? looked : null;
-        const card = listed || (usable ? {
+        return listed || (usable ? {
             ...person,
             connection: usable.connection ?? person.connection ?? null,
             requester_is_adult: usable.requester_is_adult === true || person.requester_is_adult === true,
             requester_is_college: usable.requester_is_college === true || person.requester_is_college === true,
         } : person);
+    }
+
+    /** Follow back / Add back, asking first when their request carries a warning. */
+    async function followBack(person, { confirmLabel = COPY.followBack } = {}) {
+        const card = requestCard(person);
         const lines = warningLines(card);
         if (lines.length) {
             const yes = await confirmSheet({ title: checkTitle(firstName(card)), message: acceptCheckMessage(lines), confirmLabel, cancelLabel: COPY.cancel });
@@ -153,5 +157,5 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
         }
     }
 
-    return { follow, followBack, removeRequest, cancelRequest, unfollow, unfriend, personMenu, chatRoom };
+    return { requestCard, follow, followBack, removeRequest, cancelRequest, unfollow, unfriend, personMenu, chatRoom };
 }

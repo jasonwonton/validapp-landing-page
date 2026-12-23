@@ -1,3 +1,4 @@
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -9,7 +10,7 @@ async function openInbox(page, details = false) {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&fychat=1");
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
-    const inbox = page.locator("[data-fy-inbox]");
+    const inbox = page.locator("[data-chat-accounts]");
     await expect(inbox).toBeVisible();
     if (details) await page.evaluate(async path => {
         const { api } = (await import(path)).forYouScreens();
@@ -27,7 +28,7 @@ async function openInbox(page, details = false) {
             }) };
         };
     }, modulePath("for-you/profile-gate.js"));
-    await inbox.click();
+    await openForYouInbox(page);
     await expect(dm(page).locator(".dm-entry")).toHaveCount(2);
 }
 

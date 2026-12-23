@@ -19,6 +19,11 @@ async function openForYou(page, query = "") {
     await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
 }
 
+async function waitForPostingBridge(page) {
+    // The demo bridge is installed after the posting queue connects, independently of the + button.
+    await expect.poll(() => page.evaluate(() => typeof window.__validForYouPost?.open)).toBe("function");
+}
+
 const demo = (page) => page.evaluate(() => window.__validForYouPost.demo());
 const plus = (page) => page.getByRole("button", { name: "Post to For You" });
 
@@ -406,6 +411,7 @@ test("another account's waiting post on this browser is never shown or sent, and
 test("openPostFlow from another feature: an unknown entry opens the recorder, and it resolves when the screen closes", async ({ page }) => {
     await openForYou(page);
     await expect(plus(page)).toBeVisible();
+    await waitForPostingBridge(page);
     const cancelled = page.evaluate(() => window.__validForYouPost.open({ kind: "something-new" }));
     await expect(page.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
     await page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Close" }).click();
@@ -645,6 +651,121 @@ for (const [label, permissionAfter, title, button] of [
     });
 }
 
+async function readyCamera(page, browserName) {
+    test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
+    await page.addInitScript(micHooks);
+    await openWithIngest(page);
+    await plus(page).click();
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate(video => video.readyState >= 2)).toBe(true);
+}
+
+async function cameraHidden(page, hidden) {
+    await page.evaluate(value => {
+        Object.defineProperty(document, "hidden", { configurable: true, value });
+        document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+}
+
+for (const exit of ["Close", "background and reopen"]) {
+    test("a late microphone grant is released after " + exit, async ({ page, browserName }) => {
+        await readyCamera(page, browserName);
+        await page.evaluate(() => {
+            const getMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+            navigator.mediaDevices.getUserMedia = async constraints => {
+                const result = await getMedia(constraints);
+                if (constraints.audio) await new Promise(resolve => { window.finishGrant = resolve; });
+                return result;
+            };
+        });
+        await page.locator("[data-fy-rec-shutter]").click();
+        await page.waitForFunction(() => window.finishGrant !== undefined);
+        if (exit === "Close") {
+            await page.locator("[data-fy-rec-close]").click();
+            await expect(page.locator("[data-fy-rec]")).toHaveCount(0);
+        } else {
+            await cameraHidden(page, true);
+            await cameraHidden(page, false);
+            await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate(video => video.readyState >= 2)).toBe(true);
+        }
+        await page.evaluate(() => window.finishGrant());
+        await expect.poll(() => page.evaluate(() => window.__micTrack.readyState), { timeout: 1500 }).toBe("ended");
+        await expect(page.locator(".fy-rec.is-recording")).toHaveCount(0);
+        if (exit !== "Close") await expect(page.locator("[data-fy-rec-flip]")).toBeEnabled({ timeout: 1000 });
+    });
+}
+
+test("background while the audio context starts releases the unfinished capture", async ({ page, browserName }) => {
+    await readyCamera(page, browserName);
+    await page.evaluate(() => {
+        const capture = HTMLCanvasElement.prototype.captureStream;
+        HTMLCanvasElement.prototype.captureStream = function (...args) {
+            return (window.pendingCapture = capture.apply(this, args));
+        };
+        AudioContext.prototype.resume = () => new Promise(resolve => { window.resumeAudio = resolve; });
+    });
+    await page.locator("[data-fy-rec-shutter]").click();
+    await page.waitForFunction(() => window.resumeAudio !== undefined);
+    await cameraHidden(page, true);
+    await page.evaluate(() => window.resumeAudio());
+    expect(await page.evaluate(() => [window.__micTrack, ...window.pendingCapture.getTracks()].every(t => t.readyState === "ended"))).toBe(true);
+    await expect(page.locator(".fy-rec.is-recording")).toHaveCount(0);
+});
+
+test("background cancels a pending For You countdown", async ({ page, browserName }) => {
+    await readyCamera(page, browserName);
+    await page.locator("[data-fy-rec-timer]").click();
+    await page.locator("[data-fy-rec-shutter]").click();
+    const countdown = page.locator("[data-fy-rec-countdown]");
+    await expect(countdown).toBeVisible();
+    await cameraHidden(page, true);
+    await expect(countdown).toBeHidden({ timeout: 1000 });
+    expect(await page.evaluate(() => window.__audioAsks)).toBe(0);
+});
+
+test("recorder setup failure releases both microphone and capture before retry", async ({ page, browserName }) => {
+    await readyCamera(page, browserName);
+    await page.evaluate(() => {
+        const Native = window.MediaRecorder;
+        window.MediaRecorder = class extends Native {
+            constructor(stream) {
+                window.failedCapture = stream;
+                window.MediaRecorder = Native;
+                throw new Error("Unavailable encoder");
+            }
+        };
+    });
+    await page.locator("[data-fy-rec-shutter]").click();
+    await expect(page.locator("[data-fy-rec-retry]")).toBeVisible();
+    expect(await page.evaluate(() => [window.__micTrack, ...window.failedCapture.getTracks()].every(t => t.readyState === "ended"))).toBe(true);
+    await page.locator("[data-fy-rec-retry]").click();
+    await oneTake(page);
+});
+
+test("Flip between takes keeps both segments in the same recording", async ({ page, browserName }) => {
+    await readyCamera(page, browserName);
+    const screen = await oneTake(page);
+    await screen.getByRole("button", { name: "Stop recording" }).click();
+    const flip = page.locator("[data-fy-rec-flip]");
+    await expect(flip).toBeEnabled({ timeout: 1200 });
+    await page.evaluate(() => {
+        const getMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = async constraints => {
+            if (constraints.video) await new Promise(resolve => { window.finishFlip = resolve; });
+            return getMedia(constraints);
+        };
+    });
+    await flip.click();
+    await page.waitForFunction(() => window.finishFlip !== undefined);
+    await expect(page.locator("[data-fy-rec-shutter]")).toBeDisabled({ timeout: 1000 });
+    await page.evaluate(() => window.finishFlip());
+    await expect(page.locator("[data-fy-rec-preview]")).not.toHaveClass(/is-mirrored/);
+    await oneTake(page);
+    await screen.getByRole("button", { name: "Stop recording" }).click();
+    await expect(page.locator("[data-fy-rec-tick]")).toHaveCount(2);
+    await screen.getByRole("button", { name: "Next" }).click();
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+});
+
 test("hidden mid-recording: the microphone is let go, and the next take asks for it again without the primer", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
     await page.addInitScript(micHooks);
@@ -702,7 +823,11 @@ test("a conversion that fails drops the post with the iPhone's line", async ({ p
 test("a server without the conversion: Couldn't post, then no shutter and the old refusal", async ({ page }) => {
     await openWithIngest(page, "&fypost=ingestoff");
     await plus(page).click();
-    await expect(page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Record" })).toBeVisible();
+    const dialog = page.getByRole("dialog", { name: "Post to For You" });
+    await expect(dialog.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
+    const record = dialog.getByRole("button", { name: "Record" });
+    if (await page.evaluate(() => typeof MediaRecorder !== "undefined")) await expect(record).toBeVisible();
+    else await expect(record).toHaveCount(0);
     await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "clip.webm"));
     await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
     await writeCaption(page, "x");
@@ -828,6 +953,7 @@ test("Drafts: a full queue leaves the original draft intact", async ({ page }) =
 
 test("Drafts: opening from the profile preserves a video reply's target", async ({ page }) => {
     await openWithIngest(page);
+    await waitForPostingBridge(page);
     const closed = page.evaluate(() => window.__validForYouPost.open({ kind: "reply", target: "comment", post_id: "p-1", comment_id: "c-1" }));
     await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "portrait.mp4"));
     await writeCaption(page, "reply");
@@ -911,6 +1037,7 @@ test("Drafts: a failed recording save keeps the video open for retry", async ({ 
 
 test("Reply with video: a video-only recorder, and the post answers the comment", async ({ page }) => {
     await openWithIngest(page);
+    await waitForPostingBridge(page);
     expect(await page.evaluate(() => window.__validForYouPost.canReply())).toBe(true);
     const closed = page.evaluate(() => window.__validForYouPost.open({ kind: "reply", target: "comment", post_id: "p-1", comment_id: "c-1", root_comment_id: null, body: "nice", username: "mia_b" }));
     const screen = page.getByRole("dialog", { name: "Post to For You" });
@@ -929,6 +1056,7 @@ test("Reply with video: a video-only recorder, and the post answers the comment"
 // ---- The camera send sheet's "Post to For You" row ---------------------------------------
 test("the send sheet's row: toggles, says who it posts as, takes a caption and audience, and posts the captured photo", async ({ page }) => {
     await openForYou(page);
+    await waitForPostingBridge(page);
     expect(await page.evaluate(() => window.__validForYouPost.mountSend("photo"))).toBe(true);
     const row = page.locator("#fy-send-test [data-fy-send-toggle]");
     await expect(row).toContainText("Post to For You");
@@ -964,7 +1092,7 @@ test("the send sheet's row: watch only has none; no profile yet sends the tap to
     await page.waitForTimeout(300);
     await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
     await expect(page.locator(".fy-layer")).toBeVisible({ timeout: 20_000 });
-    await expect.poll(() => page.evaluate(() => Boolean(window.__validForYouPost))).toBe(true);
+    await waitForPostingBridge(page);
     expect(await page.evaluate(() => window.__validForYouPost.mountSend("photo"))).toBe(false);
     await expect(page.locator("#fy-send-test [data-fy-send-toggle]")).toHaveCount(0);
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=noprofile");
@@ -972,6 +1100,7 @@ test("the send sheet's row: watch only has none; no profile yet sends the tap to
     await page.waitForTimeout(300);
     await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
     await expect(plus(page)).toBeVisible({ timeout: 20_000 });
+    await waitForPostingBridge(page);
     await page.evaluate(() => window.__validForYouPost.mountSend("photo"));
     const row = page.locator("#fy-send-test [data-fy-send-toggle]");
     await expect(row).toContainText("Set up your For You profile first");
@@ -981,7 +1110,7 @@ test("the send sheet's row: watch only has none; no profile yet sends the tap to
 
 test("the send sheet refuses an unconvertible recording or a failed queue write", async ({ page }) => {
     await openForYou(page);
-    await expect.poll(() => page.evaluate(() => Boolean(window.__validForYouPost))).toBe(true);
+    await waitForPostingBridge(page);
     await page.evaluate(() => window.__validForYouPost.mountSend("video"));
     expect(await page.evaluate(async () => {
         window.__fySend.setSelected(true);
@@ -998,7 +1127,7 @@ test("the send sheet refuses an unconvertible recording or a failed queue write"
 
 test("the send sheet cannot change profiles while making one public", async ({ page }) => {
     await openForYou(page, "&fypost=private,many&foryoudelay=650");
-    await expect.poll(() => page.evaluate(() => Boolean(window.__validForYouPost))).toBe(true);
+    await waitForPostingBridge(page);
     await page.evaluate(() => window.__validForYouPost.mountSend("photo"));
     const host = page.locator("#fy-send-test");
     await host.locator("[data-fy-send-toggle] strong").click();
@@ -1010,10 +1139,22 @@ test("the send sheet cannot change profiles while making one public", async ({ p
     await expect(host.getByRole("radio", { name: /^Everyone/ })).toHaveAttribute("aria-checked", "true");
 });
 
-test("the + camera keeps both edges of a portrait feed on a tall phone, even after Flip", async ({ page }, testInfo) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+test("without MediaRecorder the For You camera still opens the library", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, "MediaRecorder", { value: undefined }));
     await openWithIngest(page);
-    await page.evaluate(() => {
+    await plus(page).click();
+    const upload = page.getByRole("button", { name: "Upload photos or videos" });
+    await expect(upload).toBeVisible();
+    await expect(page.locator("[data-fy-rec-shutter], [data-fy-rec-preview]")).toHaveCount(0);
+    const chooser = page.waitForEvent("filechooser");
+    await upload.click();
+    await (await chooser).setFiles(path.join(POST_FIXTURES, "clip.webm"));
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+});
+
+async function portraitCamera(page, bright = false) {
+    test.skip(await page.evaluate(() => typeof MediaRecorder === "undefined"), "This browser only supports library uploads");
+    await page.evaluate(bright => {
         // Retain the mock on Navigator even if WebKit collects a MediaDevices wrapper.
         Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
             getUserMedia: async ({ video }) => {
@@ -1023,7 +1164,7 @@ test("the + camera keeps both edges of a portrait feed on a tall phone, even aft
                 const ctx = canvas.getContext("2d");
                 const stream = canvas.captureStream(10);
                 const draw = () => {
-                    ctx.fillStyle = "#186269";
+                    ctx.fillStyle = bright ? "#fff" : "#186269";
                     ctx.fillRect(0, 0, canvas.width, canvas.height);
                     ctx.fillStyle = "#ffae94";
                     for (const x of [0, 696]) ctx.fillRect(x, 0, 24, canvas.height);
@@ -1036,7 +1177,60 @@ test("the + camera keeps both edges of a portrait feed on a tall phone, even aft
                 return stream;
             },
         } });
+    }, bright);
+}
+
+for (const [width, height, theme] of [[320, 568, "dark"], [393, 778, "light"]]) {
+    test("For You shutter stays centered between takes in " + theme, async ({ page }, info) => {
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({ colorScheme: theme });
+        await openWithIngest(page);
+        await portraitCamera(page, theme === "light");
+        await page.evaluate(() => {
+            localStorage.setItem("valid.camera.recordWithoutSound", "1");
+            Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async () => ({ state: "denied" }) } });
+        });
+        await plus(page).click();
+        const preview = page.locator("[data-fy-rec-preview]");
+        await expect.poll(() => preview.evaluate(v => v.videoHeight)).toBe(960);
+        const shutter = page.locator("[data-fy-rec-shutter]");
+        const next = page.locator("[data-fy-rec-next]");
+        const shot = state => page.screenshot({ path: info.outputPath(`fy-${theme}-${state}.png`), animations: "disabled", scale: "css" });
+        await shot("ready");
+        const before = await shutter.boundingBox();
+        const selected = page.locator("[data-fy-rec-length].is-on");
+        await expect(selected).toHaveCSS("color", "rgb(255, 255, 255)");
+        expect((await selected.boundingBox()).width).toBeGreaterThanOrEqual(56);
+        const shorter = page.getByRole("radio", { name: "15s" });
+        await expect(shorter).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)", { timeout: 1200 });
+        await shorter.click();
+        await expect(shorter).toHaveAttribute("aria-checked", "true");
+        await shutter.click();
+        await expect(shutter).toHaveAccessibleName("Stop recording");
+        await expect(page.locator("[data-fy-rec-progress]")).toHaveAttribute("aria-label", /^Recorded [1-9]/);
+        await shot("recording");
+        expect(await shutter.boundingBox()).toEqual(before);
+        await shutter.click();
+        await expect(next).toBeVisible();
+        await shot("paused");
+        expect(await shutter.boundingBox()).toEqual(before);
+        expect(before.x + before.width / 2).toBeCloseTo(width / 2, 0);
+        const done = await next.boundingBox();
+        const after = await shutter.boundingBox();
+        expect(after.x + after.width).toBeLessThanOrEqual(done.x);
+        // A selector-based click would follow a displaced shutter and miss this regression.
+        const press = () => page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
+        await press();
+        await expect(shutter).toHaveAccessibleName("Stop recording");
+        await press();
+        await expect(next).toBeVisible();
     });
+}
+
+test("the + camera keeps both edges of a portrait feed on a tall phone, even after Flip", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWithIngest(page);
+    await portraitCamera(page);
     await plus(page).click();
     const video = page.locator("[data-fy-rec-preview]");
     for (const [height, mirrored] of [[960, true], [1280, false]]) {

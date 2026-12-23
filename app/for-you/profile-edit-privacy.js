@@ -1,4 +1,4 @@
-import { profileDetail } from "./profile-detail.js";
+import { profileDetail, retainedEditor } from "./profile-detail.js";
 import { COMMENTS_FROM, COMMENTS_FROM_DETAILS, COMMENTS_FROM_TITLES } from "./post-model.js";
 import { forYouConfig, forYouUserId } from "./profile-gate.js";
 import { ICONS, esc } from "./view.js";
@@ -37,6 +37,7 @@ export function createPrivacyCards(editor, identity, api) {
     const enabled = () => owner && owner === forYouUserId() && forYouConfig().enable_web_for_you === true && forYouConfig().for_you_enabled === true;
     const chat = () => enabled() && forYouConfig().for_you_chat_enabled === true;
     const active = () => editor.open && enabled();
+    const retained = () => retainedEditor(editor) && enabled();
     const comments = { current: identity.comments_from, busy: false, error: null };
     const messages = { current: null, busy: false, error: null };
     let words = null, wordError = null, wordBusy = false, draft = "";
@@ -95,13 +96,13 @@ export function createPrivacyCards(editor, identity, api) {
             if (!messages.current) messages.error = EDIT_COPY.settingLoadFailed;
         } catch {
             // Reconcile a lost response before claiming a change failed.
-            if (!active() || !chat()) return;
+            if (!retained() || !chat()) return;
             messages.current = choice ? readMessages(await api.messagesFrom(id).catch(() => null)) : null;
             messages.error = !choice ? EDIT_COPY.settingLoadFailed : messages.current === choice ? null
                 : messages.current ? EDIT_COPY.settingFailed : EDIT_COPY.settingUnconfirmed;
         } finally {
             messages.busy = false;
-            if (active()) render();
+            if (retained()) render();
         }
     }
 
@@ -156,7 +157,7 @@ export function createPrivacyCards(editor, identity, api) {
             }
             return true;
         } catch (error) {
-            if (!active() || error?.staleAccount) return false;
+            if (!retained() || error?.staleAccount) return false;
             if (!change) {
                 if (error?.status !== 404) wordError = "Couldn’t load your blocked words. Try again.";
                 return false;
@@ -166,7 +167,7 @@ export function createPrivacyCards(editor, identity, api) {
             const refused = error?.status >= 400 && error.status < 500 && error.status !== 408;
             if (!refused) {
                 words = await api.blockedWords(id).then(checkedWords).catch(() => null);
-                if (!active()) return false;
+                if (!retained()) return false;
                 if (!words) {
                     wordError = EDIT_COPY.settingUnconfirmed;
                     return false;
@@ -177,7 +178,7 @@ export function createPrivacyCards(editor, identity, api) {
             return false;
         } finally {
             wordBusy = false;
-            if (active()) render();
+            if (retained()) render();
         }
     }
 

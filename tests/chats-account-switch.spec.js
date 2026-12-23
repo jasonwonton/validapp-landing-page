@@ -1,3 +1,4 @@
+import { openForYouInbox } from "./fixtures/chat-accounts.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -52,13 +53,13 @@ for (const [width, theme] of [[320, "light"], [390, "dark"]]) test("switch inbox
     await expect(inbox(page)).toHaveCount(0);
     await expect(main(page)).toBeVisible();
     expect((await snapshot(page)).selection.identity_id).toBe(other);
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page, other);
     await expect(heading(page)).toContainText("@jules.plays");
 });
 
 test("changing profiles from the inbox replaces its actor and Back returns to main Chats", async ({page}) => {
     await start(page);
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     await expect(heading(page)).toBeVisible({timeout: 1800});
     await heading(page).click();
     await pick(page, "@jules.plays");
@@ -82,7 +83,6 @@ test("cancelling the picker leaves the current profile untouched", async ({page}
 
 test("no entry point when the messaging gate is off", async ({page}) => {
     await start(page,320,"light","foryou=1&fysetup=two");
-    await expect(page.locator("[data-fy-inbox]")).toBeHidden();
     await expect(main(page)).toBeHidden();
     await expect(page.locator(".chat-page-header h1")).toHaveText("Chats");
 });
@@ -130,7 +130,7 @@ test("an explicit pick from main restores this profile even if another device sw
 
 test("a rejected selection keeps the previous inbox and a retryable picker", async ({page}) => {
     await start(page);
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     await heading(page).click();
     await intercept(page, "denied");
     await pick(page,"@jules.plays");
@@ -215,7 +215,7 @@ test("a profile change on another surface closes an open picker", async ({page})
     }, {path:modulePath("for-you/profile-gate.js"),other});
     await expect(sheet(page)).toHaveCount(0);
     await expect(inbox(page)).toHaveCount(0);
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page, other);
     await expect(heading(page)).toContainText("@jules.plays");
 });
 
@@ -232,7 +232,7 @@ test("turning off only web chats dismisses accounts and their badges", async ({p
 
 test("explicitly keeping the current inbox supersedes a dismissed pending switch", async ({page}) => {
     await start(page);
-    await page.locator("[data-fy-inbox]").click();
+    await openForYouInbox(page);
     const original = await serverChoice(page);
     await heading(page).click();
     await intercept(page,"hold");

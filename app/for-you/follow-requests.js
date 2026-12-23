@@ -176,10 +176,10 @@ let serial = 0;
  * @param {object} options.model createRequestsModel's (or one is made)
  * @param {boolean} [options.fromPush] over the tabs: Done instead of Back
  */
-export async function openFollowRequests({ identityId, setupAPI, model = null, mediaKeys, openScreen, closeScreen, openProfile, fromPush = false }) {
+export async function openFollowRequests({ identityId, setupAPI, model = null, mediaKeys, openScreen, closeScreen, openProfile, fromPush = false, current, signal }) {
     const requests = model || createRequestsModel(setupAPI, identityId);
     await ensureSetupStyles();
-    if (!requests.current) return;
+    if (!requests.current || signal?.aborted || (current && !current())) return;
     const screen = document.createElement("section");
     screen.id = `forYouRequests${++serial}`;
     screen.className = "detail-screen fy-screen fy-follows-screen fy-requests-screen hidden";
@@ -247,7 +247,7 @@ export async function openFollowRequests({ identityId, setupAPI, model = null, m
     requests.listeners.add(listener);
     screen.addEventListener("click", (event) => {
         if (event.target.closest("[data-requests=close]")) return closeScreen(screen);
-        if (!requests.current) return closeScreen(screen);
+        if (!requests.current || signal?.aborted || (current && !current())) return closeScreen(screen);
         if (event.target.closest("[data-requests=refresh], [data-setup=retry]")) {
             screen.scrollTop = 0;
             return requests.refresh();
@@ -267,6 +267,13 @@ export async function openFollowRequests({ identityId, setupAPI, model = null, m
         return undefined;
     });
 
+    // A request opened for a specific inbox belongs to that visit. In
+    // particular it must be gone before another profile can act.
+    const dismiss = () => {
+        screen.inert = true;
+        if (!screen.classList.contains("hidden")) closeScreen(screen);
+    };
+    signal?.addEventListener("abort", dismiss, { once: true });
     openScreen(screen);
     render();
     if (!requests.loaded) void requests.refresh();
@@ -279,6 +286,7 @@ export async function openFollowRequests({ identityId, setupAPI, model = null, m
         watcher.observe(screen, { attributes: true, attributeFilter: ["class"] });
     });
     observer?.disconnect();
+    signal?.removeEventListener("abort", dismiss);
     requests.listeners.delete(listener);
     screen.remove();
 }

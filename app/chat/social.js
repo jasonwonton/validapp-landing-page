@@ -1,12 +1,20 @@
+import { uiIcon } from "../ui-icons.js";
 import { safeMediaURL } from "./models.js";
 import { rememberedChatAccount, rememberChatAccount } from "./active-account.js";
+
+const planCircle = {
+    key: "plans:start",
+    html: `<button type="button" class="chat-recent-link" data-plans aria-label="Make a plan" aria-description="See if a friend wants to hang out">
+        <span class="chat-recent-avatar"><span>${uiIcon("plus")}Plan</span></span>
+        <span class="chat-recent-name">Hang out</span></button>`,
+};
 
 // The room list outlives a login. Keep all social surfaces scoped to one viewer.
 export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode,
     openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast, refreshRecent, renderChatList, listVisible }) {
     const viewer = userId();
-    const bar = $(".chat-social");
-    const inbox = $("[data-fy-inbox]");
+    const recent = $(".chat-recent");
+    const plansLink = $(".chat-plans-link");
     let unread;
     const clearUnread = () => { unread?.stop(); unread = null; };
     window.addEventListener("valid:for-you-profiles", clearUnread);
@@ -28,7 +36,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
             const {createDiscovery} = await import("../plans/discovery.js");
             if (!canDiscover() || !listVisible()) return;
             discovery ||= createDiscovery({api,viewer,enabled:canDiscover,visible:listVisible,
-                root:$(".chat-recent"),refreshRecent,openPlans,closePlans:()=>plans?.closeDiscovery(),softHaptic});
+                root:recent,refreshRecent,openPlans,closePlans:()=>plans?.closeDiscovery(),softHaptic});
         }
         discovery.refresh();
     }
@@ -125,39 +133,44 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
         finally { picking = false; }
     }
     function click(event) {
-        const button = event.target.closest("button");
-        if (!button || button.hidden) return;
+        if (!event.target.closest("[data-plans]") || !enabled("plans_enabled") || !listVisible()) return;
         softHaptic();
-        if (button === inbox) void openInbox().catch(failed);
-        else void openPlans({ history: button.hasAttribute("data-hangouts") });
+        void openPlans({ history: false, isCurrent: listVisible });
     }
-    bar.addEventListener("click", click);
+    recent.addEventListener("click", click);
+
+    function recentItems() {
+        // Who's Down owns the first circle when the server offers a slot.
+        // Keep existing invitations and albums reachable without opening a camera.
+        const start = discovery?.hasStart() ?? false;
+        plansLink.hidden = !start;
+        plansLink.toggleAttribute("data-plans", start);
+        if (!enabled("plans_enabled")) return [];
+        const rows = discovery?.rows() || [];
+        return start ? rows : [planCircle, ...rows];
+    }
     return {
         openPlans, restoreAccount,
         resumeMatches() {
             if (matches && !closed && !document.hidden && navigator.onLine !== false && listVisible()) void matches.resume();
         },
-        recentItems: () => discovery?.rows() || [],
+        recentItems,
         refreshDiscovery: force => discovery ? discovery.refresh(force) : void syncDiscovery().catch(()=>{}),
         async sync(refresh) {
             const turn = ++revision;
             plans?.sync();
             void syncDiscovery().catch(()=>{});
-            const showPlans = enabled("plans_enabled");
-            $("[data-plans]").hidden = $("[data-hangouts]").hidden = !showPlans;
+            refreshRecent();
             const canMessage = canChoose();
-            if (!canMessage) { showAccounts(false); inbox.hidden = true; clearUnread(); }
-            bar.hidden = !showPlans && inbox.hidden;
+            if (!canMessage) { showAccounts(false); clearUnread(); }
             if (canMessage) void Promise.resolve(getForYou()).then(fy => fy?.canChat()).catch(() => false).then(allowed => {
                 if (!active() || turn !== revision) return;
                 showAccounts(allowed);
-                inbox.hidden = !allowed;
-                bar.hidden = !showPlans && !allowed;
                 if (!allowed) return clearUnread();
                 if (unread) return unread.refresh();
                 void import("../for-you-chat/unread.js").then(async ({ watchInbox }) => {
                     if (turn !== revision || !active()) return;
-                    const watcher = await watchInbox(inbox, () => active() && !inbox.hidden, title?.querySelector("[data-chat-accounts]"));
+                    const watcher = await watchInbox(title.querySelector("[data-chat-accounts]"), canChoose);
                     if (turn !== revision || !active()) watcher?.stop();
                     else unread = watcher;
                 }).catch(() => {});
@@ -177,8 +190,8 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
             showAccounts(false);
             clearUnread();
             window.removeEventListener("valid:for-you-profiles", clearUnread);
-            bar.removeEventListener("click", click);
-            bar.hidden = true;
+            recent.removeEventListener("click", click);
+            refreshRecent();
             matches?.reset();
             discovery?.reset();
             plans?.reset();

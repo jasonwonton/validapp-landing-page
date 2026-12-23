@@ -183,6 +183,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         observer.observe(screen,{attributes:true,attributeFilter:["class"]});
         s.abort.signal.addEventListener("abort",() => observer.disconnect(),{once:true});
         const first = () => options.down ? fromChats(s,options)
+            : "activityPlanId" in options ? openLink(s,undefined,options.activityPlanId)
             : "inviteToken" in options ? openLink(s,options.inviteToken)
             : options.hangoutId ? showAlbum(s,options.hangoutId)
             : options.planId ? showPlan(s,options.planId)
@@ -226,9 +227,9 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         s.historyData = page;
         paint(s,"Hangouts",historyView(page,s.api),null,"",more);
     }
-    async function openLink(s,token) {
+    async function openLink(s,token,activityPlanId) {
         const unavailable = () => paint(s,"Plans",linkMessage("This plan isn't available"),null,action("exit","Done","pl-primary"));
-        if (!s.linkPlanId && !isPlanToken(token)) return unavailable();
+        if (!activityPlanId && !s.linkPlanId && !isPlanToken(token)) return unavailable();
         s.retry = null;
         paint(s,"Plans",linkMessage("Loading…"),null);
         try {
@@ -239,9 +240,9 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
                 return;
             }
             if (!s.linkPlanId) {
-                const result = await request(s,"plan-links/resolve","POST",{token});
+                // Activity already names the plan. Never claim or create an ask just to view it.
+                const id = activityPlanId ?? (await request(s,"plan-links/resolve","POST",{token}))?.plan_id;
                 if (!valid(s)) return;
-                const id = result?.plan_id;
                 if (typeof id !== "string" || !(demoMode ? /^[a-z0-9-]+$/i : /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i).test(id)) return unavailable();
                 s.linkPlanId = id;
             }

@@ -258,6 +258,52 @@ async function backToGrid(page) {
     await expect(page.locator(".fy-list-screen")).toHaveCount(0);
 }
 
+for (const grid of ["retained", "late", "cached"]) test(`a ${grid} creator grid cannot reuse another profile's confirmed heart`, async ({ page }, info) => {
+    const delayed = grid === "late";
+    await page.emulateMedia({ colorScheme: delayed ? "dark" : "light" });
+    await open(page);
+    await page.evaluate(async ({ path, delayed }) => {
+        const { api } = (await import(path)).forYouScreens();
+        const like = api.like;
+        api.like = post => window.likeFinished = like(post);
+        if (!delayed) return;
+        const profilePosts = api.profilePosts;
+        api.profilePosts = async (...args) => {
+            const grid = await profilePosts(...args);
+            await new Promise(resolve => window.releaseGrid = resolve);
+            return grid;
+        };
+    }, { path: modulePath("for-you/profile-gate.js"), delayed });
+    await activate(feedHeart(page));
+    await page.evaluate(() => window.likeFinished);
+    await page.locator(".fy-layer .fy-avatar-button").first().click();
+    if (delayed) await page.waitForFunction(() => Boolean(window.releaseGrid));
+    else {
+        await reopen(page);
+        await pressed(gridHeart(page), true);
+        await backToGrid(page);
+        if (grid === "cached") await page.locator(".fy-profile-screen [data-fy-grid-tab=reposts]").click();
+    }
+    const other = await switchOnServer(page, true);
+    await expect.poll(async () => (await state(page)).selection.identity_id).toBe(other);
+    if (delayed) await page.evaluate(() => window.releaseGrid());
+    if (grid === "cached") await page.locator(".fy-profile-screen [data-fy-grid-tab=posts]").click();
+    const refreshes = async () => (await state(page)).requests.filter(r => r.path.endsWith("/for-you-profile-posts/refresh")).length;
+    const before = await refreshes();
+    await reopen(page);
+    await pressed(gridHeart(page), false);
+    await expect.poll(refreshes).toBe(before + 1);
+    await activate(gridHeart(page));
+    await expect.poll(async () => (await writes(page)).map(r => r.method)).toEqual(["PUT", "PUT"]);
+    await page.evaluate(() => window.likeFinished);
+    await pressed(gridHeart(page), true);
+    if (grid !== "cached") await page.screenshot({ path: info.outputPath(`grid-heart-${grid}.png`) });
+    await backToGrid(page);
+    await reopen(page);
+    await pressed(gridHeart(page), true);
+    expect(await refreshes()).toBe(before + 1);
+});
+
 test("a delayed profile heart refusal restores the reopened tile without a stale sheet", async ({ page }) => {
     await holdProfileLike(page, { refused: true });
     await backToGrid(page);
