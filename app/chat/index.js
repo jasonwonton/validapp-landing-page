@@ -863,6 +863,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     $('[data-retake-memento]').addEventListener('click', startMementoCamera);
     let searchGeneration = 0;
     let searchSession;
+    // Where the list was read when search covered it.
+    let searchReturn = null;
     function resetSearch() {
         searchGeneration++;
         searchSession?.controller.abort();
@@ -878,9 +880,16 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         searchSubmitted = false; searchResponse = null; searchError = ''; searchLoading = false;
     }
     function closeSearch() {
+        // Search has its own history entry, so Android Back leaves it too.
+        if (history.state?.chatSearch) history.back();
         resetSearch();
         renderRecentConversations();
         renderSayHi();
+        if (searchReturn) {
+            chatListPlace = { ...searchReturn, at: performance.now() };
+            searchReturn = null;
+            restoreChatListPlace();
+        }
         $('[data-focus-chat-search]').focus({ preventScroll: true });
     }
     // Results follow the typing (ChatSearchResultsView); Return searches everything.
@@ -896,9 +905,19 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             searchSession = { owner: userId(), revision: api.sessionRevision, controller: new AbortController() };
             if (getFriends) void startPeopleSearch(searchSession);
         }
-        $('.chat-search-form').classList.remove('hidden');
+        if ($('.chat-search-form').classList.contains('hidden')) {
+            searchReturn = { top: window.scrollY, list: window.scrollY - chatListTop(), drawn: chatListDrawn };
+            $('.chat-search-form').classList.remove('hidden');
+            history.pushState({ validApp: true, panel: 'chats', chatSearch: true }, '', location.href);
+            renderSearchResults();
+            window.scrollTo(0, 0);
+        }
         $('[data-focus-chat-search]').setAttribute('aria-expanded', 'true');
         $('.chat-search-form input').focus();
+    });
+    window.addEventListener('popstate', event => {
+        if (!event.state?.chatSearch && !event.state?.sheet && !event.state?.detail && !event.state?.chatId
+            && !$('.chat-search-form').classList.contains('hidden')) closeSearch();
     });
     $('[data-cancel-chat-search]').addEventListener('click', closeSearch);
     $('.chat-search-form').addEventListener('keydown', event => {
@@ -1982,7 +2001,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const query = $(".chat-search-form input").value.trim();
         const results = $(".chat-search-results");
         $('[data-clear-chat-search]').hidden = !query;
-        if (!query) {
+        if ($(".chat-search-form").classList.contains("hidden")) {
             results.replaceChildren();
             results.classList.add("hidden");
             $(".chat-list").classList.remove("hidden");
