@@ -7,7 +7,7 @@
 //   stays, the banner says so once, and sender.js sends it again. A
 //   nomination's cost comes back until then.
 // - Refused for good: the aura comes back and the card is answerable again, or
-//   counts as skipped. The banner says why while that round is still open.
+//   counts as skipped. The banner says why.
 // - Not saved (storage blocked or full): the aura comes back, and only
 //   "Try again" resends it while the page is open.
 // A vote read back after a reload changes nothing here but the server's totals.
@@ -189,9 +189,10 @@ export function createPlayVotes(host) {
         host.refreshProfile();
         // "Polls are off" replaces the cards.
         if (pollsOff) return void (state.activePanel === "play" && host.renderPlay());
-        if (!open) return;
-        if (refusal === "pickAnother") reopen(vote);
-        if (state.playComplete && !state.playTransition) host.renderCongrats();
+        // Read back after a reload: silent.
+        if (!vote.question) return;
+        if (open && refusal === "pickAnother") reopen(vote);
+        if (open && state.playComplete && !state.playTransition) host.renderCongrats();
         tell(error);
     }
 
@@ -235,7 +236,9 @@ export function createPlayVotes(host) {
             host.animateAura(-vote.cost);
             settled(vote, { kind: "stored", result, latest: true });
         },
-        waiting: () => sender.waiting(String(host.getAPI().user.id)),
+        waiting: (userId = String(host.getAPI().user.id)) => sender.waiting(userId),
+        /** Deletes votes a day old, whoever's they are. */
+        prune: () => sender.prune(),
         resume: () => void sender.resume(),
         forget() {
             sender.forget();

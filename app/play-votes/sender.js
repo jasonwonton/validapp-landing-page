@@ -26,7 +26,15 @@ export function createVoteSender({ store, post, scope, settled, locks = globalTh
     let generation = 0;
     let sends = 0;
 
-    const within = (work, fallback) => Promise.race([work.catch(() => fallback), pause(storageWaitMs).then(() => fallback)]);
+    // Once storage has hung, nothing here waits for it again.
+    let stalled = false;
+    const within = (work, fallback) => {
+        const done = work.catch(() => fallback);
+        if (stalled) return Promise.resolve(fallback);
+        let timer;
+        const hung = new Promise((resolve) => { timer = setTimeout(() => { stalled = true; resolve(fallback); }, storageWaitMs); });
+        return Promise.race([done, hung]).finally(() => clearTimeout(timer));
+    };
 
     /** Resolves to a release function, or null while another tab has the vote. */
     function claim(id, { wait }) {
@@ -95,6 +103,7 @@ export function createVoteSender({ store, post, scope, settled, locks = globalTh
             Object.assign(vote, { createdAt: now(), saved: false });
             cast.set(vote.id, vote);
             sending.add(vote.id);
+            if (stalled) return;
             const mine = generation;
             const saving = (async () => {
                 // Held from before the record exists, so no other tab sends it first.
@@ -102,9 +111,10 @@ export function createVoteSender({ store, post, scope, settled, locks = globalTh
                 await store.put(vote);
                 return true;
             })();
-            vote.saved = Boolean(vote.body.client_request_id) && await within(saving, false) && mine === generation;
+            const kept = await within(saving, false);
+            vote.saved = kept && Boolean(vote.body.client_request_id) && mine === generation;
             // Written too late to count on: this page still sends it, once.
-            if (!vote.saved) saving.then(() => store.remove(vote.id, vote.userId)).catch(() => null).finally(() => vote.release?.());
+            if (!kept) saving.then(() => store.remove(vote.id, vote.userId)).catch(() => null).finally(() => vote.release?.());
         },
         /** Sends a vote `save` has just handled. */
         send(vote, options) {
@@ -129,7 +139,8 @@ export function createVoteSender({ store, post, scope, settled, locks = globalTh
             await Promise.all(records.map((record) => deliver(cast.get(record.id) || { ...record, saved: true }, { resumed: true })));
         },
         waiting: (userId) => within(store.list(userId), []),
-        /** The account left: nothing more is sent, kept or reported. */
+        prune: () => store.list(null),
+        /** The account left: nothing more is sent or reported. What is saved stays for app.js to keep or delete. */
         forget() {
             generation += 1;
             for (const vote of cast.values()) vote.release?.();

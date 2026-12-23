@@ -142,7 +142,6 @@ function syncForYou() {
 }
 // For You's queued watch events are the account's own: none stay on the device after a sign-out.
 function forgetForYouOutboxes() {
-    void forgetPlayVotes();
     try {
         // Queued events, and an unfinished For You profile create (handle and bio).
         for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:") || key.startsWith("valid:forYou.postIngestCaps.")) localStorage.removeItem(key);
@@ -179,15 +178,22 @@ function playVotes() {
     });
     return playVotesPromise;
 }
-function playVotesMayWait() {
-    if (playVotesLoaded) return true;
-    try { return localStorage.getItem(PLAY_VOTES_WAITING_KEY) === String(api.user?.id); } catch (_) { return false; }
+function playVotesOwner() {
+    try { return localStorage.getItem(PLAY_VOTES_WAITING_KEY); } catch (_) { return null; }
 }
+// Signed out, only votes a day old are looked for, to delete them.
 function resumePlayVotes() {
-    if (api?.user?.id && playVotesMayWait()) void playVotes().then((votes) => votes.resume()).catch(() => null);
+    const userId = api?.user?.id;
+    if (userId ? playVotesLoaded || playVotesOwner() === String(userId) : playVotesOwner()) void playVotes().then((votes) => userId ? votes.resume() : votes.prune()).catch(() => null);
 }
+function waitingPlayVotes(userId) {
+    return playVotesLoaded || playVotesOwner() === String(userId) ? playVotes().then((votes) => votes.waiting(String(userId))).then((votes) => votes.length).catch(() => 0) : Promise.resolve(0);
+}
+// A session that ended by itself keeps them for the same account's next
+// sign-in (PendingVoteStore.keepForSameAccount); a chosen exit deletes them.
+function pausePlayVotes() { playVotesLoaded?.forget(); }
 function forgetPlayVotes() {
-    playVotesLoaded?.forget();
+    pausePlayVotes();
     try { localStorage.removeItem(PLAY_VOTES_WAITING_KEY); } catch (_) { /* storage blocked: nothing was kept */ }
     return deleteLocalDatabase("valid-play-votes");
 }
@@ -974,6 +980,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     void creatorProgramPromise?.then((program) => program.reset()).catch(() => null);
     clearCachedAppState(userId);
     inboxSearchModule?.observeSearchPager(null);
+    pausePlayVotes();
     forgetForYouOutboxes();
     if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.forgetAccount()).catch(() => null);
     state.signedInUserId = null;
@@ -1557,6 +1564,8 @@ async function showSignedIn() {
     const previousUserId = state.signedInUserId || sessionHintUserId();
     const accountChanged = Boolean(previousUserId) && String(previousUserId) !== String(api.user.id);
     if (accountChanged) forgetSignedInAccount(previousUserId);
+    // An expired session left no other trace of its account than its votes.
+    if (accountChanged || (playVotesOwner() ?? String(api.user.id)) !== String(api.user.id)) void forgetPlayVotes();
     // An account left this page in place, or this device's last account was
     // another one: this one waits in the frame (every panel is hidden) until
     // its first render, so nothing of the last one shows and nothing is blank.
@@ -4784,7 +4793,16 @@ function hideSessionRecovery() {
     $("#sessionRecoveryCard").classList.add("hidden");
 }
 
-function useAnotherAccount() { return withSignOutLock(switchAccount); }
+async function useAnotherAccount() {
+    const button = $("#useAnotherAccountButton");
+    const owner = playVotesOwner();
+    if (owner) {
+        button.disabled = true;
+        const leave = await waitingPlayVotes(owner).then(confirmDiscardUnsent).finally(() => { button.disabled = false; });
+        if (!leave) return;
+    }
+    return withSignOutLock(switchAccount);
+}
 async function switchAccount() {
     const button = $("#useAnotherAccountButton");
     button.disabled = true;
@@ -4795,6 +4813,7 @@ async function switchAccount() {
         button.disabled = false;
     }
     forgetSignedInAccount();
+    void forgetPlayVotes();
     forgetSharedLink();
     // Another account is coming: this browser's subscription is not kept for it.
     const previousRelease = state.deviceRelease;
@@ -6902,6 +6921,7 @@ async function revealQuestionSubmitter(button) {
             question_submitter_revealed: true, question_submitted_by_user_id: result.submitted_by_user_id,
             question_submitted_by_display_name: result.full_name, question_submitted_by_profile_picture_url: result.profile_picture_url,
         });
+        clearOptimisticEarnedProfile();
         state.profile.remaining_reveals = Number(result.remaining_reveals || 0);
         state.profile.aura_points = Number(result.total_aura_points ?? state.profile.aura_points);
         renderProfileHeader(); renderProfilePanel(); renderFeed(); renderFeedDetail();
@@ -7141,6 +7161,7 @@ async function revealFeedSender() {
 function applyFeedSenderReveal(item, result) {
     item.voter_name = result.full_name;
     item.voter_profile_picture_url = result.profile_picture_url;
+    clearOptimisticEarnedProfile();
     if (state.profile) {
         state.profile.remaining_reveals = Number(result.remaining_reveals || 0);
         state.profile.aura_points = Number(result.total_aura_points ?? state.profile.aura_points ?? 0);
@@ -9045,6 +9066,8 @@ async function answerPlayQuestion(choiceId) {
     if (!selected || !beginPlayTransition(question)) return;
     const current = accountScope();
     const votes = playVotesLoaded;
+    $$(".choice-button").forEach((button) => button.classList.toggle("selected", button.dataset.choice === choiceId));
+    haptic("medium");
     // On the device before the card shows as answered (recordDurableVote).
     const vote = await votes.save(question, answerPayload({
         questionId: question.id,
@@ -9060,8 +9083,6 @@ async function answerPlayQuestion(choiceId) {
     const previousStreak = Math.max(0, Number(state.profile?.current_streak || 0));
     const previousMultiplier = Math.max(1, Number(state.profile?.streak_multiplier || 1));
     const expectedAura = vote.aura;
-    $$(".choice-button").forEach((button) => button.classList.toggle("selected", button.dataset.choice === choiceId));
-    haptic("medium");
     if (state.profile && expectedAura > 0) {
         state.profile.aura_points = previousAura + expectedAura;
         state.playAuraEarned += expectedAura;
@@ -9244,6 +9265,7 @@ async function revealPlayQuestionSubmitter(button) {
     try {
         const result = await api.revealQuestionSubmitter(api.user.id, question.id);
         Object.assign(question, { question_submitter_revealed: true, submitted_by_name: result.full_name, submitted_by_user_id: result.submitted_by_user_id, submitted_by_avatar_url: result.profile_picture_url });
+        clearOptimisticEarnedProfile();
         if (state.profile) {
             state.profile.remaining_reveals = Math.max(0, Number(result.remaining_reveals || 0));
             if (Number.isFinite(Number(result.total_aura_points))) state.profile.aura_points = Number(result.total_aura_points);
@@ -11219,6 +11241,7 @@ function renderPendingDeletionCountdown() {
         $("#pendingDeletionDialog").close();
         api.clearSession();
         showSignedOut("Your account has been deleted.");
+        void forgetPlayVotes();
     }
 }
 
@@ -11279,13 +11302,8 @@ async function confirmSignOut() {
         const userId = api.user?.id;
         const unsent = userId ? await import("./chat/outbox.js")
             .then(async ({ listChatTextOutbox, listChatMediaOutbox }) => (await listChatTextOutbox(userId)).length + (await listChatMediaOutbox(userId)).length)
-            .catch(() => 0) + (playVotesMayWait() ? await playVotes().then(async (votes) => (await votes.waiting()).length).catch(() => 0) : 0) : 0;
-        if (unsent > 0 && !await confirmSheet({
-            title: "Sign out?",
-            message: unsent === 1 ? "You have 1 unsent item that will be discarded." : `You have ${unsent} unsent items that will be discarded.`,
-            confirmLabel: "Sign Out",
-            destructive: true,
-        })) return;
+            .catch(() => 0) + await waitingPlayVotes(userId) : 0;
+        if (!await confirmDiscardUnsent(unsent)) return;
         if (userId) {
             try { localStorage.removeItem(notificationCategoryCacheKey(userId)); } catch { /* Nothing saved. */ }
         }
@@ -11293,6 +11311,15 @@ async function confirmSignOut() {
     } finally {
         button.disabled = false;
     }
+}
+
+async function confirmDiscardUnsent(unsent) {
+    return unsent < 1 || confirmSheet({
+        title: "Sign out?",
+        message: unsent === 1 ? "You have 1 unsent item that will be discarded." : `You have ${unsent} unsent items that will be discarded.`,
+        confirmLabel: "Sign Out",
+        destructive: true,
+    });
 }
 
 function logoutAndReset() { return withSignOutLock(resetAfterSignOut); }
@@ -13465,6 +13492,7 @@ function bindEvents() {
         if (resumed && !api.hasSession()) return;
         api.clearSession();
         showSignedOut();
+        void forgetPlayVotes();
         void waitForSignOut();
     });
     addEventListener("valid:session-expired", () => showSignedOut("Your session expired. Sign in with your passkey again."));
@@ -13601,6 +13629,7 @@ async function restoreOrStartAuthFlow() {
     try { if (sessionStorage["valid:parent"] && await parents("resume")) return; } catch (_) { /* No storage, no parent view. */ }
     if (!demoMode && signOutPending()) {
         forgetSignedInAccount();
+        void forgetPlayVotes();
         sessionRestorePending = false;
         return waitForSignOut();
     }
@@ -13642,6 +13671,7 @@ async function restoreOrStartAuthFlow() {
             $("#retrySessionButton").textContent = "Try again";
         }
     }
+    resumePlayVotes();
     // GettingStartedView is the root for new and returning visitors alike;
     // ?signin=1 (sign-out, push links) opens the sign-in sheet over it.
     // The localhost demo also opens it by default (its fixtures sign in with

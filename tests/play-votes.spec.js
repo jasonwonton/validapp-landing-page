@@ -15,18 +15,23 @@ async function server(context) {
     return box;
 }
 
-async function openApp(page) {
-    await page.goto("/app/?demo=1&signin=1");
-    await page.evaluate(async (path) => {
+async function openApp(page, { userId = null, query = "" } = {}) {
+    await page.goto(`/app/?demo=1&signin=1${query}`);
+    await page.evaluate(async ([path, person]) => {
         const { DemoAPI } = await import(path);
+        if (person) {
+            const login = DemoAPI.prototype.demoLogin;
+            DemoAPI.prototype.demoLogin = async function () { const session = await login.call(this); return { ...session, user: { ...session.user, id: person } }; };
+        }
         const answer = DemoAPI.prototype.answerQuestion;
         DemoAPI.prototype.answerQuestion = async function (userId, body) {
+            window.__api = this;
             const reply = await window.__vote(body);
             if (reply === "offline") throw Object.assign(new Error("Could not reach Valid."), { name: "APIError", status: 0 });
             if (reply === "closed") throw Object.assign(new Error("Question is no longer active"), { name: "APIError", status: 410, detail: "Question is no longer active" });
             return answer.call(this, userId, body);
         };
-    }, modulePath("demo-api.js"));
+    }, [modulePath("demo-api.js"), userId]);
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await expect(page.locator("body")).toHaveClass(/authenticated/);
 }
@@ -92,30 +97,84 @@ test("a closed poll ends the vote, with its reason and nothing left to send", as
     expect(box.sent.length).toBe(1);
 });
 
-for (const exit of ["the Sign out button", "an expired session"]) test(`${exit} deletes the waiting vote`, async ({ page, context }) => {
+test("the Sign out button warns, then deletes the waiting vote", async ({ page, context }) => {
     const box = await server(context);
     await openApp(page);
     await voteOffline(page, box);
-    if (exit === "an expired session") await page.evaluate(() => dispatchEvent(new Event("valid:session-expired")));
-    else {
-        await page.getByRole("button", { name: "Profile", exact: true }).click();
-        await page.locator("#profileSignOutButton").click();
-        const passkey = page.getByRole("button", { name: "Sign Out Anyway" });
-        const unsent = page.getByText("You have 1 unsent item that will be discarded.");
-        await expect(passkey.or(unsent).first()).toBeVisible();
-        if (await passkey.isVisible()) await passkey.click();
-        await expect(unsent).toBeVisible();
-        await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "Sign Out", exact: true }).click()]);
-    }
+    await page.getByRole("button", { name: "Profile", exact: true }).click();
+    await page.locator("#profileSignOutButton").click();
+    const passkey = page.getByRole("button", { name: "Sign Out Anyway" });
+    const unsent = page.getByText("You have 1 unsent item that will be discarded.");
+    await expect(passkey.or(unsent).first()).toBeVisible();
+    if (await passkey.isVisible()) await passkey.click();
+    await expect(unsent).toBeVisible();
+    await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "Sign Out", exact: true }).click()]);
     await expect(page.locator("body")).not.toHaveClass(/authenticated/);
     await expect.poll(() => waiting(page)).toBe(0);
     expect(await page.evaluate(() => localStorage.getItem("valid:playVotesWaiting"))).toBe(null);
+});
+
+for (const next of ["the same person", "someone else"]) test(`after an expired session, ${next} signing in ${next === "someone else" ? "deletes" : "sends"} the waiting vote`, async ({ page, context }) => {
+    const box = await server(context);
+    await openApp(page);
+    await voteOffline(page, box);
+    const [cast] = box.sent;
     box.reply = "ok";
     box.sent = [];
+    // As api.js ends a session the server refused.
+    await page.evaluate(() => { window.__api.clearSession(); dispatchEvent(new Event("valid:session-expired")); });
+    await expect(page.locator("body")).not.toHaveClass(/authenticated/);
+    // Nothing is sent while signed out, and the vote is still here.
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await page.waitForTimeout(300);
+    expect(await waiting(page)).toBe(1);
+    expect(box.sent).toEqual([]);
+    await openApp(page, { userId: next === "someone else" ? "demo-other" : null });
+    await expect.poll(() => waiting(page)).toBe(0);
+    await page.waitForTimeout(300);
+    expect(box.sent).toEqual(next === "someone else" ? [] : [cast]);
+});
+
+test("a signed-out start deletes a vote older than a day", async ({ page, context }) => {
+    const box = await server(context);
     await openApp(page);
-    await openPlay(page);
-    await expect(page.locator("#playProgress")).toHaveText("Question 1 of 4");
-    expect(box.sent.length).toBe(0);
+    await voteOffline(page, box);
+    await page.evaluate(() => new Promise((resolve) => {
+        const request = indexedDB.open("valid-play-votes", 1);
+        request.onsuccess = () => {
+            const change = request.result.transaction("votes", "readwrite");
+            const votes = change.objectStore("votes");
+            votes.getAll().onsuccess = (event) => { for (const vote of event.target.result) votes.put({ ...vote, createdAt: vote.createdAt - 86_400_000 }); };
+            change.oncomplete = () => { request.result.close(); resolve(); };
+        };
+    }));
+    await page.goto("/app/?demo=1&signin=1");
+    await expect.poll(() => waiting(page)).toBe(0);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("valid:playVotesWaiting"))).toBe(null);
+});
+
+test("aura spent on a reveal stays spent while a vote waits", async ({ page, context }) => {
+    const box = await server(context);
+    await openApp(page, { query: "&godmode=1" });
+    await voteOffline(page, box);
+    await page.evaluate(async (path) => {
+        const { DemoAPI } = await import(path);
+        DemoAPI.prototype.revealSender = async function () {
+            this.profile.aura_points -= 1000;
+            return { full_name: "Maya Chen", remaining_reveals: 0, total_aura_points: this.profile.aura_points };
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: "Feed", exact: true }).click();
+    await page.locator("[data-feed-detail='9001']").click();
+    await page.locator("#feedDetailDialog").getByRole("button", { name: /^Reveal who sent this/ }).click();
+    await page.getByRole("button", { name: "Use 1 Reveal" }).click();
+    await expect(page.locator("#auraCount")).toHaveText("280");
+    // The vote lands and the profile is read again: only its own aura is added.
+    box.reply = "ok";
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect.poll(() => waiting(page)).toBe(0);
+    await page.waitForTimeout(300);
+    await expect(page.locator("#auraCount")).toHaveText("285");
 });
 
 test("with two tabs open, a waiting vote is sent by one of them", async ({ page, context }) => {
