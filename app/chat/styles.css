@@ -165,6 +165,8 @@
 .chat-room-title strong { font-size: 18px; }
 .chat-room-title small { color: var(--muted); font-size: 12px; }
 .chat-room-title small:empty { display: none; }
+.chat-room-title:has(> .school-email-badged:not([hidden])) { grid-template-columns: minmax(0,auto) auto; justify-content: center; align-items: center; }
+.chat-room-title > .school-email-badged ~ small { grid-column: 1/-1; }
 .chat-room-screen > .chat-room-header { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 4px; }
 .chat-room-tools { display: flex; align-items: center; gap: 0; }
 .chat-room-tools .chat-icon-button { width: 44px; min-width: 44px; border: 0; background: transparent; box-shadow: none; }
