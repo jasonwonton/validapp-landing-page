@@ -461,6 +461,8 @@ const state = {
     feedGeneration: 0,
     selectedFeedItemId: null,
     tbhPendingRequests: [],
+    tbhSending: new Map(),
+    tbhRemoving: new Set(),
     tbhInboxItems: [],
     tbhSentItems: [],
     schoolTbhItems: [],
@@ -614,6 +616,7 @@ const state = {
 // account starts from nothing of it. Generation counters are bumped instead,
 // so a late answer for the old account is dropped.
 const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults", "inboxSearch", "feedOffset", "feedCursor",
+    "tbhSending", "tbhRemoving", "tbhResponseIdempotencyKey", "selectedTbhStarter",
     "selectedFeedItemId", "tbhPendingRequests", "tbhInboxItems", "tbhSentItems", "schoolTbhItems", "selectedTbhRequestId",
     "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
     "activeClassmatesThisWeek", "classmatesStatus", "questionIndex", "choicesByQuestion", "playContacts", "playPool",
@@ -931,10 +934,12 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     commitFeedItems([], { reset: true });
     $("#feedList").replaceChildren();
     // Shared detail screens live above the tab panels, including Chats.
-    for (const screen of $$("#feedDetailDialog,#tbhDetailDialog")) {
+    for (const screen of $$("#feedDetailDialog,#tbhDetailDialog,#tbhComposerDialog")) {
         if (!screen.classList.contains("hidden")) closeDetailScreen(screen, { fromHistory: true });
     }
     for (const el of $$("#feedDetailBody,#feedDetailRevealedSender,#feedDetailEngagement,#tbhDetailBody")) el.replaceChildren();
+    $("#tbhResponseText").value = "";
+    for (const el of $$("#tbhComposerHeading,#tbhStarterOptions,#tbhComposerHelper,#tbhComposerStatus,#tbhCharacterCount")) el.replaceChildren();
     state.profile = null;
     godModeMemify?.forgetMemifyAvailability();
     fineNotifications?.forget();
@@ -1074,6 +1079,7 @@ function handleAppPopState(event) {
         const detail = event.state?.detail ? document.getElementById(event.state.detail) : null;
         if (detail?.classList.contains("detail-screen") && detail.classList.contains("hidden")) {
             if (detail.id === "tbhRequestDialog") void openTbhRequestPurchase(null, "none");
+            else if (detail.id === "tbhComposerDialog" && (!tbhRequestsEnabled() || !selectedTbhRequest())) historyBack();
             else openDetailScreen(detail, { historyMode: "none" });
         }
         state.handlingPopState = false;
@@ -3665,20 +3671,29 @@ function updateTbhComposer() {
     const valid = value.length >= 10 && value.length <= 300 && !starterOnly;
     $("#tbhCharacterCount").textContent = `${value.length}/300`;
     $("#tbhComposerHelper").textContent = starterOnly ? "Add your own words before sending" : value.length < 10 ? "At least 10 characters" : `${request.requester_first_name} sees your name; School sees the TBH anonymously`;
-    $("#sendTbhResponse").disabled = !valid;
+    $("#sendTbhResponse").disabled = !valid || state.tbhSending.has(request.id);
+}
+
+function setTbhSending(sending) {
+    setButtonLoading($("#sendTbhResponse"), sending, "Sending…");
+    $("#tbhResponseText").readOnly = sending;
+    for (const button of $$("#tbhStarterOptions button")) button.disabled = sending;
+    updateTbhComposer();
 }
 
 function openTbhComposer(requestId) {
     const request = state.tbhPendingRequests.find((item) => String(item.id) === String(requestId));
     if (!request) return;
     state.selectedTbhRequestId = request.id;
-    state.tbhResponseIdempotencyKey = newIdempotencyKey();
+    // Back and reopening the same request must not start a second reply.
+    const pending = state.tbhSending.get(request.id);
+    state.tbhResponseIdempotencyKey = pending?.key || newIdempotencyKey();
     state.selectedTbhStarter = null;
     $("#tbhComposerHeading").innerHTML = `<h2>TBH for ${escapeHTML(request.requester_first_name)}</h2><p>${escapeHTML(promptForKey(request.prompt_key).title)}</p>`;
     $("#tbhStarterOptions").innerHTML = promptForKey(request.prompt_key).starters.map((starter) => `<button type="button" data-tbh-starter="${escapeHTML(starter)}">${escapeHTML(starter)}</button>`).join("");
-    $("#tbhResponseText").value = "";
+    $("#tbhResponseText").value = pending?.body || "";
     $("#tbhComposerStatus").textContent = "";
-    updateTbhComposer();
+    setTbhSending(Boolean(pending));
     openDetailScreen($("#tbhComposerDialog"));
     if (!request.opened_at) {
         request.opened_at = new Date().toISOString();
@@ -3692,42 +3707,66 @@ async function submitTbhResponse(event) {
     const request = selectedTbhRequest();
     const body = $("#tbhResponseText").value.trim();
     if (!request || body.length < 10 || body.length > 300 || body === state.selectedTbhStarter) return;
-    const button = $("#sendTbhResponse");
-    setButtonLoading(button, true, "Sending…");
+    const dialog = $("#tbhComposerDialog");
+    const current = accountScope(), sending = state.tbhSending, key = state.tbhResponseIdempotencyKey;
+    const sameSession = () => current() && state.tbhSending === sending && tbhRequestsEnabled();
+    const sameComposer = () => sameSession() && state.tbhResponseIdempotencyKey === key;
+    if (!sameComposer() || dialog.classList.contains("hidden") || sending.has(request.id)) return;
+    sending.set(request.id, { key, body });
+    $("#tbhComposerStatus").textContent = "";
+    setTbhSending(true);
+    let response;
     try {
-        const response = await api.respondToTbhRequest(api.user.id, request.id, body, state.tbhResponseIdempotencyKey);
-        state.tbhPendingRequests = state.tbhPendingRequests.filter((item) => String(item.id) !== String(request.id));
+        response = await api.respondToTbhRequest(api.user.id, request.id, body, key);
+    } catch (error) {
+        if (sameComposer()) $("#tbhComposerStatus").textContent = userMessage(error, "Couldn't send TBH.");
+        return;
+    } finally {
+        sending.delete(request.id);
+        if (sameComposer()) setTbhSending(false);
+    }
+    if (!sameSession()) return;
+    state.tbhPendingRequests = state.tbhPendingRequests.filter((item) => String(item.id) !== String(request.id));
+    if (!state.tbhSentItems.some(item => item.id === response.id)) {
         state.tbhSentItems.unshift({ ...response,
             subject_user_id: request.requester_user_id,
             subject_first_name: request.requester_first_name,
             subject_last_name: request.requester_last_name,
             subject_profile_picture_url: request.requester_profile_picture_url,
         });
-        closeDetailScreen($("#tbhComposerDialog"));
-        renderFeed();
+    }
+    if (sameComposer() && !dialog.classList.contains("hidden")) {
+        closeDetailScreen(dialog);
         successHaptic();
         showToast("TBH sent ✓");
-        loadTbhContent();
-    } catch (error) {
-        $("#tbhComposerStatus").textContent = userMessage(error, "Couldn't send TBH.");
-        setButtonLoading(button, false);
     }
+    renderFeed();
+    void loadTbhContent();
 }
 
-async function dismissTbhRequest(requestId) {
-    const previous = [...state.tbhPendingRequests];
-    state.tbhPendingRequests = state.tbhPendingRequests.filter((item) => String(item.id) !== String(requestId));
+async function removeTbhRequests(id, suppress = false) {
+    const current = accountScope(), removing = state.tbhRemoving;
+    const removed = state.tbhPendingRequests.filter(item => String(suppress ? item.requester_user_id : item.id) === String(id));
+    if (!current() || !tbhRequestsEnabled() || !removed.length) return;
+    for (const request of removed) removing.add(request.id);
+    ++state.tbhGeneration;
+    state.tbhPendingRequests = state.tbhPendingRequests.filter(item => !removing.has(item.id));
     renderFeed();
-    try { await api.dismissTbhRequest(api.user.id, requestId); }
-    catch (error) { state.tbhPendingRequests = previous; renderFeed(); showToast(userMessage(error, "Couldn't dismiss request.")); }
-}
-
-async function suppressTbhRequester(requesterId) {
-    const previous = [...state.tbhPendingRequests];
-    state.tbhPendingRequests = state.tbhPendingRequests.filter((item) => String(item.requester_user_id) !== String(requesterId));
-    renderFeed();
-    try { await api.suppressTbhRequester(api.user.id, requesterId); }
-    catch (error) { state.tbhPendingRequests = previous; renderFeed(); showToast(userMessage(error, "Couldn't update requests.")); }
+    try {
+        if (suppress) await api.suppressTbhRequester(api.user.id, id);
+        else await api.dismissTbhRequest(api.user.id, id);
+        return;
+    } catch (error) {
+        if (!current() || removing !== state.tbhRemoving || !tbhRequestsEnabled()) return;
+        // Only roll back this action while offline. The server may already
+        // have committed it, so reload rather than restoring an old inbox.
+        state.tbhPendingRequests.push(...removed);
+        renderFeed();
+        showToast(userMessage(error, suppress ? "Couldn't update requests." : "Couldn't dismiss request."));
+    } finally {
+        for (const request of removed) removing.delete(request.id);
+    }
+    void loadTbhContent();
 }
 
 async function openTbhDetail(value) {
@@ -7191,10 +7230,13 @@ async function loadTbhContent() {
         renderFeed();
         return;
     }
-    const generation = ++state.tbhGeneration;
+    const generation = ++state.tbhGeneration, current = accountScope();
+    const fresh = () => current() && generation === state.tbhGeneration && tbhRequestsEnabled();
+    const removing = new Set(state.tbhRemoving);
     // FeedCoordinator.loadTbhResponses: one /tbh-overview read; the four surfaces
     // one by one only when it fails (an older server, a rolling deploy).
     const overview = await api.getTbhOverview(api.user.id, state.schoolFeedSort).catch(() => null);
+    if (!fresh()) return;
     const results = overview
         ? [overview.pending, overview.inbox, overview.sent, overview.school_feed].map((value) => (value ? { status: "fulfilled", value } : { status: "rejected" }))
         : await Promise.allSettled([
@@ -7203,7 +7245,7 @@ async function loadTbhContent() {
             api.getSentTbhs(api.user.id),
             api.getTbhSchoolFeed(api.user.id, state.schoolFeedSort),
         ]);
-    if (generation !== state.tbhGeneration) return;
+    if (!fresh()) return;
     const [pending, inbox, sent, school] = results;
     if (school.status === "fulfilled") state.schoolTbhItems = school.value.items || [];
     const publicById = new Map(state.schoolTbhItems.map((item) => [String(item.id), item]));
@@ -7220,7 +7262,8 @@ async function loadTbhContent() {
     };
     if (pending.status === "fulfilled") {
         const now = Date.now();
-        state.tbhPendingRequests = (pending.value.items || []).filter((item) => !item.snoozed_until || Date.parse(item.snoozed_until) <= now);
+        state.tbhPendingRequests = (pending.value.items || []).filter((item) => !removing.has(item.id)
+            && (!item.snoozed_until || Date.parse(item.snoozed_until) <= now));
     }
     if (inbox.status === "fulfilled") state.tbhInboxItems = (inbox.value.items || []).map(mergePublicReaction);
     if (sent.status === "fulfilled") state.tbhSentItems = (sent.value.items || []).map(mergePublicReaction);
@@ -12795,8 +12838,8 @@ function bindEvents() {
         const tbhDismiss = event.target.closest("[data-tbh-dismiss]");
         const tbhSuppress = event.target.closest("[data-tbh-suppress]");
         const tbhDetail = event.target.closest("[data-tbh-detail]");
-        if (tbhDismiss) return dismissTbhRequest(tbhDismiss.dataset.tbhDismiss);
-        if (tbhSuppress) return suppressTbhRequester(tbhSuppress.dataset.tbhSuppress);
+        if (tbhDismiss) return removeTbhRequests(tbhDismiss.dataset.tbhDismiss);
+        if (tbhSuppress) return removeTbhRequests(tbhSuppress.dataset.tbhSuppress, true);
         if (tbhRequest) return openTbhComposer(tbhRequest.dataset.tbhRequest);
         if (tbhDetail) return openTbhDetail(tbhDetail.dataset.tbhDetail);
         const anonymousQuestion = event.target.closest("[data-anonymous-question]");

@@ -1915,6 +1915,8 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .tbh-row-copy strong { font-size: 15px; line-height: 1.15; }
 .tbh-row-copy i { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--peach); }
 .tbh-row-copy small { overflow: hidden; color: var(--dark-teal); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+/* Only the open menu needs to escape its card’s paint containment. */
+#feedList > .tbh-request-row:has(.tbh-row-menu[open]) { content-visibility: visible; z-index: 8; }
 .tbh-row-menu { position: relative; flex: 0 0 auto; }
 .tbh-row-menu summary { width: 38px; height: 38px; display: grid; place-items: center; cursor: pointer; list-style: none; }
 .tbh-row-menu summary::-webkit-details-marker { display: none; }
