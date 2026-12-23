@@ -116,7 +116,9 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
                 // saved_by_me establishes an account save only. False is also
                 // the server default with saves disabled, so it cannot prove
                 // a removal. Keep an unacknowledged Undo explicitly retryable.
-                const recoverable = () => current() && entry.preview === preview && enabled() && !wrongProfile(profile);
+                // The account owns the save. Switching the acting profile
+                // blocks replaying a public write, but not confirming a PUT.
+                const recoverable = () => current() && entry.preview === preview && enabled();
                 if (ambiguous && saved && recoverable()) {
                     const read = entry.read = new AbortController();
                     try {

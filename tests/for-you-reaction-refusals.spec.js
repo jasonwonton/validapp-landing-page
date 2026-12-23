@@ -211,3 +211,65 @@ test("a stored repost with a lost response stays removable with no second PUT", 
     await expect(button).toHaveText("0");
     expect((await writes(page)).filter(r => r.path.includes("/save")).every(r => r.path.includes("/posts/" + id + "/save"))).toBe(true);
 });
+
+for (const boundary of ["profile switch", "sign-out"]) test("a committed public repost loses its reply after " + boundary, async ({ page }) => {
+    await open(page, "fysetup=two");
+    const button = first(page).locator("[data-fy-action=repost]");
+    const id = await first(page).getAttribute("data-fy-page");
+    const actor = (await read(page)).selection.identity_id;
+    const saves = async () => (await writes(page)).filter(r => r.path.includes("/save"));
+    const gate = modulePath("for-you/profile-gate.js");
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const send = api.setRepost;
+        api.setRepost = async (...args) => {
+            await send(...args);
+            if (!args[1]) return;
+            await new Promise(resolve => { window.loseRepostReply = resolve; });
+            throw { status: 408 };
+        };
+    }, gate);
+    await button.click();
+    await page.waitForFunction(() => !!window.loseRepostReply);
+    expect((await saves()).map(r => r.method)).toEqual(["PUT"]);
+    expect((await saves())[0].path).toContain("/posts/" + id + "/save?public=true");
+    if (boundary === "profile switch") {
+        await page.evaluate(async path => {
+            const { forYouSetupAPI, profilesChanged } = await import(path);
+            const setup = await forYouSetupAPI();
+            profilesChanged({ selection: await setup.select((await setup.profiles())[1].id) });
+        }, gate);
+        expect((await read(page)).selection.identity_id).not.toBe(actor);
+    }
+
+    await page.evaluate(async ({ path, id, logout }) => {
+        const { api } = (await import(path)).forYouScreens();
+        if (logout) window.__validForYou.reset();
+        // Only count reconciliation after the timeout, not the new profile's heart read.
+        window.saveReads = 0;
+        for (const name of ["refreshPosts", "post"]) {
+            const load = api[name];
+            api[name] = async (...args) => {
+                window.saveReads++;
+                const result = await load(...args);
+                if ((result.posts || [result]).some(post => post.id === id && post.saved_by_me)) window.saveConfirmed = true;
+                return result;
+            };
+        }
+        window.loseRepostReply();
+        await new Promise(requestAnimationFrame);
+    }, { path: gate, id, logout: boundary === "sign-out" });
+    if (boundary === "sign-out") {
+        expect(await page.evaluate(() => window.saveReads)).toBe(0);
+        expect((await saves()).map(r => r.method)).toEqual(["PUT"]);
+        return;
+    }
+    await expect.poll(() => page.evaluate(() => window.saveConfirmed), { timeout: 2000 }).toBe(true);
+    await expect(button).toHaveAccessibleName("Remove repost");
+    await expect(button).toHaveText("1");
+    await expect(first(page).locator("[data-fy-action=retry-repost]")).toBeHidden();
+    expect((await saves()).map(r => r.method)).toEqual(["PUT"]);
+    await button.click();
+    await expect.poll(async () => (await saves()).map(r => r.method)).toEqual(["PUT", "DELETE"]);
+    await expect(button).toHaveAccessibleName("Repost");
+});

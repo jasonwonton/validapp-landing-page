@@ -415,6 +415,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             } else if (result.name === "mute") {
                 room = result.updated;
                 title.update(room);
+                renderControls();
                 showToast(room.muted ? "Muted" : "Unmuted");
             } else back();
         }
