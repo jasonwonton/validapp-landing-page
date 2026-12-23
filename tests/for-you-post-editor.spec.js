@@ -29,6 +29,8 @@ async function openForYou(page, query = "") {
 async function openRecorder(page, query = "") {
     await openForYou(page, query);
     await page.getByRole("button", { name: "Post to For You" }).click();
+    // Only Chromium has a fake camera; elsewhere the library is what's tested.
+    if (page.context().browser().browserType().name() !== "chromium") return;
     await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
 }
 
