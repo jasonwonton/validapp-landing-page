@@ -1010,8 +1010,8 @@ test("the send sheet cannot change profiles while making one public", async ({ p
     await expect(host.getByRole("radio", { name: /^Everyone/ })).toHaveAttribute("aria-checked", "true");
 });
 
-async function portraitCamera(page) {
-    await page.evaluate(() => {
+async function portraitCamera(page, bright = false) {
+    await page.evaluate(bright => {
         // Retain the mock on Navigator even if WebKit collects a MediaDevices wrapper.
         Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
             getUserMedia: async ({ video }) => {
@@ -1021,7 +1021,7 @@ async function portraitCamera(page) {
                 const ctx = canvas.getContext("2d");
                 const stream = canvas.captureStream(10);
                 const draw = () => {
-                    ctx.fillStyle = "#186269";
+                    ctx.fillStyle = bright ? "#fff" : "#186269";
                     ctx.fillRect(0, 0, canvas.width, canvas.height);
                     ctx.fillStyle = "#ffae94";
                     for (const x of [0, 696]) ctx.fillRect(x, 0, 24, canvas.height);
@@ -1034,7 +1034,7 @@ async function portraitCamera(page) {
                 return stream;
             },
         } });
-    });
+    }, bright);
 }
 
 for (const [width, height, theme] of [[320, 568, "dark"], [393, 778, "light"]]) {
@@ -1042,7 +1042,7 @@ for (const [width, height, theme] of [[320, 568, "dark"], [393, 778, "light"]]) 
         await page.setViewportSize({ width, height });
         await page.emulateMedia({ colorScheme: theme });
         await openWithIngest(page);
-        await portraitCamera(page);
+        await portraitCamera(page, theme === "light");
         await page.evaluate(() => {
             localStorage.setItem("valid.camera.recordWithoutSound", "1");
             Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async () => ({ state: "denied" }) } });
@@ -1058,6 +1058,10 @@ for (const [width, height, theme] of [[320, 568, "dark"], [393, 778, "light"]]) 
         const selected = page.locator("[data-fy-rec-length].is-on");
         await expect(selected).toHaveCSS("color", "rgb(255, 255, 255)");
         expect((await selected.boundingBox()).width).toBeGreaterThanOrEqual(56);
+        const shorter = page.getByRole("radio", { name: "15s" });
+        await expect(shorter).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)", { timeout: 1200 });
+        await shorter.click();
+        await expect(shorter).toHaveAttribute("aria-checked", "true");
         await shutter.click();
         await expect(shutter).toHaveAccessibleName("Stop recording");
         await expect(page.locator("[data-fy-rec-progress]")).toHaveAttribute("aria-label", /^Recorded [1-9]/);
