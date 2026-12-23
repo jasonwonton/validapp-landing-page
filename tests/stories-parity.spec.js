@@ -206,7 +206,7 @@ test("a recording posted in segments plays as one Story and is viewed and report
     await expect.poll(() => page.evaluate(() => window.storyCalls)).toEqual([["batch", ["seg-1", "seg-2"]]]);
     await expect(viewer.locator(".story-video")).toHaveAttribute("src", /demo\.mp4/);
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await viewer.getByRole("menuitem", { name: "Report this Story" }).click();
+    await page.locator("dialog.story-options-sheet").getByRole("button", { name: "Report this Story" }).click();
     await expect(viewer).toBeHidden();
     expect(await page.evaluate(() => window.storyCalls.filter((call) => call[0] === "report").map((call) => call[1]))).toEqual(["seg-1", "seg-2"]);
 });
@@ -341,4 +341,39 @@ test("Story forwarding stops before delivery if the signed-in session changes wh
     await share.getByRole("button", { name: "Send to 2" }).click();
     await expect(share).toBeHidden();
     expect(await page.evaluate(() => window.shareActions)).toEqual(["create"]);
+});
+
+test("a 9:16 Story and its caption sit in the camera's window; a wide photo is whole over a blurred copy", async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    const picture = (width, height) => ({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="teal"/></svg>` });
+    await page.route("**/tall.svg", (route) => route.fulfill(picture(900, 1600)));
+    await page.route("**/wide.svg", (route) => route.fulfill(picture(1200, 900)));
+    await signIn(page, "", async module => {
+        const { DemoAPI } = await import(module);
+        const original = DemoAPI.prototype.getStories;
+        DemoAPI.prototype.getStories = async function (...args) {
+            const result = await original.apply(this, args);
+            const noah = result.authors.find((author) => author.user_id === "classmate-2");
+            noah.items = [{ ...noah.items[0], media_url: "/tall.svg", text_overlays: [{ text: "game night", x: 0.5, y: 0.75 }] }, { ...noah.items[0], id: "story-noah-wide", media_url: "/wide.svg" }];
+            return result;
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await expect(viewer.locator(".story-photo")).toBeVisible();
+    const box = await viewer.locator(".story-window").boundingBox();
+    expect(box.y).toBe(0);
+    expect(box.height).toBeCloseTo(412 * 16 / 9, 0);
+    const caption = await viewer.locator(".story-text-overlay").boundingBox();
+    expect(caption.y + caption.height / 2).toBeCloseTo(box.height * 0.75, 0);
+    await expect(viewer.locator(".story-backdrop")).toBeHidden();
+    // The keyboard takes room from the reply bar, not from the picture.
+    await viewer.locator(".story-reply input").focus();
+    await page.setViewportSize({ width: 412, height: 560 });
+    expect((await viewer.locator(".story-window").boundingBox()).height).toBeCloseTo(box.height, 0);
+    await page.setViewportSize({ width: 412, height: 915 });
+    await viewer.locator(".story-reply input").blur();
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer.locator(".story-backdrop")).toBeVisible();
+    expect((await viewer.locator(".story-window").boundingBox()).height).toBe(915);
 });

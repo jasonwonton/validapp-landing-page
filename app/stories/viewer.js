@@ -11,19 +11,21 @@ import { userMessage } from "../user-message.js";
 import { captionMentionMarkup, inferredMentions, spokenCaption } from "../camera/caption-mentions.js";
 import { createStoryViewReceipts } from "./view-receipts.js";
 import { storyFeedAuthors } from "./index.js";
+import { storyOptionsSheet } from "./options-sheet.js";
 import { fetchSavedYou, sharePersonSearchText, sharePersonSubtitle, storyShareCandidates } from "./share-people.js";
 
 export const PHOTO_DURATION_MS = 5_000;
-// StoryViewerView.dismissDragGesture and StoryAuthorSwipePolicy.
-const GESTURE_MIN_DISTANCE = 12;
-const DISMISS_DISTANCE = 110;
-const DISMISS_PROJECTED_DISTANCE = 220;
+// StoryTouchArbiter and StoryAuthorSwipePolicy.
+const TAP_SLOP = 10;
+const DISMISS_START_DISTANCE = 6;
+const HELD_SWIPE_DISTANCE = 20;
+const DISMISS_FRACTION = 0.12;
+const DISMISS_VELOCITY = 600;
 const AUTHOR_COMMIT_DISTANCE = 64;
 const AUTHOR_PROJECTED_DISTANCE = 120;
 const AUTHOR_RUBBER_BAND = 0.18;
 const PROJECTION_MS = 200;
-const HOLD_DELAY_MS = 200;
-const TAP_SLOP = 10;
+const HOLD_DELAY_MS = 250;
 const PROCESSING_POLL_MS = [3_000, 6_000, 12_000, 24_000, 30_000];
 const MAX_STORY_VIEWERS = 500;
 const SHARE_LIMIT = 10;
@@ -39,6 +41,8 @@ const STORY_REPORT_REASON = "inappropriate_content";
 const icons = {
     eye: '<path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12Z"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/>',
     "speaker-off": '<path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6M22 9l-6 6"/>',
+    "eye-off": '<path d="M9.9 5.1A9.7 9.7 0 0 1 12 4.5C18.5 4.5 22.5 12 22.5 12a17 17 0 0 1-3.4 4.2M6.3 6.5C3.2 8.5 1.5 12 1.5 12S5.5 19.5 12 19.5a10 10 0 0 0 4.6-1.2"/><path d="M9.7 9.9a3.2 3.2 0 0 0 4.5 4.5M3 3l18 18"/>',
+    "wifi-alert": '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.7a10 10 0 0 1 3.5-2.2M15 10.5a10 10 0 0 1 3.5 2.2M12 9.5v5.5M12 19v.5"/>',
     screenshot: '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="3.5"/>',
     recording: '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/>',
     alert: '<circle cx="12" cy="12" r="9.5"/><path d="M12 7v6M12 16.5v.5"/>',
@@ -81,6 +85,12 @@ function viewAge(value) {
     return format.format(Math.round(seconds / 86_400), "day");
 }
 
+// PersonSafetyAction's rows: only Block is red.
+const PERSON_ROWS = [
+    { value: "report", label: "Report", icon: "flag" },
+    { value: "block", label: "Block", icon: "block", destructive: true },
+];
+
 /** The items a viewer of this one plays: a recording's segments, or itself (StoryItem.playedItems). */
 export function playedItems(item) {
     return Array.isArray(item?.recording_segments) && item.recording_segments.length > 1 ? item.recording_segments : [item];
@@ -104,9 +114,12 @@ export function createStoryViewer({
         <dialog class="story-viewer" aria-label="Story viewer">
             <div class="story-stage">
                 <div class="story-media">
+                    <img class="story-backdrop" alt="" decoding="async" aria-hidden="true" hidden>
+                    <div class="story-window">
                     <img class="story-photo" alt="" decoding="async" hidden>
                     <video class="story-video" playsinline webkit-playsinline preload="auto" disablepictureinpicture hidden></video>
                     <div class="story-overlays" aria-live="off"></div>
+                    </div>
                     <div class="story-media-state" role="status" hidden><span class="story-spinner" aria-hidden="true"></span><strong></strong><small></small></div>
                 </div>
                 <div class="story-zones">
@@ -118,12 +131,11 @@ export function createStoryViewer({
                     <header>
                         <button type="button" class="story-author-link" data-story-author-profile><span class="story-header-avatar" aria-hidden="true"></span><strong></strong></button>
                         <span class="story-author"><small></small></span>
-                        <button type="button" class="story-icon-button" data-story-options aria-label="Story options" aria-haspopup="menu" aria-expanded="false">${uiIcon("more")}</button>
+                        <button type="button" class="story-icon-button" data-story-options aria-label="Story options" aria-haspopup="dialog">${uiIcon("more")}</button>
                         <button type="button" class="story-icon-button" data-close-story aria-label="Close Story" autofocus>${uiIcon("close")}</button>
                     </header>
                     <button class="story-sound" type="button" data-story-unmute hidden>${icon("speaker-off")}<span>Tap to unmute</span></button>
                 </div>
-                <div class="story-menu" role="menu" aria-label="Story options" hidden></div>
                 <div class="story-person-actions">
                     <button type="button" data-story-previous-person>Previous person</button>
                     <button type="button" data-story-next-person>Next person</button>
@@ -148,6 +160,7 @@ export function createStoryViewer({
             </div>
         </dialog>
         <dialog class="story-viewers-sheet story-sheet" aria-label="Story viewers">
+            <span class="story-sheet-grabber" aria-hidden="true"></span>
             <header><span></span><strong id="story-viewers-title">Viewers</strong><button type="button" data-close-story-viewers>Done</button></header>
             <div class="story-viewers-list"></div>
         </dialog>
@@ -170,7 +183,8 @@ export function createStoryViewer({
     const stage = $(".story-stage");
     const photo = $(".story-photo");
     const video = $(".story-video");
-    const menu = $(".story-menu");
+    const mediaStage = $(".story-media");
+    const backdrop = $(".story-backdrop");
     const viewersSheet = $(".story-viewers-sheet");
     const shareSheet = $(".story-share-sheet");
     const replyInput = $(".story-reply input");
@@ -436,6 +450,9 @@ export function createStoryViewer({
         video.hidden = true;
         photo.hidden = true;
         photo.removeAttribute("src");
+        photo.classList.remove("fills");
+        backdrop.hidden = true;
+        backdrop.removeAttribute("src");
         $("[data-story-unmute]").hidden = true;
         showMediaState();
     }
@@ -459,8 +476,25 @@ export function createStoryViewer({
         preloadUpcoming();
     }
 
+    // Where the picture goes (CameraCaptureWindow, ChatFullScreenPhoto): a video, a
+    // 9:16 shot or any captioned photo in the camera's window, where it was framed
+    // and its caption placed; any other photo on the whole screen, over a blurred
+    // copy of itself when filling the screen would crop too much of it.
+    function framePhoto(item) {
+        const aspect = photo.naturalHeight ? photo.naturalWidth / photo.naturalHeight : 0;
+        const windowShaped = aspect >= 0.5 && aspect <= 0.65;
+        const inWindow = item.media_type === "video" || windowShaped || storyTextOverlays(item).length > 0;
+        const screen = mediaStage.clientWidth / Math.max(1, mediaStage.clientHeight);
+        const fillsScreen = aspect > 0 && Math.min(aspect / screen, screen / aspect) >= 0.8;
+        mediaStage.classList.toggle("in-window", inWindow);
+        photo.classList.toggle("fills", item.media_type !== "video" && (inWindow ? windowShaped : fillsScreen));
+        backdrop.hidden = inWindow || fillsScreen || !aspect;
+        if (!backdrop.hidden) backdrop.src = photo.src;
+    }
+
     function loadMedia(item) {
         const expected = generation;
+        mediaStage.classList.toggle("in-window", item.media_type === "video" || storyTextOverlays(item).length > 0);
         const segments = playedItems(item);
         const url = safeURL(segments[media.segment || 0]?.media_url ?? item.media_url);
         if (!url) return showUnavailable("This Story is unavailable.");
@@ -557,6 +591,7 @@ export function createStoryViewer({
             media.ready = true;
             clearTimeout(spinnerTimer);
             showMediaState();
+            framePhoto(item);
             photo.hidden = false;
             revealed(item);
         };
@@ -818,13 +853,13 @@ export function createStoryViewer({
     let suppressClick = false;
 
     function interactiveTarget(target) {
-        return target.closest("button:not(.story-previous):not(.story-next), input, a, form, .story-menu");
+        return target.closest("button:not(.story-previous):not(.story-next), input, a, form");
     }
     stage.addEventListener("pointerdown", (event) => {
-        if (!event.isPrimary || event.button > 0 || interactiveTarget(event.target) || !menu.hidden) return;
+        if (!event.isPrimary || event.button > 0 || interactiveTarget(event.target)) return;
         gesture = {
             id: event.pointerId, x: event.clientX, y: event.clientY, t: event.timeStamp,
-            dx: 0, dy: 0, mode: null, samples: [{ x: event.clientX, y: event.clientY, t: event.timeStamp }],
+            dx: 0, dy: 0, farthest: 0, mode: null, samples: [{ x: event.clientX, y: event.clientY, t: event.timeStamp }],
             holding: false,
         };
         suppressClick = false;
@@ -840,22 +875,30 @@ export function createStoryViewer({
         gesture.dy = event.clientY - gesture.y;
         gesture.samples.push({ x: event.clientX, y: event.clientY, t: event.timeStamp });
         if (gesture.samples.length > 8) gesture.samples.shift();
-        if (!gesture.mode && Math.hypot(gesture.dx, gesture.dy) >= GESTURE_MIN_DISTANCE) {
-            const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.15;
-            const downward = gesture.dy > 0 && Math.abs(gesture.dy) > Math.abs(gesture.dx);
-            gesture.mode = horizontal ? "author" : downward ? "dismiss" : "none";
-            clearTimeout(gesture.holdTimer);
-            if (gesture.mode !== "none") {
-                setPaused("drag", true);
-                // Capture only once a drag starts: a captured tap would retarget
-                // its click away from the tap-zone button.
-                try { stage.setPointerCapture(event.pointerId); } catch (_) { /* Synthetic pointers may not capture. */ }
-            }
+        const distance = Math.hypot(gesture.dx, gesture.dy);
+        gesture.farthest = Math.max(gesture.farthest, distance);
+        if (!gesture.mode) {
+            // Down starts at once; sideways past a tap's drift; a held Story only for a clear swipe.
+            const downward = gesture.dy > Math.abs(gesture.dx) && gesture.dy > (gesture.holding ? HELD_SWIPE_DISTANCE : DISMISS_START_DISTANCE);
+            const sideways = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.15
+                && (gesture.holding ? Math.abs(gesture.dx) > HELD_SWIPE_DISTANCE : distance > TAP_SLOP);
+            if (downward) gesture.mode = "dismiss";
+            else if (sideways) gesture.mode = "author";
+            else if (!gesture.holding && distance > TAP_SLOP) gesture.mode = "none";
+            if (gesture.mode) clearTimeout(gesture.holdTimer);
+            if (gesture.mode && gesture.mode !== "none") setPaused("drag", true);
+        }
+        // Capture only once it is no longer a tap: a captured tap would retarget its
+        // click away from the tap-zone button.
+        if (gesture.mode && gesture.mode !== "none" && gesture.farthest > TAP_SLOP && !gesture.captured) {
+            gesture.captured = true;
+            try { stage.setPointerCapture(event.pointerId); } catch (_) { /* Synthetic pointers may not capture. */ }
         }
         if (gesture.mode === "dismiss") {
             const offset = Math.max(0, gesture.dy);
-            setRuntimeStyles(stage, { transform: `translate3d(0, ${offset}px, 0)`, transition: "none" });
-            setRuntimeStyles(dialog, { "--story-dim": String(Math.max(0.25, 1 - offset / 600)) });
+            // The page comes down whole, a little smaller, with the screen behind it showing.
+            setRuntimeStyles(stage, { transform: `translate3d(0, ${offset}px, 0) scale(${1 - Math.min(offset, 600) / 4000})`, transition: "none" });
+            setRuntimeStyles(dialog, { "--story-dim": "0" });
         } else if (gesture.mode === "author") {
             const hasDestination = gesture.dx < 0 ? authorIndex + 1 < authors.length : authorIndex > 0;
             const offset = hasDestination ? gesture.dx : gesture.dx * AUTHOR_RUBBER_BAND;
@@ -877,7 +920,7 @@ export function createStoryViewer({
     }
     function springBack() {
         setRuntimeStyles(stage, { transform: "translate3d(0, 0, 0)", transition: null });
-        setRuntimeStyles(dialog, { "--story-dim": "1" });
+        setTimeout(() => { if (!gesture) setRuntimeStyles(dialog, { "--story-dim": "1" }); }, 300);
     }
     function finishGesture(event, cancelled = false) {
         if (!gesture || event.pointerId !== gesture.id) return;
@@ -888,11 +931,13 @@ export function createStoryViewer({
         try { if (stage.hasPointerCapture?.(event.pointerId)) stage.releasePointerCapture(event.pointerId); } catch (_) { /* Already released. */ }
         setPaused("hold", false);
         setPaused("drag", false);
-        if (current.mode || current.holding) suppressClick = true;
+        const drifted = current.mode === "dismiss" && current.farthest <= TAP_SLOP && !current.holding;
+        if ((current.mode && !drifted) || current.holding) suppressClick = true;
         if (cancelled) return springBack();
         const end = projected(current);
         if (current.mode === "dismiss") {
-            if (current.dy > DISMISS_DISTANCE || end.y > DISMISS_PROJECTED_DISTANCE) {
+            const speed = ((end.y - current.dy) / PROJECTION_MS) * 1000;
+            if (!drifted && (current.dy > stage.clientHeight * DISMISS_FRACTION || speed > DISMISS_VELOCITY)) {
                 setRuntimeStyles(stage, { transform: `translate3d(0, ${Math.max(end.y, window.innerHeight)}px, 0)`, transition: null });
                 setRuntimeStyles(dialog, { "--story-dim": "0" });
                 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -922,39 +967,40 @@ export function createStoryViewer({
         }
     }, true);
 
-    // Menu ------------------------------------------------------------------------
-    function openMenu() {
+    // Options ---------------------------------------------------------------------
+    let optionsOpen = null;
+    async function openOptions() {
         const author = currentAuthor();
-        if (!author) return;
-        const entries = [];
-        if (chatsEnabled()) entries.push(`<button type="button" role="menuitem" data-share-story>${uiIcon("paperplane")}<span>Send Story</span></button>`);
-        entries.push(author.is_owner
-            ? `<button type="button" role="menuitem" class="destructive" data-delete-story>${uiIcon("trash")}<span>Delete Story</span></button>`
-            // Someone else's Story: its own row, then the author's (iOS: the person sheet with the Story's rows above).
-            : `<button type="button" role="menuitem" class="destructive" data-report-story>${icon("alert")}<span>Report this Story</span></button>`
-              + `<button type="button" role="menuitem" data-report-author>${icon("alert")}<span>Report</span></button>`
-              + `<button type="button" role="menuitem" class="destructive" data-block-author><span>Block</span></button>`);
-        entries.push(`<button type="button" role="menuitem" data-close-menu><span>Cancel</span></button>`);
-        menu.innerHTML = entries.join("");
-        menu.hidden = false;
-        $("[data-story-options]").setAttribute("aria-expanded", "true");
-        setPaused("menu", true);
-        menu.querySelector("button")?.focus({ preventScroll: true });
+        const item = currentItem();
+        if (!author || !item || optionsOpen) return;
+        const send = chatsEnabled() ? [{ value: "share", label: "Send Story", icon: "send" }] : [];
+        const own = author.is_owner;
+        const name = displayName(author);
+        const avatar = safeURL(author.profile_picture_url);
+        const initial = name.slice(0, 1).toUpperCase();
+        const request = optionsOpen = new AbortController();
+        haptic("light");
+        const choice = await whilePaused("menu", () => storyOptionsSheet({
+            title: own ? "Story options" : name,
+            avatar: own ? "" : avatar ? mediaImageMarkup(avatar, { initials: initial, loading: "eager" }) : `<span>${escapeHTML(initial)}</span>`,
+            groups: own
+                ? [[...send, { value: "delete", label: "Delete Story", icon: "trash", destructive: true }]]
+                : [[...send, { value: "report-story", label: "Report this Story", icon: "flag", destructive: true }], PERSON_ROWS],
+            escapeHTML, signal: request.signal,
+        })).catch(() => null);
+        if (optionsOpen === request) optionsOpen = null;
+        // It is about the Story it was opened on, which held still under it.
+        if (!choice || request.signal.aborted || !dialog.open || currentItem() !== item) return;
+        if (choice === "share") return void openStoryShare();
+        if (choice === "delete") return void deleteCurrent();
+        if (choice === "report-story") return void reportCurrent();
+        if (choice === "report") return void reportAuthor();
+        if (choice === "block") return void blockAuthor();
     }
-    function closeMenu({ restoreFocus = false } = {}) {
-        if (menu.hidden) return;
-        menu.hidden = true;
-        $("[data-story-options]").setAttribute("aria-expanded", "false");
-        setPaused("menu", false);
-        if (restoreFocus) $("[data-story-options]").focus({ preventScroll: true });
+    function closeMenu() {
+        optionsOpen?.abort();
+        optionsOpen = null;
     }
-    menu.addEventListener("keydown", (event) => {
-        const items = [...menu.querySelectorAll("[role=menuitem]")];
-        const index = items.indexOf(document.activeElement);
-        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeMenu({ restoreFocus: true }); }
-        if (event.key === "ArrowDown") { event.preventDefault(); items[(index + 1) % items.length]?.focus(); }
-        if (event.key === "ArrowUp") { event.preventDefault(); items[(index - 1 + items.length) % items.length]?.focus(); }
-    });
 
     // Sheets pause the Story (and its sound) while they are open ----------------------
     async function whilePaused(reason, work) {
@@ -1309,11 +1355,11 @@ export function createStoryViewer({
             return;
         }
         if (state === "error") {
-            list.innerHTML = `<div class="story-viewers-state" role="alert"><strong>Couldn't load viewers</strong><p>${escapeHTML(message)}</p><button type="button" class="primary-button" data-retry-story-viewers>Try Again</button></div>`;
+            list.innerHTML = `<div class="story-viewers-state" role="alert">${icon("wifi-alert")}<strong>Couldn't load viewers</strong><p>${escapeHTML(message)}</p><button type="button" class="primary-button" data-retry-story-viewers>Try Again</button></div>`;
             return;
         }
         if (!viewerRows.length) {
-            list.innerHTML = `<div class="story-viewers-state">${icon("eye")}<strong>No views yet</strong><p>People who view this Story will appear here.</p></div>`;
+            list.innerHTML = `<div class="story-viewers-state">${icon("eye-off")}<strong>No views yet</strong><p>People who view this Story will appear here.</p></div>`;
             return;
         }
         const chats = chatsEnabled();
@@ -1395,12 +1441,12 @@ export function createStoryViewer({
             return void showToast?.(SAFETY_FLOWS_UNAVAILABLE);
         }
         const firstName = viewer.first_name || displayName(viewer);
-        const choice = await flows.actionSheet({
+        const avatar = safeURL(viewer.profile_picture_url);
+        const initial = displayName(viewer).slice(0, 1).toUpperCase();
+        const choice = await storyOptionsSheet({
             title: displayName(viewer),
-            actions: [
-                { value: "report", label: "Report", icon: "flag", destructive: true },
-                { value: "block", label: "Block", icon: "block", destructive: true },
-            ],
+            avatar: avatar ? mediaImageMarkup(avatar, { initials: initial, loading: "eager" }) : `<span>${escapeHTML(initial)}</span>`,
+            groups: [PERSON_ROWS], escapeHTML,
         });
         if (choice === "report") {
             const sent = await flows.reportPerson({
@@ -1447,27 +1493,15 @@ export function createStoryViewer({
     // Wiring ----------------------------------------------------------------------------
     dialog.addEventListener("click", (event) => {
         const target = event.target.closest("button");
-        if (!target) {
-            if (!menu.hidden && !event.target.closest(".story-menu")) closeMenu();
-            return;
-        }
-        if (!menu.hidden && !target.closest(".story-menu") && !target.matches("[data-story-options]")) {
-            closeMenu();
-            return;
-        }
+        if (!target) return;
         if (target.matches("[data-close-story]")) return close();
         if (target.matches("[data-next-story]")) return advance();
         if (target.matches("[data-previous-story]")) return retreat();
         if (target.matches("[data-story-next-person]")) return void adjacentAuthor("next");
         if (target.matches("[data-story-previous-person]")) return void adjacentAuthor("previous");
-        if (target.matches("[data-story-options]")) return menu.hidden ? openMenu() : closeMenu();
-        if (target.matches("[data-close-menu]")) return closeMenu({ restoreFocus: true });
+        if (target.matches("[data-story-options]")) return void openOptions();
         if (target.matches("[data-share-story]")) return void openStoryShare();
         if (target.matches("[data-story-viewers]")) return void showViewers();
-        if (target.matches("[data-delete-story]")) { closeMenu(); return void deleteCurrent(); }
-        if (target.matches("[data-report-story]")) { closeMenu(); return void reportCurrent(); }
-        if (target.matches("[data-report-author]")) { closeMenu(); return void reportAuthor(); }
-        if (target.matches("[data-block-author]")) { closeMenu(); return void blockAuthor(); }
         if (target.matches("[data-story-author-profile]")) {
             const author = currentAuthor();
             if (author && !author.is_owner) openPersonProfile(author);
@@ -1486,17 +1520,28 @@ export function createStoryViewer({
         }
     });
     dialog.addEventListener("keydown", (event) => {
-        if (event.target.closest("input, .story-menu")) return;
+        if (event.target.closest("input")) return;
         if (event.key === "ArrowRight") { event.preventDefault(); advance(); }
         if (event.key === "ArrowLeft") { event.preventDefault(); retreat(); }
     });
-    dialog.addEventListener("cancel", (event) => {
-        if (!menu.hidden) { event.preventDefault(); closeMenu({ restoreFocus: true }); }
-    });
     $(".story-reply").addEventListener("submit", sendStoryReply);
     replyInput.addEventListener("input", updateReplyButton);
-    replyInput.addEventListener("focus", () => setPaused("reply", true));
-    replyInput.addEventListener("blur", () => setPaused("reply", false));
+    // The keyboard moves the reply bar, never the picture (it ignores the keyboard on iOS).
+    let mediaRelease = null;
+    replyInput.addEventListener("focus", () => {
+        clearTimeout(mediaRelease);
+        if (!mediaStage.classList.contains("held")) setRuntimeStyles(mediaStage, { height: `${mediaStage.clientHeight}px` });
+        mediaStage.classList.add("held");
+        setPaused("reply", true);
+    });
+    replyInput.addEventListener("blur", () => {
+        setPaused("reply", false);
+        clearTimeout(mediaRelease);
+        mediaRelease = setTimeout(() => {
+            mediaStage.classList.remove("held");
+            setRuntimeStyles(mediaStage, { height: null });
+        }, 400);
+    });
     document.addEventListener("visibilitychange", () => setPaused("hidden", document.hidden));
 
     viewersSheet.addEventListener("click", (event) => {

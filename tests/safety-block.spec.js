@@ -100,8 +100,8 @@ test("a Story's author can be blocked from its menu, which closes the viewer", a
     await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await expect(viewer.getByRole("menuitem")).toHaveText(["Send Story", "Report this Story", "Report", "Block", "Cancel"]);
-    await viewer.getByRole("menuitem", { name: "Block" }).click();
+    await expect(page.locator("dialog.story-options-sheet").getByRole("button")).toHaveText(["Send Story", "Report this Story", "Report", "Block", "Cancel"]);
+    await page.locator("dialog.story-options-sheet").getByRole("button", { name: "Block" }).click();
     await page.getByRole("dialog", { name: "Block Noah?" }).getByRole("button", { name: "Block" }).click();
     await expect(viewer).toBeHidden();
     expect(await calls(page)).toContainEqual({ kind: "blockUser", blockedUserId: expect.any(String) });
