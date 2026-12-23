@@ -54,7 +54,7 @@ function summary(owner, host) {
     const pending = new Map();
     const queued = new Set();
     const changed = new Set();
-    let timer, unsubscribe, owned = new Set();
+    let timer, unsubscribe, owned = new Set(), resuming = false;
     const api = host.getAPI(), revision = api.sessionRevision;
     const valid = () => owner === forYouUserId() && host === forYouScreens() && host.chatEnabled()
         && api === host.getAPI() && revision === api.sessionRevision;
@@ -66,11 +66,16 @@ function summary(owner, host) {
         || (listener.header && id !== listener.actor && owned.has(id));
     const fresh = id => Date.now() - (counts.get(id)?.at || 0) < freshFor ? counts.get(id)?.value : undefined;
 
+    function otherUnread(listener, read) {
+        const ids = [...owned].filter(id => id !== listener.actor);
+        const activity = read("activity");
+        if (ids.some(id => activity?.get(id) > 0)) return "activity";
+        return ids.find(id => read(id) > 0);
+    }
+    const cached = id => counts.get(id)?.value;
     function render(listener) {
         if (listener.header) {
-            const activity = fresh("activity");
-            const other = id => id !== listener.actor && (fresh(id) > 0 || activity?.get(id) > 0);
-            markAccount(listener.header, listener.mainUnread?.() > 0 || [...owned].some(other));
+            markAccount(listener.header, listener.mainUnread?.() > 0 || otherUnread(listener, resuming ? cached : fresh));
         }
         for (const [id, target] of listener.buttons) {
             const activity = listener.activity && counts.get("activity")?.value.get(id);
@@ -81,11 +86,23 @@ function summary(owner, host) {
     // A five-profile switcher must not compete with the live feed for
     // six simultaneous network requests on a low-end device.
     function drain() {
+        if (!valid()) return stop();
         for (const id of queued) {
             if (pending.size >= 2) break;
             queued.delete(id);
             if ([...watchers].some(w => visible(w) && interested(w, id))) void load(id);
         }
+        // Reconnect has no replay. After the ordinary reads, check only
+        // previously positive sources, one at a time until the dot is known.
+        if (!resuming || pending.size) return;
+        if (chatsEnabled()) {
+            for (const listener of watchers) {
+                if (!listener.header || !visible(listener) || listener.mainUnread?.() > 0 || otherUnread(listener, fresh)) continue;
+                const id = otherUnread(listener, cached);
+                if (id) return void load(id);
+            }
+        }
+        resuming = false;
     }
 
     async function load(id) {
@@ -113,6 +130,11 @@ function summary(owner, host) {
         }
     }
 
+    function visibilityChanged() {
+        if (!valid()) return stop();
+        resuming = !document.hidden;
+        if (resuming) refresh();
+    }
     function refresh() {
         for (const id of changed) queued.add(id);
         changed.clear();
@@ -142,6 +164,10 @@ function summary(owner, host) {
         if (e.identity_id !== "activity" && [...watchers].some(w => interested(w, e.identity_id))) invalidate(e.identity_id);
     }
 
+    function stop() {
+        for (const listener of watchers) detach(listener);
+    }
+
     function detach(listener) {
         if (!watchers.delete(listener)) return;
         listener.observer?.disconnect();
@@ -155,7 +181,8 @@ function summary(owner, host) {
         if (watchers.size) return;
         unsubscribe?.();
         unsubscribe = null;
-        document.removeEventListener("visibilitychange", refresh);
+        document.removeEventListener("visibilitychange", visibilityChanged);
+        resuming = false;
         clearTimeout(timer);
         queued.clear();
         changed.clear();
@@ -176,13 +203,13 @@ function summary(owner, host) {
             }
             if (!unsubscribe) {
                 unsubscribe = chatRealtime({ api: host.getAPI(), getUser: () => host.getAPI()?.user }).subscribe(event);
-                document.addEventListener("visibilitychange", refresh);
+                document.addEventListener("visibilitychange", visibilityChanged);
             }
             refresh();
             return { stop: () => detach(listener), refresh };
         },
         stopHeaders() { for (const listener of watchers) if (listener.header) detach(listener); },
-        stop() { for (const listener of watchers) detach(listener); },
+        stop,
     };
 }
 
@@ -204,8 +231,7 @@ export function watchProfiles(buttons, visible) {
     return watch(buttons, visible, true);
 }
 
-// No inbox fan-out for a header. Reuse the switcher's cached counts and
-// refresh individual known identities on the shared account stream.
+// Opening a header reuses the switcher's counts. It never polls all inboxes.
 export function watchOtherAccounts(header, actor, ids, mainUnread, visible) {
     if (!header || !chatsEnabled() || !ids.includes(actor) || ids.length > MAX_PROFILES) return;
     return watch(new Map(), visible, false, { header, actor, ids, mainUnread });

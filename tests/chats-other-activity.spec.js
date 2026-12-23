@@ -8,10 +8,10 @@ const requests = page => page.evaluate(() => window.__validForYou.debug().reques
     r.path.includes("/for-you-chats?") || r.path.endsWith("/activity/for-you")).length);
 const other = "d4000000-0000-4000-8000-000000000021";
 
-async function start(page, width = 320, theme = "light", mainChats = "unread") {
+async function start(page, width = 320, theme = "light", mainChats = "unread", setup = "two") {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
     await page.emulateMedia({ colorScheme: theme });
-    await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&social=1&fysetup=two");
+    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=chats&social=1&fysetup=${setup}`);
     await page.evaluate(async ({ path, mainChats }) => {
         const { DemoAPI } = await import(path);
         window.EventSource = class extends EventTarget {
@@ -130,4 +130,94 @@ for (const flag of ["enable_web_chats", "for_you_chat_enabled"]) test("turning o
         dispatchEvent(new Event("valid:config-refreshed"));
     }, { path: modulePath("for-you/profile-gate.js"), flag });
     await expect(page.locator(".chat-account-dot")).toHaveCount(0, { timeout: 1300 });
+});
+
+// Seed the real picker cache, then observe only the header's reads. The
+// visible inbox has its own existing foreground refresh for the active ID.
+async function seedOther(page, source) {
+    await start(page, 320, "light", "quiet", "five");
+    expect(await requests(page)).toBe(1);
+    await page.locator("[data-fy-inbox]").click();
+    await expect(page.locator(".fy-dm .dm-row").first()).toBeVisible();
+    await page.evaluate(async ({ path, source, other }) => {
+        const gate = await import(path);
+        const { api } = gate.forYouScreens();
+        const request = api.request;
+        const actor = (await gate.currentForYouSelection()).identity_id;
+        const now = Date.now;
+        let drift = 0;
+        Date.now = () => now() + drift;
+        window.resumeReads = [];
+        window.resume = (ms, mode) => {
+            Object.defineProperty(document, "hidden", { configurable: true, value: true });
+            document.dispatchEvent(new Event("visibilitychange"));
+            drift += ms;
+            window.mode = mode;
+            if (mode === "session") {
+                const client = gate.forYouScreens().getAPI();
+                client.sessionRevision = (client.sessionRevision || 0) + 1;
+            }
+            if (mode === "off") {
+                gate.forYouConfig().enable_web_chats = false;
+                dispatchEvent(new Event("valid:config-refreshed"));
+            }
+            Object.defineProperty(document, "hidden", { configurable: true, value: false });
+            document.dispatchEvent(new Event("visibilitychange"));
+        };
+        api.request = async (url, options) => {
+            const id = url.endsWith("/activity/for-you") ? "activity" : url.includes("/for-you-chats?")
+                ? new URL(url, location.origin).searchParams.get("identity_id") : null;
+            if (!id || id === actor) return request(url, options);
+            resumeReads.push(id);
+            if (window.mode === "fail") throw new Error("Offline");
+            if (window.mode === "wait") await new Promise(resolve => { window.finishRead = resolve; });
+            const unread = window.mode === "read" ? 0 : 1;
+            if (id === "activity") return { enabled: true, profiles: [
+                { identity_id: actor, unread: 1 }, { identity_id: "foreign", unread: 2 },
+                { identity_id: other, unread: source === "activity" ? unread : 0 },
+            ] };
+            return { chats: [], requests: { unread: source === "activity" || (source !== "many" && id !== other) ? 0 : unread } };
+        };
+    }, { path: modulePath("for-you/profile-gate.js"), source, other });
+    await inbox(page).click();
+    await expect.poll(() => page.evaluate(() => resumeReads.length)).toBe(5);
+    await expect(page.locator(`[data-switcher-use="${other}"] .fy-unread-count`)).toHaveText("1");
+    await page.locator("[data-switcher=done]").click();
+    await expect(dot(inbox(page))).toBeVisible();
+    await page.evaluate(() => { resumeReads.length = 0; });
+}
+
+for (const source of ["activity", "inbox", "many"]) test("foreground rechecks a stale positive from " + source + " without loading quiet profiles", async ({ page }) => {
+    await seedOther(page, source);
+    await page.evaluate(() => resume(5_000));
+    expect(await page.evaluate(() => resumeReads)).toEqual([]);
+    await page.evaluate(() => resume(30_000));
+    const target = source === "activity" ? "activity" : other;
+    await expect.poll(() => page.evaluate(() => resumeReads), { timeout: 1200 }).toEqual([target]);
+    await expect(dot(inbox(page))).toBeVisible();
+    await page.evaluate(() => resume(31_000, "read"));
+    await expect(dot(inbox(page))).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => resumeReads.length)).toBe(source === "many" ? 5 : 2);
+});
+
+for (const mode of ["fail", "session", "off"]) test("foreground drops stale evidence on " + mode, async ({ page }) => {
+    await seedOther(page, "inbox");
+    await page.evaluate(mode => resume(31_000, mode), mode);
+    await expect(dot(inbox(page))).toHaveCount(0, { timeout: 1300 });
+    expect(await page.evaluate(() => resumeReads)).toEqual(mode === "fail" ? [other] : []);
+});
+
+test("a pending foreground read is shared and cannot restore another session’s dot", async ({ page }) => {
+    await seedOther(page, "many");
+    await page.evaluate(() => { resume(31_000, "wait"); resume(500, "wait"); });
+    await page.waitForFunction(() => !!window.finishRead);
+    await expect(dot(inbox(page))).toBeVisible();
+    expect(await page.evaluate(() => resumeReads)).toEqual([other]);
+    await page.evaluate(async path => {
+        const client = (await import(path)).forYouScreens().getAPI();
+        client.sessionRevision = (client.sessionRevision || 0) + 1;
+        finishRead();
+    }, modulePath("for-you/profile-gate.js"));
+    await expect(dot(inbox(page))).toHaveCount(0, { timeout: 1300 });
+    expect(await page.evaluate(() => resumeReads)).toEqual([other]);
 });
