@@ -837,6 +837,11 @@ function clearCachedAppState(userId = api.user?.id) {
     state.signupContactHashes = null;
     // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
     forgetPollParticipation();
+    receipts?.close();
+    receipts = null;
+    for (const key of receiptKeys(userId)) {
+        try { localStorage.removeItem(key); } catch { /* Storage unavailable. */ }
+    }
     rememberSessionHint(null);
     resetBlockedPeople();
     if (!userId) return;
@@ -1470,6 +1475,9 @@ async function showSignedIn() {
     const waitForFirstRender = state.accountLeftThisPage === true || accountChanged;
     state.accountLeftThisPage = false;
     state.signedInUserId = api.user.id;
+    receipts?.close();
+    receipts = null;
+    resumeReceipts();
     rememberSessionHint(api.user.id);
     reportSignedInState(true);
     // The browser's push subscription belongs to another account: it goes before
@@ -2390,27 +2398,36 @@ function renderProfileInviteCard() {
     </article>`;
 }
 
-// The server attributes a signup to an invite only after the app reports the
-// share as done (POST /users/{id}/invites/{invite_id}/sent sets sent_at), as
-// iOS InviteAttributionStore.recordCompletedShare does. Report it when the
-// share sheet resolves or the link is copied; a cancelled share and an sms:
-// hand-off (the page cannot tell whether Messages sent it) report nothing.
-// One send event id, so a retry never counts twice; a failure stays silent.
-async function reportInviteSent(invite) {
-    if (!invite?.id || !api.user?.id || typeof api.recordInviteSent !== "function") return;
-    const current = accountScope();
-    const sendEventId = crypto.randomUUID();
-    for (const waitMs of [0, 2000, 8000]) {
-        if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
-        if (!current()) return;
-        try {
-            await api.recordInviteSent(api.user.id, invite.id, { sendEventId });
-            return;
-        } catch (error) {
-            const status = Number(error?.status);
-            if (status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) return;
-        }
+let receipts;
+const receiptPrefix = user => `valid:pwa:v1:${user}:invite-sent:`;
+function receiptKeys(owner) {
+    try { return Object.keys(localStorage).filter(key => key.startsWith(receiptPrefix(owner))); }
+    catch { return []; }
+}
+
+async function prepareReceipts(owner, current) {
+    const { inviteReceipts } = await import("./invite-receipts.js");
+    if (!current() || state.webPushSigningOut) return;
+    return receipts ||= inviteReceipts({ api, owner, current, prefix:receiptPrefix(owner), keys:receiptKeys });
+}
+
+function resumeReceipts() {
+    if (receipts) return void receipts.flush();
+    const user = api.user?.id;
+    if (user && receiptKeys(user).length) {
+        void prepareReceipts(user, accountScope()).then(queue => queue?.flush()).catch(() => null);
     }
+}
+
+// Prepare before creating a limited link. A missing asset must not burn an
+// invite and a completed share must never follow the next account.
+async function createTrackedInvite(...args) {
+    const owner = api.user.id, current = accountScope();
+    const queue = await prepareReceipts(owner, current);
+    if (!current() || !queue) throw new DOMException("Session changed", "AbortError");
+    const invite = await api.createInvite(owner, ...args);
+    if (!current() || state.webPushSigningOut || queue !== receipts) throw new DOMException("Session changed", "AbortError");
+    return { ...invite, sent: () => queue.record(invite.id) };
 }
 
 // A sent link only becomes eligible for credit after a verified signup.
@@ -2418,7 +2435,7 @@ async function reportInviteSent(invite) {
 async function shareRewardLink(channel, surface, current, visible) {
     const share = channel !== "web" && typeof navigator.share === "function";
     const source = channel === "imessage" && isAndroidDevice() ? "other" : channel;
-    const invite = await api.createInvite(api.user.id, share ? source : "web", { godMode:true, surface });
+    const invite = await createTrackedInvite(share ? source : "web", { godMode:true, surface });
     if (!current() || !visible()) return;
     if (share) {
         await navigator.share({ title:"Join me on Valid", text:"Join me on Valid — it’s more fun with classmates.", url:invite.share_url });
@@ -2426,8 +2443,21 @@ async function shareRewardLink(channel, surface, current, visible) {
         await navigator.clipboard.writeText(invite.share_url);
     }
     if (!current()) return;
-    void reportInviteSent(invite);
+    void invite.sent();
     return share ? "" : "Invite link copied.";
+}
+
+// A friend can join long after the share. Refresh on Profile's normal cadence,
+// keeping the current count usable and yielding to newer Earn or Play updates.
+let profileInviteRead = 0;
+async function refreshProfileInvites() {
+    const current = accountScope();
+    const prior = state.inviteStatus;
+    const read = ++profileInviteRead;
+    const latest = await api.getInviteStatus(api.user.id).catch(() => null);
+    if (!latest || !current() || read !== profileInviteRead || state.inviteStatus !== prior) return;
+    state.inviteStatus = latest;
+    renderProfileInviteCard();
 }
 
 let profileInviteVisit = 0;
@@ -2447,18 +2477,18 @@ async function shareProfileInvite(button, channel) {
             if (receipt && visible()) showToast(receipt);
             return;
         }
-        const invite = await api.createInvite(api.user.id, channel);
+        const invite = await createTrackedInvite(channel);
         if (!current()) return;
         const copy = `Join me on Valid — it’s more fun with classmates. ${invite.share_url}`;
         if (channel === "imessage" && /iPhone|iPad|iPod/i.test(navigator.userAgent)) location.href = `sms:&body=${encodeURIComponent(copy)}`;
         else if (channel !== "web" && navigator.share) {
             await navigator.share({ title: "Join me on Valid", text: "Join me on Valid — it’s more fun with classmates.", url: invite.share_url });
             if (!current()) return;
-            void reportInviteSent(invite);
+            void invite.sent();
         } else {
             await navigator.clipboard.writeText(invite.share_url);
             if (!current()) return;
-            void reportInviteSent(invite);
+            void invite.sent();
             showToast("Invite link copied.");
         }
     } catch (error) {
@@ -2466,13 +2496,7 @@ async function shareProfileInvite(button, channel) {
     } finally {
         if (card) card.inert = false;
         else setButtonLoading(button, false);
-        if (current()) {
-            const latest = await api.getInviteStatus(api.user.id).catch(() => null);
-            if (latest && current()) {
-                state.inviteStatus = latest;
-                renderProfileInviteCard();
-            }
-        }
+        if (current()) void refreshProfileInvites();
     }
 }
 
@@ -2926,17 +2950,18 @@ function renderGodModeCard() {
     const valueProps = godModeCardLines(userId);
     const compact = profileRedesign() && !active;
     const plans = godModeWebPlans();
-    const loading = state.config?.god_mode_yearly_plan_enabled && state.godModeBilling?.userId !== userId;
-    const price = plans ? `${formatCents(plans.yearly.price_cents)}/year` : loading ? "" : `$${godModeConfigPrice().toFixed(2)}/week`;
+    const loading = state.godModeBilling?.userId !== userId;
+    const blocked = checkoutBlock();
+    const price = plans ? `${formatCents(plans.yearly.price_cents)}/year` : loading || blocked ? "" : weeklyPrice();
     // SettingsView.task: Memify's line waits for the server's yes.
     refreshGodModeMemify(userId);
     $("#godModeCard").innerHTML = `<article class="god-mode-card ${active ? "active" : ""}">
-        <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Your benefits are active" : price}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
+        <div class="god-mode-title"><span>${GOD_MODE_CROWN_ICON}</span><div><strong>${active ? "God Mode Active" : "God Mode"}</strong><small>${active ? "Your benefits are active" : escapeHTML(price)}</small></div>${active ? `<span class="god-mode-active">\u2728 Active</span>` : ""}</div>
         ${compact ? `<div class="profile-benefits"><strong>See who picked you in polls.</strong>
             <span>${godModeRevealsPerWeek()} reveals a week · first-letter hints</span>
             <span>2x aura · boosted in polls</span></div>` : `<p class="god-mode-benefits-heading">${active ? "You\u2019re enjoying:" : "Go legendary with:"}</p>
         <ul>${valueProps.map((prop) => `<li>${escapeHTML(prop)}</li>`).join("")}</ul>`}
-        ${active ? "" : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>Start God Mode</strong></span></button>`}
+        ${active ? "" : `<button class="god-mode-start-button" type="button" data-open-god-mode><span><strong>${blocked ? "Earn God Mode" : "Start God Mode"}</strong></span></button>`}
     </article>`;
 }
 
@@ -2951,25 +2976,41 @@ function hasStripeGodMode() {
     return hasActiveGodMode() && billing?.userId === api.user?.id && billing.provider === "stripe";
 }
 
+// A slow Profile read must not replace a newer answer from the open paywall.
+let billingRead = 0;
 async function refreshGodModeBilling() {
     const userId = api.user?.id;
     const current = accountScope();
     if (!userId || typeof api.getGodModeBilling !== "function") return;
+    const read = ++billingRead;
     try {
         const billing = await api.getGodModeBilling(userId);
-        if (!current()) return;
+        if (!current() || read !== billingRead) return;
         state.godModeBilling = {
             userId,
             provider: billing?.provider || null,
-            subscribed: billing?.subscribed === true,
+            blocked: billing?.subscribed === true ? "subscribed" : billing?.web_checkout?.available === false
+                ? billing.web_checkout.reason || "unavailable" : null,
             stripeStatus: billing?.stripe_status || null,
             cancelAtPeriodEnd: billing?.cancel_at_period_end === true,
             expiresAt: billing?.expires_at || null,
             manage: billing?.manage || null,
             webPriceLabel: billing?.web_checkout?.price_label || null,
-            webPlans: godModeWebPlansFrom(billing),
+            webPlans: billing?.subscribed === true ? null : godModeWebPlansFrom(billing),
         };
         if (billing?.cancel_at_period_end === true) state.godModeCancellation = billing;
+        // Billing can restore a missed webhook. Let an older Profile read finish
+        // first, then verify the entitlement on the current account.
+        if (billing?.subscribed === true && !hasActiveGodMode()) {
+            await state.profilePanelLoading;
+            if (!current() || read !== billingRead) return;
+            if (!hasActiveGodMode()) {
+                const user = await api.getUser(userId);
+                if (!current() || read !== billingRead) return;
+                if (user.subscribed_user === true) api.user.subscribed_user = true;
+            }
+            if (hasActiveGodMode()) $("#godModePitchDialog").close();
+        }
     } catch {
         return;
     }
@@ -3025,10 +3066,14 @@ function syncGodModeCarouselDots() {
 
 // The web price: Stripe's own label from the billing status when the server
 // sends it ("$6.99/week"), else the configured display price.
-function godModeWebPriceLine() {
+function weeklyPrice() {
     const label = state.godModeBilling?.userId === api.user?.id ? state.godModeBilling?.webPriceLabel : null;
-    if (label) return label.replace(/\/(\w+)$/, " per $1");
-    return `$${godModeConfigPrice().toFixed(2)} per week`;
+    return label || `$${godModeConfigPrice().toFixed(2)}/week`;
+}
+
+function checkoutBlock() {
+    const billing = state.godModeBilling;
+    return billing?.userId === api.user?.id ? billing?.blocked : null;
 }
 
 // { yearly, weekly } when the server sells both on the web
@@ -3071,19 +3116,31 @@ function godModePlanSwitchHTML(plans) {
 // yearly, the per-week figure ("$79.99/year · $1.54/week").
 function godModeCheckoutLabelHTML() {
     const plans = godModeWebPlans();
-    if (!plans) return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice">${escapeHTML(godModeWebPriceLine())}</small>`;
+    if (!plans) return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice">${escapeHTML(weeklyPrice().replace(/\/(\w+)$/, " per $1"))}</small>`;
     const plan = plans[state.godModePlan];
     const billed = `${formatCents(plan.price_cents)}/${plan.price_interval}`;
     const perWeek = state.godModePlan === "yearly" ? ` · ${formatCents(Math.round(plan.price_cents / 52))}/week` : "";
     return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice" class="god-mode-checkout-price"><b>${billed}</b>${perWeek}</small>`;
 }
 
-function godModePitchActionsHTML() {
+function godModePaymentHTML() {
+    const reason = checkoutBlock();
+    if (!reason) return `<button class="god-mode-checkout-button" type="button" data-plan="${godModeWebPlans() ? state.godModePlan : ""}" data-start-god-mode><span>${godModeCheckoutLabelHTML()}</span></button>`;
+    if (reason === "stripe_billing" && state.godModeBilling.manage === "stripe_portal") {
+        return '<button class="god-mode-checkout-button" type="button" data-manage-billing>Manage billing</button>';
+    }
+    const message = reason === "apple_billing" || reason === "apple_renewing"
+        ? "This account’s God Mode billing is managed through Apple."
+        : "Checkout is unavailable right now.";
+    return `<p class="god-mode-legal" role="status">${message}</p>`;
+}
+
+function godModePitchActionsHTML(waiting) {
     const plans = godModeWebPlans();
     return `
             <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>${plans ? "Invite friends to earn God Mode" : "Earn God Mode"}</strong><small id="godModeInviteProgress">${escapeHTML(godModeEarnNote())}</small></button>
             ${plans ? godModePlanSwitchHTML(plans) : ""}
-            <button class="god-mode-checkout-button" type="button" data-plan="${plans ? state.godModePlan : ""}" data-start-god-mode><span>${godModeCheckoutLabelHTML()}</span></button>
+            ${waiting ? "" : godModePaymentHTML()}
             <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
             <p id="godModeCheckoutStatus" class="status-message" role="status"></p>
             <p class="god-mode-legal"><a href="/terms.html">Terms</a><span>·</span><a href="/privacy-policy.html">Privacy Policy</a></p>
@@ -3093,18 +3150,19 @@ function godModePitchActionsHTML() {
 // The renewal line names the picked plan's period (the weekly-only paywall
 // keeps its weekly line).
 function godModeTermsText() {
+    if (checkoutBlock()) return "";
     const period = godModeWebPlans() && state.godModePlan === "yearly" ? "year" : "week";
     return `Payment is charged by Stripe at checkout and renews every ${period} until you cancel. Cancel anytime from Profile › Profile information; God Mode stays on until the end of the paid ${period}.`;
 }
 
-function renderGodModePitchActions() {
+function renderGodModePitchActions(waiting = false) {
     const actions = $("#godModePitchBody .god-mode-pitch-actions");
     if (!actions) return;
     const status = $("#godModeCheckoutStatus")?.textContent || "";
-    actions.innerHTML = godModePitchActionsHTML();
+    actions.innerHTML = godModePitchActionsHTML(waiting);
     $("#godModeCheckoutStatus").textContent = status;
     const terms = $("#godModePitchBody .god-mode-terms");
-    if (terms) terms.textContent = godModeTermsText();
+    if (terms) terms.textContent = waiting ? "" : godModeTermsText();
 }
 
 function selectGodModePlan(plan) {
@@ -3120,32 +3178,15 @@ function renderGodModePitch() {
     const memify = Boolean(godModeMemify?.memifyOffered(api.user?.id));
     // Every open reads the server's plans: the yearly can start or stop
     // being sold between opens.
+    const current = accountScope();
     void refreshGodModeBilling().then(() => {
-        if ($("#godModePitchDialog").open && !state.godModeCheckoutBusy) renderGodModePitchActions();
+        if (current() && $("#godModePitchDialog").open && !state.godModeCheckoutBusy) renderGodModePitchActions();
     });
-    const revealNames = ["Sydney Sweeney", "LaMelo Ball", "Jordan Lee", "Taylor Swift"];
-    // GodModePitchView: a sheet with a grabber and no close button; drag down or "Maybe later".
-    $("#godModePitchBody").innerHTML = `<span class="god-mode-pitch-grabber" aria-hidden="true"></span>
-        <section class="god-mode-pitch-hero">
-            <h2>See who likes you with</h2>
-            <div class="god-mode-pitch-brand"><img loading="lazy" decoding="async" src="../assets/app/crown.webp" alt=""><strong>God Mode</strong></div>
-        </section>
-        <div class="god-mode-benefit-carousel" aria-label="God Mode benefits">
-            <article class="god-mode-benefit-card">
-                <div class="god-mode-reveal-preview" aria-hidden="true">
-                    <img loading="lazy" decoding="async" class="god-mode-letter" src="../assets/app/letter_aligned.webp" alt="">
-                    <span class="god-mode-lens"><img loading="lazy" decoding="async" src="../assets/app/magnifying_glass.webp" alt=""><span class="god-mode-reveal-names">${revealNames.map((name) => `<strong>${escapeHTML(name).replace(" ", "<br>")}</strong>`).join("")}</span></span>
-                </div>
-                <h3>${weeklyReveals} Reveals / Week</h3><p>Reveal ${weeklyReveals} voters or anonymous question authors every week.</p>
-            </article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image scroll" src="../assets/app/scroll.webp" alt=""><h3>First-Letter Hints</h3><p>Get the first letter on every personal poll.</p></article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image aura" src="../assets/app/aura.webp" alt=""><h3>2× Aura Boost</h3><p>Earn double aura on every answer you give in Play.</p></article>
-            <article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image rocket" src="../assets/app/rocket.webp" alt=""><h3>Get boosted</h3><p>Get boosted to the top of your classmates\u2019 polls.</p></article>
-            ${memify ? '<article class="god-mode-benefit-card"><img loading="lazy" decoding="async" class="god-mode-benefit-image" src="../assets/app/memify_switch.svg" alt=""><h3>Memify as much as you want</h3><p>Memify up to 100 times a day.</p></article>' : ""}
-        </div>
-        <div class="god-mode-page-dots" aria-hidden="true"><span class="active"></span><span></span><span></span><span></span>${memify ? "<span></span>" : ""}</div>
-        <div class="god-mode-pitch-actions">${godModePitchActionsHTML()}</div>
-        <p class="god-mode-terms">${escapeHTML(godModeTermsText())}</p>`;
+    const content = $("#godModePitchTemplate").content.cloneNode(true);
+    for (const count of content.querySelectorAll("[data-weekly-reveals]")) count.textContent = weeklyReveals;
+    if (!memify) for (const node of content.querySelectorAll("[data-needs-memify]")) node.remove();
+    $("#godModePitchBody").replaceChildren(content);
+    renderGodModePitchActions(state.godModeBilling?.userId !== api.user?.id);
     $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });
 }
 
@@ -3213,7 +3254,7 @@ async function checkStripeCheckout() {
 }
 
 async function startGodModeCheckout(button) {
-    if (state.godModeCheckoutBusy) return;
+    if (state.godModeCheckoutBusy || checkoutBlock()) return;
     if (hasActiveGodMode()) {
         if ($("#godModePitchDialog").open) $("#godModePitchDialog").close();
         renderGodModeCard();
@@ -3243,6 +3284,7 @@ async function startGodModeCheckout(button) {
             showToast("God Mode is already active");
             return;
         }
+        if (checkoutBlock()) { checkoutWindow?.close(); return; }
         // No plan when the server offers no choice: the request older builds sent.
 
         const checkout = await api.createGodModeCheckout(api.user.id, plan);
@@ -3262,15 +3304,21 @@ async function startGodModeCheckout(button) {
     } catch (error) {
         checkoutWindow?.close();
         if (!current()) return;
-        if (error?.status === 409 && plan === "yearly" && state.godModeBilling) {
+        const unavailable = "Yearly isn't available right now. Try weekly.";
+        if (error?.status === 409 && plan === "yearly" && state.godModeBilling
+            && (error.detail || error.message) === unavailable) {
             // The yearly stopped being sold since the paywall opened: back to
             // the weekly-only paywall, with the server's sentence ("Yearly
             // isn't available right now. Try weekly.").
             state.godModeBilling.webPlans = null;
             renderGodModeCard();
             renderGodModePitchActions();
-            $("#godModeCheckoutStatus").textContent = userMessage(error, "Yearly isn't available right now. Try weekly.");
+            $("#godModeCheckoutStatus").textContent = unavailable;
             return;
+        }
+        if (error?.status === 409) {
+            await refreshGodModeBilling();
+            if (!current() || checkoutBlock()) return;
         }
         status.textContent = userMessage(error, "Could not start Stripe checkout.");
     } finally {
@@ -3290,7 +3338,7 @@ function renderEarnGodModeProgress() {
     }
     const remaining = Math.max(0, invites.goal - invites.progress);
     container.innerHTML = `<div class="earn-invite-progress">
-        <span><strong>Invites: ${invites.progress}/${invites.goal}</strong><small>${invites.reached ? "Reward earned" : `${remaining} to go`}</small></span>
+        <span><strong>Invites: ${invites.progress}/${invites.goal}</strong><small>${invites.reached ? "God Mode invite goal reached" : `${remaining} to go`}</small></span>
         <progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} invites"></progress>
     </div>`;
 }
@@ -4204,7 +4252,8 @@ async function refreshProfilePanelData() {
     if (!state.askLink) requests.push({ key: "askLink", promise: api.getAskLink(api.user.id) });
     if (!state.askAccess) requests.push({ key: "askAccess", promise: api.getAnonymousAskAccess(api.user.id) });
     if (!state.passkeyStatus) requests.push({ key: "passkeyStatus", promise: api.getPasskeyStatus() });
-    if (!state.inviteStatus) requests.push({ key: "inviteStatus", promise: api.getInviteStatus(api.user.id) });
+    if (state.inviteStatus) void refreshProfileInvites();
+    else requests.push({ key: "inviteStatus", promise: api.getInviteStatus(api.user.id) });
     if (!state.classmateDirectory || state.activeClassmatesThisWeek === null) requests.push({ key: "classmates", promise: api.getClassmatesWithMetadata(api.user.id, "", 500) });
     const results = await Promise.allSettled(requests.map((request) => request.promise));
     // Another account (or none) since: nothing of these answers is kept or drawn.
@@ -4222,7 +4271,7 @@ async function refreshProfilePanelData() {
             if (request.key === "askLink") state.askLink = result.value;
             if (request.key === "askAccess") state.askAccess = result.value;
             if (request.key === "passkeyStatus") state.passkeyStatus = result.value;
-            if (request.key === "inviteStatus") state.inviteStatus = result.value;
+            if (request.key === "inviteStatus" && !state.inviteStatus) state.inviteStatus = result.value;
             if (request.key === "classmates") {
                 state.classmateDirectory = result.value.classmates;
                 state.classmates = result.value.classmates;
@@ -6088,7 +6137,8 @@ async function runPostAuthSheets({ reason }) {
         await waitForNoOpenDialog();
         await openFriendsClassmatesSheet({
             api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName,
-            formatSignupPhone, inviteLabel: isAppleTouchDevice() ? "Invite via iMessage" : "Invite via text",
+            formatSignupPhone, signupPhoneDigits, createTrackedInvite, setButtonLoading, showToast, userMessage,
+            apple:isAppleTouchDevice(), android:isAndroidDevice(),
         });
         // Day1MementoFlow: once per account, right after sign-up's sheets.
         if (reason !== "signup" || !mementosOn() || state.config?.day1_memento_step_enabled !== true) return;
@@ -6105,60 +6155,6 @@ async function runPostAuthSheets({ reason }) {
     } finally {
         state.postAuthSheetsRunning = false;
         state.signupPickedContacts = [];
-    }
-}
-
-// iOS opens the Messages composer with the invite link; the web opens the
-// phone's texting app the same way, and shares the link on a computer.
-async function inviteFromOnboarding(button) {
-    const phone = button.dataset.onboardingInvite || "";
-    const label = button.textContent;
-    setButtonLoading(button, true, "Opening…");
-    try {
-        const invite = await api.createInvite(api.user.id, isAppleTouchDevice() ? "imessage" : "other");
-        const link = invite?.share_url;
-        if (!link) throw new Error("Couldn't create your invite link. Please try again.");
-        if (isAppleTouchDevice() || isAndroidDevice()) {
-            const recipient = phone ? `+1${signupPhoneDigits(phone)}` : "";
-            location.href = `sms:${recipient}${isAppleTouchDevice() ? "&" : "?"}body=${encodeURIComponent(link)}`;
-        } else if (navigator.share) {
-            await navigator.share({ title: "Join me on Valid", url: link });
-            void reportInviteSent(invite);
-        } else {
-            await navigator.clipboard.writeText(link);
-            void reportInviteSent(invite);
-            showToast("Invite link copied");
-        }
-        if (phone) {
-            button.replaceWith(Object.assign(document.createElement("span"), { className: "friends-classmates-invited", textContent: "Invited" }));
-            return;
-        }
-    } catch (error) {
-        if (error.name !== "AbortError") showToast(userMessage(error, "Couldn't create your invite link. Please try again."));
-    } finally {
-        if (button.isConnected) {
-            setButtonLoading(button, false);
-            button.textContent = label;
-        }
-    }
-}
-
-async function shareOnboardingInvite(button) {
-    setButtonLoading(button, true, "Making your invite...");
-    try {
-        const invite = await api.createInvite(api.user.id, "other");
-        if (navigator.share) {
-            await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
-            void reportInviteSent(invite);
-        } else {
-            await navigator.clipboard.writeText(invite.share_url);
-            void reportInviteSent(invite);
-            showToast("Invite link copied");
-        }
-    } catch (error) {
-        if (error.name !== "AbortError") showToast(userMessage(error, "Could not create an invite."));
-    } finally {
-        setButtonLoading(button, false);
     }
 }
 
@@ -8168,14 +8164,14 @@ function recheckPlayInviteOnReturn() {
 async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null } = {}) {
     if (button) setButtonLoading(button, true, "Opening…");
     try {
-        const invite = await api.createInvite(api.user.id, channel, { surface });
+        const invite = await createTrackedInvite(channel, { surface });
         if (navigator.share) {
             await navigator.share({ title: "Join me on Valid", text: "Join Valid and unlock my next polls", url: invite.share_url });
-            void reportInviteSent(invite);
+            void invite.sent();
             return true;
         }
         await navigator.clipboard.writeText(invite.share_url);
-        void reportInviteSent(invite);
+        void invite.sent();
         if (channel === "snapchat" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
             showToast("Invite link copied. Paste it in Snapchat.");
             setTimeout(() => { location.href = "snapchat://"; }, 220);
@@ -9670,9 +9666,7 @@ function openGodModePlan() {
     $("#godModePlanDialog").showModal();
 }
 
-async function openGodModeBillingPortal() {
-    const row = $("#godModeBillingRow");
-    const status = $("#profileGodModeStatus");
+async function openGodModeBillingPortal(row = $("#godModeBillingRow"), status = $("#profileGodModeStatus")) {
     if (row.disabled) return;
     row.disabled = true;
     row.setAttribute("aria-busy", "true");
@@ -10936,13 +10930,13 @@ async function shareClassmateInvite() {
     const button = $("#shareClassmateInviteButton");
     setButtonLoading(button, true, "Making your invite...");
     try {
-        const invite = await api.createInvite(api.user.id, "web");
+        const invite = await createTrackedInvite("web");
         if (navigator.share) {
             await navigator.share({ title: "Join me on Valid", text: "Join my school on Valid so we can play", url: invite.share_url });
-            void reportInviteSent(invite);
+            void invite.sent();
         } else {
             await navigator.clipboard.writeText(invite.share_url);
-            void reportInviteSent(invite);
+            void invite.sent();
             showToast("Invite link copied");
         }
     } catch (error) {
@@ -12650,13 +12644,6 @@ function bindEvents() {
     $("#signupChooseFriends").addEventListener("click", (event) => chooseSignupContacts(event.currentTarget));
     $("#signupInviteFriends").addEventListener("click", (event) => shareSignupInvite(event.currentTarget));
     $("#signupLetsGo").addEventListener("click", (event) => finishSignupOnboarding(event.currentTarget));
-    $("#friendsClassmatesDialog").addEventListener("cancel", (event) => event.preventDefault());
-    $("#friendsClassmatesDialog").addEventListener("click", (event) => {
-        const invite = event.target.closest("[data-onboarding-invite]");
-        if (invite) inviteFromOnboarding(invite);
-    });
-    $("#inviteFriendsShare").addEventListener("click", (event) => shareOnboardingInvite(event.currentTarget));
-    $("#inviteFriendsDone").addEventListener("click", () => $("#friendsClassmatesDialog").close());
     let signupAgeScrollFrame = null;
     $("#signupAgeWheel").addEventListener("scroll", (event) => {
         const wheel = event.currentTarget;
@@ -13084,6 +13071,8 @@ function bindEvents() {
             selectGodModePlan(planButton.dataset.godModePlan);
             return;
         }
+        const update = event.target.closest("[data-manage-billing]");
+        if (update) return void openGodModeBillingPortal(update, $("#godModeCheckoutStatus"));
         const checkoutButton = event.target.closest("[data-start-god-mode]");
         if (checkoutButton) {
             startGodModeCheckout(checkoutButton);
@@ -13326,6 +13315,7 @@ function bindEvents() {
     addEventListener("online", updateNetworkStatus);
     addEventListener("online", retryFailedPanelRoute);
     addEventListener("online", retryPendingPlaySkips);
+    addEventListener("online", resumeReceipts);
     addEventListener("online", () => { if (sessionRestorePending) void restoreOrStartAuthFlow(); });
     $("#retrySessionButton").addEventListener("click", restoreOrStartAuthFlow);
     addEventListener("focus", checkStripeCheckout);
@@ -13339,6 +13329,7 @@ function bindEvents() {
             if (state.playLockTick === tick) state.playLockTimer = setInterval(tick, 1000);
         }
         if (document.visibilityState === "visible") {
+            resumeReceipts();
             refreshWebPushStatus();
             refreshAskSafetyState();
             refreshFeedIfStale(FEED_FOREGROUND_REFRESH_MS);

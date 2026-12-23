@@ -47,10 +47,16 @@ export const ICONS = {
 // CreatorBadgeMark is the same fixed blue on surfaces and over media.
 export const CREATOR_MARK = `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>`;
 
+// Image errors do not bubble. Capture only avatar failures so a bad thumbnail
+// cannot interfere with video or poster recovery, or replace a later photo.
+export function onAvatarError({ target }) {
+    if (target.matches("img[data-fy-avatar]") && target.complete && !target.naturalWidth) target.outerHTML = ICONS.person;
+}
+
 export function avatarMarkup(owner, { size = "rail", className = "" } = {}) {
     const url = owner?.avatar_url || owner?.profile_picture_url;
     const inner = url
-        ? `<img class="fy-avatar-image" src="${esc(url)}" alt="" decoding="async" loading="lazy" width="96" height="96" referrerpolicy="no-referrer">`
+        ? `<img data-fy-avatar class="fy-avatar-image" src="${esc(url)}" alt="" decoding="async" loading="lazy" width="96" height="96" referrerpolicy="no-referrer">`
         : ICONS.person;
     return `<span class="fy-avatar fy-avatar-${size} ${className}" aria-hidden="true">${inner}</span>`;
 }

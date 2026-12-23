@@ -396,6 +396,7 @@ export async function createForYou(context) {
             && (previous?.for_you_mode_reason ?? null) === (next?.for_you_mode_reason ?? null)) return false;
         hearts.reset();
         selection = next;
+        discover?.selectionChanged();
         reposts.sync();
         for (const player of players()) player.selectionChanged(previous);
         return true;
@@ -410,7 +411,13 @@ export async function createForYou(context) {
         if (!document.hidden) void ensureSelection();
     }
 
-    function actorCheck() {
+    function actorCheck(fresh = false) {
+        // A foreground read begun before the returned card can still
+        // describe the previous profile. Only a newer read can confirm it.
+        if (fresh) {
+            selectionRead = null;
+            selectionDirty = true;
+        }
         if (!selectionDirty) return;
         const before = selection;
         return ensureSelection().then(next => Boolean(next && next === before && !selectionDirty));
@@ -586,6 +593,7 @@ export async function createForYou(context) {
     function followChanged(identityId, next) {
         for (const player of players()) player.followChanged(identityId, next);
         profiles?.followChanged(identityId, next);
+        discover?.followChanged(identityId, next);
     }
 
     /**
@@ -594,11 +602,11 @@ export async function createForYou(context) {
      * once a profile exists; a 403 "profile required" asks the same way and
      * tries again. The web never makes a profile by itself.
      */
-    async function follow(identityId, { sourcePostId = null, unfollow = false } = {}) {
+    async function follow(identityId, { sourcePostId = null, unfollow = false, expectedActor = null } = {}) {
         if (!unfollow && !(await requireForYouProfile("follow"))) return null;
         try {
             let mine = (await ensureSelection())?.identity_id;
-            if (!mine || mine !== selection?.identity_id) return null;
+            if (!mine || mine !== selection?.identity_id || (expectedActor && mine !== expectedActor)) return null;
             let state;
             if (unfollow) state = await api.unfollow(identityId, { followerIdentityId: mine });
             else {
@@ -610,7 +618,7 @@ export async function createForYou(context) {
                     if (code !== "for_you_profile_required") throw error;
                     if (!(await profileRequired("follow"))) return null;
                     mine = (await ensureSelection())?.identity_id;
-                    if (!mine || mine !== selection?.identity_id) return null;
+                    if (!mine || mine !== selection?.identity_id || (expectedActor && mine !== expectedActor)) return null;
                     state = await api.follow(identityId, { sourcePostId, followerIdentityId: mine });
                 }
             }
@@ -708,7 +716,7 @@ export async function createForYou(context) {
         await ensureSelection();
         const { createDiscover } = await import("./discover.js");
         discover ||= createDiscover({
-            denies: post => list.denies(post),
+            denies: post => list.denies(post), blocked: id => list.blockedProfiles.has(id),
             api, getUserId, getSchoolName: () => context.getSchoolName?.() || null, selection: () => selection, sound, mediaKeys,
             outbox: () => outbox, hooks, playable, openScreen: context.openScreen, closeScreen: context.closeScreen,
             profilesEnabled: () => selection?.for_you_mode !== "watch_only",

@@ -12,7 +12,7 @@ import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
 import { followersOnlySheet } from "./sheets.js";
 import { reactionNotice } from "./reposts.js";
-import { endPageMarkup, followBadgeMarkup } from "./view.js";
+import { endPageMarkup, followBadgeMarkup, onAvatarError } from "./view.js";
 import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { showToast } from "../toast.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
@@ -50,6 +50,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     const { signal } = lifetime;
     let reads = new AbortController();
 
+    root.addEventListener("error", onAvatarError, { capture: true, signal });
     const pager = createPager({
         root,
         soundOn: () => sound.on,
@@ -406,18 +407,26 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const items = isAltOwner(post) ? posts.slice(posts.indexOf(post), posts.indexOf(post) + 6)
             .filter(item => isAltOwner(item) && staleHearts.has(item) && !readingHearts.has(item)) : [post];
         const pending = readingHearts;
+        const viewer = api.userId();
+        const valid = () => pending === readingHearts && viewer === api.userId();
         const read = readCards(items).then(cards => {
-            if (pending !== readingHearts) return;
-            for (const item of items) {
+            if (!valid()) return;
+            // A successful batch omits unavailable profile posts. Retire the
+            // neighbours first so advancing cannot play another denied card.
+            for (const item of items.reverse()) {
+                if (!posts.includes(item) || !staleHearts.has(item)) continue;
                 const card = cards.get(item.id);
-                if (!card || !posts.includes(item) || !staleHearts.has(item)) continue;
+                if (!card) {
+                    if (isAltOwner(item)) hooks.removePost(item.id);
+                    continue;
+                }
                 item.liked_by_me = Boolean(card.liked_by_me);
                 item.counts = { ...item.counts, likes: card.counts?.likes ?? item.counts?.likes };
                 staleHearts.delete(item);
                 paintLike(item);
             }
         }).catch(error => {
-            if (pending === readingHearts && isWebOff(error)) hooks.turnOff();
+            if (valid() && isWebOff(error)) hooks.turnOff();
         }).finally(() => items.forEach(item => pending.delete(item)));
         for (const item of items) pending.set(item, read);
         return read;

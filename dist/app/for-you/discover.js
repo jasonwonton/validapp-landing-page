@@ -14,7 +14,8 @@
 // docs/for-you-web.md. The words are the iPhone's.
 
 import { COPY, formatShort } from "./model.js";
-import { ICONS, avatarMarkup, esc } from "./view.js";
+import { createSearchAccounts } from "./discover-accounts.js";
+import { ICONS, esc, onAvatarError } from "./view.js";
 import { createPostPlayer } from "./controller.js";
 import { isWebOff } from "./contract.js";
 import { screenElement, whenHidden } from "./profile.js";
@@ -65,6 +66,7 @@ export const DISCOVER_COPY = Object.freeze({
     gridFailed: "Couldn't load these posts",
 });
 
+const TOP_LIMIT = 5;
 const RECENTS_MAX = 10;
 const countLine = (count, one, many) => `${formatShort(count)} ${Number(count) === 1 ? one : many}`;
 export const soundDetail = (sound) => {
@@ -115,9 +117,10 @@ function tileMarkup(post, index) {
 /**
  * @param {object} options the For You context the screens need
  */
-export function createDiscover({ api, getUserId, getSchoolName = () => null, selection, sound, mediaKeys, outbox, hooks, playable, openScreen, closeScreen, profilesEnabled = () => true, denies = () => false }) {
+export function createDiscover({ api, getUserId, getSchoolName = () => null, selection, sound, mediaKeys, outbox, hooks, playable, openScreen, closeScreen, profilesEnabled = () => true, denies = () => false, blocked = () => false }) {
     const players = new Set();
     const grids = new Set();
+    const searches = new Set();
     const audio = new Audio();
     let playingSound = null;
     audio.addEventListener("ended", () => { playingSound = null; document.querySelectorAll("[data-fy-sound-play]").forEach(paintPlay); });
@@ -161,13 +164,6 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             <span class="fy-tag-mark" aria-hidden="true">#</span>
             <span class="fy-discover-row-text"><strong>${esc(item.tag)}</strong><small>${esc(count)}</small></span>
             ${week ? trendMark(item.trend) : ""}
-        </button>`;
-    }
-
-    function accountRow(item) {
-        return `<button class="fy-discover-row fy-discover-row-main" type="button" data-fy-open-account="${esc(item.id)}">
-            ${avatarMarkup({ ...item, user_id: item.id, identity_kind: "alt" }, { size: "row" })}
-            <span class="fy-discover-row-text"><strong>@${esc(item.username)}</strong>${item.bio ? `<small>${esc(item.bio)}</small>` : ""}</span>
         </button>`;
     }
 
@@ -382,6 +378,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             <div class="fy-discover-body" data-fy-discover-body></div>`;
         const body = screen.querySelector("[data-fy-discover-body]");
         const input = screen.querySelector("[data-fy-discover-query]");
+        body.addEventListener("error", onAvatarError, true);
 
         function section(title, inner, extra = "") {
             return `<section class="fy-discover-section"><div class="fy-section-title"><h2>${esc(title)}</h2>${extra}</div>${inner}</section>`;
@@ -445,19 +442,52 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 : results.cursor ? `<button class="fy-state-button fy-state-button-dark fy-grid-more" type="button" data-search-more>${DISCOVER_COPY.loadMore}</button>` : "";
         }
 
+        // Top and Videos share the same paged grid. Each list tab has its
+        // own search id and up to 20 results instead of Top’s five.
+        function visibleList() {
+            return results?.sections?.get(tab) || results;
+        }
+
+        async function loadSection(state, scope) {
+            const current = () => live() && results === state;
+            state.sections.set(scope, { loading: true });
+            try {
+                const answer = await api.search(state.text, { scope });
+                if (!current()) return;
+                if (answer?.support) return showSupport(answer);
+                state.sections.set(scope, { top: answer.top, search_id: answer.search_id });
+            } catch (error) {
+                if (!current()) return;
+                if (isWebOff(error)) {
+                    if (state.playerScreen) closeScreen(state.playerScreen);
+                    hooks.turnOff();
+                    closeScreen(screen);
+                    return;
+                }
+                state.sections.set(scope, { failed: true });
+            }
+            if (tab === scope) renderResults();
+        }
+
         function renderResults() {
             const tabs = Object.entries(DISCOVER_COPY.tabs).filter(([key]) => key !== "accounts" || profilesEnabled());
             if (tab === "accounts" && !profilesEnabled()) tab = "all";
             const bar = `<div class="fy-search-tabs" role="tablist">${tabs.map(([value, label]) => `<button type="button" role="tab" data-haptic="${value === tab ? "manual" : "selection"}" data-fy-search-tab="${value}" aria-selected="${value === tab}">${label}</button>`).join("")}</div>`;
             function show(inner) {
+                const focusTab = body.contains(document.activeElement) && document.activeElement.matches("[data-fy-search-tab], [data-fy-search-retry]");
                 body.innerHTML = bar + inner;
                 const selected = body.querySelector('[role="tab"][aria-selected="true"]');
                 if (selected) selected.scrollIntoView({ block: "nearest", inline: "nearest" });
+                if (focusTab) selected?.focus({ preventScroll: true });
             }
-            if (!results) return show(`<span class="fy-spinner fy-spinner-dark fy-discover-loading" role="status" aria-label="${DISCOVER_COPY.searching}"></span>`);
-            if (results.failed) return show(`<div class="fy-notice"><p>${DISCOVER_COPY.someFailed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-search-retry>${DISCOVER_COPY.tryAgain}</button></div>`);
-            const top = results.top || {};
-            const accounts = profilesEnabled() ? top.accounts || [] : [];
+            if (results?.search_id && tab !== "all" && tab !== "videos" && !results.sections.has(tab)) {
+                void loadSection(results, tab);
+            }
+            const answer = visibleList();
+            if (!answer || answer.loading) return show(`<span class="fy-spinner fy-spinner-dark fy-discover-loading" role="status" aria-label="${DISCOVER_COPY.searching}"></span>`);
+            if (answer.failed) return show(`<div class="fy-notice"><p>${DISCOVER_COPY.someFailed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-search-retry>${DISCOVER_COPY.tryAgain}</button></div>`);
+            const top = answer.top || {};
+            const accounts = profilesEnabled() ? (top.accounts || []).filter(item => !blocked(item.id)) : [];
             const tagsFound = top.tags || [];
             const sounds = top.sounds || [];
             const videos = results.videos || [];
@@ -466,13 +496,13 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             if (tab === "all") {
                 const parts = [];
                 const seeAll = (name, label) => `<button class="fy-sheet-text-button" type="button" data-haptic="selection" data-fy-search-tab="${name}" aria-label="See all ${label.toLowerCase()}">${DISCOVER_COPY.seeAll}</button>`;
-                if (accounts.length) parts.push(section(DISCOVER_COPY.tabs.accounts, `<div class="fy-discover-list">${accounts.slice(0, 3).map(accountRow).join("")}</div>`, seeAll("accounts", DISCOVER_COPY.tabs.accounts)));
-                if (tagsFound.length) parts.push(section(DISCOVER_COPY.tabs.tags, `<div class="fy-discover-list">${tagsFound.slice(0, 3).map((item) => tagRow(item)).join("")}</div>`, seeAll("tags", DISCOVER_COPY.tabs.tags)));
-                if (sounds.length) parts.push(section(DISCOVER_COPY.tabs.sounds, `<div class="fy-discover-list">${sounds.slice(0, 3).map((item) => soundRow(item)).join("")}</div>`, seeAll("sounds", DISCOVER_COPY.tabs.sounds)));
+                if (accounts.length) parts.push(section(DISCOVER_COPY.tabs.accounts, `<div class="fy-discover-list">${accounts.slice(0, TOP_LIMIT).map(results.accounts.row).join("")}</div>`, seeAll("accounts", DISCOVER_COPY.tabs.accounts)));
+                if (tagsFound.length) parts.push(section(DISCOVER_COPY.tabs.tags, `<div class="fy-discover-list">${tagsFound.slice(0, TOP_LIMIT).map((item) => tagRow(item)).join("")}</div>`, seeAll("tags", DISCOVER_COPY.tabs.tags)));
+                if (sounds.length) parts.push(section(DISCOVER_COPY.tabs.sounds, `<div class="fy-discover-list">${sounds.slice(0, TOP_LIMIT).map((item) => soundRow(item)).join("")}</div>`, seeAll("sounds", DISCOVER_COPY.tabs.sounds)));
                 if (videos.length || results.cursor) parts.push(section(DISCOVER_COPY.tabs.videos, videoGrid));
                 inner = parts.length ? parts.join("") : `<p class="fy-grid-empty">${esc(DISCOVER_COPY.noResults(q))}</p>`;
             } else {
-                const list = tab === "accounts" ? accounts.map(accountRow) : tab === "tags" ? tagsFound.map((item) => tagRow(item)) : tab === "sounds" ? sounds.map((item) => soundRow(item)) : null;
+                const list = tab === "accounts" ? accounts.map(item => results.accounts.row(item)) : tab === "tags" ? tagsFound.map((item) => tagRow(item)) : tab === "sounds" ? sounds.map((item) => soundRow(item)) : null;
                 if (list) inner = list.length ? `<div class="fy-discover-list">${list.join("")}</div>` : `<p class="fy-grid-empty">${esc(DISCOVER_COPY.noTab(DISCOVER_COPY.tabs[tab], q))}</p>`;
                 else inner = videos.length || results.cursor ? videoGrid : `<p class="fy-grid-empty">${esc(DISCOVER_COPY.noTab(DISCOVER_COPY.tabs.videos, q))}</p>`;
             }
@@ -572,7 +602,12 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 if (answer?.support) return showSupport(answer);
                 const keep = await playable({ posts: answer.videos || [] });
                 if (!current()) return;
-                results = { query: answer.query || text, top: answer.top, search_id: answer.search_id, videos: [], ids: new Map(), seen: new Set() };
+                const accounts = createSearchAccounts({ selection, hooks, blocked, body,
+                    current: () => live() && results?.accounts === accounts });
+                results = {
+                    accounts,
+                    text, sections: new Map(), query: answer.query || text, top: answer.top, search_id: answer.search_id, videos: [], ids: new Map(), seen: new Set(),
+                };
                 appendVideos(results, answer, keep);
             } catch (error) {
                 if (!current()) return;
@@ -583,17 +618,26 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         }
 
         function reportTap(section, rank, targetId) {
-            const id = section === "video" ? results?.ids?.get(targetId) : results?.search_id;
+            const id = section === "video" ? results?.ids?.get(targetId) : visibleList()?.search_id;
             if (id) void api.searchTap({ search_id: id, section, rank, target_id: String(targetId) }).catch(() => null);
         }
 
         function prune() {
-            if (!results?.videos?.some(denies)) return;
+            const hidden = visibleList()?.top?.accounts?.some(item => blocked(item.id));
+            if (!hidden && !results?.videos?.some(denies)) return;
             results.videos = results.videos.filter(post => !denies(post));
             if (!results.videos.length && results.playerScreen) closeScreen(results.playerScreen);
             renderResults();
         }
         grids.add(prune);
+        const searchObserver = {
+            changed: (id, state) => results?.accounts?.changed(id, state),
+            reset() {
+                input.value = "";
+                input.dispatchEvent(new Event("input"));
+            },
+        };
+        searches.add(searchObserver);
 
         input.addEventListener("input", () => {
             query = input.value;
@@ -601,7 +645,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             clearTimeout(searchTimer);
             searchSerial++;
             results = null;
-            if (!query.trim()) return renderHome();
+            if (!query.trim()) { tab = "all"; return renderHome(); }
             if (!body.querySelector(".fy-search-tabs + .fy-discover-loading")) renderResults();
             searchTimer = setTimeout(() => void search("typed"), 300);
         });
@@ -612,13 +656,20 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
             if (event.target.closest("[data-fy-discover-clear]")) { input.value = ""; input.dispatchEvent(new Event("input")); input.focus(); return; }
             if (event.target.closest("[data-fy-discover-retry]")) return void loadHome();
-            if (event.target.closest("[data-fy-search-retry]")) return void search();
+            if (event.target.closest("[data-fy-search-retry]")) {
+                if (!results?.sections?.delete(tab)) return void search();
+                return renderResults();
+            }
             if (event.target.closest("[data-fy-recents-clear]")) { forgetRecents(owner); recents = []; return renderHome(); }
             const recent = event.target.closest("[data-fy-recent]");
             if (recent) { query = recent.dataset.fyRecent; input.value = query; screen.querySelector("[data-fy-discover-clear]").hidden = false; return void search("recent"); }
             if (event.target.closest("[data-search-more]") && results) return void moreVideos(results, true);
             const tabButton = event.target.closest("[data-fy-search-tab]");
-            if (tabButton) { tab = tabButton.dataset.fySearchTab; return renderResults(); }
+            if (tabButton) {
+                tab = tabButton.dataset.fySearchTab;
+                screen.scrollTop = 0;
+                return renderResults();
+            }
             const play = event.target.closest("[data-fy-sound-play]");
             if (play) return void togglePreview(play.dataset.fySoundPlay, play.dataset.fySoundTitle);
             const rankOf = (element) => [...element.parentElement.children].indexOf(element);
@@ -626,8 +677,10 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             if (tagButton) { if (query) { reportTap("tag", rankOf(tagButton), tagButton.dataset.fyOpenTag); recents = rememberRecent(owner, query); } return void openTag(tagButton.dataset.fyOpenTag); }
             const soundButton = event.target.closest("[data-fy-open-sound]");
             if (soundButton) { if (query) { reportTap("sound", rankOf(soundButton.closest(".fy-discover-row")), soundButton.dataset.fyOpenSound); recents = rememberRecent(owner, query); } return void openSound(soundButton.dataset.fyOpenSound); }
+            const follow = event.target.closest("[data-fy-search-follow]");
+            if (follow && profilesEnabled() && live()) return void results?.accounts?.follow(follow.dataset.fySearchFollow);
             const account = event.target.closest("[data-fy-open-account]");
-            if (account && profilesEnabled()) { reportTap("account", rankOf(account), account.dataset.fyOpenAccount); recents = rememberRecent(owner, query); return void hooks.openProfileById?.({ identityId: account.dataset.fyOpenAccount }); }
+            if (account && profilesEnabled()) { reportTap("account", rankOf(account.parentElement), account.dataset.fyOpenAccount); recents = rememberRecent(owner, query); return void hooks.openProfileById?.({ identityId: account.dataset.fyOpenAccount }); }
             const tile = event.target.closest("[data-fy-list-tile]");
             if (tile && results?.videos?.length) {
                 const index = Number(tile.dataset.fyListTile);
@@ -643,6 +696,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         await whenHidden(screen);
         clearTimeout(searchTimer);
         grids.delete(prune);
+        searches.delete(searchObserver);
         audio.pause();
         playingSound = null;
         screen.remove();
@@ -651,6 +705,8 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
     return {
         open, openTag, openSound,
         players: () => [...players],
+        followChanged(id, state) { for (const search of searches) search.changed(id, state); },
+        selectionChanged() { for (const search of searches) search.reset(); },
         applyRemovals: () => { for (const prune of grids) prune(); },
         /** Search in the For You header (FeedModeSwitch: the right-hand pair's last). */
         searchButtonMarkup: () => `<button class="fy-header-button" type="button" data-fy-discover aria-label="${DISCOVER_COPY.search}">${ICONS.search}</button>`,

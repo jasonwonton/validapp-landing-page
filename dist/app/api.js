@@ -196,6 +196,9 @@ export class ValidAPI {
                 ? validationMessage(detail) || "Some details aren’t valid. Check them and try again."
                 : apiErrorMessage(response.status, detail?.message);
             const failure = new APIError(message, response.status, detail, waitSeconds);
+            // Other 403s can contain handles or moderation details. Only the
+            // dedicated header identifies a read-only account.
+            failure.accountReadOnly = response.status === 403 && response.headers.get("X-Valid-Account-Suspension") === "read_only";
             failure.fromJSON = contentType.includes("application/json");
             failure.confirmedSessionInvalid = sessionInvalid;
             failure.path = path;
