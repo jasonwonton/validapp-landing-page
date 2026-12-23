@@ -1,4 +1,6 @@
+import { times } from "./when.js";
 import { timeZone } from "../friends/model.js";
+export { times, whenText } from "./when.js";
 
 // six7 app/config/plans_rules.py. The server still screens text and rechecks
 // every invitation and join against the whole group.
@@ -8,16 +10,6 @@ export const activities = {
     football_game: ["🏈", "Football game"], basketball_game: ["🏀", "Basketball game"],
     baseball_game: ["⚾", "Baseball game"], sports_game: ["🏟️", "Sports game"], other: ["✨", "Other"],
 };
-export const times = {
-    after_school: "After school", this_weekend: "This weekend", next_week: "Next week",
-    exact: "Pick a time", decide_later: "Decide later", later_today: "Later today", now: "Now",
-};
-export function whenText(when) {
-    if (when?.kind !== "exact") return times[when?.kind] || "";
-    const at = new Date(when.at);
-    return Number.isFinite(at.valueOf()) ? at.toLocaleString(undefined, { weekday:"short", month:"short", day:"numeric", hour:"numeric", minute:"2-digit" }) : "";
-}
-
 export function whenPayload(kind, exact) {
     if (!Object.hasOwn(times, kind)) return null;
     const result = { kind, timezone:timeZone() };

@@ -1,4 +1,5 @@
 import { createChatReactions } from "./reactions.js";
+import { cardFromDetail, planCards, planCardMarkup } from "./plan-card.js";
 import { recapAvailable, recapButton } from "./plan-recap-card.js";
 import { appendPage, requestBody } from "../search/paging.js";
 import { cameraStreamRequest, releaseStreamRequest } from "../camera/stream-request.js";
@@ -170,6 +171,64 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let typingSent = false;
     let roomGeneration = 0;
     let verifiedTitleVisit = null;
+    // Back can re-read older room history. Keep only per-account version
+    // cutoffs so a stale replay cannot restore rejected people or places.
+    const reviewedPlans = new Map();
+    function planVersionAllowed(m) {
+        const reviewed = reviewedPlans.get(m?.plan_id);
+        if (!reviewed) return true;
+        const time = Date.parse(m?.plan?.updated_at);
+        return time > reviewed.time || (time === reviewed.time && reviewed.allowed);
+    }
+    function roomPlanCards(items, visible) {
+        const chat = store.state.detail?.chat, viewer = userId();
+        if (!getConfig()?.plans_enabled || chat?.id !== store.state.activeChatId) return;
+        return planCards(items, chat, viewer, id => isBlocked(viewer, id), visible, planVersionAllowed);
+    }
+    let openingCard = false;
+    async function openChatPlan(target) {
+        if (openingCard || !target.isConnected) return;
+        const row = target.closest("[data-list-key]")?.dataset.listKey;
+        const viewer = userId(), revision = api.sessionRevision, generation = roomGeneration;
+        const chatId = store.state.activeChatId, visit = activation;
+        const live = () => {
+            const items = store.messages().filter(m => historyVisible(m));
+            return roomPlanCards(items, [items.find(m => m.id === row)])?.get(row);
+        };
+        const card = live();
+        if (!card?.plan) return;
+        let snapshot = card.plan;
+        const sameVisit = () => visit && visit === activation && visit.isCurrent() && userId() === viewer &&
+            api.sessionRevision === revision && generation === roomGeneration && store.state.activeChatId === chatId;
+        const current = () => sameVisit() && !document.hidden && chatsEnabled() && getConfig()?.plans_enabled === true &&
+            live()?.plan === snapshot;
+        function reconcile(result) {
+            if (!sameVisit()) return;
+            // A denial must also retire older copies which could resurface
+            // after the latest notice expires. Preserve a newer socket update.
+            const plan = result ? cardFromDetail(result, snapshot) : { id: snapshot.id, updated_at: snapshot.updated_at };
+            const rows = store.messages().map(m => {
+                if (m.plan_id !== snapshot.id || !m.plan) return m;
+                const old = m.plan.updated_at === snapshot.updated_at || Date.parse(m.plan.updated_at) < Date.parse(snapshot.updated_at);
+                return old ? { ...m, plan } : m;
+            });
+            reviewedPlans.set(plan.id, { time: Date.parse(plan.updated_at), allowed: !!result });
+            snapshot = plan;
+            store.replaceMessages(chatId, rows, store.state.messagePageByChat.get(String(chatId)));
+            renderMessages(false, { preservePosition: true });
+        }
+        if (!current()) return;
+        openingCard = true;
+        try {
+            await syncSocial();
+            if (!current() || !target.isConnected) return;
+            await social?.openPlans({ planId: card.plan.id, isCurrent: current, chatCard: {
+                action: target.dataset.chatPlanAction, card,
+                blocked: id => isBlocked(viewer, id),
+                reconcile,
+            } });
+        } finally { openingCard = false; }
+    }
     let recap;
     let openingRecap = false;
     async function openPlanRecap(target) {
@@ -185,7 +244,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 userId() === viewer && api.sessionRevision === revision && generation === roomGeneration &&
                 chatsEnabled() && getConfig()?.plans_enabled === true && store.state.activeChatId === chatId &&
                 chat?.id === chatId && chat.status === "active" && chat.membership_status === "accepted" && !chat.has_viewer_blocked_member &&
-                recapAvailable(row, chatId, viewer) && row.plan_id === planId && historyVisible(row);
+                planVersionAllowed(row) && recapAvailable(row, chatId, viewer) && row.plan_id === planId && historyVisible(row);
         };
         if (!current()) return;
         openingRecap = true;
@@ -1268,6 +1327,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } catch { /* A failed optional module must leave ordinary chats usable. */ }
     }
     window.addEventListener("valid:signed-out", () => {
+        reviewedPlans.clear();
         photoPaste.clear();
         closeCreation();
         requestsView?.reset();
@@ -1281,6 +1341,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     window.addEventListener("valid:config-refreshed", () => void syncSocial(true));
 
     function resetForUser() {
+        reviewedPlans.clear();
         closeGroupFriends();
         clearInvitation();
         resetSearch();
@@ -2333,6 +2394,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const latestOutgoing = items.findLast(item => mineMessage(item) && item.kind !== 'system' && item.delivery_state === 'sent');
         const acceptedOthers = (store.state.detail?.members || []).filter((member) => member.status === "accepted" && String(member.user_id) !== String(userId()));
         const context = { latestOutgoingId: latestOutgoing?.id || null, groupReceipts: acceptedOthers.length > 1, revealsToday: mementosRevealedToday(), today: localLedgerDate() };
+        context.planCards = roomPlanCards(items, visible.items);
         const dividerId = unreadDividerId(items, mineMessage);
         visible.items.forEach((message, visibleIndex) => {
             const index = visible.start + visibleIndex;
@@ -2645,11 +2707,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             return `<article class="chat-call-history ${call.mine ? 'mine' : ''} ${call.attention ? 'attention' : ''}" ${position} data-list-key="${escapeChatHTML(message.id)}"><div class="chat-call-history-icon">${uiIcon(call.icon)}</div><div><strong>${escapeChatHTML(call.title)}</strong><small>${escapeChatHTML(call.detail)}</small></div><time>${escapeChatHTML(messageTime(message.created_at))}</time></article>`;
         }
         if (message.kind === "system" && message.plan_id && getConfig()?.plans_enabled === true) {
-            if (recapAvailable(message, store.state.activeChatId, userId())) {
+            if (planVersionAllowed(message) && recapAvailable(message, store.state.activeChatId, userId())) {
                 const button = recapButton(message, userId(), id => isBlocked(userId(), id));
                 return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}">${button}</article>`;
             }
-            if (message.plan_message_role === "card") return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><button type="button" class="chat-plan-card" data-open-plan="${escapeChatHTML(message.plan_id)}"><strong>${escapeChatHTML(message.body || message.plan?.activity?.label || "Plans")}</strong><span>View plan</span></button></article>`;
+            const card = context.planCards?.get(message.id);
+            if (card?.plan) return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}">${planCardMarkup(card, api)}</article>`;
+            if (card?.legacy) return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><button type="button" class="chat-plan-card" data-open-plan="${escapeChatHTML(message.plan_id)}"><strong>${escapeChatHTML(message.body || "Plans")}</strong><span>View plan</span></button></article>`;
         }
         if (message.kind === "system") return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><span>${escapeChatHTML(message.body || "Chat updated")}</span></article>`;
         const mine = message.viewer_is_sender || String(message.sender_user_id) === String(userId());
@@ -3681,6 +3745,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             || isBlocked?.(item.viewer, item.chat.owner_user_id));
     }
     window.addEventListener("valid:blocked-people-updated", () => {
+        if (activation?.isCurrent() && store.state.activeChatId && store.messages().some(m => m.plan_message_role === "card")) {
+            renderMessages(false, { preservePosition: true });
+        }
         if (!sameInvitation(invitation) || !invitationIsFriendRequest(invitation.chat)) return;
         if (senderUnavailable(invitation)) {
             invitation.preview = { count: 0 };
@@ -6458,6 +6525,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             return $("[data-chat-settings-dialog]").showModal();
         }
         if (target.dataset.chatAppearanceColor) return updateChatAppearance({ color: target.dataset.chatAppearanceColor });
+        if (target.dataset.chatPlanAction) return openChatPlan(target);
         if (target.dataset.planRecap) return openPlanRecap(target);
         if (target.dataset.openPlan) {
             await syncSocial();
