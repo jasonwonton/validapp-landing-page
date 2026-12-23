@@ -60,6 +60,7 @@ export function activityGroups({ owner, actor, valid, host, request, beginActivi
                 const count = Number.isSafeInteger(summary?.unread) && summary.unread > 0 ? summary.unread : 0;
                 const button = document.createElement("button");
                 button.type = "button";
+                button.className = "dm-summary";
                 button.dataset.group = key;
                 button.dataset.haptic = "selection";
                 button.innerHTML = `<i>${group.icon}</i><span><b>${group.title}</b><small>${esc(latest || group.empty)}</small></span>`;
