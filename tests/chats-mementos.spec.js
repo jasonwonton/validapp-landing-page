@@ -257,7 +257,8 @@ test("group owners can remove a member and refresh the authoritative roster", as
     await page.getByRole("button", { name: /Weekend Crew/ }).click();
     await page.getByRole("button", { name: "Chat details" }).click();
     const settings = page.getByRole("dialog", { name: "Chat settings" });
-    await settings.getByRole("button", { name: "Remove Maya Chen" }).click();
+    await settings.getByRole("button", { name: "Actions for Maya Chen" }).click();
+    await page.getByRole("dialog", { name: "Maya Chen", exact: true }).getByRole("button", { name: "Remove from group" }).click();
     await page.getByRole("dialog", { name: "Remove Maya Chen?" }).getByRole("button", { name: "Remove" }).click();
     await expect(settings.getByText("Maya Chen", { exact: true })).toHaveCount(0);
     await expect(page.locator(".chat-room-title")).toContainText("3 members");
@@ -293,8 +294,16 @@ test("group owners can prepare and replace the authoritative group photo", async
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Weekend Crew/ }).click();
     await page.getByRole("button", { name: "Chat details" }).click();
+    await page.evaluate(async module => {
+        const { DemoAPI } = await import(module);
+        const upload = DemoAPI.prototype.uploadChatPhoto;
+        window.photoUploads = 0;
+        DemoAPI.prototype.uploadChatPhoto = function (...args) { window.photoUploads++; return upload.apply(this, args); };
+    }, modulePath("demo-api.js"));
     await page.getByLabel("Choose group photo").setInputFiles("assets/AppIconV2.png");
-    await expect(page.getByText("Group photo updated", { exact: true })).toBeVisible();
+    // ChatDetailsView.savePhoto: "Saving…" while it uploads, then the new photo; no toast.
+    await expect.poll(() => page.evaluate(() => window.photoUploads)).toBe(1);
+    await expect(page.locator(".chat-details-profile")).not.toContainText("Saving…");
 });
 
 test("chat appearance matches iOS and stays private to the user and conversation", async ({ page }) => {
@@ -402,7 +411,8 @@ test("chat settings expose the authoritative account-wide block action", async (
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Weekend Crew/ }).click();
     await page.getByRole("button", { name: "Chat details" }).click();
-    await page.getByRole("button", { name: /Block Maya Chen/ }).click();
+    await page.getByRole("button", { name: "Actions for Maya Chen" }).click();
+    await page.getByRole("dialog", { name: "Maya Chen", exact: true }).getByRole("button", { name: "Block" }).click();
     await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
     await expect(page.getByText("Person blocked", { exact: true })).toBeVisible();
 });
