@@ -32,6 +32,12 @@ test('interface source has no decorative emoji; product reactions remain intact'
             ],
             // WhosDownStripViews.swift:101–102 uses the exact HangoutPage.swift:239 photo-count badge.
             'plans/strip.js': ['card.hangout ? "📸 "+(card.hangout.pics || 0)'],
+            // PlansCopy.swift's two steps, and PlanModels.swift's symbol for "other".
+            'plans/view.js': [
+                '<span aria-hidden="true">👀</span>See if they want to hang out.',
+                '<span aria-hidden="true">📸</span>If they\'re in, add your pics to one Hangout together.',
+                '"✨ "+(d.custom?.trim() || "Other")',
+            ],
             // RepeatPickBanner.swift uses a wave for its action and sent confirmation.
             'repeat-picks/play.js': [
                 'class="play-repeat-action">👋 Say hi</button>', 'You said hi to ${name} 👋',
