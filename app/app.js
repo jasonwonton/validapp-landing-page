@@ -2447,6 +2447,19 @@ async function shareRewardLink(channel, surface, current, visible) {
     return share ? "" : "Invite link copied.";
 }
 
+// A friend can join long after the share. Refresh on Profile's normal cadence,
+// keeping the current count usable and yielding to newer Earn or Play updates.
+let profileInviteRead = 0;
+async function refreshProfileInvites() {
+    const current = accountScope();
+    const prior = state.inviteStatus;
+    const read = ++profileInviteRead;
+    const latest = await api.getInviteStatus(api.user.id).catch(() => null);
+    if (!latest || !current() || read !== profileInviteRead || state.inviteStatus !== prior) return;
+    state.inviteStatus = latest;
+    renderProfileInviteCard();
+}
+
 let profileInviteVisit = 0;
 async function shareProfileInvite(button, channel) {
     const visit = profileInviteVisit;
@@ -2483,13 +2496,7 @@ async function shareProfileInvite(button, channel) {
     } finally {
         if (card) card.inert = false;
         else setButtonLoading(button, false);
-        if (current()) {
-            const latest = await api.getInviteStatus(api.user.id).catch(() => null);
-            if (latest && current()) {
-                state.inviteStatus = latest;
-                renderProfileInviteCard();
-            }
-        }
+        if (current()) void refreshProfileInvites();
     }
 }
 
@@ -4245,7 +4252,8 @@ async function refreshProfilePanelData() {
     if (!state.askLink) requests.push({ key: "askLink", promise: api.getAskLink(api.user.id) });
     if (!state.askAccess) requests.push({ key: "askAccess", promise: api.getAnonymousAskAccess(api.user.id) });
     if (!state.passkeyStatus) requests.push({ key: "passkeyStatus", promise: api.getPasskeyStatus() });
-    if (!state.inviteStatus) requests.push({ key: "inviteStatus", promise: api.getInviteStatus(api.user.id) });
+    if (state.inviteStatus) void refreshProfileInvites();
+    else requests.push({ key: "inviteStatus", promise: api.getInviteStatus(api.user.id) });
     if (!state.classmateDirectory || state.activeClassmatesThisWeek === null) requests.push({ key: "classmates", promise: api.getClassmatesWithMetadata(api.user.id, "", 500) });
     const results = await Promise.allSettled(requests.map((request) => request.promise));
     // Another account (or none) since: nothing of these answers is kept or drawn.
@@ -4263,7 +4271,7 @@ async function refreshProfilePanelData() {
             if (request.key === "askLink") state.askLink = result.value;
             if (request.key === "askAccess") state.askAccess = result.value;
             if (request.key === "passkeyStatus") state.passkeyStatus = result.value;
-            if (request.key === "inviteStatus") state.inviteStatus = result.value;
+            if (request.key === "inviteStatus" && !state.inviteStatus) state.inviteStatus = result.value;
             if (request.key === "classmates") {
                 state.classmateDirectory = result.value.classmates;
                 state.classmates = result.value.classmates;
