@@ -613,8 +613,13 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-sound-summary { display: grid; min-width: 0; padding-top: 4px; gap: 8px; overflow-wrap: anywhere; }
 .fy-sound-summary h2 { font-size: clamp(20px, 6vw, 24px); line-height: 1.16; }
 .fy-sound-summary .fy-bio-mention { justify-self: start; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
-.fy-sound-save { grid-column: 1 / -1; min-height: 48px; border: 2px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); font-size: 18px; cursor: pointer; }
-.fy-sound-save[aria-pressed="true"] { background: var(--aqua); }
+.fy-sound-actions { grid-column: 1 / -1; display: flex; gap: 10px; }
+.fy-sound-actions button { display: flex; align-items: center; justify-content: center; height: 56px; padding: 0; border: 2px solid var(--outline); border-radius: 28px; background: var(--white); color: var(--ink); font: inherit; cursor: pointer; }
+.fy-sound-actions .fy-sound-use { flex: 1; min-width: 0; gap: 6px; background: var(--peach); color: var(--on-peach); font-size: 20px; }
+.fy-sound-use:disabled { opacity: var(--button-disabled-opacity); }
+.fy-sound-actions .fy-sound-save { flex: none; flex-direction: column; gap: 2px; width: 64px; margin-left: auto; font-size: 13px; }
+.fy-sound-actions .fy-sound-save[aria-pressed="true"] { background: var(--peach); color: var(--on-peach); }
+.fy-sound-actions .fy-icon { width: 20px; height: 20px; }
 .fy-grid-more { justify-self: center; margin-top: 12px; }
 
 /* The header row (FeedModeHeader): a 44 px slot each side of the centred

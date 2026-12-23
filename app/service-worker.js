@@ -37,7 +37,7 @@ const APP_SHELL = [
     "./tbh-pages.js",
     "./tbh-share.js",
     "./blocked-users.js",
-    "./safety/report-model.js",
+    "./safety/report-request.js",
     "./safety/privacy-model.js",
     "./safety/person-safety.js",
     // Play's Polls are off screen draws offline: its module, markup and stylesheet.

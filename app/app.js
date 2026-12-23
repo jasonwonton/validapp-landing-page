@@ -3427,7 +3427,7 @@ async function startGodModeCheckout(button) {
         if (!current()) return;
         const unavailable = "Yearly isn't available right now. Try weekly.";
         if (error?.status === 409 && plan === "yearly" && state.godModeBilling
-            && (error.detail || error.message) === unavailable) {
+            && error.detail === unavailable) {
             // The yearly stopped being sold since the paywall opened: back to
             // the weekly-only paywall, with the server's sentence ("Yearly
             // isn't available right now. Try weekly.").

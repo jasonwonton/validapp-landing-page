@@ -137,6 +137,8 @@ export function createSoundHero({ button, detail, signal, current, denies, stopP
     signal.addEventListener("abort", suspend, { once: true });
 
     return {
+        // Where Use this sound starts: the part this video plays.
+        startSeconds: () => post?.sound?.id === detail.id ? Math.max(0, Number(post.sound.start_ms) || 0) / 1000 : 0,
         load(next) {
             post = next;
             ready = true;

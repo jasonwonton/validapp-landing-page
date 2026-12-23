@@ -285,7 +285,7 @@ export function createFeedView(context) {
                 inviteAction = context.schoolInvite?.(schoolActive);
                 if (inviteAction) entries.unshift({
                     key: "school-invite",
-                    html: `<button type="button" data-school-invite><img src="../assets/app/invite-letter.png" width="36" height="36" alt=""><span><strong>Invite friends to Valid!</strong><small>More classmates = more votes for you</small></span>${uiIcon("next")}</button>`,
+                    html: `<button type="button" data-school-invite><img src="../assets/app/invite-letter.webp" width="36" height="36" alt="" decoding="async"><span><strong>Invite friends to Valid!</strong><small>More classmates = more votes for you</small></span>${uiIcon("next")}</button>`,
                 });
             }
         }

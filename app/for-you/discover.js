@@ -7,7 +7,7 @@
 //   card for a self-harm search, and each tap reported (search/tap);
 // - a tag's page (Top / Recent, At <school> / Everywhere) and a sound's
 //   page (Save sound), each a grid that opens the feed's own player.
-// Not here: Try it and Use this sound (they start a post: posting).
+// Use this sound opens the recorder with it (post.js useThisSound). Not here: Try it.
 //
 // The tag, sound, Discover and search posts are read under the feed's web
 // contract (browser-playable media, 404 for_you_web_off): see the server's
@@ -21,6 +21,8 @@ import { isWebOff, linkExpiry } from "./contract.js";
 import { screenElement, whenHidden } from "./profile.js";
 import { createSoundHero, soundDuration, soundVideo } from "./sound-hero.js";
 import { supportPrompt } from "./support.js";
+import { alertSheet } from "../ui-dialogs.js";
+import { userMessage } from "../user-message.js";
 
 export const DISCOVER_COPY = Object.freeze({
     search: "Search",
@@ -59,8 +61,13 @@ export const DISCOVER_COPY = Object.freeze({
     soundGone: "This sound isn't available",
     noSoundPosts: "No posts with this sound yet",
     processing: "Processing…",
+    // SoundPageScreen.swift.
+    useSound: "Use this sound",
+    useSoundFailed: "Couldn't use this sound",
+    save: "Save",
     saveSound: "Save sound",
     saved: "Saved",
+    savedRemove: "Saved. Remove from saved sounds",
     originalSound: "original sound",
     sound: "Sound",
     loadMore: "Load more",
@@ -421,6 +428,21 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             grid.dispose();
             screen.querySelector(".fy-discover-body").innerHTML = `<div class="fy-notice"><p>${DISCOVER_COPY.soundGone}</p></div>`;
         }
+        let preparing = false;
+        function paintUse() {
+            const use = screen.querySelector("[data-fy-use-sound]");
+            if (!use) return;
+            use.disabled = detail.status !== "live" || preparing;
+            use.setAttribute("aria-busy", String(preparing));
+            use.innerHTML = preparing ? `<span class="fy-spinner fy-spinner-dark" aria-hidden="true"></span>`
+                : detail.status === "processing" ? DISCOVER_COPY.processing : `${ICONS.music}<span>${DISCOVER_COPY.useSound}</span>`;
+        }
+        function paintSave(save) {
+            const saved = detail.saved === true;
+            save.setAttribute("aria-pressed", String(saved));
+            save.setAttribute("aria-label", saved ? DISCOVER_COPY.savedRemove : DISCOVER_COPY.saveSound);
+            save.innerHTML = `<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v19l-6-4-6 4Z" fill="${saved ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>${saved ? DISCOVER_COPY.saved : DISCOVER_COPY.save}</span>`;
+        }
         function renderHeader() {
             const host = screen.querySelector("[data-fy-sound-header]");
             const title = soundTitle(detail);
@@ -438,8 +460,13 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                     ${detail.owner_username ? `<button class="fy-bio-mention" type="button" data-fy-sound-owner>@${esc(detail.owner_username)}</button>` : ""}
                     <p class="fy-tag-count">${esc(stats)}${length ? ` · ${length}` : ""}</p>
                 </div>
-                <button class="fy-sound-save" type="button" data-fy-save-sound aria-pressed="${detail.saved === true}">${detail.saved ? DISCOVER_COPY.saved : DISCOVER_COPY.saveSound}</button>
+                <div class="fy-sound-actions">
+                    ${selection()?.for_you_mode === "watch_only" || detail.reusable === false ? "" : `<button class="fy-sound-use" type="button" data-fy-use-sound></button>`}
+                    <button class="fy-sound-save" type="button" data-haptic="light" data-fy-save-sound></button>
+                </div>
             </div>`;
+            paintUse();
+            paintSave(host.querySelector("[data-fy-save-sound]"));
             const button = host.querySelector("[data-fy-sound-play]");
             paintPlay(button);
             const hero = createSoundHero({ button, detail, signal: request.signal, current, denies, stopPreview: () => stopPreview(screen) });
@@ -469,6 +496,23 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             if (event.target.closest("[data-fy-sound-owner]") && detail?.owner_identity_id) {
                 return void heroes.get(screen)?.cover(() => hooks.openProfileById?.({ identityId: detail.owner_identity_id, current }));
             }
+            if (event.target.closest("[data-fy-use-sound]") && detail && !preparing) {
+                // The part heard here is the part recorded to.
+                const startSeconds = heroes.get(screen)?.startSeconds() || 0;
+                stopPreview(screen);
+                preparing = true;
+                paintUse();
+                let problem = null;
+                await heroes.get(screen)?.cover(async () => {
+                    const { useThisSound } = await import("./post.js");
+                    problem = await useThisSound(soundId, { startSeconds });
+                }).catch(error => { problem = userMessage(error); });
+                preparing = false;
+                if (!current()) return;
+                paintUse();
+                if (problem) await alertSheet({ title: DISCOVER_COPY.useSoundFailed, message: problem });
+                return;
+            }
             if (event.target.closest("[data-fy-save-sound]") && detail) {
                 const next = !detail.saved;
                 const save = event.target.closest("[data-fy-save-sound]");
@@ -477,11 +521,11 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                     await api.saveSound(soundId, next);
                     if (!current()) return;
                     detail.saved = next;
-                    save.textContent = next ? DISCOVER_COPY.saved : DISCOVER_COPY.saveSound;
-                    save.setAttribute("aria-pressed", String(next));
+                    paintSave(save);
                 } catch (error) {
                     if (current() && isWebOff(error)) { closeScreen(screen); hooks.turnOff(); }
                     else if (current() && accessLost(error)) revoke();
+                    else if (current()) void alertSheet({ title: DISCOVER_COPY.sound, message: userMessage(error) });
                 } finally { save.disabled = false; }
             }
         });

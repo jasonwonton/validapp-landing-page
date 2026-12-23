@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "sources": ["../../classmate-directory.js"],
+  "mappings": "wCAIA,eAAsBA,EAAaC,EAAKC,EAAQC,EAAQ,CACpD,IAAMC,EAAS,MAAMH,EAAI,oBAAoBC,CAAM,EACnD,GAAIC,EAAO,SAAWC,GAAQ,cAAgB,GAAM,MAAO,CAAC,EAC5D,GAAM,CAAE,WAAAC,EAAY,QAAAC,CAAQ,EAAI,MAAML,EAAI,0BAA0BC,EAAQ,GAAI,KAAM,CAAE,OAAAC,CAAO,CAAC,EAChG,GAAIA,EAAO,SAAW,CAACI,EAAeD,CAAO,EAAE,WAAY,MAAO,CAAC,EACnE,GAAI,CAAC,MAAM,QAAQD,CAAU,EAAG,MAAM,IAAI,MAAM,oBAAoB,EACpE,OAAOA,CACX",
+  "names": ["schoolPeople", "api", "viewer", "signal", "access", "classmates", "headers", "unlockProgress"]
+}

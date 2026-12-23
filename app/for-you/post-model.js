@@ -44,7 +44,7 @@ export const POST_COPY = Object.freeze({
     deleteMessage: "This removes the photo and its edits from your carousel.",
     deleteConfirm: "Delete photo",
     deleteKeep: "Keep photo",
-    // The carousel's ×: "Save this carousel?" (Save draft arrives with Drafts).
+    // The carousel's ×.
     closeTitle: "Save this carousel?",
     discard: "Discard",
     keepEditing: "Keep editing",
@@ -392,7 +392,7 @@ export const PHOTO_LIMIT = 15;
 export const CANVAS = Object.freeze({ width: 1080, height: 1920 });
 
 export function newEdit() {
-    return { zoom: 1, quarterTurns: 0, fits: true, look: "none", offsetX: 0, offsetY: 0 };
+    return { zoom: 1, quarterTurns: 0, fits: true, look: "none", offsetX: 0, offsetY: 0, texts: [] };
 }
 
 /** Fit unless the photo is 4:5 or taller (it fills the 9:16 post). */

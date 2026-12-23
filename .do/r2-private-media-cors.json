@@ -4,5 +4,10 @@
     "AllowedMethods": ["PUT"],
     "AllowedHeaders": ["content-type", "cache-control"],
     "MaxAgeSeconds": 300
+  },
+  {
+    "AllowedOrigins": ["https://validapp.lol", "https://staging.validapp.lol"],
+    "AllowedMethods": ["GET", "HEAD"],
+    "MaxAgeSeconds": 300
   }
 ]
