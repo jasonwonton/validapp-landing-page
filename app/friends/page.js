@@ -40,7 +40,7 @@ const isOpen = (screen) => Boolean(screen && !screen.classList.contains("hidden"
  */
 export function createFriendsPages({
     store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat,
-    offerWave = (_, result) => result, postingIdentities = () => false,
+    offerWave = (_, result) => result, postingIdentities = () => false, openRequest,
 }) {
     let page = null;
     let list = null;
@@ -175,7 +175,12 @@ export function createFriendsPages({
         const open = event.target.closest("[data-friends-person]");
         if (open) {
             const person = personById(open.dataset.friendsPerson);
-            if (person) openProfile(person);
+            if (!person) return;
+            if (open.closest("[data-friends-request]")) {
+                if (!isOpen(page) || !sameId(store.state.userId, getUserId()) || store.isForgotten(person.user_id) || busyOf(person)) return;
+                if (store.relation(person.user_id) === "added_you" && openRequest?.(person)) return closeAll({ leaving: true });
+            }
+            openProfile(person);
         }
     }
 
