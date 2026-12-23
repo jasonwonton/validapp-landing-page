@@ -232,6 +232,7 @@ test.describe("chat camera capture", () => {
         await expect(dialog.locator(".chat-media-publish")).toBeEnabled();
         await dialog.locator(".chat-media-publish").click();
         await expect(dialog).toBeHidden();
+        await expect.poll(() => page.evaluate(() => uploadOptions.length)).toBeGreaterThan(0);
         const log = await page.evaluate(() => ({ encodes: encodeLog, decodes: decodeLog, options: uploadOptions, payloads: sentPayloads }));
         // The photo and its preview: one JPEG encode each, no JPEG decoded in between.
         expect(log.encodes).toEqual([{ width, height: 1440, quality: 0.92 }, { width: previewWidth, height: 640, quality: 0.7 }]);
