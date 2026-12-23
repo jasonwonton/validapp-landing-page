@@ -3,7 +3,7 @@
 // - CSS scroll-snap does the swipe on the compositor; nothing here runs per
 //   scroll frame (an IntersectionObserver says which page is current, and
 //   the heavier work waits for the scroll to settle);
-// - three <video> elements in all (current, next, previous), moved between
+// - up to three <video> elements (one on low-memory devices), moved between
 //   pages only after a swipe settles; the next one is loaded ahead so its
 //   first frame is ready, and one more than a page away gives its decoder
 //   back (src removed);
@@ -21,17 +21,22 @@ const IMAGE_WINDOW = 2;
 const SETTLE_IDLE_MS = 140;
 
 export function createPager({
-    root, onActive = () => {}, onSettled = () => {}, onVideoEvent = () => {}, onFilled = () => {}, pageOptions = () => ({}),
+    root, onActive = () => {}, onSettled = () => {}, onVideoEvent = () => {}, onFilled = () => {}, onUnfilled = () => {}, pageOptions = () => ({}),
     soundOn = () => false, isShown = () => true,
 }) {
     const pages = new Map();
+    const rendered = new Set();
+    const lifetime = new AbortController();
+    const constrained = navigator.deviceMemory > 0 && navigator.deviceMemory <= 2;
+    const radius = constrained ? 1 : IMAGE_WINDOW;
+    const live = () => !lifetime.signal.aborted && isShown();
+    let resumeAt = null;
     let posts = [];
     let activeIndex = -1;
     let endState = null;
     let settleTimer = null;
-    const pool = Array.from({ length: POOL_SIZE }, () => createVideo());
+    const pool = Array.from({ length: constrained ? 1 : POOL_SIZE }, () => createVideo());
     const assigned = new Map();
-    let candidate = null;
 
     function createVideo() {
         const video = document.createElement("video");
@@ -58,6 +63,8 @@ export function createPager({
     }
 
     const observer = new IntersectionObserver((entries) => {
+        if (lifetime.signal.aborted) return;
+        let candidate = null;
         for (const entry of entries) {
             if (!entry.isIntersecting || entry.intersectionRatio < 0.6) continue;
             const index = posts.findIndex((post) => post.id === entry.target.dataset.fyPage);
@@ -70,8 +77,8 @@ export function createPager({
     root.addEventListener("scroll", () => {
         clearTimeout(settleTimer);
         settleTimer = setTimeout(settle, SETTLE_IDLE_MS);
-    }, { passive: true });
-    if ("onscrollend" in root) root.addEventListener("scrollend", () => { clearTimeout(settleTimer); settle(); }, { passive: true });
+    }, { passive: true, signal: lifetime.signal });
+    root.addEventListener("scrollend", () => { clearTimeout(settleTimer); settle(); }, { passive: true, signal: lifetime.signal });
 
     // A page starts as an empty, snap-sized shell; its content is built only
     // when it comes within two pages of the current one (fillNear), so a new
@@ -87,9 +94,27 @@ export function createPager({
         return page;
     }
 
+    // Keep snap positions stable, but retire the entire media and rail subtree.
+    // content-visibility skips paint without releasing image sources or nodes.
+    function retire(page) {
+        if (!rendered.delete(page)) return;
+        onUnfilled(page);
+        const video = videoFor(page.dataset.fyPage);
+        if (video) release(video);
+        page.replaceChildren();
+    }
+
+    function trim(distance) {
+        const nearby = posts.slice(Math.max(0, activeIndex - distance), activeIndex + distance + 1);
+        for (const page of rendered) {
+            if (!nearby.some(post => post.id === page.dataset.fyPage)) retire(page);
+        }
+    }
+
     function fill(post, { force = false } = {}) {
         const page = pages.get(post.id);
-        if (!page || (page.__filled && !force)) return page;
+        if (!page || (rendered.has(page) && !force)) return page;
+        if (rendered.has(page)) onUnfilled(page);
         const template = document.createElement("template");
         template.innerHTML = postPageMarkup(post, pageOptions(post)).trim();
         const built = template.content.firstElementChild;
@@ -97,24 +122,25 @@ export function createPager({
         for (const { name, value } of built.attributes) if (name !== "class") page.setAttribute(name, value);
         page.replaceChildren(...built.childNodes);
         if (video) page.querySelector("[data-fy-media]").append(video);
-        page.__filled = true;
+        rendered.add(page);
         onFilled(page, post);
         return page;
     }
 
     function fillNear(index, before = 1, after = 2) {
-        for (let at = index - before; at <= index + after; at++) if (posts[at]) fill(posts[at]);
+        for (let at = index - Math.min(radius, before); at <= index + Math.min(radius, after); at++) if (posts[at]) fill(posts[at]);
     }
 
     /** The list changed (new page, a removal): keep the live nodes, never rebuild. */
     function setPosts(next, { end = endState } = {}) {
+        if (lifetime.signal.aborted) return;
         const activeId = posts[activeIndex]?.id;
         posts = next.slice();
         const keep = new Set(posts.map((post) => post.id));
         for (const [id, page] of pages) {
             if (keep.has(id)) continue;
             observer.unobserve(page);
-            for (const video of page.querySelectorAll("video")) release(video);
+            retire(page);
             page.remove();
             pages.delete(id);
         }
@@ -126,15 +152,17 @@ export function createPager({
         }
         renderEnd(end);
         const newIndex = activeId ? posts.findIndex((post) => post.id === activeId) : -1;
-        if (newIndex >= 0) activeIndex = newIndex;
-        else if (activeIndex >= 0) {
-            // The current post left (Not interested, a block): the page that
-            // slid into its place is current now.
-            const index = Math.min(activeIndex, posts.length);
+        if (!posts.length) {
             activeIndex = -1;
-            requestAnimationFrame(() => activate(index));
+            resumeAt = null;
+            clearTimeout(settleTimer);
+            return;
         }
-        if (activeIndex < 0 && posts.length && candidate === null) activate(0);
+        if (newIndex >= 0) activeIndex = newIndex;
+        // If a post was removed, the next page occupies its snap position.
+        // Resolve against this snapshot, without a delayed activation after reset.
+        else activate(Math.min(Math.max(activeIndex, 0), posts.length));
+        if (!live()) return;
         fillNear(Math.max(0, activeIndex), 1, 2);
         loadImages();
         // Load the neighbours once the first frame has had its turn.
@@ -154,10 +182,12 @@ export function createPager({
     }
 
     function activate(index) {
+        if (lifetime.signal.aborted) return;
         const previous = activeIndex;
         activeIndex = index;
-        candidate = index;
         const post = posts[index] || null;
+        if (!live()) return;
+        trim(radius);
         fillNear(index, 0, 1);
         // Start the current video at once (it is usually loaded already);
         // everything else waits for the swipe to settle.
@@ -172,11 +202,12 @@ export function createPager({
     }
 
     function settle() {
-        if (activeIndex < 0) return;
-        fillNear(activeIndex, 2, 2);
+        if (activeIndex < 0 || !live()) return;
+        trim(radius);
+        fillNear(activeIndex, radius, radius);
         const wanted = [activeIndex, activeIndex + 1, activeIndex - 1, activeIndex + 2]
-            .filter((index) => posts[index] && isVideoPost(posts[index]))
-            .slice(0, POOL_SIZE)
+            .filter(index => (!constrained || index === activeIndex) && posts[index] && isVideoPost(posts[index]))
+            .slice(0, pool.length)
             .map((index) => posts[index].id);
         for (const [video, postId] of [...assigned]) if (!wanted.includes(postId)) release(video);
         for (const postId of wanted) if (!videoFor(postId)) attach(posts.find((post) => post.id === postId), takeFreeVideo(postId));
@@ -213,15 +244,30 @@ export function createPager({
         video.dataset.rendition = source.rendition;
         video.muted = !soundOn();
         if (video.getAttribute("src") !== source.url) video.src = source.url;
+        if (resumeAt?.post === post) {
+            restoreTime(video, resumeAt.time);
+            resumeAt = null;
+        }
         page.querySelector("[data-fy-media]").append(video);
         page.classList.toggle("has-frame", video.readyState >= 2);
         return video;
     }
 
-    /** Frees a video and its decoder (a page more than one away). */
+    function restoreTime(video, time) {
+        if (!(time > 0)) return;
+        // The pooled element may switch posts before metadata arrives.
+        video.__load = new AbortController();
+        video.addEventListener("loadedmetadata", () => { video.currentTime = time; }, { once: true, signal: video.__load.signal });
+    }
+
+    /** Free a video, its decoder and pending callbacks before reuse. */
     function release(video) {
         if (!video) return;
         video.pause();
+        video.__load?.abort();
+        video.__load = null;
+        if (video.__frame != null) video.cancelVideoFrameCallback?.(video.__frame);
+        video.__frame = null;
         video.__progress?.cancel();
         video.__progress = null;
         const page = pages.get(video.dataset.postId);
@@ -234,13 +280,14 @@ export function createPager({
     }
 
     function playVideo(video) {
-        if (!isShown()) return;
+        if (!live()) return;
         video.muted = !soundOn();
         const page = pages.get(video.dataset.postId);
         page?.classList.add("is-playing");
+        const postId = video.dataset.postId;
         const started = video.play();
         started?.catch?.((error) => {
-            if (error?.name === "AbortError") return;
+            if (!live() || video.dataset.postId !== postId || error?.name === "AbortError") return;
             page?.classList.remove("is-playing");
             onVideoEvent("blocked", video.dataset.postId, video, error);
         });
@@ -267,15 +314,14 @@ export function createPager({
     }
 
     function loadImages() {
-        posts.forEach((post, index) => {
-            if (Math.abs(index - Math.max(0, activeIndex)) > IMAGE_WINDOW) return;
-            const page = pages.get(post.id);
+        if (!live()) return;
+        for (const page of rendered) {
             for (const image of page?.querySelectorAll("img[data-src]") || []) {
                 const src = image.dataset.src;
                 image.removeAttribute("data-src");
                 if (src) image.src = src;
             }
-        });
+        }
     }
 
     function scrollToIndex(index, { smooth = true } = {}) {
@@ -297,10 +343,26 @@ export function createPager({
         videoFor,
         /** For You is showing again (tab back, sheet closed): play the current video. */
         resume() {
-            const video = this.activeVideo();
+            if (!live() || activeIndex < 0) return;
+            const post = posts[activeIndex];
+            if (post) fill(post);
+            const video = this.activeVideo() || (post && isVideoPost(post) && attach(post, takeFreeVideo()));
             if (video) playVideo(video);
+            loadImages();
+            clearTimeout(settleTimer);
+            settleTimer = setTimeout(settle, SETTLE_IDLE_MS);
         },
-        pause() { for (const video of assigned.keys()) pauseVideo(video); },
+        pause() {
+            clearTimeout(settleTimer);
+            trim(0);
+            for (const video of assigned.keys()) pauseVideo(video);
+        },
+        // A page parked in the back/forward cache can hold a decoder indefinitely.
+        suspend() {
+            const video = this.activeVideo();
+            if (video) resumeAt = { post: posts[activeIndex], time: video.currentTime };
+            for (const page of rendered) retire(page);
+        },
         togglePlay() {
             const video = this.activeVideo();
             if (!video) return null;
@@ -317,21 +379,31 @@ export function createPager({
             const at = video.currentTime;
             const wasPlaying = !video.paused;
             release(video);
+            // A refreshed URL can arrive while another screen owns playback.
+            // Keep the new metadata, but defer fetching the file until resume.
+            if (!live()) {
+                if (wasActive && keepTime) resumeAt = { post, time: at };
+                return;
+            }
             const fresh = attach(post, video);
             if (!fresh) return;
-            if (keepTime && at > 0) fresh.addEventListener("loadedmetadata", () => { fresh.currentTime = at; }, { once: true });
+            if (keepTime) restoreTime(fresh, at);
             if (wasActive && (wasPlaying || !keepTime)) playVideo(fresh);
         },
         replacePage(post) {
-            if (pages.get(post.id)?.__filled) fill(post, { force: true });
+            if (rendered.has(pages.get(post.id))) fill(post, { force: true });
             loadImages();
         },
         scrollToIndex,
         next() { scrollToIndex(Math.min(posts.length, activeIndex + 1)); },
         previous() { scrollToIndex(Math.max(0, activeIndex - 1)); },
         destroy() {
+            lifetime.abort();
             observer.disconnect();
-            for (const video of [...assigned.keys()]) release(video);
+            clearTimeout(settleTimer);
+            for (const page of rendered) retire(page);
+            resumeAt = null;
+            posts = [];
             root.replaceChildren();
             pages.clear();
         },

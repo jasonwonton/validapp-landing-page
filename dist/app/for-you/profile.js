@@ -108,8 +108,19 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         bindProfile(visit);
         openScreen(screen);
         const closed = whenHidden(screen);
+        let importsEnabled = config()?.for_you_tiktok_import_enabled === true;
+        const syncImport = () => {
+            const next = config()?.for_you_tiktok_import_enabled === true;
+            if (importsEnabled === next) return;
+            importsEnabled = next;
+            if (!visit.profile || !visit.own) return;
+            renderHeader(visit);
+            if (visit.loaded && visit.tab === "posts" && !visit.posts.length) renderGrid(visit);
+        };
+        if (visit.isMine) window.addEventListener("valid:config-refreshed", syncImport);
         void loadProfile(visit);
         await closed;
+        window.removeEventListener("valid:config-refreshed", syncImport);
         visit.loadingPosts = null;
         visit.read = null;
         visit.history?.close();
@@ -330,7 +341,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (!open.has(visit) || visit.identityId !== identity.id) return;
         const saved = await openProfileEditor({
             identity, setupAPI,
-            onImport: canImport(visit) ? (fresh) => importVideos(visit, fresh) : null,
+            onImport: fresh => importVideos(visit, fresh), canImport: () => canImport(visit),
         });
         if (saved) void loadProfile(visit);
         return undefined;
@@ -497,9 +508,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const showDraftsTile = own && visit.tab === "posts" && visit.draftCount > 0;
         // Keep the header stable across tabs. Empty profiles get the prompt on Posts instead.
         const emptyPosts = visit.posts.length === 0;
-        if (canImport(visit) && visit.tab === "posts" && visit.loaded && own.emptyPosts !== emptyPosts) {
+        if (own && visit.tab === "posts" && visit.loaded && own.emptyPosts !== emptyPosts) {
             own.emptyPosts = emptyPosts;
-            renderHeader(visit);
+            if (canImport(visit)) renderHeader(visit);
         }
         const prompt = canImport(visit) && own.emptyPosts && visit.tab === "posts" ? `<div class="fy-setup-card fy-import-prompt">
             <h3>Have TikToks? Bring them here.</h3>
@@ -831,8 +842,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.dwell?.openedPost();
         player.setPosts(visit.posts.slice(), { end: null });
         requestAnimationFrame(() => {
+            if (!listPlayers.has(player)) return;
             player.pager.scrollToIndex(index, { smooth: false });
-            requestAnimationFrame(() => { if (!document.hidden) player.show(); root.focus({ preventScroll: true }); });
+            requestAnimationFrame(() => {
+                if (!listPlayers.has(player)) return;
+                player.show();
+                root.focus({ preventScroll: true });
+            });
         });
         await whenHidden(screen);
         player.destroy();
@@ -879,13 +895,11 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 if (visit.isMine && visit.identityId === post.owner.user_id) refreshOwnPosts(visit);
             }
         },
-        likeChanged(post, actor) {
+        likeChanged(id, state, actor) {
             for (const visit of open) {
                 for (const grid of [visit, ...Object.values(visit.byTab)]) {
-                    const copy = grid.posts.find(item => item.id === post.id);
-                    if (!copy || copy === post) continue;
-                    copy.liked_by_me = post.liked_by_me;
-                    copy.counts = { ...copy.counts, likes: post.counts.likes };
+                    const copy = grid.posts.find(item => item.id === id);
+                    if (copy) hooks.hearts.apply(copy, state);
                 }
                 if (visit.isMine && visit.identityId === actor) refreshLikes(visit);
             }
@@ -902,7 +916,6 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         players,
         isOpen: () => open.size > 0,
         resume() {
-            for (const player of listPlayers) if (player.wasShown) { player.wasShown = false; player.show(); }
             for (const visit of open) visit.dwell?.setActive(true, performance.now());
         },
         ownerBlocked(identityId) {

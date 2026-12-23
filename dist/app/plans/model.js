@@ -57,7 +57,8 @@ export function createPayload(draft) {
         recipient_user_ids: draft.picked,
         activity_key: draft.activity,
         activity_text: draft.activity === "other" ? draft.custom?.trim() : null,
-        when: whenPayload(draft.kind, draft.exact),
+        when: draft.kind === "now" && (!draft.open || !draft.shot) ? null : whenPayload(draft.kind, draft.exact),
+        ...(draft.open ? {source:"whos_down",shot_media_asset_id:null} : {}),
         where: draft.where?.trim() || null,
         note: draft.note?.trim() || null,
         whos_down: draft.open === true,
@@ -91,4 +92,13 @@ export function mergePage(current, next) {
     // School from one fresh response if membership changes mid-scroll.
     if (!current || current.plan_id !== next.plan_id || current.view !== next.view) return next;
     return { ...next, pics:appendUnique(current.pics,next.pics,"item_id"), videos:appendUnique(current.videos,next.videos,"item_id") };
+}
+
+export function reviewTitle({activity,custom}) {
+    const phrase = {
+        hang_out:"to hang out", get_food:"to get food", boba:"for boba", movie:"for a movie",
+        mall:"for the mall", game:"to play games", study:"to study",
+        other:"for " + (custom?.trim() || "something"),
+    };
+    return "Who's down " + (phrase[activity] || "for the game") + "?";
 }
