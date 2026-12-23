@@ -168,6 +168,9 @@ export function createRecorder(flow, { entry = null } = {}) {
             const next = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1080 }, height: { ideal: 1920 } }, audio: false });
             if (mark !== starting || !root) { for (const track of next.getTracks()) track.stop(); return; }
             stream = next;
+            // A facing preference can fall back to the only available lens.
+            // Keep the preview, encoded pixels and next Flip on the same lens.
+            facing = stream.getVideoTracks()[0]?.getSettings?.()?.facingMode || facing;
             const video = root.querySelector("[data-fy-rec-preview]");
             video.classList.toggle("is-mirrored", facing === "user");
             video.srcObject = stream;
@@ -421,6 +424,7 @@ export function createRecorder(flow, { entry = null } = {}) {
             canvas = document.createElement("canvas");
             canvas.width = Math.round(((video.videoWidth || 720) * scale) / 2) * 2;
             canvas.height = Math.round(((video.videoHeight || 1280) * scale) / 2) * 2;
+            root.style.setProperty("--fy-record-aspect", canvas.width / canvas.height);
             drawFrame();
             const output = canvas.captureStream(30);
             capture = output;
@@ -510,6 +514,7 @@ export function createRecorder(flow, { entry = null } = {}) {
         capture = null;
         if (canvas) canvas.width = canvas.height = 0;
         canvas = null;
+        root?.style.removeProperty("--fy-record-aspect");
         releaseMic();
         void audioContext?.close().catch(() => null);
         audioContext = null;

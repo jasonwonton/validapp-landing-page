@@ -20,6 +20,16 @@
 /* ---- Recorder ---------------------------------------------------------------------- */
 .fy-rec { position: absolute; inset: 0; display: grid; grid-template-rows: auto 1fr auto; background: #000; }
 .fy-rec-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* Until recording starts, use the full viewfinder. Then fit the lens feed
+   inside the fixed output frame, even across rotation and camera changes. */
+@supports (width: 1cqw) {
+    .fy-rec { container-type: size; }
+    .fy-rec-preview {
+        margin: auto;
+        max-width: calc(100cqh * var(--fy-record-aspect));
+        max-height: calc(100cqw / var(--fy-record-aspect));
+    }
+}
 .fy-rec-preview.is-mirrored { transform: scaleX(-1); }
 .fy-rec-top { position: relative; display: flex; padding: calc(env(safe-area-inset-top) + 14px) max(12px, env(safe-area-inset-left)) 0; }
 .fy-rec-top .fy-round { background: rgba(0,0,0,.52); }
