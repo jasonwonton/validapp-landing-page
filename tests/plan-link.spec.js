@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { START } from "./fixtures/plans.js";
 import { modulePath } from "./fixtures/app-modules.js";
 
 const shared = "pl.abcdefghijklmnopqrstuv";
@@ -14,7 +15,7 @@ async function setup(page, options = {}) {
         await page.goto("/app/?demo=1&signin=1&recap=off&social=1");
         await page.getByRole("button",{name:/^sign in$/i}).first().click();
         await page.getByRole("button",{name:"Chats",exact:true}).click();
-        await expect(page.locator("[data-plans]")).toBeVisible();
+        await expect(page.locator(START)).toBeVisible();
     }
     await page.evaluate(async ({ path, id, options }) => {
         const { createPlans } = await import(path);
@@ -71,7 +72,8 @@ test("contact invite claims only the signed-in account's pending asks, ignoring 
     const screen = await setup(page);
     await open(page,contact);
     expect(await requests(page)).toEqual([
-        {route:"/users/viewer/plan-contact-invites/claim", method:"POST"}, {route:"/users/viewer/plans", method:"GET"}
+        {route:"/users/viewer/plan-contact-invites/claim", method:"POST"}, {route:"/users/viewer/plans", method:"GET"},
+        {route:"/users/viewer/hangouts", method:"GET"}
     ]);
     await expect(screen.getByRole("button", {name:/Get boba/})).toBeVisible();
 });
@@ -99,7 +101,7 @@ test("retry only the failed step, never create a second ask after resolving", as
     }
     await expect(screen).toContainText("Get boba");
     expect((await requests(page)).map(r=>r.route)).toEqual([resolve,resolve,plan,plan]);
-    await screen.getByRole("button", {name:"Close"}).click({timeout:3000});
+    await screen.getByRole("button", {name:"Back"}).click({timeout:3000});
     await expect(screen).toHaveCount(0);
 });
 
@@ -141,7 +143,6 @@ test("group ask explains the shared Hangout and shows who before any acceptance"
     await expect(screen.getByText("With Maya and Ava")).toBeVisible();
     await expect(screen.getByText("Tap I'm in and you'll add your pics to one Hangout together.")).toBeVisible();
     await screen.getByRole("button",{name:"Not now"}).click({timeout:3000});
-    await page.locator(".ui-sheet-confirm").click({timeout:3000});
     await expect(screen).toHaveCount(0);
     expect((await requests(page)).map(r=>r.route)).toEqual([resolve,plan,plan+"/pass"]);
     expect(await page.evaluate(() => window.openedChat)).toBeUndefined();

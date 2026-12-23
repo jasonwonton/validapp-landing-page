@@ -320,9 +320,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <section class="chat-search-people hidden" aria-label="People"></section>
                 <div class="chat-search-results hidden" aria-label="Chat search results"></div>
                 <div class="chat-requests-slot"></div>
-                <section class="chat-repeat-picks hidden" aria-live="polite"></section>
                 <section class="chat-say-hi hidden" aria-labelledby="chatSayHiTitle"></section>
-                <section class="chat-recent hidden" aria-label="Recent conversations"><div class="chat-recent-title"><h2>Recent</h2><button type="button" class="chat-plans-link" hidden>Plans</button></div><div class="chat-recent-rail"></div><div class="pl-inbox" hidden></div></section>
+                <section class="chat-repeat-picks hidden" aria-live="polite"></section>
+                <section class="chat-recent hidden" aria-label="Recent conversations"><h2>Recent</h2><div class="chat-recent-rail"></div><div class="pl-inbox" hidden></div></section>
                 <div class="chat-list" aria-label="Conversations"></div>
                 <div class="chat-list-page" hidden><span role="status"></span><button type="button" data-more-chats>Show more chats</button></div>
             </section>
@@ -6841,6 +6841,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             url.searchParams.delete("message");
             url.searchParams.delete("call");
             history.replaceState({ validApp: true, panel: "chats" }, "", `${url.pathname}${url.search}`);
+            // The strip only reads once the room has left the URL (listVisible).
+            social?.refreshDiscovery();
         }
         if (popRoomEntry) history.go(popConfirmation ? -2 : -1);
         if (chatId) scheduleChatRowRefresh(chatId, 0);
