@@ -212,20 +212,23 @@ test("a recording posted in segments plays as one Story and is viewed and report
 });
 
 test("a Story and a sheet over it closing at the same moment go back once each, never out of the app", async ({ page }) => {
+    // Registered before the app's own popstate handler, so it runs first.
+    await page.addInitScript(() => addEventListener("popstate", () => window.beforeBack?.(), true));
     await signIn(page);
     const open = page.getByRole("button", { name: /^Noah Williams's Story/ });
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await open.click();
     await viewer.getByRole("button", { name: "Story options" }).click();
     await expect(page.locator("dialog.story-options-sheet")).toBeVisible();
-    // The Story closes just as the sheet's step back lands, so its close event comes after.
+    // The Story closes just before the app hears the sheet's step back; its close event comes after.
     await page.evaluate(() => {
         window.stayed = true;
         window.steps = 0;
         const back = history.back.bind(history);
-        history.back = () => { window.steps += 1; back(); };
+        // As on a busy phone: a step back lands after the events already waiting.
+        history.back = () => { window.steps += 1; setTimeout(back, 80); };
         const story = document.querySelector("dialog.story-viewer");
-        addEventListener("popstate", () => story.close(), { capture: true, once: true });
+        window.beforeBack = () => { window.beforeBack = null; story.close(); };
         document.querySelector("dialog.story-options-sheet").close();
     });
     await expect(viewer).toBeHidden();
