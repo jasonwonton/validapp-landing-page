@@ -242,6 +242,20 @@ export function createProfilePage(app) {
         if (memories) $("#schoolCard").after(memories);
     }
 
+    /** The account left: nothing of it stays in the cards, the See all screen or memory. */
+    function forget() {
+        mine = {};
+        refreshes += 1;
+        screenPolls = { weekly: [], allTime: [] };
+        if (screen) {
+            if (!screen.classList.contains("hidden")) app.closeScreen(screen, { fromHistory: true });
+            screen.remove();
+            screen = null;
+        }
+        hide();
+        for (const id of ["profileNew", "profileKnownFor", "profileFinish", "profileMore"]) $(`#${id}`)?.replaceChildren();
+    }
+
     /** The visit's reads (at most one a minute, with the profile's own). */
     async function refresh() {
         const own = account();
@@ -291,5 +305,5 @@ export function createProfilePage(app) {
         }
     });
 
-    return { render, renderNew, refresh, forYouSettled, openAll };
+    return { render, renderNew, refresh, forYouSettled, openAll, forget };
 }

@@ -203,7 +203,7 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
         if (event.detail?.profileId) blockedHere.add(event.detail.profileId);
         queueMicrotask(() => {
             if (!current()) return;
-            people.reset();
+            people.dismiss();
             media.clearRows();
             for (const row of Array.from(rows.children)) {
                 const item = items.get(Number(row.firstElementChild.dataset.activityRow));

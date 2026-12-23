@@ -924,7 +924,7 @@ function hidePendingSessionFrame({ signedIn = false } = {}) {
 // cached profile, feed and classmates and what the app drew from them.
 function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
     tbhPages.clear();
-    renderProfileHighlights(false);
+    openProfilePage?.forget();
     $("#askLinkCard").replaceChildren();
     $("#askLinkCard").inert = false;
     // The next account signing in on this page waits in the frame until its first render.
