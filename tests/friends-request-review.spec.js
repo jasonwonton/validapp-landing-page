@@ -136,3 +136,20 @@ test("a request found by username also shows the safety warning", async ({page})
     await requests(page).locator("[data-friends-row='person-max'] [data-friends-person]").click();
     await expect(profile(page).locator(".friends-warning")).toContainText("They're 18 or older.",{timeout:2000});
 });
+
+test("a Friends refresh during a Suggested press preserves the tap", async ({ page }) => {
+    await openFriends(page);
+    const suggested = requests(page).locator("[data-friends-segment=suggested]");
+    // Drive the same re-render as a store refresh between press and release,
+    // without depending on the timing of a browser or a network response.
+    await page.evaluate(() => document.addEventListener("pointerdown", event => {
+        const tab = event.target.closest("[data-friends-segment=suggested]");
+        if (!tab) return;
+        document.querySelector("#friendsScreen [data-friends-search]").dispatchEvent(new Event("input"));
+        window.pressedTabSurvived = tab.isConnected;
+    }, { once: true }));
+    await suggested.click();
+    expect(await page.evaluate(() => window.pressedTabSurvived)).toBe(true);
+    await expect(suggested).toHaveAttribute("aria-selected", "true", { timeout: 1500 });
+    await expect(requests(page).locator("[data-friends-row='person-priya'] [data-friends-act=follow]")).toBeVisible();
+});

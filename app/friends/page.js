@@ -202,7 +202,11 @@ export function createFriendsPages({
     function render() {
         if (!page) return;
         const segment = suggestionsEnabled() ? view.segment : "friends";
-        page.querySelector("[data-friends-segments]").innerHTML = segmentsMarkup({ segment, showsSuggested: suggestionsEnabled() });
+        // A background refresh between pointerdown and click must not
+        // detach the tab the user is pressing or discard keyboard focus.
+        const tabs = page.querySelector("[data-friends-segments]");
+        const markup = segmentsMarkup({ segment, showsSuggested: suggestionsEnabled() });
+        if (tabs.innerHTML !== markup) tabs.innerHTML = markup;
         page.querySelector("[data-friends-notices]").innerHTML = noticesMarkup({ limit: store.addLimitMessage(), error: view.error });
         const content = page.querySelector("[data-friends-content]");
         content.setAttribute("aria-busy", String(!store.state.requests && !store.state.requestsError));
