@@ -545,6 +545,7 @@ test("the header row: a slot each side of the switch; with all three buttons in 
     }
     // The Feed page: the switch sits where it did on For You.
     await page.locator(".fy-layer [data-fy-mode=feed]").click();
+    await expect(page.locator(".fy-layer")).toBeHidden(); // The page turn is over.
     const feed = await page.locator(".fy-switch-host .fy-mode-switch").boundingBox();
     expect(Math.abs(feed.x - after.x)).toBeLessThan(1.5);
 });
