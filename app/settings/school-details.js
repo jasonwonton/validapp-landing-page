@@ -61,6 +61,8 @@ function adopt(userId) {
 export async function loadSchoolDetails(api, userId) {
     if (!userId) return;
     adopt(userId);
+    // ", parent access" on the profile's Privacy row, read once per account like this (parents/link.js).
+    void import("../parents/link.js").then((access) => access.labelPrivacyRow(api, userId)).catch(() => null);
     try {
         const read = await api.request(path(userId));
         if (model.userId !== userId || model.saving) return;

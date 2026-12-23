@@ -1,7 +1,7 @@
 // Privacy settings and audience sheets load with the online safety flows.
 import { escapeHTML, lockedRowMarkup, PRIVACY_ICONS, svg } from "./privacy-shared.js";
 
-const ROW_ICONS = {
+export const ROW_ICONS = {
     username: svg('<circle cx="12" cy="12" r="4"/><path d="M16 8v6a2.5 2.5 0 0 0 5 0v-2a9 9 0 1 0-4 7.5"/>'),
     add: svg('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/><path d="M19 8v6M16 11h6"/>'),
     message: svg('<path d="M3 5h11a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8l-4 3V7a2 2 0 0 1 2-2Z"/><path d="M19 9h1a2 2 0 0 1 2 2v9l-4-3h-6a2 2 0 0 1-2-2v-1"/>'),
@@ -18,7 +18,7 @@ const ROW_ICONS = {
     back: svg('<path d="m15 5-7 7 7 7"/>'),
     check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
 };
-const TIER_ICONS = {
+export const TIER_ICONS = {
     friends: svg('<circle cx="9" cy="8" r="3" fill="currentColor"/><circle cx="17" cy="9" r="2.4" fill="currentColor"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/><path d="M14.5 15.2A4.5 4.5 0 0 1 21 19h-6" fill="currentColor"/>'),
     school_contacts: svg('<path d="M3 9.5 12 4l9 5.5Z" fill="currentColor"/><path d="M5 10.5v7M9.7 10.5v7M14.3 10.5v7M19 10.5v7"/><path d="M3 20h18"/>'),
     everyone: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
@@ -52,7 +52,7 @@ function textsMarkup(texts, copy) {
 }
 
 /** The Privacy screen. */
-export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, username = null, discoveryError = "", school = null, forYouBlocks = false, texts = null, textsCopy = null }) {
+export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, username = null, discoveryError = "", school = null, forYouBlocks = false, texts = null, textsCopy = null, parentAccess = null }) {
     const whoCan = rows.length
         ? `<section class="privacy-section" aria-labelledby="privacyWhoCan">
             <h3 id="privacyWhoCan" class="privacy-section-title">${escapeHTML(copy.whoCan)}</h3>
@@ -120,6 +120,11 @@ export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, 
                     ${forYouBlocks ? `<button class="privacy-row" type="button" data-privacy-for-you-blocks>
                         <span class="privacy-row-icon">${ROW_ICONS.hand}</span>
                         <span class="privacy-row-text"><strong>${escapeHTML(copy.forYouBlocksTitle)}</strong><small>${escapeHTML(copy.forYouBlocksSubtitle)}</small></span>
+                        <span class="privacy-row-chevron">${ROW_ICONS.chevron}</span>
+                    </button>` : ""}
+                    ${parentAccess ? `<button class="privacy-row" type="button" data-privacy-parent aria-haspopup="dialog">
+                        <span class="privacy-row-icon">${PRIVACY_ICONS.parent}</span>
+                        <span class="privacy-row-text"><strong>${escapeHTML(parentAccess.title)}</strong><small>${escapeHTML(parentAccess.subtitle)}</small></span>
                         <span class="privacy-row-chevron">${ROW_ICONS.chevron}</span>
                     </button>` : ""}
                 </div>
