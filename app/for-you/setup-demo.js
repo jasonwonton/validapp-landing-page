@@ -231,7 +231,13 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
             return { words: words.get(id) || [], limit: 50, max_chars: 40 };
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/friend-suggestion-consent$/))) {
-            if (method === "PUT") consent.set(match[1], Boolean(body?.enabled));
+            if (privacyMode === "ask-unknown") return {};
+            if (method === "PUT") {
+                if (privacyMode === "ask-fail") throw error(503);
+                consent.set(match[1], Boolean(body?.enabled));
+                if (privacyMode === "ask-lost") throw error(503);
+            }
+            if (privacyMode?.startsWith("ask")) return { enabled: consent.get(match[1]) ?? false };
             return { enabled: consent.get(match[1]) ?? match[1] === identities[0]?.id };
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)$/)) && method === "PUT") {

@@ -8,6 +8,7 @@
 // and following; Suggest this profile to my friends.
 
 import { alertSheet } from "../ui-dialogs.js";
+import { readConsent, rememberFriendChoice } from "./friend-ask.js";
 import { COPY } from "./model.js";
 import { forYouConfig, forYouScreens, forYouUserId, profilesChanged } from "./profile-gate.js";
 import { SETUP_COPY, errorCode, errorDetail, hasForYouProfile, refusalMessage } from "./setup-model.js";
@@ -473,7 +474,6 @@ export function suggestionConsentCard(identity, setupAPI, current) {
                 <p class="fy-setup-detail fy-edit-small">${esc(EDIT_COPY.suggestDetail)}</p>
                 ${noticeMarkup(state.suggestError)}`;
     }
-    const readConsent = (answer) => (typeof answer === "boolean" ? answer : typeof answer?.enabled === "boolean" ? answer.enabled : null);
 
     async function loadSuggest() {
         if (state.suggestWorking) return;
@@ -507,6 +507,11 @@ export function suggestionConsentCard(identity, setupAPI, current) {
             state.suggestError = confirmed === value ? null : confirmed === null ? EDIT_COPY.settingUnconfirmed : EDIT_COPY.settingFailed;
         } finally {
             state.suggestWorking = false;
+        }
+        if (current() && state.suggest === value) {
+            rememberFriendChoice(identity.id);
+            const prompt = document.querySelector("[data-fy-friend-ask]");
+            if (prompt?.dataset.fyFriendAsk === identity.id) prompt.remove();
         }
         render();
     }

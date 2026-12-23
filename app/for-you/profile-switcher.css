@@ -203,3 +203,31 @@ dialog.fy-switcher[data-chat-picker] { min-height: 0; }
     display: block; margin: 3px 0 0; color: var(--muted); font-size: 13px;
 }
 .fy-switcher[data-chat-picker] h3 { margin-top: 12px; }
+
+/* The prompt floats below the mode switch without moving the video. */
+.fy-friend-ask {
+    position: absolute; top: calc(100% + 6px); width: min(410px, 100% - 32px); pointer-events: auto;
+    display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; padding: 10px 12px;
+    color: var(--ink); background: var(--white); text-align: left; overflow-wrap: anywhere;
+    border: 2px solid var(--outline); border-radius: 16px; box-shadow: 2px 3px var(--outline), 0 2px 6px #0004;
+}
+.fy-friend-ask .fy-auto-avatar { width: 30px; height: 30px; color: #fff; }
+.fy-friend-ask h2 { margin: 0; font: 400 16px/1.2 var(--app-font); }
+.fy-friend-ask p { margin: 2px 0 0; color: var(--muted); font: 400 13px/1.25 var(--app-font); }
+.fy-friend-ask p[role="alert"] { grid-column: 2; color: var(--danger-text); }
+.fy-ask-actions { grid-column: 2; display: flex; gap: 8px; }
+.fy-ask-actions button {
+    min-height: 44px; padding: 5px 12px; background: var(--white); color: var(--ink);
+    border: 1.5px solid var(--outline); border-radius: 24px; font: 400 14px/1.15 var(--app-font);
+}
+.fy-ask-actions [data-suggest] { background: var(--peach); color: var(--on-peach); }
+.fy-ask-actions button:disabled { opacity: var(--button-disabled-opacity); }
+.fy-friend-ask[role="status"] { grid-template-columns: 20px 1fr; align-items: center; font-size: 15px; }
+.fy-friend-ask .ui-icon { width: 20px; height: 20px; color: var(--dark-teal); --check-ink: var(--white); }
+@media (max-width: 360px) {
+    .fy-ask-actions { grid-column: 1 / -1; justify-content: center; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .fy-friend-ask { animation: fy-ask-enter .2s ease-out; }
+    @keyframes fy-ask-enter { from { opacity: 0; transform: translateY(-8px); } }
+}
