@@ -2377,11 +2377,15 @@ function profileInviteTracker({ goal, progress, reached }) {
         <div class="invite-slots">${slots.join("")}</div>`;
 }
 
+function godModeInviteGoal() {
+    const goal = state.inviteStatus?.god_mode_invite_goal;
+    return Number.isSafeInteger(goal) && goal > 0 ? goal : null;
+}
+
 function profileEarns(invites) {
     if (invites) return !invites.reached;
     // A missing count hides the tracker but must not strip a known reward origin.
-    const goal = state.inviteStatus?.god_mode_invite_goal;
-    return Number.isSafeInteger(goal) && goal > 0 && state.inviteStatus.god_mode_invite_goal_reached !== true;
+    return godModeInviteGoal() && state.inviteStatus.god_mode_invite_goal_reached !== true;
 }
 
 // SettingsView+InviteAndPurchases.inviteFriendsSection.
@@ -3074,8 +3078,9 @@ function godModeInviteProgress() {
     const status = state.inviteStatus;
     if (!status) return null;
     // Aura and God Mode count different signups. Only show a complete God Mode pair.
-    const { god_mode_invite_progress: progress, god_mode_invite_goal: goal } = status;
-    if (!Number.isSafeInteger(progress) || !Number.isSafeInteger(goal) || goal <= 0) return null;
+    const goal = godModeInviteGoal();
+    const progress = status.god_mode_invite_progress;
+    if (!goal || !Number.isSafeInteger(progress)) return null;
     const reached = status.god_mode_invite_goal_reached === true || progress >= goal;
     return { progress: Math.max(0, Math.min(progress, goal)), goal, reached };
 }
@@ -3381,7 +3386,7 @@ function renderEarnGodModeProgress() {
 function renderGodModeEarnChooser() {
     const creator = state.config?.enable_god_mode_ugc_program === true;
     const invites = godModeInviteProgress();
-    const goal = invites?.goal || Math.max(1, Number(state.config?.god_mode_invite_friend_goal || 5));
+    const goal = godModeInviteGoal() || Math.max(1, Number(state.config?.god_mode_invite_friend_goal || 5));
     $("#godModeEarnChooserSubtitle").textContent = creator ? "Choose how you want to unlock reveals." : "Invite friends to unlock reveals.";
     $("#godModeEarnInviteTitle").textContent = `Invite ${goal} friends`;
     $("#godModeEarnInviteSubtitle").textContent = invites

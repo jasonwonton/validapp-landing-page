@@ -35,7 +35,7 @@ async function open(page, mode, slowProfile = false) {
             if (inviteMode === "fail") throw new Error("Offline");
             const status = await read.apply(this, args);
             if (inviteMode === "partial" || inviteMode === "max-aura") return {
-                god_mode_invite_goal: 5, aura_reward_progress: 3, aura_reward_max_reached: true,
+                god_mode_invite_goal: inviteMode === "partial" ? 7 : 5, aura_reward_progress: 3, aura_reward_max_reached: true,
                 ...(inviteMode === "max-aura" && { god_mode_invite_progress: 1 }),
             };
             if (inviteMode === "ordinary") return { limit: 3, remaining: 1 };
@@ -174,6 +174,9 @@ test("no Aura count is substituted when God Mode progress is missing", async ({ 
     await expect.poll(() => links(page)).toEqual([reward()]);
     await page.locator("#godModeCard button").click();
     await expect(page.locator("#godModeInviteProgress")).toBeEmpty();
+    await page.locator("[data-earn-god-mode]").click();
+    await expect(page.locator("#godModeEarnInviteTitle")).toHaveText("Invite 7 friends", { timeout: 1500 });
+    await expect(page.locator("#godModeEarnInviteSubtitle")).toHaveText("Earn God Mode when 7 friends join.");
 });
 
 test("an expired gesture requests another tap before creating any link", async ({ page }) => {
