@@ -140,11 +140,13 @@ function syncForYou() {
         renderTabBadges();
     });
 }
-// For You's queued watch events are the account's own: none stay on the device after a sign-out.
+// Queued watch events, an unfinished For You profile (handle and bio), what was searched and
+// tagged, and the contacts invited: the account's own, so none stays after a sign-out.
+const LEAVES_WITH_ACCOUNT = ["valid:forYou.outbox.", "valid:forYou.pendingProfile:", "valid:forYou.postIngestCaps.",
+    "valid:forYou.recentSearches.", "valid:forYou.recentTags.", "valid:play:suggested-invites:"];
 function forgetForYouOutboxes() {
     try {
-        // Queued events, and an unfinished For You profile create (handle and bio).
-        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:") || key.startsWith("valid:forYou.postIngestCaps.")) localStorage.removeItem(key);
+        for (const key of Object.keys(localStorage)) if (LEAVES_WITH_ACCOUNT.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
     // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
     // stopped first, so none writes itself back, then deleted.

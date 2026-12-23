@@ -700,6 +700,19 @@ test("an explicit sign-out removes the subscription and its server row", async (
     expect(registrations(server, "user-alpha", "DELETE")[0].account).toBe("user-alpha");
 });
 
+test("signing out leaves no searches, tags or invited contacts on the device", async ({ page }) => {
+    await pushSetup(page);
+    await page.evaluate(() => {
+        for (const prefix of ["valid:forYou.recentSearches.", "valid:forYou.recentTags.", "valid:play:suggested-invites:"]) localStorage.setItem(prefix + "user-alpha", '["kept"]');
+        localStorage.setItem("valid:forYou.friendAsk.answered:user-alpha", "1");
+    });
+    await requestLogout(page);
+    await expect(page.locator("#signInDialog")).toBeVisible({ timeout: 6_000 });
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /recentSearches|recentTags|suggested-invites/.test(key)))).toEqual([]);
+    // An answered question is not asked again: it holds nothing private.
+    expect(await page.evaluate(() => localStorage.getItem("valid:forYou.friendAsk.answered:user-alpha"))).toBe("1");
+});
+
 test("\"Sign out and use another account\" removes the subscription", async ({ page }) => {
     const { server, notes } = await pushSetup(page);
     await page.route("**/api/v1/auth/session", (route) => route.fulfill({ status: 503, json: { detail: "Temporary failure" } }));
