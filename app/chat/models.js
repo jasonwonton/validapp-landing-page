@@ -291,7 +291,6 @@ export function messageTime(value) {
 }
 
 const DAY_MS = 86_400_000;
-const SEPARATOR_GAP_MS = 60 * 60_000;
 
 function localDayStart(value) {
     const date = new Date(value);
@@ -300,27 +299,41 @@ function localDayStart(value) {
 }
 
 // "Today", "Yesterday", a weekday this week, then "Sep 7" (with the year once it differs).
-export function chatDayLabel(value, now = new Date()) {
+export function chatDayLabel(value, now = new Date(), weekday = "short") {
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) return "";
     const days = Math.round((localDayStart(now) - localDayStart(date)) / DAY_MS);
     if (days === 0) return "Today";
     if (days === 1) return "Yesterday";
-    if (days > 1 && days < 7) return dateFormat({ weekday: "short" }).format(date);
+    if (days > 1 && days < 7) return dateFormat({ weekday }).format(date);
     return dateFormat({
         month: "short", day: "numeric",
         ...(date.getFullYear() !== new Date(now).getFullYear() ? { year: "numeric" } : {}),
     }).format(date);
 }
 
-// A separator starts the conversation, every new local day, and any gap over an hour.
-export function chatSeparatorBefore(message, previous) {
-    const at = Date.parse(message?.created_at);
-    if (!Number.isFinite(at) || message?.delivery_state === "sending" || message?.delivery_state === "failed") return null;
-    const before = Date.parse(previous?.created_at);
-    if (previous && Number.isFinite(before) && localDayStart(before) === localDayStart(at) && at - before < SEPARATOR_GAP_MS) return null;
-    return { at: new Date(at).toISOString(), day: chatDayLabel(at), time: messageTime(at) };
+/** Whether a message sent at `later` is on a later local day than the one above it (ChatDayBreaks). */
+export function startsNewDay(later, earlier) {
+    const at = Date.parse(later), before = Date.parse(earlier);
+    // Clocks that disagree can order two messages backwards, which is no new day.
+    return at > before && localDayStart(at) > localDayStart(before);
 }
+
+/**
+ * The header over a day's first message (ChatDayHeader): "Today", "Yesterday",
+ * "Monday", then "Nov 3". The oldest message loaded has one only when nothing
+ * older exists, so an older page can add a header but never take one away.
+ */
+export function dayHeaderMarkup(message, previous, startsHistory, key = "") {
+    if (previous ? !startsNewDay(message.created_at, previous.created_at) : !startsHistory) return "";
+    const day = chatDayLabel(message.created_at, new Date(), "long");
+    return day && `<div class="chat-day-separator" role="presentation"${key ? ` data-list-key="${escapeChatHTML(key)}"` : ""}><time role="heading" aria-level="3" datetime="${escapeChatHTML(new Date(message.created_at).toISOString())}">${escapeChatHTML(day)}</time></div>`;
+}
+
+// What a quote shows of the message it answers (ChatMessage.replyPreviewText).
+const REPLY_LABELS = { memento: "Memento", photo: "Photo", sticker: "Sticker", video: "Video", audio: "Voice message", story: "Story" };
+export const quotePreview = (message) => (message.kind !== "tombstone" && message.status === "active"
+    && (REPLY_LABELS[message.kind] || message.body?.trim())) || "Message unavailable";
 
 // Long-press footer: "Today at 3:42 PM", "Mon at 9:10 AM", "Sep 7 at 2:00 PM".
 export function messageDateTime(value, now = new Date()) {

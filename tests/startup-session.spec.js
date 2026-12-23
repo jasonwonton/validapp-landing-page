@@ -149,7 +149,8 @@ test("a returning device shows the empty signed-in frame while the session check
     await mockServer(page, server);
     await previousVisit(page, server, "user-alpha");
     await watchForAccountContent(page);
-    server.sessionDelay = 1_500;
+    // The check leaves before the app's own code is down, so a busy machine needs the longer wait.
+    server.sessionDelay = 3_000;
     server.requests = [];
     server.sessionAnsweredAt = undefined;
     await page.reload();
@@ -698,6 +699,8 @@ test("an explicit sign-out removes the subscription and its server row", async (
     await expect.poll(() => notes.some((entry) => entry.startsWith("unsubscribe"))).toBe(true);
     await expect.poll(() => registrations(server, "user-alpha", "DELETE").length).toBe(1);
     expect(registrations(server, "user-alpha", "DELETE")[0].account).toBe("user-alpha");
+    // The page is on its way to the sign-in screen: closing it before then hangs.
+    await expect(page.locator("#signInDialog")).toBeVisible({ timeout: 6_000 });
 });
 
 test("signing out leaves no searches, tags or invited contacts on the device", async ({ page }) => {

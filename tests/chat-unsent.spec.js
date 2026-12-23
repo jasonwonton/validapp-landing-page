@@ -174,7 +174,7 @@ test("an unsent photo is still there after leaving and a reload, and a tap sends
     // Its own retries are over, so only the person's tap sends it.
     await page.evaluate(async () => {
         const [record] = await box.listChatMediaOutbox("demo-user");
-        await box.patchChatMediaOutbox(record.id, { attempts: 4 });
+        await box.patchChatMediaOutbox(record.id, { attempts: 4, created_at: record.created_at - 60_000 });
     });
     await reload(page);
     await expect(retry(page)).toHaveCount(1);
@@ -183,10 +183,15 @@ test("an unsent photo is still there after leaving and a reload, and a tap sends
     await page.evaluate(() => {
         window.sent = [];
         const { sendChatMessage } = Object.getPrototypeOf(viewer);
-        viewer.sendChatMessage = function (owner, chatId, payload) { sent.push(payload); return sendChatMessage.call(this, owner, chatId, payload); };
+        const held = new Promise((resolve) => { window.release = resolve; });
+        viewer.sendChatMessage = async function (owner, chatId, payload) { sent.push(payload); await held; return sendChatMessage.call(this, owner, chatId, payload); };
     });
     await retry(page).click();
     await expect(retry(page)).toHaveCount(0);
+    // A minute old, but this try has only just begun.
+    await expect(page.locator(".chat-message.sending")).toHaveCount(1);
+    await expect(page.getByText("Still sending photo…")).toHaveCount(0);
+    await page.evaluate(() => release());
     await expect(page.locator(".chat-message.failed, .chat-message.sending")).toHaveCount(0);
     await expect.poll(() => savedUploads(page)).toBe(0);
     expect(await page.evaluate(() => sent.length)).toBe(1);

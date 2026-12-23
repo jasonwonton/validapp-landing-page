@@ -127,7 +127,7 @@ test('history failure pauses automatic retry and stale pages cannot enter anothe
 test('realtime and refresh preserve reading position; Latest returns to the newest messages', async ({ page }) => {
     await mount(page, 90);
     await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 600; });
-    await expect(page.getByRole('button', { name: 'Jump to latest messages' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Jump to the latest message' })).toBeVisible();
     const anchor = await page.locator('.chat-timeline').evaluate(el => {
         const row = [...el.querySelectorAll('[data-message-id]')].find(row => row.getBoundingClientRect().bottom > el.getBoundingClientRect().top);
         return { id: row.dataset.messageId, offset: row.getBoundingClientRect().top - el.getBoundingClientRect().top };
@@ -139,7 +139,7 @@ test('realtime and refresh preserve reading position; Latest returns to the newe
     expect(await page.evaluate(() => scrollFixture.reads.at(-1).sequence)).toBe(90);
     await page.evaluate(() => scrollFixture.view.refresh());
     await expect.poll(offset).toBeLessThan(2);
-    await page.getByRole('button', { name: 'Jump to latest messages' }).click();
+    await page.getByRole('button', { name: 'One new message. Jump to latest.' }).click();
     await expect.poll(() => page.locator('.chat-timeline').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
     expect(await page.evaluate(() => scrollFixture.reads.at(-1).sequence)).toBe(91);
 });
@@ -163,14 +163,14 @@ test('the final forward window preserves its overlap instead of skipping to the 
 test('delayed row growth preserves a reader and follows the bottom only when already there', async ({ page }) => {
     await mount(page, 60);
     await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 1100; });
-    await expect(page.getByRole('button', { name: 'Jump to latest messages' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Jump to the latest message' })).toBeVisible();
     const anchor = await page.locator('.chat-timeline').evaluate(el => {
         const row = [...el.querySelectorAll('[data-message-id]')].find(row => row.getBoundingClientRect().bottom > el.getBoundingClientRect().top);
         return { id: row.dataset.messageId, offset: row.getBoundingClientRect().top - el.getBoundingClientRect().top };
     });
     await page.locator('[data-message-id]').first().locator('p').evaluate(el => { el.textContent += ' A media caption expanding after loading.'.repeat(30); });
     await expect.poll(() => page.locator('.chat-timeline').evaluate((el, anchor) => Math.abs(el.querySelector(`[data-message-id="${anchor.id}"]`).getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset), anchor)).toBeLessThan(2);
-    await page.getByRole('button', { name: 'Jump to latest messages' }).click();
+    await page.getByRole('button', { name: 'Jump to the latest message' }).click();
     await page.evaluate(() => { scrollFixture.messages.push({ ...scrollFixture.messages.at(-1), id: 'm-61', room_sequence: 61 }); scrollFixture.emit({ type: 'message_created' }); });
     await expect(page.locator('[data-message-id="m-61"]')).toHaveCount(1);
     await expect.poll(() => page.locator('.chat-timeline').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
