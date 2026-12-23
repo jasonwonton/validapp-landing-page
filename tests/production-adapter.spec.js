@@ -1109,6 +1109,27 @@ test("real adapter links signup only after Turnstile-backed SMS verification", a
     expect("phoneProof" in completion.body).toBe(false);
 });
 
+for (const blocked of [false, true]) test("Android invite handoff at the last passkey step, blocked network " + blocked, async ({ page }) => {
+    await installCredentialStub(page, "create");
+    await installTurnstileStub(page);
+    await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "Linux; Android 13" }));
+    const requests = await interceptProductionAPI(page, { signup: true });
+    await page.goto("/app/?signup=1&invite=demo_invite_888");
+    const dialog = page.locator("#signupDialog");
+    await fillProductionSignup(dialog);
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.route("https://six7.lol/.well-known/webauthn", route => route.abort());
+    await page.evaluate(blocked => {
+        const unavailable = { get: async () => {}, create: async () => { throw new DOMException("Origin blocked", "SecurityError"); } };
+        Object.defineProperty(navigator, "credentials", { value: blocked ? unavailable : undefined });
+    }, blocked);
+    await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+    await expect(page.locator("#signupStatus")).toContainText(blocked ? "network is blocking" : "copy the link and paste it in Chrome");
+    await expect(page.locator("#signupBrowserHelp")).toBeHidden();
+    await expect(page.locator("#signupCopyInvite")).toBeVisible({ visible: !blocked });
+    expect(requests.some(r => r.path.endsWith("/auth/passkey/signup/complete"))).toBe(false);
+});
+
 test('signup detects Android embedded browsers before requesting SMS', async ({ page }) => {
     await installCredentialStub(page, 'create');
     await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { value: 'Android; wv) Chrome/110 Instagram' }));
