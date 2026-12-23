@@ -21,7 +21,7 @@ async function openChats(page) {
         DemoAPI.prototype.chatEventsURL = () => "/demo-chat-events";
     });
     await page.getByRole("button", { name: /^sign in$/i }).click();
-    await page.clock.install();
+    await page.clock.install({ time: new Date() });
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => Boolean(window.__chatEvents))).toBe(true);
