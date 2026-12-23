@@ -574,3 +574,22 @@ test('a reaction leaves a running load of older messages alone', async ({ page }
     await expect(marks(page, 702)).toHaveCount(1);
     expect(await older()).toBe(1);
 });
+
+test('a quote jump still lands when someone reacts on the way', async ({ page }) => {
+    await mount(page, 750);
+    await page.evaluate(async () => {
+        scrollFixture.messages[748].reply_to_message_id = 'm-400';
+        const read = scrollFixture.api.getChatMessages;
+        scrollFixture.api.getChatMessages = async (...args) => {
+            const page = await read(...args);
+            if (args[2].beforeSequence) await new Promise(resolve => setTimeout(resolve, 150));
+            return page;
+        };
+        await scrollFixture.view.openChat('scroll-chat', { updateHistory: false, force: true });
+    });
+    const quote = page.locator('[data-message-id="m-749"] .chat-reply-preview');
+    await quote.click();
+    await expect(quote).toContainText('Loading…');
+    for (let i = 0; i < 3; i++) await react(page, 748);
+    await expect(page.locator('[data-message-id="m-400"]')).toBeInViewport({ timeout: 15_000 });
+});
