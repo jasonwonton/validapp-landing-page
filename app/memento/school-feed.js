@@ -61,7 +61,9 @@ export function createSchoolFeed(context, render) {
             for (const { post } of next.posts) keys.hand(post);
             try {
                 const [view] = await Promise.all([Promise.resolve(context.getForYou()).catch(() => null), keys.ready(), ensureStyles()]);
-                if (current()) reactions = view?.connectSchool(observer);
+                // Likes, comments and Report on these cards are For You's.
+                if (current() && !view?.enabled()) return next.polls;
+                if (current()) reactions = view.connectSchool(observer);
             }
             catch { return next.polls; }
         }
