@@ -37,6 +37,8 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     const title = peerTitle({ host, screen, actor, valid, back });
     const messages = new Map();
     const revealed = new Set();
+    const reactionsDue = new Map();
+    let latestBefore, latestDue = false;
     const actions = chatActions({ actor, valid, write, block });
     const mine = msg => msg.sender_identity_id === actor;
     let room, path, before, selected, busy, loading, timer, readThrough = -1, inFlight = false;
@@ -147,6 +149,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         // A page already in flight can still contain the withdrawn text.
         version++;
         revealed.delete(id);
+        reactionsDue.delete(id);
         if (messages.delete(id)) render();
     }
     function reconcileSelection() {
@@ -197,7 +200,40 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         void markRead();
     }
 
-    async function load(older = false) {
+    // Re-read one affected history page at a time. The latest 50 rows do
+    // not include reactions on messages reached through Earlier messages.
+    async function refreshReactions(fresh) {
+        const batch = new Map(reactionsDue);
+        let end = 0;
+        for (const id of batch.keys()) end = Math.max(end, messages.get(id)?.sequence || 0);
+        if (!end) return reactionsDue.clear();
+        const page = await read(path + "/messages", { before: end + 1 });
+        if (!fresh() || document.hidden || busy || draft.busy() || !menu.hidden) return;
+        const rows = new Map(page.messages.map(m => [m.id, m]));
+        const top = scroll.getBoundingClientRect().top;
+        const first = [...list.children].find(el => el.dataset.id && el.getBoundingClientRect().bottom > top);
+        const y = first?.getBoundingClientRect().top;
+        for (const [id, hint] of batch) {
+            const message = messages.get(id);
+            if (message && page.next_before && message.sequence < page.next_before) continue;
+            if (reactionsDue.get(id) !== hint) continue;
+            reactionsDue.delete(id);
+            if (!message) continue;
+            if (rows.has(id)) messages.set(id, rows.get(id));
+            else {
+                messages.delete(id);
+                revealed.delete(id);
+            }
+        }
+        const pin = atBottom();
+        render(pin);
+        if (first && !pin) {
+            const row = list.querySelector(`[data-id="${CSS.escape(first.dataset.id)}"]`);
+            if (row) scroll.scrollTop += row.getBoundingClientRect().top - y;
+        }
+    }
+    async function load(mode = "latest") {
+        const older = mode === "older";
         if (!valid() || document.hidden || loading || busy || draft.busy() || (older && !before)) return;
         // A send refusal invalidates an older grant, but a denial of
         // history from that same read still has to clear the room.
@@ -206,8 +242,15 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         loading = true;
         clearTimeout(timer);
         try {
+            if (mode === "reactions") {
+                await refreshReactions(fresh);
+                if (reactionsDue.size) refreshSoon(false);
+                return;
+            }
             let next = room;
             if (!older) {
+                latestDue = false;
+                if (reactionsDue.size) refreshSoon(false);
                 if (!path && preview) next = preview;
                 else if (!path && options.peerId) next = await write("", { peer_identity_id: options.peerId, client_request_id: openId });
                 else next = await read(path || "/" + enc(options.chatId));
@@ -221,15 +264,21 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
                 renderControls();
             }
             path = "/" + enc(next.id);
+            // New arrivals can push a reacted row off this page. Only
+            // consume hints actually covered, and keep any arriving mid-read.
+            const batch = !older && new Map(reactionsDue);
             const page = await read(path + "/messages", older ? { before } : {});
             if (!fresh() || busy || draft.busy()) return;
             const initial = !room;
             room = next;
             if (!older) {
+                latestBefore = page.next_before;
                 if (next.can_send === true) refusalLine = null;
                 // Keep previously paged history, drop unsent messages in the refreshed range.
                 for (const [id, m] of messages) {
-                    if (!page.next_before || m.sequence >= page.next_before) messages.delete(id);
+                    if (page.next_before && m.sequence < page.next_before) continue;
+                    if (batch.has(id) && reactionsDue.get(id) === batch.get(id)) reactionsDue.delete(id);
+                    messages.delete(id);
                 }
             }
             for (const msg of page.messages) messages.set(msg.id, msg);
@@ -246,6 +295,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
                 title.clear();
                 list.replaceChildren();
                 messages.clear();
+                reactionsDue.clear();
                 reconcileSelection();
                 room = null;
                 updateJump();
@@ -263,12 +313,14 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             else schedule();
         }, 60000);
     }
-    function refreshSoon() {
+    function refreshSoon(latest = true) {
+        latestDue ||= latest;
         if (refreshTimer || document.hidden || !valid()) return;
         refreshTimer = setTimeout(() => {
             refreshTimer = null;
-            if (loading || busy || draft.busy() || !menu.hidden) return refreshSoon();
-            void load();
+            if (loading || busy || draft.busy() || !menu.hidden) return refreshSoon(false);
+            if (latestDue) void load();
+            else if (reactionsDue.size) void load("reactions");
         }, 400);
     }
     const stop = listen({ host, actor, valid }, event => {
@@ -283,6 +335,10 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         if (event.type === "for_you_chat_read" && event.actor_identity_id === actor) return;
         if (event.type === "for_you_chat_message_deleted") withdraw(event.message_id);
         typing.hidden = true;
+        if (event.type === "for_you_chat_reaction" && messages.has(event.message_id)) {
+            reactionsDue.set(event.message_id, event);
+            if (messages.get(event.message_id).sequence < latestBefore) return refreshSoon(false);
+        }
         refreshSoon();
     });
     form.addEventListener("input", event => {
@@ -352,7 +408,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         const button = e.target.closest("[data-do]");
         if (!button || !valid() || busy) return;
         const name = button.dataset.do;
-        if (name === "retry" || name === "older") return load(name === "older");
+        if (name === "retry" || name === "older") return load(name === "older" ? "older" : "latest");
         if (!room || (name === "accept" && (refusalLine || !received() || room.can_send !== true))) return;
         if ((name === "react" && !canReact()) || (name === "reply" && !writable())) return;
         const msg = menu.contains(button) ? selected : messages.get(button.closest("[data-id]")?.dataset.id);
