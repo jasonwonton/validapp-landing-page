@@ -820,6 +820,13 @@ export async function createForYou(context) {
 
     const instance = {
         canChat, openChat,
+        // A saved picker choice must still be the server's actor. Use
+        // the shared read so newer picks and new sessions always win.
+        refreshChatSelection() {
+            if (!chatEnabled()) return null;
+            recheckSelection(true);
+            return ensureSelection({ followNewer: true });
+        },
         sync,
         enabled,
         isShown: () => shown,

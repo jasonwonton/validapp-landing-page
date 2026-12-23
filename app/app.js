@@ -845,7 +845,7 @@ function clearCachedAppState(userId = api.user?.id) {
     rememberSessionHint(null);
     resetBlockedPeople();
     if (!userId) return;
-    for (const name of ["profile", "feed-personal", "classmates", "contact-classmates", "blocked-people"]) {
+    for (const name of ["profile", "feed-personal", "classmates", "contact-classmates", "blocked-people", "chat-account"]) {
         try { localStorage.removeItem(`valid:pwa:v1:${userId}:${name}`); }
         catch (_) { /* Session logout still continues. */ }
     }
@@ -11207,7 +11207,7 @@ async function stopCallListener() {
     await import("./calls/service.js").then(({ stopCallListener: stop }) => stop(api)).catch(() => null);
 }
 
-function switchPanel(panel, { historyMode = "push", restoreScroll = true } = {}) {
+function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap = false } = {}) {
     if (!["feed", "play", "chats", "profile"].includes(panel)) return;
     if (panel === "chats" && !(state.config?.enable_chats === true && state.config?.enable_web_chats === true)) return;
     const previousPanel = state.activePanel;
@@ -11234,7 +11234,7 @@ function switchPanel(panel, { historyMode = "push", restoreScroll = true } = {})
     syncForYou();
     // A return to the Inbox starts a new visit; redraw its chip counts.
     if (panel === "feed" && previousPanel !== panel && state.feedItems.length) renderFeed();
-    void activatePanelRoute(panel);
+    void activatePanelRoute(panel, tabTap);
 }
 
 let panelScrollRestoreGeneration = 0;
@@ -11359,7 +11359,7 @@ async function openCamera({ startsWithStory = false, day1 = null } = {}) {
 // Tabs whose route code failed to load; the next visit or reconnect retries.
 const failedPanelRoutes = new Set();
 
-function activatePanelRoute(panel) {
+function activatePanelRoute(panel, tabTap) {
     const context = { isCurrent: () => state.activePanel === panel };
     if (panel === "feed") Object.assign(context, {
         refreshGate: refreshFeedGateStatus,
@@ -11379,6 +11379,19 @@ function activatePanelRoute(panel) {
                 pendingPlanInvite = null;
                 return token;
             };
+        } else if (tabTap) {
+            const actor = readAppCache("chat-account");
+            if (actor) {
+                // Install before the lazy route loads. Any intervening input
+                // cancels the one tap, including Back during a cold import.
+                const intent = new AbortController(), current = accountScope();
+                const cancel = () => intent.abort();
+                for (const name of ["pointerdown", "keydown", "click", "wheel", "popstate", "visibilitychange", "pagehide"]) {
+                    addEventListener(name, cancel, { capture:true, passive:true, signal:intent.signal });
+                }
+                setTimeout(cancel, 4000);
+                context.chatAccount = () => !intent.signal.aborted && current() && readAppCache("chat-account") === actor && actor;
+            }
         }
     } else pendingPlanInvite = null;
     if (panel === "profile") context.load = loadProfilePanel;
@@ -12900,7 +12913,7 @@ function bindEvents() {
                 history.back();
                 return;
             }
-            switchPanel(panel, { historyMode: state.activePanel === "feed" ? "push" : "replace" });
+            switchPanel(panel, { historyMode: state.activePanel === "feed" ? "push" : "replace", tabTap: event.isTrusted });
         });
     });
     $("#playCard").addEventListener("click", (event) => {
