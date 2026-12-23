@@ -16,6 +16,25 @@ import {
 
 const LOOKUP_DEBOUNCE_MS = 400;
 
+// Keep each unchanged request in place through a refresh. Replacing a pressed
+// button loses the click. Changed identities, warnings and actions must redraw.
+function updateRows(container, incoming) {
+    let current = container.firstElementChild;
+    for (const row of Array.from(incoming.children)) {
+        const next = current?.nextElementSibling;
+        if (!current) container.append(row);
+        else if (current.matches(".friends-requests") && row.matches(".friends-requests")) {
+            updateRows(current, row);
+        } else if (!current.isEqualNode(row)) current.replaceWith(row);
+        current = next;
+    }
+    while (current) {
+        const next = current.nextElementSibling;
+        current.remove();
+        current = next;
+    }
+}
+
 function makeScreen(id, label) {
     const screen = document.createElement("section");
     screen.id = id;
@@ -210,9 +229,10 @@ export function createFriendsPages({
         page.querySelector("[data-friends-notices]").innerHTML = noticesMarkup({ limit: store.addLimitMessage(), error: view.error });
         const content = page.querySelector("[data-friends-content]");
         content.setAttribute("aria-busy", String(!store.state.requests && !store.state.requestsError));
-        if (isSearching(view.query)) content.innerHTML = searchMarkup();
-        else if (segment === "suggested") content.innerHTML = suggestedMarkup();
-        else content.innerHTML = friendsMarkup();
+        const incoming = document.createElement("template");
+        incoming.innerHTML = isSearching(view.query) ? searchMarkup()
+            : segment === "suggested" ? suggestedMarkup() : friendsMarkup();
+        updateRows(content, incoming.content);
     }
 
     function friendsMarkup() {

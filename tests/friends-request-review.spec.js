@@ -120,7 +120,16 @@ for (const theme of ["light","dark"]) test("incoming profile shows the warning b
     const accept = profile(page).locator("[data-friend-profile-act=accept]");
     await expect(warning).toContainText("They go to college.",{timeout:2000});
     await expect(warning).toContainText("Only follow back if you know them in real life.");
-    expect((await warning.boundingBox()).y).toBeLessThan((await accept.boundingBox()).y);
+    // The directory preview and the loaded profile can have different heights.
+    // Measure both controls on the same loaded card, never across two renders.
+    await expect(page.locator("#classmateProfileStatus")).not.toHaveText("Loading profile...");
+    await expect(warning).toBeVisible();
+    await expect(accept).toBeVisible();
+    expect(await profile(page).evaluate(card => {
+        const note = card.querySelector(".friends-warning");
+        const button = card.querySelector("[data-friend-profile-act=accept]");
+        return note.getBoundingClientRect().bottom <= button.getBoundingClientRect().top;
+    })).toBe(true);
     await page.screenshot({path:info.outputPath("warning-"+theme+".png"),scale:"css",animations:"disabled"});
     await accept.click();
     const confirm = page.getByRole("dialog",{name:"Do you know Chris?"});
@@ -152,4 +161,19 @@ test("a Friends refresh during a Suggested press preserves the tap", async ({ pa
     expect(await page.evaluate(() => window.pressedTabSurvived)).toBe(true);
     await expect(suggested).toHaveAttribute("aria-selected", "true", { timeout: 1500 });
     await expect(requests(page).locator("[data-friends-row='person-priya'] [data-friends-act=follow]")).toBeVisible();
+});
+
+test("refreshing Friends mid-press still opens the intended profile with its safety warning", async ({page}) => {
+    await openFriends(page);
+    const chris = sender(page, "person-chris");
+    await page.evaluate(() => document.addEventListener("pointerdown", event => {
+        const button = event.target.closest('[data-friends-request="person-chris"] [data-friends-person]');
+        if (!button) return;
+        document.querySelector("#friendsScreen [data-friends-search]").dispatchEvent(new Event("input"));
+        window.pressedRequestSurvived = button.isConnected;
+    }, { once: true }));
+    await chris.click();
+    expect(await page.evaluate(() => window.pressedRequestSurvived)).toBe(true);
+    await expect(profile(page).locator(".friends-warning")).toContainText("They go to college.");
+    expect(await page.evaluate(() => window.responses)).toEqual([]);
 });
