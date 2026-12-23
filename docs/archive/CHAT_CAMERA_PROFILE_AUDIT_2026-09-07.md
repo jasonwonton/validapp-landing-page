@@ -44,7 +44,7 @@ Private staging only: `https://staging.validapp.lol/app/`, existing invitation a
 account access. Public readiness remains **NO-GO** pending physical Pixel,
 Samsung, iPhone PWA and complete journey acceptance. Stories and calls remain off.
 
-Prior known-good deployment: `5f720110-98b8-4d9d-afb0-80f6d536108c`, runtime
+Prior known-good deployment: (id removed), runtime
 `016b505d2203cf0cf3f99c5e053c1791273447db` (`web-v75`). Frontend rollback only;
 no migration or server rollback needed. If rolling back the served shell, keep
 the app update protocol's version progression in mind and verify the installed
@@ -56,7 +56,7 @@ this document is not physical-device certification.
 ## Released evidence
 
 - **Live:** `web-v76`, source `ac1840906971c59d29043f9c831c3add0777119d`;
-  frontend deployment `15bfbfb1-2f3d-4950-832e-530f4a8c0c2d` is ACTIVE, 6/6 steps.
+  frontend deployment (id removed) is ACTIVE, 6/6 steps.
 - **Final frozen-source browser run:** 883 passed, 13 explicit platform skips,
   zero retries, 5.8 minutes across Android/desktop Chromium, Firefox and WebKit.
   Targeted WebKit late-permission coverage also passed after using a stable

@@ -2,7 +2,7 @@
 
 Deployed app release: `24d7985dcc3fc0e34be2` (web-v94). This includes the reviewed iOS visual alignment, stories/recent-chat layout, foreground activity/privacy controls, and inbox/detail flows. The application code is unchanged from the reviewed `26022db` build.
 
-The live baseline was verified against DigitalOcean: static component `validapp-landing-page` in app `b960038f-bcfb-4bde-ba3e-191cde0ccbd5`, source `11306743a818790365ea36dae966eee29b3cc168`, branch `codex/pwa-session-recovery-20260916`, immutable app release `5b1cbf7a502f29649a0e`. Baseline deployment was `f9a401cf-baa2-4d8f-b505-33f58f82850a`. The baseline was refreshed and compared immediately before changing the component. The separate, unreleased phone-verification branch is outside this deployment.
+The live baseline was verified against DigitalOcean: static component `validapp-landing-page` in app (id removed), source `11306743a818790365ea36dae966eee29b3cc168`, branch `codex/pwa-session-recovery-20260916`, immutable app release `5b1cbf7a502f29649a0e`. Baseline deployment was (id removed). The baseline was refreshed and compared immediately before changing the component. The separate, unreleased phone-verification branch is outside this deployment.
 
 ## Release checks
 
@@ -19,7 +19,7 @@ Test-only follow-ups preserve native nomination artwork in the icon guard, use f
 
 ## Deployment and rollback
 
-Deployment **`454869cc-25b5-4d6f-b18a-9957fdcfdbb7` is ACTIVE** (43/43 steps) at https://validapp.lol/app/. The frontend source is `ea90b2ab05cc650ea8eb03806e30dfc17ac3c19a` on `codex/pwa-ios-parity-release-20260918`. All 12 other component revisions match the baseline, and the full app configuration matches the candidate with only the frontend branch changed.
+Deployment **(id removed) is ACTIVE** (43/43 steps) at https://validapp.lol/app/. The frontend source is `ea90b2ab05cc650ea8eb03806e30dfc17ac3c19a` on `codex/pwa-ios-parity-release-20260918`. All 12 other component revisions match the baseline, and the full app configuration matches the candidate with only the frontend branch changed.
 
 Live postflight passes the manifest, entry points, exact service worker, all 49 immutable asset hashes, security headers, previous-release lazy modules, related-origin passkey configuration, API health, and CORS. Signed-out startup passes on Android Chromium, desktop Chromium, Firefox, and WebKit. Both Chromium configurations install the correct offline shell, reload successfully offline, and exclude API responses from Cache Storage.
 

@@ -118,6 +118,6 @@ Do not use a production `DATABASE_URL`, Redis URL, APNs key, or messaging
 credential locally. `make dev` provides notification safety defaults, but the
 database boundary is still your responsibility.
 
-For the full device checklist, see [WEBAPP_TESTING.md](WEBAPP_TESTING.md). For
-release order and iOS compatibility gates, see
+For the full device checklist, see [WEBAPP_TESTING.md](WEBAPP_TESTING.md). To
+build, check and undo a release, see
 [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md).

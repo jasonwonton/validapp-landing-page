@@ -80,7 +80,7 @@ app imports and physical-device Safari/Android behavior are not claimed.
 
 ## Deployment
 
-Production deployment `b0ccbc59-621d-463b-82b0-8fbb8818634c` is ACTIVE, with
+Production deployment (id removed) is ACTIVE, with
 43/43 steps complete. Frontend branch `codex/pwa-love-flap-release-20260918`,
 source `e9351d98954e595ec4e5f4975b38d85428e93d87`, app release
 `18bdda6bc2b7de7754e5` (web-v96). The complete app spec differs only in the
@@ -111,7 +111,7 @@ Final live checks pass:
 The public selection remains 67 Challenge; Admin schedule and discovery are
 unchanged. These checks did not create real production runs, scores or posts.
 
-Previous deployment: `b9df9fb8-665d-43b1-a204-c75260e734ef`, frontend branch
+Previous deployment: (id removed), frontend branch
 `codex/pwa-weekly-game-release-20260918`, source
 `8e857b93621a8716a50919de0e4d999bbf4c0648`, app release
 `a24627fdbddd38022fe1`. Preserve all other components and app settings; rollback

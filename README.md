@@ -228,7 +228,7 @@ If a cached local shell remains, clear site data for `validapp.lol` in the test
 profile. Never leave the host overrides active during ordinary production
 debugging.
 
-Production order, iOS rollback gates, routing, and DDoS controls are documented
+How to build, check and undo a release is
 in [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md). The current Swift-to-web
 coverage and deliberate platform differences, as of September 2026, are in
 [IOS_WEB_PARITY.md](IOS_WEB_PARITY.md). [WEB_BILLING_PLAN.md](WEB_BILLING_PLAN.md)

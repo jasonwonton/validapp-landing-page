@@ -4,13 +4,13 @@ Last audited: September 7, 2026, at web-v88. Much has shipped since, so a row
 marked Partial or Missing may be done: check the code and its tests (the table in
 [AGENTS.md](AGENTS.md)) before you rely on one.
 
-Upload configuration follow-up: [production and staging R2 CORS verified](PRODUCTION_STAGING_UPLOAD_CORS_2026-09-07.md). Both exact origins now pass signed-PUT preflight; untrusted origins and DELETE remain denied. This resolves the v88 storage-policy blocker, not the separate production hosting or real-account upload acceptance gates.
-Photo controls and call history: [web-v88 fixes and historical storage upload blocker](PHOTO_UPLOAD_CALL_HISTORY_2026-09-07.md). Filters removed at user request; retention icons aligned; call history uses authoritative backend rows. Direct browser uploads remain **Partial / Not yet tested** end to end: CSP and live storage preflight are now corrected, but a real signed upload/finalize/send still needs verification. Do not treat fixture upload tests as real storage validation.
+Upload configuration follow-up: production and staging R2 CORS verified. Both exact origins now pass signed-PUT preflight; untrusted origins and DELETE remain denied. This resolves the v88 storage-policy blocker, not the separate production hosting or real-account upload acceptance gates.
+Photo controls and call history: web-v88 fixes and historical storage upload blocker. Filters removed at user request; retention icons aligned; call history uses authoritative backend rows. Direct browser uploads remain **Partial / Not yet tested** end to end: CSP and live storage preflight are now corrected, but a real signed upload/finalize/send still needs verification. Do not treat fixture upload tests as real storage validation.
 Call feedback: [web-v87 native outgoing ringback and explicit outcomes](docs/archive/CALL_RINGBACK_2026-09-07.md). Physical audio routing and real-account staging-to-iOS acceptance remain unverified.
 Calls, voice and stickers: [web-v85 private call initiation and native-style interactions](docs/archive/CALLS_VOICE_STICKERS_2026-09-07.md). Calls are enabled only for private staging smoke testing when the backend master flag is on; public readiness remains gated.
 Chat composer: [web-v84 keyboard, inline microphone, photo review and sticker placement](docs/archive/CHAT_COMPOSER_POLISH_2026-09-07.md).
 Screen-level parity remains Partial; physical keyboard/camera/recording acceptance is still required.
-Staging auth smoke test: [web-v83 opt-in signup and rejection diagnostics](STAGING_AUTH_SMOKE_2026-09-07.md).
+Staging auth smoke test: web-v83 opt-in signup and rejection diagnostics.
 Public rollout, real-device acceptance and the cause of historical HTTP 400 rejections remain open.
 Android passkeys: [domain compatibility and interrupted signup](docs/archive/ANDROID_PASSKEY_RELIABILITY_2026-09-07.md)
 tracks the frontend-only `web-v82` mitigations. Browser/device acceptance and public rollout remain open.
@@ -233,7 +233,7 @@ an unlocked text send, exact-chat cold reload/sign-in restoration, Memento
 viewing, and prior-day Memento history. The
 header-emitting production-origin adapter passes **3 static-origin contract
 tests**. The unbound DigitalOcean staging service is active at
-`https://validapp-web-staging-luibq.ondigitalocean.app`; its real edge/browser
+the staging address; its real edge/browser
 suite passes **14 tests with 2 intentional non-Chromium service-worker skips**.
 That run verifies the emitted CSP and device policies, MIME and cache behavior,
 write/API/traversal rejection, signed-out boot, install metadata, service-worker
@@ -311,9 +311,7 @@ remain inside the enforced startup and cache budgets.
 ### Private production-account preview (September 6)
 
 The independent `https://staging.validapp.lol` service now offers a private
-invitation-gated preview backed by the existing production API. See
-[STAGING_PROD_ACCOUNT.md](STAGING_PROD_ACCOUNT.md) for access, limits,
-authentication configuration, real-data warnings and reversal instructions.
+invitation-gated preview backed by the existing production API.
 This is not a public release or a physical-device sign-off. Chats and Mementos
 are the private cohort; Stories, calls and comments remain disabled there.
 
@@ -350,4 +348,4 @@ Safe rollout order:
 5. Enable `ENABLE_WEB_MEMENTOS=1`, `ENABLE_WEB_STORIES=1`, `ENABLE_WEB_CALLS=1`, and `ENABLE_WEB_COMMENTS=1` independently after their capture/media/LiveKit/comment gates pass, then expand cohort only while error, duplicate, reconnect, queue, storage, and latency thresholds remain healthy.
 6. Roll back presentation immediately by setting the relevant web flag to `0`. Leave additive migrations applied and let durable outboxes drain; do not disable APNS or SMS processing.
 
-See [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md) for commands and rollback order and [WEBAPP_TESTING.md](WEBAPP_TESTING.md) for the physical-device script.
+See [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md) for building, checking and undoing a release, and [WEBAPP_TESTING.md](WEBAPP_TESTING.md) for the physical-device script.

@@ -123,14 +123,12 @@ The final passkey check is intentionally not performed on a random preview
 hostname. Serve the candidate at `https://validapp.lol/app/` behind an edge
 access policy or IP allowlist so the test team sees the exact production origin
 while the public still sees the existing site. Do not broaden the WebAuthn or
-CORS allowlists for a temporary hostname. Details and rollback order are in
-`PRODUCTION_DEPLOYMENT.md`.
+CORS allowlists for a temporary hostname.
 
 Begin with `WEB_RATE_LIMIT_MODE=observe`, validate an ordinary iOS peak-traffic
 window, and only then switch to `enforce`. `off` is the compatibility rollback.
 
-The complete production order, routing boundaries, edge-header requirements,
-and rollback gate are in `PRODUCTION_DEPLOYMENT.md`.
+How to build, check and undo a release is in `PRODUCTION_DEPLOYMENT.md`.
 
 Verify these public files and routes before creating a test account:
 

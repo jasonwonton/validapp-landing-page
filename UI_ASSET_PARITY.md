@@ -80,7 +80,7 @@ still outstanding. They must not be relabeled Production-ready based on emulatio
 
 ## Live private-staging evidence
 
-Deployment `fa9aeee6-6f0c-45f4-bd63-f2ef1311f830` is ACTIVE on the exact tested
+Deployment (id removed) is ACTIVE on the exact tested
 source `8970744ac5427e72fb64bfa80c4e628aa314f0ec`. The existing staging specification
 was reused without changing environment values or feature flags.
 

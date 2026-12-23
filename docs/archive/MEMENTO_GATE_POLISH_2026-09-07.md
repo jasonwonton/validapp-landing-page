@@ -54,6 +54,6 @@ Final validation and exact deployment evidence are recorded in the
 [release PR](https://github.com/jasonwonton/validapp-landing-page/pull/1).
 Candidate `web-v79` remains private staging only. Rollback baseline is `web-v78`,
 source `41ceab3dc0b209c6cd0fa2c33f639fd42277ebd6`, deployment
-`546476b7-d576-4cbc-9ec1-ab91806d5cc3`. Preserve outboxes and update-version
+(id removed). Preserve outboxes and update-version
 progression when reversing. Main remains unmerged; physical-device acceptance,
 Stories enablement and whole-product parity are not completed by this patch.

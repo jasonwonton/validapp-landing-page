@@ -42,7 +42,7 @@ private caching policy, notifications and Chats/Mementos are unchanged. Staging
 remains private; Stories/calls/comments rollout flags stay off. Overall parity
 remains Partial pending physical-device acceptance.
 
-Rollback baseline: frontend deployment `15bfbfb1-2f3d-4950-832e-530f4a8c0c2d`,
+Rollback baseline: frontend deployment (id removed),
 source `ac1840906971c59d29043f9c831c3add0777119d`, `web-v76`. No migration or backend
 rollback is needed. Preserve the installed app's update/version progression.
 
@@ -50,7 +50,7 @@ rollback is needed. Preserve the installed app's update/version progression.
 
 - Private staging is active on `web-v77`, frontend source
   `2855783609bce07522c52511ab27507e570b6dc9`, deployment
-  `0ade8f7c-1d44-4f79-8d2f-fd7eac43db90` (6/6 deployment steps).
+  (id removed) (6/6 deployment steps).
 - Frozen-source local suite: **907 passed, 13 explicit platform skips**, 5.7
   minutes, zero retries. The targeted appearance suite passed all 24 combinations
   across Android Chromium, desktop Chromium, Firefox and WebKit.

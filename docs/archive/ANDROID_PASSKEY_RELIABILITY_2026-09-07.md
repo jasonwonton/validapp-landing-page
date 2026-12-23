@@ -33,6 +33,6 @@ Private staging intentionally rejects signup: it is for existing production acco
 
 Before public readiness: confirm real Pixel Chrome, Samsung Internet/Chrome, Android social-app handoff, iPhone PWA and native iOS credential reuse; test cellular/Wi-Fi switching with authorized test accounts. Automated emulation and a virtual authenticator are not physical-device signoff. Confirm diagnosis with affected-user browser/URL and monitor stage-coded failures after a scoped release; no historical incident rate is claimed.
 
-Private rollback: web-v81, source 0659a5c95b3cfd9c70bf59b75741239fbe39ad76, deployment 3a4df02f-09d0-4654-b77c-0e8cfadaf45e. Redeploy that source; no database, APNS, SMS-worker, DNS or credential migration to reverse.
+Private rollback: web-v81, source 0659a5c95b3cfd9c70bf59b75741239fbe39ad76, deployment (id removed). Redeploy that source; no database, APNS, SMS-worker, DNS or credential migration to reverse.
 
 Unsupported ROR cannot be implemented reliably in ordinary client JavaScript. A future first-party six7.lol authentication host or carefully designed session handoff would require a separate scoped hosting/security change. Do not change the RP ID to validapp.lol or weaken origin checks as a workaround.
