@@ -392,10 +392,11 @@ export function createAsks({
 
     /**
      * Fills `root` (a section under the named blocked people) once the list
-     * loads; `root.hidden` stays true while it is empty, unavailable (404) or
-     * failed, like iOS, which reports errors only on pull to refresh.
+     * loads. An unavailable list (404) stays hidden. Other load failures
+     * reach the Blocked screen so it can offer a read-only retry.
      */
-    function mountHiddenAskers({ root, onChange = () => {}, isCurrent = () => true }) {
+    async function mountHiddenAskers({ root, onChange = () => {}, onLoadError = () => {}, isCurrent = () => true }) {
+        if (!isCurrent()) return;
         const userId = getUserId();
         let blocks = [];
         let busy = false;
@@ -412,12 +413,19 @@ export function createAsks({
         const fetchList = async () => {
             try {
                 const result = await loadHiddenAskers(request, userId);
+                if (!Array.isArray(result?.blocked_senders)) throw new Error("Invalid hidden askers response");
                 if (current()) blocks = hiddenAskerBlocks(result);
             } catch (error) {
-                if (current() && error?.status === 404) blocks = [];
+                if (error?.status !== 404) throw error;
+                if (current()) blocks = [];
             }
         };
-        root.addEventListener("click", async (event) => {
+        await fetchList();
+        if (!current()) return;
+        draw();
+        // A retry can remount this section. Replace its previous handler.
+        root.onclick = async (event) => {
+            if (!current()) return;
             const button = event.target.closest("[data-unblock-hidden-asker]");
             const block = button && blocks.find((entry) => entry.handle === button.dataset.unblockHiddenAsker);
             if (!block || busy || block.can_unblock !== true) return;
@@ -428,12 +436,20 @@ export function createAsks({
             let failure = null;
             try {
                 await unblockHiddenAsker(request, userId, block.handle);
+                if (!current()) return;
                 blocks = blocks.filter((entry) => entry.handle !== block.handle);
                 window.ValidPreferences?.haptic?.("success");
             } catch (error) {
                 failure = error;
                 // The server refused it (now a safety case, or the list is off): show the rows as they are.
-                if (error?.status === 404) await fetchList();
+                if (current() && error?.status === 404) {
+                    try { await fetchList(); }
+                    catch {
+                        // The old list may still permit an unsafe unblock.
+                        blocks = [];
+                        onLoadError();
+                    }
+                }
             }
             busy = false;
             if (!current()) return;
@@ -442,8 +458,7 @@ export function createAsks({
                 const message = failure.status === 404 ? COPY.tryAgain : userMessage(failure, COPY.tryAgain);
                 await alertSheet({ title: COPY.unblockFailedTitle, message });
             }
-        });
-        void fetchList().then(() => { if (current()) draw(); });
+        };
     }
 
     // MARK: - Lifecycle

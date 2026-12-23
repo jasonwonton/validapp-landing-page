@@ -105,3 +105,125 @@ test("lost privacy replies read back the same profile without replaying writes",
     await expect(comments.getByRole("button", { pressed: true })).toContainText("Friends only");
     expect((await writes(page)).map(r => r.body)).toEqual([{is_private:true}, {show_follow_lists:false}, {comments_from:"friends"}]);
 });
+
+const wordCalls = async page => (await requests(page)).filter(r => r.path.endsWith("/blocked-words"));
+async function openWords(page, editor) {
+    await editor.locator("[data-words]").click();
+    return page.getByRole("dialog", { name: "Blocked words" });
+}
+
+// Keep the demo server's actual per-profile list. Drop the reply after the
+// replacement commits, or refuse it before a write, like the real transport.
+async function interruptWords(page, mode) {
+    await page.evaluate(async ({ path, mode }) => {
+        const { forYouSetupAPI } = await import(path);
+        const api = await forYouSetupAPI();
+        const { setBlockedWords, blockedWords } = api;
+        api.setBlockedWords = async (...args) => {
+            if (mode === "denied") throw { status: 403 };
+            await setBlockedWords(...args);
+            if (mode === "pause") await new Promise(resolve => { window.releaseWords = resolve; });
+            throw { status: 503 };
+        };
+        if (mode === "offline" || mode === "pauseRead") api.blockedWords = async id => {
+            api.blockedWords = blockedWords;
+            if (mode === "offline") throw { status: 0 };
+            const result = await blockedWords(id);
+            await new Promise(resolve => { window.releaseWords = resolve; });
+            return result;
+        };
+    }, { path: modulePath("for-you/profile-gate.js"), mode });
+}
+
+for (const colorScheme of ["light", "dark"]) {
+    test("lost blocked word add and removal persist after reopening in " + colorScheme, async ({ page }, info) => {
+        await page.setViewportSize(colorScheme === "light" ? { width: 320, height: 568 } : { width: 390, height: 844 });
+        await page.emulateMedia({ colorScheme });
+        const editor = await openEditor(page);
+        const detail = await openWords(page, editor);
+        await interruptWords(page, "lost");
+        const field = detail.getByPlaceholder("Add a word or phrase");
+        await field.fill("  spoiler   alert ");
+        await field.press("Enter");
+        const remove = detail.getByRole("button", { name: "Remove spoiler alert" });
+        await expect(remove).toBeEnabled({ timeout: 2000 });
+        await expect(field).toHaveValue("");
+        await page.screenshot({ path: info.outputPath("words-" + colorScheme + ".png"), scale: "css" });
+        const reopen = async () => {
+            await detail.getByRole("button", { name: "Back" }).click();
+            await editor.getByRole("button", { name: "Cancel" }).click();
+            await page.locator(".fy-profile-screen:not(.hidden) [data-fy-edit-profile]").click();
+            await openWords(page, editor);
+        };
+        await reopen();
+        await remove.click();
+        await expect(detail.getByText("0 of 50")).toBeVisible({ timeout: 2000 });
+        await reopen();
+        await expect(detail.getByText("0 of 50")).toBeVisible();
+        const calls = await wordCalls(page);
+        expect(new Set(calls.map(r => r.path)).size).toBe(1);
+        expect(calls.map(r => r.method)).toEqual(["GET", "PUT", "GET", "GET", "PUT", "GET", "GET"]);
+    });
+}
+
+test("an unconfirmed blocked list must reload before another edit can replace it", async ({ page }) => {
+    const editor = await openEditor(page);
+    const detail = await openWords(page, editor);
+    await interruptWords(page, "offline");
+    const field = detail.getByPlaceholder("Add a word or phrase");
+    await field.fill("first");
+    await field.press("Enter");
+    await expect(detail.getByText("Couldn't confirm this setting. Try again.")).toBeVisible({ timeout: 2000 });
+    await expect(field).toHaveCount(0);
+    await detail.getByRole("button", { name: "Try again" }).click();
+    await expect(detail.getByRole("button", { name: "Remove first" })).toBeEnabled();
+    await expect(field).toHaveValue("");
+    await field.fill("second");
+    await field.press("Enter");
+    await expect(detail.getByText("2 of 50")).toBeVisible();
+    expect((await writes(page)).map(r => r.body)).toEqual([{ words: ["first"] }, { words: ["first", "second"] }]);
+});
+
+test("blocked words stay with the edited profile, and a denial keeps the draft without a read", async ({ page }) => {
+    const editor = await openEditor(page, "&fysetup=two");
+    const detail = await openWords(page, editor);
+    const field = detail.getByPlaceholder("Add a word or phrase");
+    await field.fill("first profile");
+    await field.press("Enter");
+    await expect(detail.getByText("1 of 50")).toBeVisible();
+    await field.fill("private draft");
+    await detail.getByRole("button", { name: "Back" }).click();
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "For You, @jules.fy" }).click();
+    await page.getByRole("button", { name: "Edit @jules.plays" }).click();
+    await openWords(page, editor);
+    await expect(detail.getByText("0 of 50")).toBeVisible();
+    await expect(field).toHaveValue("");
+    await interruptWords(page, "denied");
+    await field.fill("second profile");
+    await field.press("Enter");
+    await expect(detail.getByText("Couldn’t save your blocked words. Try again.")).toBeVisible();
+    await expect(field).toHaveValue("second profile");
+    const calls = await wordCalls(page);
+    expect(calls.map(r => r.method)).toEqual(["GET", "PUT", "GET"]);
+    expect(calls[0].path).not.toBe(calls[2].path);
+});
+
+for (const [mode, expected] of [["pause", ["GET", "PUT"]], ["pauseRead", ["GET", "PUT", "GET"]]]) {
+    test("account reset discards a late blocked word " + (mode === "pause" ? "save" : "read-back"), async ({ page }) => {
+        const editor = await openEditor(page);
+        const detail = await openWords(page, editor);
+        await interruptWords(page, mode);
+        const field = detail.getByPlaceholder("Add a word or phrase");
+        await field.fill("private");
+        await field.press("Enter");
+        await page.waitForFunction(() => !!window.releaseWords);
+        await page.evaluate(() => {
+            window.__validForYou.reset();
+            window.releaseWords();
+        });
+        await expect(detail).toHaveCount(0);
+        await expect(editor).toHaveCount(0);
+        expect((await wordCalls(page)).map(r => r.method)).toEqual(expected);
+    });
+}

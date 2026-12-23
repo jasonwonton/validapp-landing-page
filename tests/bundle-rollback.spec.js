@@ -196,15 +196,17 @@ test.describe("rolling back from the bundle to the previous build", () => {
             await installed.keyboard.press("Shift");
             await f.rollBack();
             await waitingWorker(installed);
-            await installed.close();
 
-            // The app reopened: the waiting worker is applied before anything is shown.
+            // Closing the final controlled page activates the waiting worker
+            // without a launch. Keep it waiting until the new window applies it.
             const page = await context.newPage();
             const failures = [];
             recordFailures(page, failures);
+            expect(await installed.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state)).toBe("installed");
             // The page reloads itself while it loads: wait only for the response.
             await page.goto(`${origin}/app/`, { waitUntil: "commit" });
             await expect.poll(() => entryScript(page), { timeout: 30_000 }).toBe(f.previousManifest.assets["/app/app.js"]);
+            await installed.close();
             await waitForController(page);
             await expect(page.locator("#appView")).toBeVisible();
             await expect.poll(() => cacheNames(page)).toEqual([f.previousCache]);

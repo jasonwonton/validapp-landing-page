@@ -22,7 +22,7 @@ async function start(page, mode = "") {
             card("mine","Jules",1,{mine:true,headline:"You want boba",organizer:{user_id:"demo-user",first_name:"Jules"}}),
             card("x","Jordan",7),card("y","Clara",6),card("z","Gigi",5),
             card("gone","Expired",15,{open_until:"2020-01-01T00:00:00Z"})];
-        if (mode === "hangout") cards.unshift(card("movie","Ava",0,{open_until:"2020-01-01T00:00:00Z",hangout:{title:"Movie night",pics:4,unseen:true,newest_at:new Date().toISOString()}}));
+        if (mode === "hangout") cards.unshift(card("movie","Ava",0,{activity:{key:"other"},open_until:"2020-01-01T00:00:00Z",hangout:{title:"Movie night",pics:4,unseen:true,newest_at:new Date().toISOString()}}));
         if (mode === "own") cards.push(card("movie","Jules",0,{mine:true,organizer:{user_id:"demo-user",first_name:"Jules"},
             viewer_state:"in",hangout:{title:"Movie night",pics:4,unseen:true,newest_at:new Date().toISOString()}}));
         DemoAPI.prototype.getConfig = async function() {
@@ -54,13 +54,19 @@ for (const theme of ["light","dark"]) test("Recent groups friends and opens the 
     const circles = rail(page).locator("[data-down]");
     await expect(circles).toHaveCount(6);
     await expect(circles.nth(0)).toHaveAccessibleName("Who's down?");
+    await expect(circles.nth(0).locator(".pl-wave svg[aria-hidden=true]")).toBeVisible({timeout:1500});
+    await expect(circles.nth(1).locator(".pl-art")).toHaveText("🧋");
     await expect(circles.nth(1)).toContainText("You");
     await expect(circles.nth(2)).toContainText("Ava");
     await expect(ava(page)).toHaveAccessibleName(/Ava wants boba.*1 more plan/);
     await expect(page.locator(".chat-recent")).not.toContainText("PRIVATE");
     await expect(page.locator(".chat-recent [data-open-chat]").first()).toBeVisible();
     expect(await reads(page)).toBe(1);
-    await page.locator(".chat-recent").evaluate(node=>node.scrollIntoView({block:"center"}));
+    await page.locator(".chat-recent").evaluate(async node => {
+        node.scrollIntoView({block:"center"});
+        // Let WebKit paint newly visible content-visibility:auto rows.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
     await page.screenshot({path:info.outputPath("chats-"+theme+".png"),scale:"css"});
     await circles.last().click();
     await expect(screen(page)).toContainText("Ava wants a snack");
@@ -157,6 +163,8 @@ test("A recent Hangout keeps server order and opens its album without joining",a
     await start(page,"hangout");
     const circle = rail(page).locator("[data-down]").nth(2);
     await expect(circle).toHaveAccessibleName(/Hangout, Movie night/);
+    await expect(circle.locator("small")).toHaveText("📸 4");
+    await expect(circle.locator(".pl-art")).toHaveText("✨");
     await circle.click();
     await expect(screen(page).locator(".pl-album")).toBeVisible();
     await expect(screen(page).locator("[data-plan=accept]")).toHaveCount(0);

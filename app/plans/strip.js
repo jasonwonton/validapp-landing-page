@@ -2,7 +2,13 @@
 // Four people and an overflow circle replace five when there are more.
 import { serverClock } from "../server-clock.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
-import { whenText } from "./model.js";
+import { activities, whenText } from "./model.js";
+
+// WhosDownStartButton uses hand.wave.fill, drawn here for the web.
+const wave = `<span class="pl-wave" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path fill="currentColor" transform="rotate(-25 12 12)" d="M7.4 14V5.4a1.2 1.2 0 0 1 2.4 0v5.1a.35.35 0 0 0 .7 0V3.7a1.2 1.2 0 0 1 2.4 0v6.8a.35.35 0 0 0 .7 0V4.8a1.2 1.2 0 0 1 2.4 0v6.5a.35.35 0 0 0 .7 0V7.6a1.15 1.15 0 0 1 2.3 0v7.8a6.4 6.4 0 0 1-6.5 6.5c-2.7 0-4.4-1.2-5.9-3.4l-3.2-5.1a1.35 1.35 0 0 1 2.2-1.5l1.8 2.1Z"/>
+    <path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M16 2a9 9 0 0 1 5 5M3 17a9 9 0 0 0 5 5"/>
+</svg></span>`;
 
 const date = card => Date.parse(card.created_at) || 0;
 const newest = (a,b) => date(b) - date(a);
@@ -58,7 +64,7 @@ const who = card => card.mine ? "You" : card.hangout?.title || card.organizer.fi
 const when = card => card.hangout ? "📸 "+(card.hangout.pics || 0) : whenText(card.when) || "Soon";
 const picture = (card,api) => {
     const src = safeMediaURL(card.shot?.image_url,api);
-    return `<span class="pl-art" aria-hidden="true">${esc(card.activity?.emoji || "✨")}${src ? `<img src="${esc(src)}" alt="" decoding="async" loading="lazy">` : ""}</span>`;
+    return `<span class="pl-art" aria-hidden="true">${esc(card.activity?.emoji || activities.other[0])}${src ? `<img src="${esc(src)}" alt="" decoding="async" loading="lazy">` : ""}</span>`;
 };
 
 export function allPlans(cards,api) {
@@ -74,7 +80,7 @@ export function stripItems(data,api,chats = false) {
             ${chats ? "data-down" : "data-plan"}="${key}" data-id="${esc(id)}">
             ${visual}<span>${esc(name)}</span>${detail ? `<small>${esc(detail)}</small>` : ""}</button>`});
     }
-    if (chats && data.open_plans_left > 0) add("start","","Who's down?",'<span class="pl-wave" aria-hidden="true">👋</span>',"Who's down?");
+    if (chats && data.open_plans_left > 0) add("start","","Who's down?",wave,"Who's down?");
     const shown = groups.length > 5 ? groups.slice(0,4) : groups;
     for (const group of shown) {
         const card = group[0], more = group.length - 1;

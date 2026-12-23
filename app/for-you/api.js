@@ -176,6 +176,11 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         },
         /** Who is signed in now: a long task (a send round) notes it when it starts. */
         account() { return getUserId(); },
+        /** A queued share must not resume if the same user signs in again. */
+        shareSession(owner) {
+            const account = getAPI(), revision = account?.sessionRevision;
+            return () => owner && getUserId() === owner && getAPI() === account && account?.sessionRevision === revision;
+        },
         /** One chat send for `owner` (the account the round started for); refused once it has signed out. */
         async sendToChat(chatId, body, requestId, owner = getUserId()) {
             if (!owner || getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });

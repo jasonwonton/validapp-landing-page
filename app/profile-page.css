@@ -93,7 +93,7 @@
 .profile-ask [aria-checked=true] .settings-switch { background: #00464a; }
 :root[data-theme="dark"] .profile-ask [aria-checked=true] .settings-switch { background: #109d83; }
 .profile-ask [aria-checked=true] .settings-switch > span { transform: translateX(18px); }
-.profile-ask-story { display: grid; grid-template-columns: min(35%,120px) minmax(0,1fr); gap: 12px; align-items: start; }
+.profile-ask-story { display: grid; grid-template-columns: min(40%,120px) minmax(0,1fr); gap: 12px; align-items: start; }
 .profile-ask [data-ask-preview] {
     display: grid; place-items: center; min-width: 0; aspect-ratio: 9/16; border: 2px solid var(--outline);
     border-radius: 12px; overflow: hidden; color: var(--ink); background: var(--mint); text-align: center; font-size: 14px;
@@ -184,14 +184,11 @@
 .visitor-v4 .visitor-cards :is(small,span:not(.ask-question)) { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .visitor-v4 .visitor-cards > * > span:not(.ask-question) { background: var(--white); padding: 3px 12px; border: 1px solid var(--outline); border-radius: 20px; color: var(--ink); }
 .visitor-v4 .classmate-profile-polls { margin-top: 14px; padding: 14px; background: var(--white); border-radius: 20px; border: 2px solid var(--outline); }
-.profile-ask-actions { align-self: center; }
-.profile-ask-headline { grid-column: 1/-1; color: var(--ink); text-align: center; text-wrap: balance; font-size: 17px; line-height: 1.2; }
 .profile-ask p { font-size: 13px; text-wrap: pretty; }
 .profile-v4 .profile-bio-button { text-wrap: pretty; }
 .profile-v4 .invite-slots .invite-counted svg { background: #005457; padding: 7px; border: 0; color: #fff; }
 .profile-v4 #profileInviteStatus:empty { display: none; }
 .visitor-v4 .visitor-cards:empty { display: none; }
-@container (max-width: 290px) { .profile-ask-headline { display: none; } }
 
 /* Keep the nav hit area and safe-area math intact under the floating bar. */
 .bottom-nav.floating-tabs { background: transparent; isolation: isolate; }

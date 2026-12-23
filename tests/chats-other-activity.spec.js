@@ -121,6 +121,48 @@ test("only known other profiles can trigger coalesced reads and clear the dot", 
     await expect(dot(inbox(page))).toHaveCount(0);
 });
 
+for (const mode of ["return", "session", "expired", "profiles", "off"]) test("other account hint just before background: " + mode, async ({ page }) => {
+    await start(page, 320, "light", "quiet", "five");
+    await page.locator("[data-fy-inbox]").click();
+    await expect(page.locator(".fy-dm .dm-row").first()).toBeVisible();
+    await expect(dot(inbox(page))).toHaveCount(0);
+    await page.evaluate(async ({ path, other, mode }) => {
+        const gate = await import(path);
+        const host = gate.forYouScreens();
+        const actor = (await gate.currentForYouSelection()).identity_id;
+        const request = host.api.request;
+        window.otherReads = [];
+        host.api.request = (url, options) => {
+            const id = url.endsWith("/activity/for-you") ? "activity" : url.includes("/for-you-chats?")
+                ? new URL(url, location.origin).searchParams.get("identity_id") : null;
+            if (!id || id === actor) return request(url, options);
+            otherReads.push({ id, hidden: document.hidden });
+            return { chats: [], requests: { unread: 1 } };
+        };
+        const hide = value => {
+            Object.defineProperty(document, "hidden", { configurable: true, value });
+            document.dispatchEvent(new Event("visibilitychange"));
+        };
+        for (const id of [other, "foreign", other]) stream.dispatchEvent(new MessageEvent("chat", {
+            data: JSON.stringify({ type: "for_you_chat_message", identity_id: id, for_you_chat_id: "room" }),
+        }));
+        hide(true);
+        // Let the 500 ms batch expire while the app is in the background.
+        await new Promise(resolve => setTimeout(resolve, 600));
+        if (mode === "session") host.getAPI().sessionRevision = (host.getAPI().sessionRevision || 0) + 1;
+        if (mode === "expired") dispatchEvent(new Event("valid:session-expired"));
+        if (mode === "profiles") dispatchEvent(new CustomEvent("valid:for-you-profiles"));
+        if (mode === "off") {
+            gate.forYouConfig().enable_web_chats = false;
+            dispatchEvent(new Event("valid:config-refreshed"));
+        }
+        hide(false);
+    }, { path: modulePath("for-you/profile-gate.js"), other, mode });
+    if (mode === "return") await expect(dot(inbox(page))).toBeVisible({ timeout: 1500 });
+    else await expect(page.locator(".chat-account-dot")).toHaveCount(0);
+    expect(await page.evaluate(() => otherReads)).toEqual(mode === "return" ? [{ id: other, hidden: false }] : []);
+});
+
 for (const flag of ["enable_web_chats", "for_you_chat_enabled"]) test("turning off " + flag + " clears the dot", async ({ page }) => {
     await start(page);
     await page.locator("[data-fy-inbox]").click();
@@ -148,11 +190,12 @@ async function seedOther(page, source) {
         let drift = 0;
         Date.now = () => now() + drift;
         window.resumeReads = [];
-        window.resume = (ms, mode) => {
+        window.resume = (ms, mode, onHidden) => {
             Object.defineProperty(document, "hidden", { configurable: true, value: true });
             document.dispatchEvent(new Event("visibilitychange"));
             drift += ms;
             window.mode = mode;
+            onHidden?.();
             if (mode === "session") {
                 const client = gate.forYouScreens().getAPI();
                 client.sessionRevision = (client.sessionRevision || 0) + 1;
@@ -186,6 +229,27 @@ async function seedOther(page, source) {
     await expect(dot(inbox(page))).toBeVisible();
     await page.evaluate(() => { resumeReads.length = 0; });
 }
+
+for (const mode of ["unread", "read"]) test("active call delivers a hidden hint for another account: " + mode, async ({ page }) => {
+    await seedOther(page, "inbox");
+    const hidden = await page.evaluate(async ({ gatePath, callsPath, other, mode }) => {
+        const api = (await import(gatePath)).forYouScreens().getAPI();
+        const { calls, realtime } = (await import(callsPath)).callService({ api });
+        calls.isActive = () => true;
+        const result = {};
+        resume(5_000, mode, () => {
+            result.connected = realtime.connected;
+            for (const id of [other, "foreign", other]) stream.dispatchEvent(new MessageEvent("chat", {
+                data: JSON.stringify({ type: "for_you_chat_message", identity_id: id, for_you_chat_id: "room" }),
+            }));
+            result.reads = resumeReads.slice();
+        });
+        return result;
+    }, { gatePath: modulePath("for-you/profile-gate.js"), callsPath: modulePath("calls/service.js"), other, mode });
+    expect(hidden).toEqual({ connected: true, reads: [] });
+    await expect.poll(() => page.evaluate(() => resumeReads), { timeout: 1300 }).toEqual([other]);
+    await expect(dot(inbox(page))).toHaveCount(mode === "unread" ? 1 : 0);
+});
 
 for (const source of ["activity", "inbox", "many"]) test("foreground rechecks a stale positive from " + source + " without loading quiet profiles", async ({ page }) => {
     await seedOther(page, source);
