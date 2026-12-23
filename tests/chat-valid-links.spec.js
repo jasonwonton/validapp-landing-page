@@ -171,10 +171,10 @@ test("a modifier or non-primary click on a poll keeps native link behavior", asy
     await expect(page.locator(".chat-composer textarea")).toBeVisible();
 });
 
-test("an in-app link shows a compact card in both themes without crediting a tap", async ({ page }, info) => {
+test("an in-app link shows its card in both themes without crediting a tap", async ({ page }, info) => {
     const link = await sendLink(page, pollURL);
-    await expect(link).toContainText("A poll on Valid", { timeout: 1100 });
-    await expect(link).toContainText("Open in Valid");
+    await expect(link).toContainText("Most likely to win a dance battle");
+    await expect(link).toContainText("See poll");
     await expect(link).not.toContainText(pollToken);
     expect((await link.boundingBox()).height).toBeGreaterThanOrEqual(44);
     for (const colorScheme of ["light", "dark"]) {
@@ -183,6 +183,43 @@ test("an in-app link shows a compact card in both themes without crediting a tap
         await page.screenshot({ path: info.outputPath("chat-share-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
     }
     expect(await page.evaluate(() => window.linkOpens)).toEqual([]);
+});
+
+test("a card keeps its size from loading to loaded, and says when the link opens nothing", async ({ page }) => {
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const request = DemoAPI.prototype.request;
+        const wait = new Promise(done => { window.answerPreviews = done; });
+        DemoAPI.prototype.request = async function(route, ...rest) {
+            if (route.includes("/link-previews")) await wait;
+            return request.call(this, route, ...rest);
+        };
+    }, modulePath("demo-api.js"));
+    const link = await sendLink(page, "https://validapp.lol/p/demo-gone-1");
+    await expect(link.locator(".is-loading")).toBeVisible();
+    const before = await link.boundingBox();
+    await page.evaluate(() => window.answerPreviews());
+    await expect(link).toContainText("This link isn't available");
+    await expect(link).toContainText("Not available");
+    const after = await link.boundingBox();
+    expect([after.width, after.height]).toEqual([before.width, before.height]);
+    await expect(link).toHaveCSS("pointer-events", "none");
+});
+
+test("a card whose details can't load still opens its link", async ({ page }) => {
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const request = DemoAPI.prototype.request;
+        DemoAPI.prototype.request = async function(route, ...rest) {
+            if (route.includes("/link-previews")) throw new Error("offline");
+            return request.call(this, route, ...rest);
+        };
+    }, modulePath("demo-api.js"));
+    const link = await sendLink(page, pollURL);
+    await expect(link).toContainText("A poll on Valid");
+    await expect(link).toContainText("Open in Valid");
+    await link.click();
+    await expect(page.locator("#feedDetailDialog")).toBeVisible();
 });
 
 for (const [kind, url, screen, body] of [

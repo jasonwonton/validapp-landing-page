@@ -115,7 +115,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     realtime.subscribe((event) => { if (activation) void handleRealtimeEvent(event); });
     let lastListLoad = 0;
     let activation = null;
-    let linkHandler, linkCard;
+    let linkHandler, linkCard, storyCard;
     let selectedMementoFile = null;
     let selectedMementoSecondaryFile = null;
     let selectedMementoSourceFile = null;
@@ -1427,8 +1427,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         waveLogin = null;
         photoPaste.revalidate();
         if (chatDestinations && !linkHandler) {
-            void import("./valid-link.js").then(({ createLinkHandler, renderLinkCard }) => {
+            void Promise.all([import("./valid-link.js"), import("./link-cards.js")]).then(async ([{ createLinkHandler, renderLinkCard }, cards]) => {
+                await cards.ensureCardStyles();
+                if (!linkCard) cards.createLinkCards({ api, timeline: roomTimeline, forYou: () => chatDestinations.forYouMayShow() ? getForYou() : null });
                 linkCard = renderLinkCard;
+                storyCard = cards.storyCardMarkup;
                 linkHandler ||= createLinkHandler({
                     api, chatDestinations, getForYou, showToast, softHaptic, closeMessageActions,
                     room: () => store.state.activeChatId, visit: () => activation, generation: () => roomGeneration,
@@ -2888,6 +2891,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const open = kind === "memento"
             ? `data-view-memento="${escapeChatHTML(mediaURL)}" ${mementoSwappedURL ? `data-memento-swapped="${escapeChatHTML(mementoSwappedURL)}"` : ""} data-memento-owner="${escapeChatHTML(message.sender_first_name || "Memento")}" data-memento-entry="${escapeChatHTML(message.daily_entry_id || "")}"`
             : `data-open-chat-media-message="${escapeChatHTML(message.id)}"`;
+        if (kind === "story" && storyCard) return storyCard(message, mediaURL, { api, image });
         return `<button class="chat-message-media ${kind}" type="button" ${open}>${hash ? `<img class="chat-media-hash" src="${escapeChatHTML(hash)}" alt="" aria-hidden="true" decoding="async">` : ''}${image}${mediaOverlay}${kind === "video" ? videoBadgeMarkup(message) : ""}</button>`;
     }
 
@@ -2905,6 +2909,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!audioURL) return `<div class="chat-audio-message unavailable">Voice message unavailable</div>`;
         const seconds = Math.max(1, Math.round(Number(message.audio_duration_ms || 0) / 1000));
         return `<div class="chat-audio-message" data-voice-message="${escapeChatHTML(message.id)}"><button type="button" class="chat-voice-toggle" data-voice-toggle aria-label="Play voice message">${uiIcon('play')}</button><input type="range" min="0" max="100" value="0" step="0.1" data-voice-seek aria-label="Voice message position"><small class="chat-voice-clock" data-voice-clock data-duration="${seconds}">0:00 · −${formatClock(seconds)}</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button><audio src="${escapeChatHTML(audioURL)}" preload="metadata" aria-label="Voice message" hidden></audio></div>`;
+    }
+
+    // A shared link's card stands alone under the message's other words.
+    function bodyMarkup(message) {
+        const html = linkifyChatText(message.body, message.kind === "text" ? linkCard : null);
+        const card = html.includes("data-link-card") ? html.indexOf('<a class="chat-valid-card"') : -1;
+        if (card < 0) return `<p>${html}</p>`;
+        return `${card ? `<p>${html.slice(0, card)}</p>` : ""}<p class="chat-card-link">${html.slice(card)}</p>`;
     }
 
     function messageMarkup(message, reply, previous, next, index = 0, total = 1, context = {}) {
@@ -2938,14 +2950,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const overlay = message.kind === "story" ? { text: message.story_text_overlay, x: message.story_text_overlay_x, y: message.story_text_overlay_y } : message.media_text_overlay;
         const mediaOverlay = overlay?.text ? `<span class="chat-media-text" data-overlay-x="${Number(overlay.x || 0.5)}" data-overlay-y="${Number(overlay.y || 0.5)}">${escapeChatHTML(overlay.text)}</span>` : "";
         const hiddenMemento = message.kind === "memento" && mementoIsHidden(message, { today: context.today || localLedgerDate(), revealsToday: context.revealsToday ?? mementosRevealedToday() });
-        const persistentMedia = hiddenMemento ? hiddenMementoMarkup(message) : mediaURL ? mediaBoxMarkup(message, mediaURL, mementoSwappedURL, mediaOverlay) : "";
+        const persistentMedia = hiddenMemento ? hiddenMementoMarkup(message) : mediaURL || (message.kind === "story" && storyCard) ? mediaBoxMarkup(message, mediaURL, mementoSwappedURL, mediaOverlay) : "";
         const audioMedia = message.kind === "audio" ? voiceMessageMarkup(message) : "";
         const once = viewOncePresentation(message, { canReplay: viewOnceSessionByMessage.has(message.id), ...viewOnceStates.get(message.id) });
         const marker = once.mine ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 19 9-19 9 4-9Z"/></svg>`
             : once.expired ? uiIcon('clock') : `<span>${once.kind === 'video' ? uiIcon('play') : ''}</span>`;
         const viewOnceMedia = message.view_once ? `<button class="chat-view-once-card ${once.kind} ${once.hollow ? 'opened' : ''} ${once.mine ? 'outgoing' : ''} ${once.label.length > 16 ? 'compact-label' : ''} ${viewOnceStates.get(message.id)?.armed ? 'armed' : ''}" type="button" data-open-view-once="${escapeChatHTML(message.id)}" ${once.replay ? 'data-replay="true"' : ''} ${once.disabled ? 'disabled' : ''} aria-label="${escapeChatHTML(`${once.kind === 'video' ? 'Video' : 'Photo'} · ${once.label}`)}"><i class="chat-media-marker" aria-hidden="true">${marker}</i><strong>${escapeChatHTML(once.label)}</strong></button>` : '';
         const media = audioMedia || (message.view_once ? viewOnceMedia : persistentMedia);
-        const body = !hiddenMemento && message.body && message.body !== "Sent a Memento" ? `<p>${linkifyChatText(message.body, message.kind === "text" ? linkCard : null)}</p>` : "";
+        const body = !hiddenMemento && message.body && message.body !== "Sent a Memento" ? bodyMarkup(message) : "";
+        const hasCard = (message.kind === "story" && storyCard) || body.includes("data-link-card");
         const reactionTypes = Object.entries(message.reaction_summary || {}).filter(([type, count]) => Number(count) > 0 && CHAT_REACTIONS.some(([key]) => key === type))
             .sort(([a, x], [b, y]) => Number(y) - Number(x) || a.localeCompare(b)).slice(0, 3);
         const reactionCount = Number(message.reaction_count || Object.values(message.reaction_summary || {}).reduce((total, count) => total + Number(count || 0), 0));
@@ -2955,7 +2968,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const receipt = readers.length && message.id === latestOutgoingId ? `<button type="button" class="chat-read-receipt" data-view-readers="${escapeChatHTML(message.id)}">${context.groupReceipts ? `Read by ${readers.length}` : "Read"}</button>` : "";
         const viewReceipt = mine && message.view_once ? `<button type="button" class="chat-read-receipt" data-view-once-receipts="${escapeChatHTML(message.id)}">View receipts</button>` : "";
         const mediaOnly = persistentMedia && !body && !replyMarkup && !message.saved_in_chat && ["photo", "video", "sticker"].includes(message.kind) && message.delivery_state === "sent";
-        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.delivery_state === "failed" && ["text", "memento"].includes(message.kind) && message.client_request_id ? "" : `<time>${escapeChatHTML(message.delivery_state === "sending" ? "Sending…" : message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.delivery_state === "failed" ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure"><span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span><button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions">${reactions}</button>` : ""}${viewReceipt || receipt}</article>`;
+        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${hasCard ? "has-card" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" && !storyCard ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.delivery_state === "failed" && ["text", "memento"].includes(message.kind) && message.client_request_id ? "" : `<time>${escapeChatHTML(message.delivery_state === "sending" ? "Sending…" : message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.delivery_state === "failed" ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure"><span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span><button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions">${reactions}</button>` : ""}${viewReceipt || receipt}</article>`;
     }
 
     function readReceiptMembers(message) {

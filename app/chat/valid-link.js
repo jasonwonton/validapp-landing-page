@@ -115,20 +115,15 @@ export function createLinkHandler({ api, chatDestinations, getForYou, showToast,
     };
 }
 
-// ValidChatLinkKind's plain cards. No participant, share token or unpublished
-// content is fetched or persisted by rendering a message.
-const cards = {
-    quiz: [uiIcon("gamecontroller"), "Smartest School"],
-    poll: ["🗳️", "A poll on Valid"],
-    tbh: ["💌", "Someone got a TBH"],
-    ask: ["💬", "Send an anonymous message on Valid"],
-    add: ["👋", "Add me on Valid"],
-    post: [uiIcon("play"), "For You post"],
-    profile: [uiIcon("person"), "For You profile", "View profile"],
-};
+const QUIZ_CARD = [uiIcon("gamecontroller"), "Smartest School", "Open in Valid"];
 export function renderLinkCard(href) {
     const target = chatTarget(href);
     if (!target) return "";
-    const [icon, title, action = "Open in Valid"] = cards[target.kind];
+    // Its own card, filled by link-cards.js once the row is on screen.
+    if (target.kind !== "quiz") {
+        const shape = ["post", "profile"].includes(target.kind) ? target.kind : "link";
+        return `<span class="chat-link-card ${shape}" data-link-card="${target.kind}" data-link-value="${target.value}"></span>`;
+    }
+    const [icon, title, action] = QUIZ_CARD;
     return `<span aria-hidden="true">${icon}</span><span><strong>${title}</strong><small>${action}</small></span>${uiIcon("next")}`;
 }

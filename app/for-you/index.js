@@ -1001,6 +1001,31 @@ export async function createForYou(context) {
         activityPhoto: path => api.raw(path),
         /** A main account blocked elsewhere in the app: its posts go at once. */
         accountBlocked(userId) { blockOwner(userId, { alt: false }); },
+        /**
+         * What a post or profile link's card in chat shows (chat/link-cards.js):
+         * null when it can't be seen. Reading it is not a view.
+         */
+        async linkPreview(kind, id) {
+            const owner = getUserId();
+            try {
+                if (kind === "post") {
+                    const post = await api.post(id);
+                    if (!post?.id || list.denies(post)) return null;
+                    return { post, shows: (await playable({ posts: [post] }))(post) };
+                }
+                if (list.blockedProfiles.has(id)) return null;
+                const profile = await api.profile(id, { prefetch: true });
+                const keyed = { owner: profile };
+                if (needsMediaKey(keyed) && await waitForWorker() && sameAccount(owner)) {
+                    mediaKeys.hand(keyed);
+                    await mediaKeys.ready();
+                }
+                return { profile, shows: !needsMediaKey(keyed) || mediaKeys.controlled() };
+            } catch (error) {
+                if ([404, 410].includes(error?.status)) return null;
+                throw error;
+            }
+        },
         /** Opens a For You profile by id (a comment's author, a link, a list). */
         openProfile: openProfileById,
         /** Opens one post by id (the link route `open=for_you_post&post_id=…` calls this). */
