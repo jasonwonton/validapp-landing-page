@@ -88,12 +88,15 @@ test('play vote selects instantly, holds 0.6 s even with a fast API, and never d
     await expect(page.getByText('Who would survive longest on a deserted island?')).toBeVisible();
     const first = page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').first();
     const started = await page.evaluate(() => performance.now());
-    await first.click();
-    await expect(first).toHaveClass(/selected/);
-    await expect(page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').nth(1)).toBeDisabled();
-    await expect(page.getByRole('button', { name: /Skip \(3\)/ })).toBeHidden();
+    // Read in the tap's own task: the hold is shorter than a round trip on a busy machine.
     // The API resolves at once; a second tap during the hold is ignored.
-    await page.locator('#playCard [data-choice]').nth(1).dispatchEvent('click');
+    expect(await first.evaluate((button) => {
+        button.click();
+        const [, second] = document.querySelectorAll('#playCard .play-card:not(.play-card-leaving) [data-choice]');
+        const shown = [button.classList.contains('selected'), second.disabled, getComputedStyle(document.querySelector('#playCard [data-skip]')).visibility];
+        second.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return shown;
+    })).toEqual([true, true, 'hidden']);
     await expect(page.getByText('Who should plan the senior trip?')).toBeVisible();
     const elapsed = await page.evaluate((start) => performance.now() - start, started);
     expect(elapsed).toBeGreaterThanOrEqual(550);
