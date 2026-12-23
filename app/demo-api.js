@@ -1072,6 +1072,7 @@ export class DemoAPI {
             }
             return structuredClone(data);
         }
+        if (/^\/users\/[^/]+\/link-previews\?/.test(path)) return (await import("./chat/link-cards-demo.js")).linkPreview(path);
         if (path === "/majors" || /^\/highschools\/\d+\/kind$/.test(path)) {
             this.schoolOptions ||= (await import("./signup/demo.js")).createDemo(this);
             return this.schoolOptions.request(path,options);

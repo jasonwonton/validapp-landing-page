@@ -1518,7 +1518,7 @@
     text-decoration: none;
 }
 .chat-bubble p a.chat-valid-card:not(:only-child) { margin-top: 6px; }
-.chat-valid-card span:first-child { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; font-size: 24px; background: var(--peach); color: #073b3e; }
+.chat-valid-card > span:first-child:not(.chat-link-card) { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; font-size: 24px; background: var(--peach); color: #073b3e; }
 .chat-valid-card :is(strong, small) { display: block; color: inherit; }
 .chat-valid-card small { font-size: 13px; margin-top: 4px; }
 .chat-valid-card .ui-icon { width: 18px; height: 18px; }

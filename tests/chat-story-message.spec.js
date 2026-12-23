@@ -59,3 +59,24 @@ test("with nobody listening, the shared Story opens in today's viewer", async ({
     await media.click();
     await expect(page.locator("[data-chat-media-viewer]")).toHaveAttribute("open", "");
 });
+
+test("a shared Story says whose it is; an expired one says it is gone", async ({ page }) => {
+    await sharedStoryRoom(page);
+    const row = page.locator(".chat-message").filter({ hasText: "Shared Story" });
+    await expect(row).toContainText("Noah");
+    await expect(row).toContainText("View Story");
+    await page.goBack();
+    await page.evaluate(async (module) => {
+        const { DemoAPI } = await import(module);
+        const read = DemoAPI.prototype.getChatMessages;
+        DemoAPI.prototype.getChatMessages = async function (...args) {
+            const answer = await read.apply(this, args);
+            for (const item of answer.items) if (item.kind === "story") item.story_expires_at = "2020-01-01T00:00:00Z";
+            return answer;
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /Maya Chen/ }).first().click();
+    await expect(page.getByText("Story unavailable")).toBeVisible();
+    await expect(page.getByText("It expired or was removed")).toBeVisible();
+    await expect(page.locator(".chat-message [data-open-chat-media-message]")).toHaveCount(0);
+});
