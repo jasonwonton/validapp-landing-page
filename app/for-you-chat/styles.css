@@ -67,7 +67,8 @@
 .fy-dm [data-messages] { display: flex; flex-direction: column; justify-content: flex-end; gap: 9px; min-height: 100%; }
 .fy-dm .dm-line { display: grid; align-self: flex-start; justify-items: start; max-width: 85%; }
 .fy-dm .dm-line.mine { align-self: flex-end; justify-items: end; }
-.fy-dm .dm-line button[data-do] { background: var(--white); border: 2px solid var(--outline); border-bottom-left-radius: 6px; padding: 10px 14px; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fy-dm .dm-line button[data-do=hide] { color: var(--muted); font-size: 14px; }
+.fy-dm .dm-line button[data-do=message] { background: var(--white); border: 2px solid var(--outline); border-bottom-left-radius: 6px; padding: 10px 14px; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; }
 .fy-dm .mine button[data-do] { background: var(--peach); color: var(--on-peach); border-radius: 22px 22px 6px 22px; }
 .fy-dm .dm-line button small { display: block; color: inherit; font-size: 13px; opacity: .8; border-bottom: 1px solid currentColor; margin-bottom: 5px; }
 .fy-dm .dm-line button em { display: block; font-style: normal; margin-top: 4px; }

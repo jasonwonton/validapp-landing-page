@@ -44,6 +44,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     const received = () => room.state === "request_received";
     let refusalLine;
     const writable = () => !refusalLine && room.can_send === true && !received() && !(room.state === "request_sent" && room.requests_left === 0);
+    const canReact = () => room.state === "open" && writable();
     const hidden = msg => Boolean(msg.notice || msg.notice_kind) && !revealed.has(msg.id);
     const draft = composer({
         form, valid, room: () => room, send: payload => {
@@ -137,6 +138,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         const reacts = [msg.my_reaction, msg.their_reaction].filter(Boolean);
         return `<div class="dm-line${mine(msg) ? " mine" : ""}" data-id="${esc(msg.id)}">
             ${action("message", `${preview}<span dir="auto">${esc(msg.body)}</span>${reacts.length ? `<em>${esc(reacts.join(" "))}</em>` : ""}`)}
+            ${revealed.has(msg.id) ? action("hide", "Hide") : ""}
             ${seen === msg ? "<small>Seen</small>" : ""}</div>`;
     }
     function withdraw(id) {
@@ -167,9 +169,13 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             controls.innerHTML = `<p>${esc(reason || "@" + room.peer_username + " wants to message you.")}</p>
                 <small>They won’t know you’ve seen it unless you accept.</small><div>${action("decline", "Decline")}${reason ? "" : action("accept", "Accept")}</div>`;
         } else if (refusalLine) controls.textContent = refusalLine;
-        else if (room.state === "request_sent" && room.requests_left === 0) controls.textContent = requestLimit;
-        else if (room.can_send !== true) controls.textContent = readOnly;
-        else controls.textContent = room.state === "request_sent" ? "Message request" : "";
+        else if (room.state === "request_sent" && room.requests_left === 0) {
+            controls.textContent = `Request sent. You can send more once @${room.peer_username} replies.`;
+        } else if (room.can_send !== true) controls.textContent = readOnly;
+        else if (room.state === "request_sent") {
+            controls.textContent = Number.isSafeInteger(room.requests_left) && room.requests_left > 0
+                ? `Message request · ${room.requests_left} left until @${room.peer_username} replies` : "Message request";
+        } else controls.textContent = "";
     }
     function render(pin = atBottom(), prepend = false) {
         reconcileSelection();
@@ -294,7 +300,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             action("remove", "Delete for me"),
         ] : [action("mute", room.muted ? "Unmute" : "Mute"), ...(received() ? [] : [action("unread", "Mark as unread")]),
             action("report", "Report"), action("block", "Block"), action("delete", "Delete chat")];
-        const emojis = msg && writable() ? reactions.map(emoji => action("react", emoji, `aria-pressed="${msg.my_reaction === emoji}"`)).join("") : "";
+        const emojis = msg && canReact() ? reactions.map(emoji => action("react", emoji, `aria-pressed="${msg.my_reaction === emoji}"`)).join("") : "";
         menu.innerHTML = `${emojis ? `<div>${emojis}</div>` : ""}${choices.join("")}${action("cancel", "Cancel")}`;
         menu.hidden = false;
         menu.querySelector("button").focus();
@@ -302,7 +308,12 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     async function act(name, msg, button) {
         const item = path + "/messages/" + enc(msg?.id);
         if (name === "reply") return draft.replyTo(msg);
-        if (name === "show") { revealed.add(msg.id); render(); return; }
+        if (name === "show" || name === "hide") {
+            if (name === "show") revealed.add(msg.id);
+            else revealed.delete(msg.id);
+            render();
+            return;
+        }
         if (name === "unsend" || name === "remove") {
             const unsend = name === "unsend";
             const title = unsend ? "Unsend this message?" : "Delete for me?";
@@ -339,7 +350,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         const name = button.dataset.do;
         if (name === "retry" || name === "older") return load(name === "older");
         if (!room || (name === "accept" && (refusalLine || !received() || room.can_send !== true))) return;
-        if ((name === "react" || name === "reply") && !writable()) return;
+        if ((name === "react" && !canReact()) || (name === "reply" && !writable())) return;
         const msg = menu.contains(button) ? selected : messages.get(button.closest("[data-id]")?.dataset.id);
         if (name === "message") return showMenu(msg);
         menu.hidden = true;
