@@ -72,6 +72,7 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
     let error = null;
     let owner = null;
     let refreshing = false;
+    let revision = 0;
     // One request id per tap; a retry after no answer sends the same one (ForYouRefreshModel.pending).
     let pendingRefresh = null;
 
@@ -83,7 +84,7 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
         const enabled = settings.enabled !== false && !locked;
         const subtitle = saving ? SETTINGS_COPY.saving : locked ? SETTINGS_COPY.lockedSubtitle : enabled ? SETTINGS_COPY.onSubtitle : SETTINGS_COPY.offSubtitle;
         host.innerHTML = `<div class="fy-settings-feed">
-                <button class="haptics-control fy-settings-switch" type="button" role="switch" aria-checked="${enabled}" data-fy-feed-switch${saving || locked ? " disabled" : ""}>
+                <button class="haptics-control fy-settings-switch" type="button" role="switch" aria-checked="${enabled}" data-haptic="selection" data-fy-feed-switch${saving || locked ? " disabled" : ""}>
                     <span class="fy-settings-icon" aria-hidden="true">${ICON_FEED}</span>
                     <span><span>${SETTINGS_COPY.feedTitle}</span><small>${subtitle}</small></span>
                     <span class="settings-switch" aria-hidden="true"><span></span></span>
@@ -103,7 +104,7 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
                 <span><strong>${SETTINGS_COPY.watchTitle}</strong><small>${SETTINGS_COPY.watchSubtitle}</small></span>
                 <span></span>
             </button>` : ""}
-            <button class="settings-row fy-settings-row" type="button" data-fy-refresh${refreshing ? " disabled" : ""}>
+            <button class="settings-row fy-settings-row" type="button" data-haptic="selection" data-fy-refresh${refreshing ? " disabled" : ""}>
                 <span class="settings-icon fy-settings-row-icon" aria-hidden="true">${ICON_REFRESH}</span>
                 <span><strong>${SETTINGS_COPY.refreshTitle}</strong><small>${SETTINGS_COPY.refreshSubtitle}</small></span>
                 ${refreshing ? `<span class="fy-row-spinner is-on" aria-label="Refreshing For You"></span>` : "<span></span>"}
@@ -171,32 +172,44 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
         }
     }
 
-    async function refresh() {
+    async function refresh(trusted) {
         if (refreshing) return;
+        const userId = owner;
+        const session = revision;
+        const current = () => userId && session === revision && getUserId() === userId;
+        // ForYouRefreshRow gives feedback on the result. Avoid a second
+        // buzz on Confirm or masking a fast result with the tap throttle.
+        const result = (message, kind) => {
+            showToast(message);
+            if (trusted && host.getClientRects().length) window.ValidPreferences?.haptic?.(kind);
+        };
         const ok = await confirmSheet({
             title: SETTINGS_COPY.refreshConfirmTitle, message: SETTINGS_COPY.refreshConfirmMessage,
             confirmLabel: SETTINGS_COPY.refreshConfirmAction, cancelLabel: SETTINGS_COPY.cancel, destructive: true,
+            manualHaptic: true,
         });
-        if (!ok) return;
-        const userId = getUserId();
+        if (!ok || !current()) return;
         const requestId = pendingRefresh?.userId === userId ? pendingRefresh.requestId : crypto.randomUUID();
         pendingRefresh = { userId, requestId };
         refreshing = true;
         render();
         try {
             await api.refresh(requestId);
+            if (!current()) return;
             pendingRefresh = null;
-            if (getUserId() !== userId) return;
-            showToast(SETTINGS_COPY.refreshDone);
+            result(SETTINGS_COPY.refreshDone, "success");
             onRefreshed();
         } catch (caught) {
+            if (!current()) return;
             // A definite answer (limited, off): the next tap is a new request.
             const status = Number(caught?.status);
             if (status >= 400 && status < 500 && status !== 408 && status !== 409) pendingRefresh = null;
-            if (getUserId() === userId) showToast(refreshMessage(caught));
+            result(refreshMessage(caught), "light");
         } finally {
-            refreshing = false;
-            if (getUserId() === userId) render();
+            if (current()) {
+                refreshing = false;
+                render();
+            }
         }
     }
 
@@ -209,7 +222,7 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
             const locked = settings?.locked_by_parent === true;
             return void alertSheet({ title: SETTINGS_COPY.feedTitle, message: locked ? `${SETTINGS_COPY.info}\n\n${SETTINGS_COPY.lockedInfo}` : SETTINGS_COPY.info, confirmLabel: SETTINGS_COPY.ok });
         }
-        if (event.target.closest("[data-fy-refresh]")) return void refresh();
+        if (event.target.closest("[data-fy-refresh]")) return void refresh(event.isTrusted);
         if (event.target.closest("[data-fy-watch-history]")) return void openWatchHistory?.();
     });
 
@@ -217,6 +230,7 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
         load,
         /** Sign-out: nothing of the account stays drawn. */
         reset() {
+            revision++;
             owner = null;
             canManage = false;
             settings = null;
