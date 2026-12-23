@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDrafts, forgetDrafts, latestSequence, unsentPlace, withUnsent } from "../../app/chat/unsent.js";
+import { mediaToPrune } from "../../app/chat/outbox.js";
 
 function tab() {
     const data = new Map();
@@ -87,4 +88,17 @@ test("a room read again keeps only this viewer's own unsent bubbles", () => {
     assert.ok(later.every((message) => message.room_sequence > 91 && message.room_sequence < 92));
     assert.equal(later[0].id, "pending:arrived");
     assert.ok(later[0].room_sequence < later[1].room_sequence);
+});
+
+test("a Story and several chats all wait for a connection; long videos and old uploads don't pile up", () => {
+    const now = 1_800_000_000_000, MB = 1024 * 1024;
+    const saved = (count, bytes, user = "ana", age = 0) => Array.from({ length: count }, (_, index) => ({
+        id: `${user}-${index}`, user_id: user, created_at: now - age - (count - index) * 1000, file_bytes: { byteLength: bytes }, thumbnail_bytes: null,
+    }));
+    assert.equal(mediaToPrune(saved(12, 8 * MB), now).size, 0);
+    assert.deepEqual([...mediaToPrune(saved(14, MB), now)], ["ana-1", "ana-0"]);
+    assert.equal(mediaToPrune(saved(3, 50 * MB), now).size, 0);
+    assert.deepEqual([...mediaToPrune(saved(5, 50 * MB), now)], ["ana-1", "ana-0"]);
+    assert.equal(mediaToPrune(saved(2, MB, "ana", 25 * 3_600_000), now).size, 2);
+    assert.equal(mediaToPrune([...saved(12, MB), ...saved(12, MB, "ben")], now).size, 4);
 });
