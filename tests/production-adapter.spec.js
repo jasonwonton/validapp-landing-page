@@ -928,7 +928,7 @@ test("Settings submits authenticated multipart feedback", async ({ page }) => {
     expect(request.contentType).toMatch(/^multipart\/form-data; boundary=/);
     expect(request.body).toContain('name="feedback_text"');
     expect(request.body).toContain("Make the active tab easier to spot.");
-    expect(request.body).toContain('filename="screen.png"');
+    expect(request.body).toContain('filename="feedback.jpg"');
 });
 
 test("incomplete Web Push setup stays retryable until the backend confirms registration", async ({ page }) => {
