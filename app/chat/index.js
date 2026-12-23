@@ -274,7 +274,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let pendingRealtimeEvent = null;
     let readWatermark = { chatId: null, sequence: 0 };
     let inviteMode = false;
-    let outboxRetrying = false;
+    let outboxRetrying = null;
     let outboxRetryTimer = null;
     let mediaOutboxRetrying = false;
     let mediaOutboxRetryTimer = null;
@@ -1456,7 +1456,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             chatListDrawn = CHAT_LIST_FIRST;
             if (store.state.chats.length) drawChatRows();
         }
+        const delivery = textSession();
         if (!store.state.chats.length || Date.now() - lastListLoad > REFRESH_MS) await loadChats();
+        if (!delivery.current()) return;
         void retryPendingMediaUploads();
         void retryPendingMessages(null);
         void startFriendsRequests();
@@ -1514,7 +1516,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     // Rows whose text the outbox could not deliver read "Didn't send · Tap to retry".
     async function refreshFailedChats() {
-        const records = await listChatTextOutbox(userId()).catch(() => []);
+        const { owner, current } = textSession();
+        const records = await listChatTextOutbox(owner).catch(() => []);
+        if (!current()) return;
         failedChatIds.clear();
         for (const record of records) if (Number(record.attempts || 0) > 0) failedChatIds.add(String(record.chat_id));
     }
@@ -2248,13 +2252,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         // Only an already-open room being refreshed retains a reading anchor.
         renderMessages(!savedAnchor);
         if (savedAnchor) timelineScroll.restore(savedPosition);
+        const delivery = textSession();
         const [detailResult, messagesResult, dailyResult] = await Promise.allSettled([
             api.getChat(userId(), chatId, { activeCall: calls.enabled() }),
             api.getChatMessages(userId(), chatId, savedAnchor ? { limit: 100, afterSequence: Math.max(0, Math.floor(savedAnchor.room_sequence) - 1) }
                 : unreadPage ? { limit: 100, afterSequence: Math.max(0, unreadAnchor.boundary - 3) } : { limit: 50 }),
             dailyLedgerEnabled() ? api.getChatDailyRow(userId(), chatId) : Promise.resolve(null),
         ]);
-        if (generation !== roomGeneration || store.state.activeChatId !== String(chatId)) return;
+        if (!delivery.current() || generation !== roomGeneration || store.state.activeChatId !== String(chatId)) return;
         if (detailResult.status === "fulfilled") {
             verifiedTitleVisit = generation;
             store.state.detail = detailResult.value;
@@ -2283,8 +2288,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const locked = messagesResult.reason?.status === 403 && /memento/i.test(messagesResult.reason?.message || "");
             $(".chat-room-status").textContent = locked ? "Take today's Memento to open this chat." : (userMessage(messagesResult.reason, "Could not load messages."));
         }
-        await restorePendingMessages(chatId);
-        if (generation !== roomGeneration || store.state.activeChatId !== String(chatId)) return;
+        await restorePendingMessages(chatId, delivery);
+        if (!delivery.current() || generation !== roomGeneration || store.state.activeChatId !== String(chatId)) return;
         store.state.loadingRoom = false;
         void refreshSharedHistory();
         renderDailyRow();
@@ -2296,6 +2301,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         renderSettings();
         updatePresenceAudience();
         if (!savedAnchor && !anchoredAtUnread) await markRoomRead();
+        if (!delivery.current()) return;
         scheduleChatRowRefresh(String(chatId), 0);
         if (!chatAccessUnavailable()) void retryPendingMessages(chatId);
         const deepLink = new URLSearchParams(location.search);
@@ -2971,8 +2977,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             && Number(member.last_read_sequence || 0) >= Number(message.room_sequence || 0));
     }
 
-    async function restorePendingMessages(chatId) {
-        const records = await listChatTextOutbox(userId()).catch(() => []);
+    // Delivery can outlive the room, but never the login that started it.
+    function textSession() {
+        const owner = userId(), revision = api.sessionRevision;
+        return { owner, current: () => owner && owner === userId() && revision === api.sessionRevision };
+    }
+
+    async function restorePendingMessages(chatId, { owner, current }) {
+        const records = await listChatTextOutbox(owner).catch(() => []);
+        if (!current()) return;
         let sequence = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
         for (const record of records.filter((item) => item.chat_id === String(chatId))) {
             if (store.messages(chatId).some((message) => message.client_request_id === record.client_request_id)) continue;
@@ -2982,7 +2995,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 client_request_id: record.client_request_id,
                 chat_id: record.chat_id,
                 room_sequence: sequence,
-                sender_user_id: userId(),
+                sender_user_id: owner,
                 sender_first_name: getUser()?.first_name,
                 kind: record.daily_entry_id ? "memento" : "text",
                 body: record.body,
@@ -2996,7 +3009,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
-    function scheduleOutboxRetry(records) {
+    function scheduleOutboxRetry(records, session) {
+        if (!session.current()) return;
         clearTimeout(outboxRetryTimer);
         outboxRetryTimer = null;
         const next = records
@@ -3004,26 +3018,34 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             .reduce((earliest, record) => Math.min(earliest, Number(record.next_attempt_at || 0)), Infinity);
         if (!Number.isFinite(next)) return;
         outboxRetryTimer = setTimeout(
-            () => void retryPendingMessages(null),
+            () => { if (session.current()) void retryPendingMessages(null); },
             Math.max(1_000, Math.min(5 * 60_000, next - Date.now())),
         );
     }
 
     // `chatId` null retries every chat's pending texts (reconnect, back online, visible again).
     async function retryPendingMessages(chatId) {
-        if (!userId() || outboxRetrying || navigator.onLine === false || document.hidden) return;
-        outboxRetrying = true;
+        if (!userId() || outboxRetrying?.current() || navigator.onLine === false || document.hidden) return;
+        const session = textSession();
+        outboxRetrying = session;
         try {
-            const records = await listChatTextOutbox(userId()).catch(() => []);
-            const due = records.filter((record) => (!chatId || record.chat_id === String(chatId))
-                && !(record.chat_id === store.state.activeChatId && chatAccessUnavailable())
-                && Number(record.attempts || 0) < MAX_AUTOMATIC_ATTEMPTS
-                && Number(record.next_attempt_at || 0) <= Date.now()).slice(0, 10);
-            for (const record of due) await sendMessage(null, record.client_request_id, { automatic: true });
-            scheduleOutboxRetry(await listChatTextOutbox(userId()).catch(() => []));
+            const records = await listChatTextOutbox(session.owner).catch(() => []);
+            if (!session.current()) return;
+            const due = records.filter(record => (!chatId || record.chat_id === String(chatId)) && retryDue(record)).slice(0, 10);
+            for (const record of due) {
+                await sendMessage(null, record.client_request_id, { automatic: true, session });
+                if (!session.current()) return;
+            }
+            scheduleOutboxRetry(await listChatTextOutbox(session.owner).catch(() => []), session);
         } finally {
-            outboxRetrying = false;
+            if (outboxRetrying === session) outboxRetrying = null;
         }
+    }
+
+    function retryDue(record) {
+        return record && !(record.chat_id === store.state.activeChatId && chatAccessUnavailable())
+            && Number(record.attempts || 0) < MAX_AUTOMATIC_ATTEMPTS
+            && Number(record.next_attempt_at || 0) <= Date.now();
     }
 
     function scheduleMediaOutboxRetry(records) {
@@ -3107,8 +3129,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         setRuntimeStyles(textarea, { height: `${Math.min(textarea.scrollHeight, limit)}px`, "overflow-y": textarea.scrollHeight > limit ? "auto" : "hidden" });
     }
 
-    async function sendMessage(event, retryRequestId = null, { automatic = false, sendAnyway = null } = {}) {
+    async function sendMessage(event, retryRequestId = null, { automatic = false, sendAnyway = null, session = textSession() } = {}) {
         event?.preventDefault?.();
+        const { owner, current } = session;
+        if (!current() || (automatic && !retryRequestId)) return;
         if (!retryRequestId && !automatic && chatAccessUnavailable()) return;
         const textarea = $(".chat-composer textarea");
         if (!retryRequestId && !automatic && !sendAnyway && textarea.value.trim().toLowerCase() === '/play') {
@@ -3159,10 +3183,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             // iOS keeps the keyboard up after sending.
             textarea.focus({ preventScroll: true });
         } else {
-            const pendingRecords = await listChatTextOutbox(userId()).catch(() => []);
+            const pendingRecords = await listChatTextOutbox(owner).catch(() => []);
+            if (!current()) return;
             const persisted = pendingRecords.find((record) => record.client_request_id === retryRequestId);
+            // Another tab may have delivered, removed or held it since the
+            // drain took its snapshot. Only a manual tap can retry a bubble.
+            if (automatic && !retryDue(persisted)) return;
             chatId = persisted?.chat_id || store.state.activeChatId;
-            const existing = store.messages(chatId).find((message) => message.client_request_id === retryRequestId);
+            const existing = persisted ? null : store.messages(chatId).find(message => message.client_request_id === retryRequestId && String(message.sender_user_id) === String(owner));
             body = String(persisted?.body ?? existing?.body ?? "").trim();
             dailyEntryId = persisted?.daily_entry_id || existing?.daily_entry_id || null;
             replyToMessageId = persisted?.reply_to_message_id || existing?.reply_to_message_id || null;
@@ -3171,15 +3199,16 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (chatId === store.state.activeChatId && chatAccessUnavailable()) return;
         }
         const clientRequestId = retryRequestId || crypto.randomUUID();
-        await putChatTextOutbox({
-            userId: userId(), chatId, clientRequestId,
+        if (!automatic) await putChatTextOutbox({
+            userId: owner, chatId, clientRequestId,
             body, replyToMessageId, dailyEntryId, phoneNumberConfirmed,
         }).catch(() => null);
+        if (!current()) return;
         const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
         const optimistic = normalizeMessage({
             id: `pending:${clientRequestId}`, client_request_id: clientRequestId,
             chat_id: chatId, room_sequence: latest + 0.5,
-            sender_user_id: userId(), sender_first_name: getUser()?.first_name,
+            sender_user_id: owner, sender_first_name: getUser()?.first_name,
             kind: dailyEntryId ? "memento" : "text", body,
             daily_entry_id: dailyEntryId,
             memento_image_url: draftImageURL,
@@ -3191,30 +3220,34 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!automatic) softHaptic?.();
         if (store.state.activeChatId === chatId) renderMessages(!automatic);
         try {
-            const message = await api.sendChatMessage(userId(), chatId, {
+            const message = await api.sendChatMessage(owner, chatId, {
                 ...(body ? { body } : {}),
                 ...(dailyEntryId ? { daily_entry_id: dailyEntryId } : {}),
                 reply_to_message_id: replyToMessageId,
                 client_request_id: clientRequestId,
                 ...(typeof phoneNumberConfirmed === "boolean" ? { confirm_phone_number: phoneNumberConfirmed } : {}),
             });
-            await removeChatTextOutbox(userId(), clientRequestId).catch(() => null);
+            if (!current()) return;
+            await removeChatTextOutbox(owner, clientRequestId).catch(() => null);
+            if (!current()) return;
             // A message in an unfriended 1:1 asks them to follow back (FriendsCopy.requestedAfterEnd).
             if (["ended"].includes(friendshipMode(store.state.chats.find((item) => item.id === chatId) || (chatId === store.state.activeChatId ? store.state.detail?.chat : null)).kind)) {
                 requestedAfterEndHere.add(String(chatId));
                 if (chatId === store.state.activeChatId) renderFriendshipState();
             }
             if (!automatic && historyHasNewer && store.state.activeChatId === chatId) await openChat(chatId, { updateHistory: false, force: true, latest: true });
+            if (!current()) return;
             store.updateMessage(chatId, { ...message, delivery_state: "sent" });
             if (store.state.activeChatId === chatId) renderMessages(!automatic);
             if (!automatic) successHaptic?.();
             if (!automatic && store.state.activeChatId === chatId) notificationNudge.sendConfirmed();
             scheduleChatRowRefresh(chatId);
         } catch (error) {
+            if (!current()) return;
             if (isPhoneNumberWarning(error)) {
                 // An automatic retry never waits on the sheet, so the outbox
                 // keeps delivering other rooms' texts while it is open.
-                const asking = askAboutPhoneNumberFor({ chatId, clientRequestId, body, replyToMessageId });
+                const asking = askAboutPhoneNumberFor({ chatId, clientRequestId, body, replyToMessageId, session });
                 if (automatic) void asking; else await asking;
                 return;
             }
@@ -3228,13 +3261,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     // Its room isn't open (a background retry): kept, as iOS's
                     // outbox keeps a permanent failure ("Not sent"); a retry in
                     // the room gets the held answer again.
-                    await holdChatTextOutbox(userId(), clientRequestId).catch(() => null);
+                    await holdChatTextOutbox(owner, clientRequestId).catch(() => null);
+                    if (!current()) return;
                     store.updateMessage(chatId, { ...optimistic, delivery_state: "failed" });
                     return;
                 }
                 // Not delivered and never retried; the bubble says why and
                 // long-press Remove takes it away (ChatSendController.holdForPhoneNumber).
-                await removeChatTextOutbox(userId(), clientRequestId).catch(() => null);
+                await removeChatTextOutbox(owner, clientRequestId).catch(() => null);
+                if (!current()) return;
                 store.updateMessage(chatId, { ...optimistic, delivery_state: "failed", refused_reason: PHONE_HELD_REASON });
                 renderMessages(false);
                 return;
@@ -3243,31 +3278,37 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             // its text for the person to retry or delete, rather than dropping it.
             const keep = chatTextSendIsRetryable(error) || (automatic && error?.status === 403 && chatId !== store.state.activeChatId);
             if (keep) {
-                await markChatTextOutboxAttempt(userId(), clientRequestId).catch(() => null);
+                await markChatTextOutboxAttempt(owner, clientRequestId).catch(() => null);
             } else {
-                await removeChatTextOutbox(userId(), clientRequestId).catch(() => null);
+                await removeChatTextOutbox(owner, clientRequestId).catch(() => null);
             }
+            if (!current()) return;
             store.updateMessage(chatId, { ...optimistic, delivery_state: "failed", error_message: userMessage(error, "Not delivered.") });
             if (store.state.activeChatId === chatId) renderMessages(false);
-            if (chatTextSendIsRetryable(error)) scheduleOutboxRetry(await listChatTextOutbox(userId()).catch(() => []));
+            if (!automatic && chatTextSendIsRetryable(error)) scheduleOutboxRetry(await listChatTextOutbox(owner).catch(() => []), session);
         }
     }
 
     // 409 `phone_number_warning` (ChatSendController.askAboutPhoneNumber):
     // nothing was sent. The bubble and its outbox record go, the text returns
     // to an empty composer, and the sheet asks Edit or Send anyway.
-    async function askAboutPhoneNumberFor({ chatId, clientRequestId, body, replyToMessageId }) {
+    async function askAboutPhoneNumberFor({ chatId, clientRequestId, body, replyToMessageId, session }) {
+        const { owner, current } = session;
+        const sameRoom = () => current() && store.state.activeChatId === chatId;
         const dropBubble = () => store.replaceMessages(chatId, store.messages(chatId).filter((message) => message.client_request_id !== clientRequestId || !String(message.id).startsWith('pending:')), store.state.messagePageByChat.get(String(chatId)) || {});
         if (chatId !== store.state.activeChatId) {
             // Asked while its room is closed (a background retry): kept as
             // "Not sent · Tap to retry", which asks once the room is open.
-            await holdChatTextOutbox(userId(), clientRequestId).catch(() => null);
+            await holdChatTextOutbox(owner, clientRequestId).catch(() => null);
+            if (!current()) return;
             const pending = store.messages(chatId).find((message) => message.client_request_id === clientRequestId);
             if (pending) store.updateMessage(chatId, { ...pending, delivery_state: "failed" });
             return;
         }
-        await removeChatTextOutbox(userId(), clientRequestId).catch(() => null);
+        await removeChatTextOutbox(owner, clientRequestId).catch(() => null);
+        if (!current()) return;
         dropBubble();
+        if (!sameRoom()) return;
         renderMessages(false, { preservePosition: true });
         const textarea = $(".chat-composer textarea");
         if (textarea && !textarea.value.trim()) {
@@ -3278,12 +3319,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 renderReplyDraft();
             }
         }
-        const asker = String(userId() || '');
         // The sheet loads only now: the server has just answered, so the app is online.
-        const choice = await import('./phone-warning.js').then((sheet) => sheet.askAboutPhoneNumber()).catch(() => 'edit');
+        const choice = await import('./phone-warning.js').then(sheet => sameRoom() && sheet.askAboutPhoneNumber()).catch(() => 'edit');
         // The sheet belongs to this account's open room: a sign-out, another
         // account or leaving the room drops the answer (closePhoneNumberWarning).
-        if (!asker || String(userId() || '') !== asker || store.state.activeChatId !== chatId) return;
+        if (!sameRoom()) return;
         if (choice === "send") {
             await sendMessage(null, null, { sendAnyway: { chatId, body, replyToMessageId } });
             return;

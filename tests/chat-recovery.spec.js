@@ -40,7 +40,7 @@ async function mountRecoveryChat(page, shouldFail) {
             getConfig: () => ({ enable_chats: true, enable_web_chats: true, enable_chat_daily_ledger: false, enable_web_mementos: false }),
             showToast: () => {},
         });
-        await view.activate({});
+        await view.activate({ isCurrent: () => true });
         await view.openChat(chat.id, { updateHistory: false });
         if (fail) {
             root.querySelector("textarea").value = "Survive the reload";
