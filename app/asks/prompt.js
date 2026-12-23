@@ -207,7 +207,7 @@ export function createAskMePrompt({
         screen.innerHTML = `<button class="ask-prompt-close" type="button" data-ask-prompt-close aria-label="${COPY.close}" data-focus-on-open>${uiIcon("close")}</button>
             <div class="ask-prompt-content">
                 <h2 class="ask-prompt-title">${COPY.title}</h2>
-                <button class="ask-prompt-preview" type="button" data-ask-prompt-theme aria-label="${escapeHTML(COPY.switchPrompt(prompt))}">
+                <button class="ask-prompt-preview" type="button" data-ask-prompt-theme ${shown.busy ? "disabled" : ""} aria-label="${escapeHTML(COPY.switchPrompt(prompt))}">
                     <span class="ask-prompt-card">
                         <span class="ask-prompt-bubble pink" aria-hidden="true"></span>
                         <span class="ask-prompt-bubble peach" aria-hidden="true"></span>
@@ -224,6 +224,7 @@ export function createAskMePrompt({
     function onClick(event) {
         if (!shown) return;
         if (event.target.closest("[data-ask-prompt-close]")) return void close();
+        if (shown.busy) return;
         if (event.target.closest("[data-ask-prompt-theme]")) {
             window.ValidPreferences?.haptic?.("light");
             shown.theme = nextTheme(shown.theme);
@@ -239,7 +240,8 @@ export function createAskMePrompt({
     /** AskLinkModel.shareTurningOn: on first when off, then the Story share. */
     async function shareTurningOn(platform) {
         const state = shown;
-        if (!state || !canShareTurningOn(state)) return;
+        if (!state || state.userId !== getUserId() || !canShareTurningOn(state)) return;
+        const prompt = THEMES[state.theme].headline;
         state.busy = platform;
         draw();
         const current = () => shown === state && getUserId() === state.userId;
@@ -251,9 +253,9 @@ export function createAskMePrompt({
                 state.link = link;
                 onLinkChange(link);
             }
-            if (state.link?.is_active !== true) return;
+            if (!current() || state.link?.is_active !== true) return;
             window.ValidPreferences?.haptic?.("medium");
-            await shareStory(platform, { prompt: THEMES[state.theme].headline, link: state.link });
+            await shareStory(platform, { prompt, link: state.link });
         } catch (error) {
             if (error?.name !== "AbortError") failure = error;
         } finally {

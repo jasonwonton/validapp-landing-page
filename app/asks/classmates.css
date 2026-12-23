@@ -192,6 +192,13 @@
 /* The composer */
 .ask-composer-screen { display: flex; flex-direction: column; }
 .ask-composer-screen.hidden { display: none; }
+.ask-composer-header [data-ask-compose-keyboard-done] {
+    visibility: hidden;
+    justify-self: end;
+    justify-content: flex-end;
+}
+.ask-composer-screen:has([data-ask-compose-text]:read-write:focus) [data-ask-compose-keyboard-done],
+.ask-composer-header [data-ask-compose-keyboard-done]:focus { visibility: visible; }
 .ask-composer-center {
     flex: 1;
     display: grid;
