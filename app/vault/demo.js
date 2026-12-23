@@ -4,7 +4,8 @@
 //
 // Query switches: vault=0 (flag off), vaultpin=1 (PIN 1234 already set, with
 // three items in the Vault), vaultempty=1, vaultexpired=1 (the first page has
-// expired signed URLs), vaultsavefail=1 (the first save fails), vaultreset=old (the session is too old to reset).
+// expired signed URLs), vaultrecording=1 (the newest video was saved as three
+// segments), vaultsavefail=1 (the first save fails), vaultreset=old (the session is too old to reset).
 import { APIError } from "../api.js";
 
 const MAX_ATTEMPTS = 5;
@@ -68,6 +69,15 @@ function fixtures(params) {
             is_private: false,
             deleted: false,
         });
+    }
+    if (params.get("vaultrecording") === "1") {
+        const at = items.findIndex((item) => item.media_type === "video");
+        const recording = items[at];
+        items.splice(at, 1, ...[0, 1, 2].map((index) => ({
+            ...recording, id: `${recording.id}-${index + 1}`, media_url: `${recording.media_url}?part=${index + 1}`,
+            thumbnail_url: art(index + 2), video_duration_ms: 15_000 - index * 2_000,
+            clip_group_id: recording.id, clip_index: index, clip_count: 3,
+        })));
     }
     if (params.get("vaultpin") === "1") {
         [0.3, 4.2, 40].forEach((daysAgo, index) => items.push({
@@ -164,6 +174,9 @@ function find(st, itemId) {
     return item;
 }
 
+// Deleting or moving a segment does it to the whole recording.
+const recordingOf = (st, item) => (item.clip_group_id ? st.items.filter((entry) => entry.clip_group_id === item.clip_group_id) : [item]);
+
 const actions = {
     list(st, [_userId, { scope = "memories", cursor = null, limit = 36, unlockToken = null } = {}]) {
         const isPrivate = scope === "private";
@@ -180,7 +193,7 @@ const actions = {
         return {
             items: page,
             next_cursor: start + size < live.length ? String(start + size) : null,
-            total_count: live.length,
+            total_count: new Set(live.map((item) => item.clip_group_id || item.id)).size,
         };
     },
     privacy(st, [_userId, itemId, makePrivate, unlockToken]) {
@@ -189,7 +202,7 @@ const actions = {
             throw fail(403, "vault_locked", "Unlock your Vault to do that.");
         }
         if (makePrivate && !st.pin) throw fail(409, "vault_pin_not_set", "Set a Vault PIN first.");
-        item.is_private = Boolean(makePrivate);
+        for (const segment of recordingOf(st, item)) segment.is_private = Boolean(makePrivate);
         return publicItem(item);
     },
     create(st, [_userId, { client_request_id: requestId, media_asset_id: assetId, captured_at: capturedAt }]) {
@@ -207,7 +220,7 @@ const actions = {
         const item = st.items.find((entry) => entry.id === itemId);
         if (!item || item.deleted) return null;
         if (item.is_private && !tokenValid(st, unlockToken)) throw fail(403, "vault_locked", "Unlock your Vault to do that.");
-        item.deleted = true;
+        for (const segment of recordingOf(st, item)) segment.deleted = true;
         return null;
     },
     status(st) {

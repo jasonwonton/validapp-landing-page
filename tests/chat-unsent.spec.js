@@ -29,8 +29,8 @@ async function hook(page) {
     }, modulePath("demo-api.js"));
 }
 
-async function room(page) {
-    await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats&chat=chat-noah");
+async function room(page, query = "") {
+    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=chats&chat=chat-noah${query}`);
     await hook(page);
     await signIn(page);
 }
@@ -210,4 +210,71 @@ test("Delete on an unsent Memento gives today's Memento back", async ({ page }) 
     await expect(remove(page)).toHaveCount(0);
     await expect.poll(() => savedUploads(page)).toBe(0);
     await expect(page.getByRole("button", { name: "Take a Memento" })).toBeVisible();
+});
+
+const rowsOnScreen = (page) => page.locator(".chat-message.mine").evaluateAll((rows) => rows.slice(-3).map((row) => row.querySelector(".chat-group-block") ? "block" : row.textContent.includes("words with them") ? "words" : row.textContent.includes("after the photos") ? "after" : "other"));
+
+async function sendBlock(page) {
+    await page.locator("[data-open-chat-media]").click();
+    await page.locator(".chat-media-file-input").setInputFiles([1, 2, 3].map((number) => `tests/fixtures/for-you/photo${number}.jpg`));
+    await expect(page.locator(".chat-group-strip li img")).toHaveCount(3);
+    await composer(page).fill("words with them");
+    // Saved as a draft, as when the app goes to the background.
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    await page.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect(retry(page)).toBeVisible();
+}
+
+test("an unsent block of photos stays once and in place through a resync and a reload, and Delete removes it for good", async ({ page }) => {
+    await room(page, "&photogroups=1");
+    await page.evaluate(() => {
+        window.posts = 0;
+        viewer.sendChatPhotos = async () => { posts += 1; throw Object.assign(new Error("Offline"), { status: 503 }); };
+        const { sendChatMessage } = Object.getPrototypeOf(viewer);
+        viewer.sendChatMessage = function (owner, chatId, payload) {
+            if (payload.body === "after the photos") throw Object.assign(new Error("Offline"), { status: 503 });
+            return sendChatMessage.call(this, owner, chatId, payload);
+        };
+    });
+    await sendBlock(page);
+    // The words went with the photos, so no draft of them is left to come back.
+    expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain("words with them");
+    await composer(page).fill("after the photos");
+    await page.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect(retry(page)).toHaveCount(2);
+    expect(await rowsOnScreen(page)).toEqual(["block", "words", "after"]);
+    await page.evaluate(() => view.openChat("chat-noah", { updateHistory: false, force: true }));
+    await expect(retry(page)).toHaveCount(2);
+    expect(await rowsOnScreen(page)).toEqual(["block", "words", "after"]);
+    expect(await savedUploads(page)).toBe(1);
+
+    await reload(page);
+    await expect(page.locator(".chat-group-block.tiles-3")).toHaveCount(1);
+    await expect(composer(page)).toHaveValue("");
+    // Deleted while the outbox is busy with the upload before it.
+    const uploads = await page.evaluate(async () => {
+        const [block] = await box.listChatMediaOutbox("demo-user");
+        await box.putChatMediaOutbox({
+            id: "demo-user:chat-media:before", user_id: "demo-user", kind: "chat_media", chat_id: "chat-friends", content_type: "image/jpeg", created_at: block.created_at - 1000,
+            file: new File(["photo"], "before.jpg", { type: "image/jpeg" }), upload_request_id: "before", send_request_id: "before",
+        });
+        await box.patchChatMediaOutbox(block.id, { attempts: 1, next_attempt_at: 0 });
+        window.posts = 0;
+        viewer.sendChatPhotos = async () => { posts += 1; return { items: [] }; };
+        const { createChatMediaUpload } = Object.getPrototypeOf(viewer);
+        viewer.createChatMediaUpload = async function (...args) { await new Promise((resolve) => { window.resumeUpload = resolve; }); return createChatMediaUpload.apply(this, args); };
+        await view.activate({ isCurrent: () => true });
+        return (await box.listChatMediaOutbox("demo-user")).length;
+    });
+    expect(uploads).toBe(2);
+    await page.waitForFunction(() => !!window.resumeUpload);
+    await remove(page).click();
+    await expect(page.locator(".chat-group-block")).toHaveCount(0);
+    // The words were never sent: they are back to be sent or changed.
+    await expect(composer(page)).toHaveValue("words with them");
+    await page.evaluate(() => window.resumeUpload());
+    await expect.poll(() => savedUploads(page)).toBe(0);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => posts)).toBe(0);
+    await expect(page.locator(".chat-group-block")).toHaveCount(0);
 });

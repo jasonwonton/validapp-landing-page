@@ -1581,26 +1581,8 @@ body.play-active .play-actions { margin: 0; }
 .pending-deletion-keep .status-message { margin: 0; color: var(--danger-text); }
 .pending-deletion-keep .status-message:empty { display: none; }
 .pending-deletion-keep .primary-button { width: 100%; font-size: 20px; }
-.contact-onboarding { position: fixed; inset: 0; width: var(--visual-viewport-width, 100%); max-width: none; height: var(--visual-viewport-height, 100dvh); max-height: none; margin: 0; overflow-y: auto; padding: 0; border: 0; background: var(--aqua); transform: translate(calc(var(--visual-viewport-center, 50vw) - 50vw), calc(var(--visual-viewport-middle, 50vh) - 50vh)); }
-.contact-onboarding::backdrop { background: var(--aqua); }
-.contact-onboarding-content { position: relative; width: min(500px, calc(100% - 32px)); min-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: clamp(28px, 5vh, 44px); margin: 0 auto; padding: max(78px, calc(env(safe-area-inset-top) + 62px)) 0 max(28px, env(safe-area-inset-bottom)); text-align: center; }
-.contact-onboarding-back { position: absolute; z-index: 2; top: max(16px, env(safe-area-inset-top)); left: 0; width: 48px; height: 48px; display: grid; place-items: center; padding: 0 0 4px; border: 3px solid var(--outline); border-radius: 50%; background: var(--white); color: var(--ink); cursor: pointer; font-size: 2.4rem; line-height: 1; box-shadow: 0 3px 0 rgba(5,9,20,.18); }
-.contact-onboarding-main { display: grid; justify-items: center; gap: 12px; }
-.contact-onboarding-main img { width: clamp(138px, 36vw, 176px); height: clamp(92px, 24vw, 118px); object-fit: contain; }
-.contact-onboarding-main h2 { margin: 0; font-size: clamp(1.75rem, 7vw, 2rem); line-height: 1.08; }
-.contact-onboarding-actions { width: min(100%, 430px); display: grid; justify-items: stretch; gap: 13px; margin: 0 auto; }
-.contact-onboarding-explanation { margin: 0; padding: 0 12px; font-size: 1.05rem; line-height: 1.28; }
-.contact-onboarding-actions .status-message { margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(var(--surface-rgb),.58); color: var(--dark-teal); font-size: .84rem; line-height: 1.3; }
-.contact-onboarding-actions .status-message:empty { display: none; }
-.contact-onboarding-actions .primary-button, .contact-onboarding-actions .secondary-button { width: 100%; min-height: var(--button-height-large); border-radius: var(--button-radius-primary); }
-.contact-onboarding-actions .primary-button { font-size: 1.375rem; }
-.contact-onboarding-actions .secondary-button { font-size: 1.08rem; }
-.contact-onboarding-actions > .text-button { justify-self: center; min-height: 34px; margin-top: -3px; color: var(--muted); font-size: .9rem; }
-.contact-onboarding-privacy { margin: 0; padding: 0 24px; color: var(--muted); font-size: .82rem; line-height: 1.3; }
-.contact-invite-extras { display: grid; gap: 10px; }
-.contact-invite-extras .invite-reward-card { gap: 7px; padding: 12px 14px; border-width: 2px; border-radius: 16px; text-align: left; }
-.contact-invite-extras .invite-reward-card strong { font-size: .95rem; line-height: 1.2; }
-.contact-invite-extras .invite-reward-card small { font-size: .76rem; }
+/* Choose Friends rows, only where a tap can lead to a picker (app.js). */
+html:not([data-contacts-offered]) [data-choose-friends] { display: none; }
 /* PollSnapshot.swift QuestionCardCoreView; only the artwork flexes so the poll fits one screen. */
 .feed-detail-content { width: min(480px, 100%); display: grid; gap: 16px; margin: 0 auto; padding: 16px 0 calc(12px + env(safe-area-inset-bottom)); }
 #feedDetailStatus { margin: 0 16px; }

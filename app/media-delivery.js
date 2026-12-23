@@ -64,6 +64,65 @@ async function uploadSmallChatMedia(api, userId, record, save, { onProgress, sig
     return session.media_asset_id;
 }
 
+const PHOTO_UPLOADS_AT_ONCE = 2;
+
+// The switch is off for this account or the server has no such route (a bare
+// 404), or some of these photos already went one by one: send each on its own.
+const sendsOneByOne = (error) => (error?.status === 404 && !error.detail?.code) || error?.detail?.code === "chat_idempotency_conflict";
+
+/**
+ * Photos sent together (iPhone ChatPhotoSendCoordinator): uploaded two at a
+ * time, then posted in one request. Every id is the record's own, so a retry
+ * of any step repeats nothing. Resolves to the sent messages, in order.
+ */
+export async function deliverPhotoGroup(api, userId, record, { onProgress, save, signal } = {}) {
+    const { photos, chat_id: chatId } = record;
+    const progress = photos.map((photo) => (photo.finalized_asset_id ? 1 : 0));
+    let next = 0, failure = null;
+    const upload = async () => {
+        while (next < photos.length && !failure) {
+            const index = next++, photo = photos[index];
+            if (photo.finalized_asset_id) continue;
+            try {
+                signal?.throwIfAborted();
+                await uploadSmallChatMedia(api, userId, Object.assign(photo, { content_type: "image/jpeg", view_once: false }), async (patch) => {
+                    Object.assign(photo, patch);
+                    if (patch.finalized_asset_id) await save?.();
+                }, {
+                    signal, onProgress: (value) => {
+                        progress[index] = Math.max(progress[index], value);
+                        onProgress?.(progress.reduce((sum, part) => sum + part, 0) / progress.length);
+                    },
+                });
+                progress[index] = 1;
+            } catch (error) { failure ||= error; }
+        }
+    };
+    // Both finish before a failure is reported, so a retry never overlaps one.
+    await Promise.all(Array.from({ length: PHOTO_UPLOADS_AT_ONCE }, upload));
+    if (failure) throw failure;
+    signal?.throwIfAborted();
+    try {
+        const response = await api.sendChatPhotos(userId, chatId, {
+            photo_group_id: record.photo_group_id,
+            photos: photos.map((photo) => ({ media_asset_id: photo.finalized_asset_id, client_request_id: photo.send_request_id })),
+            reply_to_message_id: record.reply_to_message_id || null,
+        });
+        return response.items || [];
+    } catch (error) {
+        if (!sendsOneByOne(error)) throw error;
+    }
+    const messages = [];
+    for (const [index, photo] of photos.entries()) {
+        signal?.throwIfAborted();
+        messages.push(await api.sendChatMessage(userId, chatId, {
+            media_asset_id: photo.finalized_asset_id, view_once: false,
+            reply_to_message_id: index ? null : record.reply_to_message_id || null, client_request_id: photo.send_request_id,
+        }));
+    }
+    return messages;
+}
+
 // Uploads an ingest (or resumes one) and waits until its segments are ready.
 async function readyIngest(api, userId, record, save, { purpose, onProgress, onStatus, signal }) {
     const ingest = await import("./media-ingest.js");
@@ -156,7 +215,7 @@ export async function deliverMemento(api, userId, record, options) {
 // the plan. Publishing a separate daily entry would share it twice.
 export async function uploadMemento(api, userId, record, { onProgress, signal } = {}) {
     const save = saver(record);
-    const session = await api.createDailyHighlightUpload(userId, record.file.size, record.request_id, record.secondary?.size ?? null, signal);
+    const session = await api.createDailyHighlightUpload(userId, record.file.size, record.request_id, record.secondary?.size ?? null, signal, record.front_is_primary ?? null);
     if (record.media_asset_id !== session.media_asset_id) {
         await save({ media_asset_id: session.media_asset_id, primary_uploaded: false, secondary_uploaded: false });
     }

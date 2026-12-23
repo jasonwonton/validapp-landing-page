@@ -61,6 +61,8 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         return `/users/${u()}${profile}/posts/${enc(post.id)}`;
     }
 
+    const acting = (joiner, actor) => (actor ? `${joiner}acting_identity_id=${enc(actor)}` : "");
+
     return {
         /** A call on this API's terms (comments-api.js). */
         request: call,
@@ -86,10 +88,14 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         postEvents(body, { keepalive = false } = {}) {
             return call(`/users/${u()}/post-events`, { method: "POST", body, keepalive });
         },
-        like(post) { return call(`${actionPath(post)}/like`, { method: "PUT" }); },
-        unlike(post) { return call(`${actionPath(post)}/like`, { method: "DELETE" }); },
-        setRepost(postId, saved, publicRepost) {
-            const query = saved && publicRepost ? "?public=true" : "";
+        // A like and a public repost name the profile this page shows. When
+        // another device has since picked a different one, the server writes
+        // nothing and answers 409 `for_you_profile_changed`.
+        like(post, actor) { return call(`${actionPath(post)}/like${acting("?", actor)}`, { method: "PUT" }); },
+        unlike(post, actor) { return call(`${actionPath(post)}/like${acting("?", actor)}`, { method: "DELETE" }); },
+        /** `profile`: whose public repost it is; none keeps the save private. */
+        setRepost(postId, saved, profile) {
+            const query = saved && profile ? `?public=true${acting("&", profile)}` : "";
             return call(`/users/${u()}/posts/${enc(postId)}/save${query}`, { method: saved ? "PUT" : "DELETE" });
         },
         report(post, reason, details = "") {
@@ -203,6 +209,13 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             return getAPI().sendChatMessage(owner, chatId, { body, client_request_id: requestId, reply_to_message_id: null });
         },
         reportShares(shares) { return call(`/users/${u()}/post-shares`, { method: "POST", body: { shares } }); },
+        /** One step of Save video: `ready` with a short link, `processing` or `failed` (save-video.js polls it). */
+        savedVideo(postId, { signal } = {}) { return call(`/users/${u()}/posts/${enc(postId)}/saved-video`, { method: "POST", signal }); },
+        /** /config's Save video row, and whether the server takes its share report. */
+        saveVideo() {
+            const config = getConfig() || {};
+            return { enabled: config.for_you_web_save_video_enabled === true, reported: config.for_you_save_video_share_enabled === true };
+        },
         /** The web has chats for this account (the share sheet's chats row). */
         chatsEnabled() {
             const config = getConfig() || {};

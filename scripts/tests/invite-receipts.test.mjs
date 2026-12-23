@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { inviteReceipts } from "../../app/invite-receipts.js";
 
 function fixture(t) {
-    const disk = new Map(), calls = [], owner = "user-one", prefix = "valid:pwa:v1:user-one:invite-sent:";
+    const disk = new Map(), calls = [], numbers = [], owner = "user-one", prefix = "valid:pwa:v1:user-one:invite-sent:";
     const storage = {
         getItem:key=>disk.get(key) ?? null, setItem:(key,value)=>disk.set(key,value), removeItem:key=>disk.delete(key),
     };
@@ -15,16 +15,17 @@ function fixture(t) {
         else delete globalThis.localStorage;
     });
     function open(send = async()=>{}) {
-        const api = { recordInviteSent(who,id,{sendEventId}) {
+        const api = { recordInviteSent(who,id,{sendEventId,recipients}) {
             assert.equal(who,owner);
             calls.push([id,sendEventId]);
+            numbers.push(recipients);
             return send(id);
         } };
         const queue=inviteReceipts({api, owner, current:()=>true, prefix, keys:()=>[...disk.keys()].filter(k=>k.startsWith(prefix))});
         t.after(()=>queue.close());
         return queue;
     }
-    return {disk,calls,storage,prefix,open};
+    return {disk,calls,numbers,storage,prefix,open};
 }
 
 test("a failing old link does not starve a fresh one",async t=>{
@@ -134,5 +135,17 @@ test("a new share finishing while a restored send succeeds is not dropped", asyn
     resolve();
     await active;
     assert.deepEqual(calls.map(([id])=>id),[first,next]);
+    assert.equal(disk.size,0);
+});
+
+test("the number an invite went to is sent with its receipt and never stored",async t=>{
+    const {open,numbers,disk}=fixture(t);
+    let down=true;
+    const q=open(async()=>{ if(down) throw {status:503}; });
+    await q.record(randomUUID(),["+14155550111"]);
+    assert.equal([...disk.values()].join().includes("5550111"),false);
+    down=false;
+    await q.flush();
+    assert.deepEqual(numbers,[["+14155550111"],["+14155550111"]]);
     assert.equal(disk.size,0);
 });

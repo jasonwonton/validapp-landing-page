@@ -679,3 +679,20 @@ test("carousel sound reissues its own worker grant on recovery, not every loop",
     await keys.ready();
     assert.equal(count, 2);
 });
+
+test("Save video follows the iPhone's rule: anyone's public video, and your own unless its source says no", async () => {
+    const { canSaveVideo } = await import("../../app/for-you/share.js");
+    const video = (fields = {}, owner = {}) => ({ kind: "video", audience: "followers", owner: { user_id: "someone", identity_kind: "alt", is_mine: false, ...owner }, ...fields });
+    const mine = { is_mine: true }, main = { user_id: "me", identity_kind: "main", is_mine: false };
+    assert.equal(canSaveVideo(video({ audience: "everyone" }), "me"), true);
+    assert.equal(canSaveVideo(video(), "me"), false);
+    assert.equal(canSaveVideo(video({ audience: undefined }), "me"), false);
+    assert.equal(canSaveVideo(video({ kind: "carousel", audience: "everyone" }), "me"), false);
+    assert.equal(canSaveVideo(video({}, mine), "me"), true);
+    assert.equal(canSaveVideo(video({}, main), "me"), true);
+    assert.equal(canSaveVideo(video({}, main), "other"), false);
+    for (const source of [{ requires_online_access: true }, { reply_to_comment: {} }, { reply_to: {} }]) {
+        assert.equal(canSaveVideo(video(source, mine), "me"), false);
+        assert.equal(canSaveVideo(video({ ...source, reply_source_allows_export: true }, mine), "me"), true);
+    }
+});

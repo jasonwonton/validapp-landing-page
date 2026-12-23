@@ -7,7 +7,7 @@ async function room(page) {
     await page.getByRole('button', { name: /Noah Williams/ }).click();
 }
 
-test('the view-once switch sits on the tool column, starts on View once and says what it does', async ({ page }) => {
+test('the view-once switch sits on the tool column, starts on Keep in chat for a picked photo and says what it does', async ({ page }) => {
     await room(page);
     await page.getByRole('button', { name: 'Open camera' }).click();
     const dialog = page.locator('[data-chat-media-dialog]');
@@ -16,17 +16,18 @@ test('the view-once switch sits on the tool column, starts on View once and says
     const toggle = dialog.locator('[data-review-tools]').getByRole('switch', { name: 'View once' });
     for (const theme of ['light', 'dark']) {
         await page.locator('html').evaluate((el, theme) => { el.dataset.theme = theme; }, theme);
-        // ChatMediaCaptureView.isViewOnce starts true.
+        // CaptureReviewItem.cameraRollPhoto does not start as View once.
+        await expect(toggle).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.locator('.send-pill-subtitle')).toHaveText('Keep in chat');
+        await toggle.click();
         await expect(toggle).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.locator('.view-once-hint')).toContainText('Opens one time, then it\u2019s gone');
         await expect(dialog.locator('.send-pill-subtitle')).toHaveText('View once');
         await toggle.click();
         await expect(toggle).toHaveAttribute('aria-checked', 'false');
         await expect(dialog.locator('.view-once-hint')).toContainText('Keep in chat');
         await expect(dialog.locator('.view-once-hint')).toContainText('Stays in the chat after it\u2019s opened');
-        await expect(dialog.locator('.send-pill-subtitle')).toHaveText('Keep in chat');
         await expect(toggle.locator('[data-ui-icon="infinity"]')).toBeVisible();
-        await toggle.click();
-        await expect(dialog.locator('.view-once-hint')).toContainText('Opens one time, then it\u2019s gone');
         const box = await toggle.boundingBox();
         expect(box.width).toBe(44); expect(box.height).toBe(44);
         await page.screenshot({ path: test.info().outputPath(`retention-${theme}.png`) });
@@ -104,6 +105,7 @@ test('photo review has native control hierarchy and saved stickers are sent in o
     await page.locator('[data-send-sticker="fixture-sticker"]').click();
     await expect(sticker).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('photo-review.png') });
+    await dialog.getByRole('switch', { name: 'View once' }).click();
     await expect(dialog.getByRole('switch', { name: 'View once' })).toHaveAttribute('aria-checked', 'true');
     await dialog.locator('.chat-media-publish').click();
     await expect(dialog).toBeHidden();

@@ -1,7 +1,12 @@
 // What a chat holds that hasn't been sent yet.
 
-/** The bubble of a saved photo, video, voice note or Memento (its outbox record). */
-export const pendingMediaId = (record) => record.kind === "memento" ? `pending:memento:${record.request_id}` : `pending:${record.send_request_id}`;
+/**
+ * The bubble of a saved photo, video, voice note or Memento (its outbox
+ * record). A block of photos has a bubble for each photo, which
+ * ./photo-group-send.js looks after: this names the block and none of them.
+ */
+export const pendingMediaId = (record) => record.kind === "memento" ? `pending:memento:${record.request_id}`
+    : record.kind === "chat_photo_group" ? `pending:photos:${record.photo_group_id}` : `pending:${record.send_request_id}`;
 
 const isUnsent = (message) => String(message?.id || "").startsWith("pending:");
 

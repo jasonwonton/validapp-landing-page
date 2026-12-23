@@ -1,0 +1,151 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { displayRow, groupMarkup, groupOf, photoGroupsEnabled, reactionTarget, roomRows, rowFor, rowKey, rowSequence } from "../../app/chat/photo-groups.js";
+import { packPhotos, unpackPhotos } from "../../app/chat/photo-group-send.js";
+import { chatInboxStatus, chatPreview } from "../../app/chat/models.js";
+import { createChatStore, MAX_MESSAGES_PER_CHAT } from "../../app/chat/store.js";
+import { deliverPhotoGroup } from "../../app/media-delivery.js";
+
+const text = (sequence) => ({ id: `t${sequence}`, room_sequence: sequence, kind: "text", body: "hey", status: "active", delivery_state: "sent" });
+const block = (start, count, extra = () => ({})) => Array.from({ length: count }, (_, index) => ({
+    id: `p${start + index}`, room_sequence: start + index, kind: "photo", status: "active", delivery_state: "sent",
+    photo_group_id: `g${start}`, photo_index: index, photo_count: count, photo_image_url: `/p${start + index}.jpg`, ...extra(index),
+}));
+const api = { assetURL: (value) => new URL(value, "https://demo.test").href };
+
+test("a block is one row, found by any of its photos, and ordinary messages are untouched", () => {
+    const plain = [text(1), text(2)];
+    assert.equal(roomRows(plain), plain);
+    const messages = [text(1), ...block(2, 4), text(6)];
+    const rows = roomRows(messages);
+    assert.deepEqual(rows.map((row) => row.id), ["t1", "p2", "t6"]);
+    assert.equal(rowSequence(rows[1]), 5);
+    assert.equal(rowFor(messages, "p4").id, "p2");
+    assert.equal(rowFor(messages, rowKey(rows[1])).id, "p2");
+    assert.equal(rowFor(messages, "missing"), null);
+    assert.deepEqual(groupOf(messages, "p4").map((photo) => photo.id), ["p2", "p3", "p4", "p5"]);
+    assert.deepEqual(groupOf(messages, "t6").map((message) => message.id), ["t6"]);
+    // The same key while sending and once sent, so the row stays where it is.
+    const pending = block(2, 4, (index) => ({ id: `pending:${index}`, delivery_state: "sending" }));
+    assert.equal(rowKey(roomRows(pending)[0]), rowKey(rows[1]));
+    assert.equal(roomRows(pending)[0].delivery_state, "sending");
+});
+
+test("one photo left is an ordinary photo; a removed one removes the block with one line", () => {
+    const [first] = block(2, 3);
+    assert.deepEqual(roomRows([first]), [first]);
+    const removed = block(2, 3, (index) => (index === 1 ? { kind: "tombstone", status: "deleted_by_author" } : {}));
+    const rows = roomRows([text(1), ...removed]);
+    assert.equal(rows.length, 2);
+    assert.deepEqual([rows[1].kind, rows[1].status, rows[1].group_photos], ["tombstone", "deleted_by_author", null]);
+    assert.equal(rowFor(removed, "p4").id, "p2");
+});
+
+test("a block's reactions are its photos' together, and a new one goes where the viewer's is", () => {
+    const messages = block(2, 3, (index) => (index === 2 ? { reaction_count: 2, reaction_summary: { love: 2 }, current_user_reaction: "love" }
+        : index === 0 ? { reaction_count: 1, reaction_summary: { love: 1 } } : {}));
+    const row = displayRow(roomRows(messages)[0], (message) => message);
+    assert.deepEqual([row.reaction_count, row.reaction_summary, row.current_user_reaction], [3, { love: 3 }, "love"]);
+    assert.equal(reactionTarget(messages).id, "p4");
+    assert.equal(reactionTarget(block(2, 3)).id, "p2");
+});
+
+test("tiles: two, three and four photos, then +N on the fourth", () => {
+    const markup = (count) => groupMarkup(roomRows(block(1, count))[0], api);
+    for (const [count, tiles] of [[2, 2], [3, 3], [4, 4], [7, 4]]) assert.equal(markup(count).match(/chat-group-tile/g).length, tiles);
+    assert.match(markup(7), /aria-label="Photo 4 of 7"[^]*\+3</);
+    assert.doesNotMatch(markup(4), /chat-group-more/);
+});
+
+test("the switch is the server's: anything but true is off", () => {
+    assert.deepEqual([undefined, {}, { chat_photo_groups_enabled: false }, { chat_photo_groups_enabled: "true" }, { chat_photo_groups_enabled: true }].map(photoGroupsEnabled), [false, false, false, false, true]);
+});
+
+test("the chat list counts the photos and an older answer still says a photo", () => {
+    const chat = { membership_status: "accepted", accepted_count: 3, name: "Lunch", last_message_kind: "photo", last_message_sender_first_name: "Noah" };
+    assert.equal(chatPreview({ ...chat, last_message_photo_count: 4 }), "Noah sent 4 photos");
+    assert.equal(chatPreview(chat), "Noah sent a photo");
+    assert.equal(chatPreview({ ...chat, last_message_kind: "video", last_message_photo_count: null }), "Noah sent a video");
+    assert.ok(chatInboxStatus({ ...chat, last_message_photo_count: 4 }));
+});
+
+test("the 500 message buffer never keeps part of a block", () => {
+    const store = createChatStore();
+    const filler = Array.from({ length: MAX_MESSAGES_PER_CHAT - 2 }, (_, index) => text(index + 5));
+    store.replaceMessages("c", [...block(1, 4), ...filler]);
+    assert.equal(store.messages("c")[0].id, "t5");
+    store.replaceMessages("c", filler);
+    store.mergeMessages("c", block(MAX_MESSAGES_PER_CHAT + 3, 4), { prepend: true });
+    assert.equal(store.messages("c").at(-1).kind, "text");
+});
+
+test("a saved block gives back each photo's own bytes", async () => {
+    const photos = ["one", "three"].map((name, index) => ({ file: new Blob([name]), thumbnail: index ? null : new Blob(["t"]), url: "blob:x", send_request_id: name }));
+    const record = packPhotos(photos);
+    assert.ok(!("url" in record.photos[0]) && !("file" in record.photos[0]));
+    const back = unpackPhotos(record);
+    assert.deepEqual(await Promise.all(back.map((photo) => photo.file.text())), ["one", "three"]);
+    assert.equal(await back[0].thumbnail.text(), "t");
+    assert.equal(back[1].thumbnail, null);
+});
+
+function server(overrides = {}) {
+    const calls = { uploads: [], posts: [], singles: [], open: 0, most: 0 };
+    return {
+        calls,
+        async createChatMediaUpload(_user, options) { calls.uploads.push(options.clientRequestId); return { media_asset_id: `asset-${options.clientRequestId}` }; },
+        async putDirectUpload(_file, _session, { onProgress } = {}) {
+            calls.most = Math.max(calls.most, ++calls.open);
+            onProgress?.(0.5);
+            await new Promise((resolve) => setTimeout(resolve, 2));
+            calls.open -= 1;
+        },
+        async finalizeChatMediaUpload() {},
+        async sendChatPhotos(_user, _chat, body) { calls.posts.push(body); return { items: body.photos.map((photo) => ({ id: photo.client_request_id })) }; },
+        async sendChatMessage(_user, _chat, body) { calls.singles.push(body); return { id: body.client_request_id }; },
+        ...overrides,
+    };
+}
+const record = () => ({
+    chat_id: "c", photo_group_id: "g", reply_to_message_id: "r",
+    photos: ["a", "b", "c"].map((id) => ({ file: new Blob([id]), thumbnail: null, upload_request_id: `u-${id}`, send_request_id: `s-${id}` })),
+});
+
+test("photos upload two at a time, then go in one request in order", async () => {
+    const fake = server(), progress = [];
+    const sent = await deliverPhotoGroup(fake, "me", record(), { onProgress: (value) => progress.push(value) });
+    assert.deepEqual(sent.map((message) => message.id), ["s-a", "s-b", "s-c"]);
+    assert.equal(fake.calls.most, 2);
+    assert.deepEqual(fake.calls.posts, [{ photo_group_id: "g", reply_to_message_id: "r", photos: ["a", "b", "c"].map((id) => ({ media_asset_id: `asset-u-${id}`, client_request_id: `s-${id}` })) }]);
+    assert.deepEqual(progress, [...progress].sort((left, right) => left - right));
+    assert.equal(fake.calls.singles.length, 0);
+});
+
+test("a retry uploads only what is missing and repeats every id", async () => {
+    let failures = 1;
+    const fake = server();
+    const put = fake.putDirectUpload;
+    fake.putDirectUpload = async function (...args) {
+        if (fake.calls.uploads.length > 2 && failures-- > 0) throw Object.assign(new Error("offline"), { status: 0 });
+        return put.apply(this, args);
+    };
+    const saved = record();
+    await assert.rejects(deliverPhotoGroup(fake, "me", saved), { status: 0 });
+    assert.equal(fake.calls.posts.length, 0);
+    await deliverPhotoGroup(fake, "me", saved);
+    assert.deepEqual(fake.calls.uploads, ["u-a", "u-b", "u-c", "u-c"]);
+    assert.deepEqual(fake.calls.posts[0].photos.map((photo) => photo.client_request_id), ["s-a", "s-b", "s-c"]);
+});
+
+test("only a bare 404 or an id conflict sends them one by one, with the same ids", async () => {
+    for (const refusal of [{ status: 404, detail: "Not found" }, { status: 409, detail: { code: "chat_idempotency_conflict" } }]) {
+        const fake = server({ async sendChatPhotos() { throw Object.assign(new Error("no"), refusal); } });
+        await deliverPhotoGroup(fake, "me", record());
+        assert.deepEqual(fake.calls.singles.map((body) => [body.client_request_id, body.reply_to_message_id]), [["s-a", "r"], ["s-b", null], ["s-c", null]]);
+    }
+    for (const refusal of [{ status: 404, detail: { code: "chat_message_not_found" } }, { status: 409, detail: { code: "chat_not_active" } }, { status: 500 }]) {
+        const fake = server({ async sendChatPhotos() { throw Object.assign(new Error("no"), refusal); } });
+        await assert.rejects(deliverPhotoGroup(fake, "me", record()), { status: refusal.status });
+        assert.equal(fake.calls.singles.length, 0);
+    }
+});

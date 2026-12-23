@@ -8,6 +8,8 @@
 
 const COPY = Object.freeze({
     theme: "Theme",
+    contacts: "Contacts",
+    contactsSubtitle: "Find your friends",
     help: "Help & safety",
     helpSubtitle: "Feedback and your passkey",
     feedback: "Leave feedback",
@@ -22,6 +24,8 @@ const fill = 'fill="currentColor" stroke="none"';
 const ICONS = {
     // person.text.rectangle
     account: svg(`<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="8.2" cy="10.4" r="1.9" ${fill}/><path d="M4.9 15.8a3.4 3.4 0 0 1 6.6 0Z" ${fill}/><path d="M14 10h4.5M14 14h4.5"/>`),
+    // person.2.fill
+    contacts: svg(`<circle cx="8.6" cy="8" r="3.6" ${fill}/><path d="M1.8 19.2c0-3.8 3-6.2 6.8-6.2s6.8 2.4 6.8 6.2Z" ${fill}/><circle cx="16.6" cy="9" r="2.9" ${fill}/><path d="M17.3 19.2h4.9c0-3.4-2.3-5.6-5.6-5.6-.8 0-1.5.1-2.1.4 1.8 1.3 2.8 3 2.8 5.2Z" ${fill}/>`),
     // lifepreserver.fill
     help: svg(`<path fill-rule="evenodd" ${fill} d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 6.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Z"/><path d="m5.6 5.6 2.9 2.9m7 7 2.9 2.9m0-12.8-2.9 2.9m-7 7-2.9 2.9" stroke="var(--settings-tile)" stroke-width="1.6"/>`),
     // bubble.left.and.text.bubble.right.fill
@@ -59,9 +63,9 @@ function ensureStyles() {
 /**
  * Safe to call on every profile draw.
  * @param {HTMLElement} content the Settings screen's body, holding the app's controls
- * @param {{ openScreen: (screen: HTMLElement) => void, closeScreen: (screen: HTMLElement, options?: object) => void }} host
+ * @param {{ openScreen: (screen: HTMLElement) => void, closeScreen: (screen: HTMLElement, options?: object) => void, openContacts: () => void }} host
  */
-export function drawSettingsScreen(content, { openScreen, closeScreen }) {
+export function drawSettingsScreen(content, { openScreen, closeScreen, openContacts }) {
     const $ = (selector) => content.querySelector(selector);
     if (!content.children.length || $(".settings-help")) return;
     ensureStyles();
@@ -74,6 +78,11 @@ export function drawSettingsScreen(content, { openScreen, closeScreen }) {
     const account = $("#privacySettings");
     account.querySelector("[data-edit-profile] .settings-icon").innerHTML = ICONS.account;
     account.append($("#forYouSettings"));
+    account.querySelector('[data-settings-action="contacts"]')?.remove();
+    const contacts = document.createElement("div");
+    contacts.innerHTML = row("contacts", "contacts", COPY.contacts, COPY.contactsSubtitle);
+    contacts.firstChild.addEventListener("click", openContacts);
+    account.append(contacts.firstChild);
 
     const help = document.createElement("section");
     help.className = "settings-card-rows settings-help";

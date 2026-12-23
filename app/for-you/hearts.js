@@ -1,4 +1,4 @@
-import { isWebOff } from "./contract.js";
+import { isWebOff, profileChanged } from "./contract.js";
 import { readReactionCard } from "./api.js";
 
 // A tap belongs to the signed-in viewer's selected profile. Its server reply
@@ -60,7 +60,7 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
                     if (!valid() || entry.preview !== preview) return;
                     if (!enabled()) throw new Error("For You unavailable");
                     writing = true;
-                    await (like ? api.like(post) : api.unlike(post));
+                    await (like ? api.like(post, actor) : api.unlike(post, actor));
                     writing = false;
                     if (!valid()) return;
                     entry.uncertain = false;
@@ -74,7 +74,13 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
                 // queued Undo even when it matches the last confirmed state.
                 const status = error?.status;
                 failure = error;
-                if (writing && (status === 0 || status === 408 || status >= 500)) {
+                // Another device picked a different profile, and nothing was
+                // written. Read the choice again: a new profile's hearts are
+                // its own, and this tap is never replayed as somebody else.
+                if (writing && profileChanged(error)) {
+                    const check = valid() && enabled() && actorCheck(true);
+                    if (check) await check;
+                } else if (writing && (status === 0 || status === 408 || status >= 500)) {
                     entry.uncertain = true;
                     const current = () => valid() && entry.preview === preview && enabled();
                     const saved = await savedHeart(post, like, entry, current).catch(readError => {

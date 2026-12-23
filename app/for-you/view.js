@@ -114,6 +114,10 @@ function fillsPortrait(media) {
     return Boolean(size) && size.height / size.width >= 1.6;
 }
 
+// A carousel near the screen brings its first two photos. The rest follow two
+// ahead of the one on screen (controller.js loadPhotos), never all 40 at once.
+const PHOTOS_AT_FIRST = 2;
+
 function mediaMarkup(post) {
     if (isVideoPost(post)) {
         const media = post.media[0];
@@ -124,7 +128,7 @@ function mediaMarkup(post) {
     const photos = post.media || [];
     const counter = photos.length > 1 ? `<span class="fy-counter" data-fy-counter aria-label="Photo 1 of ${photos.length}">1/${photos.length}</span>` : "";
     return `<div class="fy-media fy-media-photos" data-fy-media>
-        <div class="fy-carousel" data-fy-carousel>${photos.map((photo, index) => `<div class="fy-photo-frame"><img class="fy-photo" data-fy-photo="${index}" data-src="${esc(photo.url || photo.thumbnail_url || "")}" alt="" decoding="async" width="${Number(photo.width) || 720}" height="${Number(photo.height) || 960}"></div>`).join("")}</div>
+        <div class="fy-carousel" data-fy-carousel>${photos.map((photo, index) => `<div class="fy-photo-frame"><img class="fy-photo" data-fy-photo="${index}" ${index < PHOTOS_AT_FIRST ? `data-src="${esc(photo.url || photo.thumbnail_url || "")}"` : "data-fy-later"} alt="" decoding="async" width="${Number(photo.width) || 720}" height="${Number(photo.height) || 960}"></div>`).join("")}</div>
         ${counter}
     </div>`;
 }
@@ -207,6 +211,16 @@ export function stateMarkup(state, { watchOnly = false } = {}) {
 }
 
 export function feedCardMarkup(kind) {
+    // People to follow (follow-suggest.js fills it). It has no "Keep watching"
+    // on the iPhone; the pager wires that button on every card.
+    if (kind === "follow-suggest") return `<section class="fy-page fy-suggest" data-fy-card="${kind}" aria-labelledby="fySuggestTitle">
+        <div class="fy-suggest-card">
+            <h2 id="fySuggestTitle">People to follow</h2>
+            <div class="fy-suggest-list" data-fy-suggest-list></div>
+            <button class="fy-suggest-dismiss" type="button" data-fy-suggest-dismiss>Don’t show again</button>
+        </div>
+        <button type="button" data-fy-continue hidden></button>
+    </section>`;
     const caughtUp = kind === "caught-up";
     const star = svg('<path fill="currentColor" d="m12 1.7 3.16 6.42 7.08 1.02-5.12 5 1.2 7.04L12 17.85l-6.33 3.33 1.21-7.04-5.12-5 7.08-1.02Z"/>');
     return `<section class="fy-page fy-feed-card" data-fy-card="${kind}">

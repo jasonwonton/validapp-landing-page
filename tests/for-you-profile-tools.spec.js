@@ -56,7 +56,8 @@ async function editorViewer(page, viaSwitcher = false, holdPrivacy = false) {
     await editor.locator("[data-history]").click();
     const views = page.getByRole("dialog", { name: "Profile views", exact: true });
     await views.getByRole("button", { name:"See profile views" }).click();
-    await views.getByRole("button", { name:"Load more" }).click();
+    await expect(views.locator("[data-viewer]")).toHaveCount(30);
+    await views.locator("[data-viewer]").last().scrollIntoViewIfNeeded();
     const viewer = views.locator('button[data-viewer="a1000000-0000-4000-8000-000000000001"]');
     await expect(viewer).toBeVisible({ timeout: 1500 });
     await viewer.scrollIntoViewIfNeeded();
@@ -223,7 +224,8 @@ for (const colorScheme of ["light", "dark"]) test.describe(colorScheme, () => {
         await expect.poll(async () => (await history(page)).length).toBe(2);
         expect((await history(page))[1].body).toEqual({through:"2026-12-22T16:00:00Z"});
         await page.screenshot({ path: info.outputPath(`views-${colorScheme}.png`) });
-        await screen.getByRole("button", {name:"Load more"}).click();
+        await expect(screen.getByRole("button", {name:"Try again"})).toBeHidden();
+        await screen.locator("[data-viewer]").last().scrollIntoViewIfNeeded();
         await expect(screen.locator("[data-viewer]")).toHaveCount(31);
         expect(await history(page)).toHaveLength(3);
         await screen.getByRole("button", {name:"Turn off profile views"}).click();

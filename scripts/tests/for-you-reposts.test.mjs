@@ -28,11 +28,11 @@ test("rapid taps serialize across players and a failed undo restores only the co
     reposts.toggle(post);
     const last = reposts.toggle(structuredClone(post));
     await Promise.resolve();
-    assert.deepEqual(calls, [["post", true, true]]);
+    assert.deepEqual(calls, [["post", true, "a"]]);
     assert.deepEqual(states.map(({ count }) => count), [8, 7]);
     release();
     await last;
-    assert.deepEqual(calls[1], ["post", false, false]);
+    assert.deepEqual(calls[1], ["post", false, null]);
     assert.equal(changes.length, 1);
     assert.equal(states.at(-1).failed, true);
     assert.equal(states.at(-1).count, 8);
@@ -84,7 +84,7 @@ test("a private tap cannot turn public while queued or on retry", async () => {
     config.for_you_reposts_public = true;
     await task;
     await reposts.toggle(post, states.at(-1).retry);
-    assert.deepEqual(calls, [["post", true, false], ["post", true, false]]);
+    assert.deepEqual(calls, [["post", true, null], ["post", true, null]]);
 });
 
 test("a parent restriction turns the player off, and a late answer after reset is ignored", async () => {
@@ -113,7 +113,7 @@ test("a missing selection is retried before a public repost, never silently save
     assert.deepEqual(calls, []);
     assert.equal(states.at(-1).failed, true);
     await queue.toggle(post, states.at(-1).retry);
-    assert.deepEqual(calls, [["post", true, true]]);
+    assert.deepEqual(calls, [["post", true, "a"]]);
 });
 
 test("a pending profile read cannot repost after a reset", async () => {
@@ -206,7 +206,7 @@ async function lostRepost({ initial = false, status = 408, undoError = { status:
 
 test("Undo after a lost repost reply offers an explicit removal retry across players", async () => {
     const { calls, server, post, other, reposts, states, changes } = await lostRepost();
-    assert.deepEqual(calls, [["post", true, true], ["post", false, false]]);
+    assert.deepEqual(calls, [["post", true, "a"], ["post", false, null]]);
     assert.equal(server.saved, true);
     assert.equal(states.at(-1).failed, true);
     assert.deepEqual(changes, []);
@@ -220,7 +220,7 @@ test("Undo after a lost repost reply offers an explicit removal retry across pla
     assert.equal(calls.length, 2);
     await reposts.toggle(post, retry);
     await reposts.toggle(other, retry);
-    assert.deepEqual(calls.slice(2), [["post", false, false]]);
+    assert.deepEqual(calls.slice(2), [["post", false, null]]);
     assert.equal(server.saved, false);
     assert.equal(reposts.retryFor(other), undefined);
     assert.equal(other.counts.saves, 7);
@@ -233,7 +233,7 @@ test("uncertain Undo retry survives another failure and expires on actor change,
         assert.deepEqual(retry, { saved: true, profile: "a" });
         api.setRepost = async (...args) => { calls.push(args); throw { status: 0 }; };
         await reposts.toggle(post, retry);
-        assert.deepEqual(calls[2], ["post", true, true]);
+        assert.deepEqual(calls[2], ["post", true, "a"]);
         const latest = reposts.retryFor(post);
         assert.ok(latest && latest !== retry);
         if (cancel === "actor") selection.identity_id = "b";
@@ -269,7 +269,7 @@ test("a rate-limited Undo still offers removal after a lost public reply and hon
     assert.equal(reposts.retryFor(post), retry);
     clock.mock.mockImplementation(() => 6_000);
     await reposts.toggle(post, retry);
-    assert.deepEqual(calls.slice(2), [["post", false, false]]);
+    assert.deepEqual(calls.slice(2), [["post", false, null]]);
     assert.equal(server.saved, false);
     assert.equal(reposts.retryFor(post), undefined);
 });
@@ -291,7 +291,7 @@ test("a read-only Undo preserves only the uncertain removal until an explicit re
     assert.deepEqual(retry, { saved: false, profile: null });
     assert.equal(calls.length, 2);
     await reposts.toggle(post, retry);
-    assert.deepEqual(calls.slice(2), [["post", false, false]]);
+    assert.deepEqual(calls.slice(2), [["post", false, null]]);
     assert.equal(server.saved, false);
     assert.equal(reposts.retryFor(post), undefined);
 });
@@ -317,7 +317,7 @@ for (const alt of [true, false]) test("one read confirms a saved post after the 
     if (alt) api.refreshPosts = async ids => { reads.push(ids); return { posts: [{ id: "other" }, card] }; };
     else api.post = async id => { reads.push([id]); return card; };
     await reposts.toggle(post);
-    assert.deepEqual(calls, [[post.id, true, true]]);
+    assert.deepEqual(calls, [[post.id, true, "a"]]);
     assert.deepEqual(reads, [[post.id]]);
     assert.equal(post.saved_by_me, true);
     assert.equal(post.counts.saves, 13);
@@ -340,7 +340,7 @@ test("queued Undo aborts recovery and sends a single removal", async () => {
     const done = reposts.toggle(post);
     assert.equal(signal.aborted, true);
     await done;
-    assert.deepEqual(calls, [[post.id, true, true], [post.id, false, false]]);
+    assert.deepEqual(calls, [[post.id, true, "a"], [post.id, false, null]]);
     assert.equal(post.saved_by_me, false);
     assert.equal(post.counts.saves, 7);
     assert.equal(reposts.retryFor(post), undefined);
@@ -363,7 +363,7 @@ for (const confirmed of [true, false]) {
             return { id, saved_by_me: confirmed, counts: { saves: 13 } };
         };
         await reposts.toggle(post);
-        assert.deepEqual(calls, [["a", post.id, true, true]]);
+        assert.deepEqual(calls, [["a", post.id, true, "a"]]);
         assert.equal(reads, 1);
         assert.equal(post.saved_by_me, confirmed);
         assert.equal(post.counts.saves, confirmed ? 13 : 7);
@@ -408,4 +408,25 @@ test("explicit refusals and a normal success never trigger recovery reads", asyn
         assert.equal(reads, 0);
         assert.equal(post.saved_by_me, status === 204);
     }
+});
+
+test("a public repost for a profile another device has left asks for a fresh tap as the new one", async () => {
+    const { api, config, selection, post } = setup();
+    const calls = [], states = [], checks = [];
+    let selected = selection;
+    const reposts = createReposts({
+        api, config: () => config, selection: () => selected, onChange() {}, turnOff() {},
+        async actorCheck(fresh) { checks.push(Boolean(fresh)); if (fresh) selected = { identity_id: "b", for_you_mode: "profile" }; return !fresh; },
+    });
+    reposts.subscribe((id, state, notice) => states.push({ ...state, notice: notice ?? state?.notice }));
+    api.setRepost = async (...args) => { calls.push(args); if (args[2] === "a") throw { status: 409, detail: { code: "for_you_profile_changed" } }; };
+    await reposts.toggle(post);
+    assert.deepEqual(calls, [["post", true, "a"]], "never replayed as the other profile");
+    assert.deepEqual(checks, [false, true]);
+    assert.equal(post.saved_by_me, false);
+    assert.equal(states.at(-1).notice, "Profile changed. Tap Repost again.");
+    assert.equal(states.at(-1).retry, undefined);
+    await reposts.toggle(post);
+    assert.deepEqual(calls[1], ["post", true, "b"]);
+    assert.equal(post.saved_by_me, true);
 });

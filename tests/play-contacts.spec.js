@@ -44,8 +44,8 @@ test('fewer than four classmates and contacts shows the friends lock and never r
     await signInWithRoster(page, { classmates: 2, contacts: [contact(1, 'Riley Stone'), contact(2, 'Mom')] });
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(page.getByText('Add more classmates to play Valid.')).toBeVisible();
-    await expect(page.getByText('You need at least four classmates or contacts.')).toBeVisible();
-    await expect(page.locator('#playCard').getByRole('button', { name: 'Find classmates' })).toBeVisible();
+    await expect(page.getByText('Pick at least 4 classmates to play Valid')).toBeVisible();
+    await expect(page.locator('#playCard').getByRole('button', { name: 'Choose Friends' })).toBeVisible();
     await expect(page.locator('#playCard').getByRole('button', { name: 'Share an invite' })).toBeVisible();
     const calls = await page.evaluate(() => window.__calls);
     expect(calls).toContain('getAllContacts');
@@ -89,35 +89,25 @@ test('a contact who is also a classmate appears once', async ({ page }) => {
     expect(await page.evaluate(() => window.__calls)).not.toContain('getPlayQuestions');
 });
 
-test('syncing contacts from the lock card reports people synced and on Valid, then starts the round', async ({ page }) => {
+test('choosing friends from the lock card starts the round once the sheet closes', async ({ page }) => {
     await signInWithRoster(page, { classmates: 2, contacts: [contact(9, 'Riley Stone')] });
-    await page.evaluate(async () => {
+    await page.evaluate(() => {
         window.__demoPickedContacts = [
             { name: ['Casey Moore'], tel: ['(415) 555-0112'] },
             { name: ['Jordan Fox'], tel: ['415-555-0113', '+1 415 555 0114'] },
             { name: ['Mom'], tel: ['4155550115'] },
         ];
-        const { DemoAPI } = await import('/app/demo-api.js');
-        const originalAll = DemoAPI.prototype.getAllContacts;
-        DemoAPI.prototype.getAllContacts = async function (...args) {
-            const rows = await originalAll.apply(this, args);
-            // Jordan's first number belongs to an account.
-            return rows.map((row) => row.phone_number.endsWith('4155550113') ? { ...row, is_six7_user: true, user_id: 'jordan-account' } : row);
-        };
     });
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(page.getByText('Add more classmates to play Valid.')).toBeVisible();
-    await page.locator('#playCard').getByRole('button', { name: 'Find classmates' }).click();
-    const dialog = page.locator('#classmatesDialog');
-    // The demo closes the dialog without the real 1.5 s pause; record every status line.
-    await page.evaluate(() => {
-        window.__statuses = [];
-        const status = document.querySelector('#classmatesStatus');
-        new MutationObserver(() => window.__statuses.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
-    });
-    await dialog.getByRole('button', { name: 'Choose contacts' }).click();
-    await expect.poll(() => page.evaluate(() => window.__statuses)).toContain('2 contacts synced. 1 is on Valid. 1 skipped. No messages were sent.');
-    await expect(dialog).toBeHidden();
+    await page.locator('#playCard').getByRole('button', { name: 'Choose Friends' }).click();
+    const sheet = page.locator('#contactsSheet');
+    await sheet.getByRole('button', { name: 'Choose Friends' }).click();
+    await expect(sheet.getByRole('button', { name: 'Invite Casey Moore' })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Invite Jordan Fox' })).toBeVisible();
+    // A dropped name is not reported.
+    await expect(sheet.getByRole('listitem')).toHaveCount(2);
+    await sheet.getByRole('button', { name: 'Done' }).click();
     await expect(page.getByText('Who would survive longest on a deserted island?')).toBeVisible();
     const uploads = await page.evaluate(() => window.__calls.filter((call) => call === 'addContacts').length);
     expect(uploads).toBe(1);
@@ -127,9 +117,13 @@ test('browsers without the contact picker explain why and offer the invite inste
     await signInWithRoster(page, { classmates: 2, contacts: [] });
     await page.evaluate(() => { window.__demoNoContactPicker = true; });
     await page.getByRole('button', { name: 'Play', exact: true }).click();
-    await page.locator('#playCard').getByRole('button', { name: 'Find classmates' }).click();
-    const dialog = page.locator('#classmatesDialog');
-    await expect(dialog.getByRole('button', { name: 'Choose contacts' })).toBeHidden();
-    await expect(dialog.locator('#classmatesStatus')).toHaveText(/^(Open Valid in Chrome to add friends from your contacts, or share your invite\.|This browser can't open your contacts\. Share your invite so friends can join you\.)$/);
-    await expect(dialog.getByRole('button', { name: 'Share my invite instead' })).toBeVisible();
+    // Android has Chrome to offer; elsewhere the lock card is the invite itself.
+    const choose = page.locator('#playCard').getByRole('button', { name: 'Choose Friends' });
+    if (!await choose.count()) return expect(page.locator('#playCard').getByRole('button', { name: 'Share an invite' })).toBeVisible();
+    await choose.click();
+    const sheet = page.locator('#contactsSheet');
+    await expect(sheet).toContainText('Open Valid in Chrome to add friends from your contacts, or share your invite.');
+    await expect(sheet.getByRole('button', { name: 'Choose Friends' })).toHaveCount(0);
+    await expect(sheet.getByRole('link', { name: 'Open in Chrome' })).toHaveAttribute('href', /^intent:/);
+    await expect(sheet.getByRole('button', { name: 'Invite Friends' })).toBeVisible();
 });

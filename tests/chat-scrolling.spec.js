@@ -17,7 +17,7 @@ async function mount(page, total = 750) {
         }
         window.EventSource = Source;
         const api = {
-            assetURL: value => value, chatEventsURL: () => '/unused',
+            assetURL: value => value, chatEventsURL: () => '/unused', setChatTyping: async () => {},
             getChats: async () => ({ items: [chat] }), getChat: async () => ({ chat, members: [] }), markChatRead: async (_, id, sequence) => { window.scrollFixture.reads.push({ id, sequence }); return {}; },
             getChatMessages: async (_, id, options) => {
                 requests.push({ id, ...options });

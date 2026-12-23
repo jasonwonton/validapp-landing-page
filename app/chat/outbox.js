@@ -13,8 +13,8 @@ export const MAX_MEDIA_AUTOMATIC_ATTEMPTS = 4;
 // and Story queue alike), so no retry loop starts the same record twice.
 export const deliveringMediaRecords = new Set();
 // A Story and eleven chats from one Send To wait for a connection. A photo
-// is about 1 MB with its preview and a short video at most 8 MB, so twelve
-// stay near 100 MB. Longer videos (up to 50 MB) stop at the byte limit, since
+// is about 1 MB with its preview, and a short video or a block of eight photos
+// (one record) about 8 MB, so twelve stay near 100 MB. Longer videos (up to 50 MB) stop at the byte limit, since
 // every sweep reads the saved files into memory; the newest three always stay.
 const MAX_MEDIA_RECORDS_PER_USER = 12;
 const MAX_MEDIA_RECORDS_GLOBAL = 20;

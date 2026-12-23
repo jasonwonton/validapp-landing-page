@@ -8,7 +8,8 @@ import { uiIcon } from "../ui-icons.js";
 import { COPY, THEMES } from "./inbox-card-model.js";
 import { COPY as PROMPT_COPY, nextTheme } from "./prompt-model.js";
 
-const DICE = '<svg class="ask-card-dice" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5" fill="currentColor"/><g fill="var(--white)"><circle cx="8.2" cy="8.2" r="1.7"/><circle cx="15.8" cy="8.2" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="8.2" cy="15.8" r="1.7"/><circle cx="15.8" cy="15.8" r="1.7"/></g></svg>';
+/** SF Symbol dice.fill, drawn for the web: one die behind another. */
+export const diceMarkup = (name) => `<svg class="${name}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.8 1h9.6c1.6 0 2.9 1 3.4 2.4v1.3H9a4 4 0 0 0-3.9 4v8.9C2.9 17.5 1 16 1 13.9V4.8A3.8 3.8 0 0 1 4.8 1Z" fill="currentColor"/><rect x="6.5" y="6.2" width="16.5" height="16.8" rx="3.6" fill="currentColor"/><g fill="var(--white)"><circle cx="11" cy="10.8" r="1.5"/><circle cx="18.5" cy="10.8" r="1.5"/><circle cx="14.75" cy="14.6" r="1.5"/><circle cx="11" cy="18.4" r="1.5"/><circle cx="18.5" cy="18.4" r="1.5"/></g></svg>`;
 /** SF Symbol link: two joined loops on the diagonal. */
 const LINK = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path transform="rotate(-45 12 12)" d="M8.5 12h7M10 16.5H6.5a4.5 4.5 0 0 1 0-9H10M14 7.5h3.5a4.5 4.5 0 0 1 0 9H14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const SPINNER = '<span class="ask-card-spinner" aria-hidden="true"></span>';
@@ -20,7 +21,7 @@ export function pictureActionsMarkup({ title, canShare, busy, shareIconMarkup })
         const icon = working ? SPINNER : `<span class="ask-card-platform ${platform}" aria-hidden="true">${shareIconMarkup(platform)}</span>`;
         return `<button type="button" data-share-link="${platform}" aria-label="${PROMPT_COPY.storyTitle(platform)}" ${canShare ? "" : "disabled"} ${working ? 'aria-busy="true"' : ""}>${icon}${COPY.story}</button>`;
     };
-    return `<button type="button" data-profile-prompt>${DICE}${title}</button>${story("instagram")}${story("snapchat")}`;
+    return `<button type="button" data-profile-prompt>${diceMarkup("ask-card-dice")}${title}</button>${story("instagram")}${story("snapchat")}`;
 }
 
 /**

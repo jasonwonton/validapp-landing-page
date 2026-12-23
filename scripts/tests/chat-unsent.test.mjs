@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDrafts, forgetDrafts, latestSequence, unsentPlace, withUnsent } from "../../app/chat/unsent.js";
+import { createDrafts, forgetDrafts, latestSequence, pendingMediaId, unsentPlace, withUnsent } from "../../app/chat/unsent.js";
 import { chatTextSendIsRefused, mediaToPrune } from "../../app/chat/outbox.js";
+import { roomRows } from "../../app/chat/photo-groups.js";
 
 function tab() {
     const data = new Map();
@@ -107,4 +108,31 @@ test("only an answer that can't change ends a text's retries", () => {
     for (const status of [400, 403, 404, 422]) assert.equal(chatTextSendIsRefused({ status }), true, String(status));
     for (const status of [0, 401, 408, 409, 423, 425, 429, 500, 503]) assert.equal(chatTextSendIsRefused({ status }), false, String(status));
     assert.equal(chatTextSendIsRefused(new TypeError("Failed to fetch")), false);
+});
+
+test("a block of photos waiting to go stays whole, once and in its place when the room is read again", () => {
+    const said = (sequence, extra) => ({ id: `m-${sequence}`, room_sequence: sequence, sender_user_id: "ben", kind: "text", ...extra });
+    const own = (id, place, extra) => ({ id: `pending:${id}`, client_request_id: id, room_sequence: place, sender_user_id: "ana", delivery_state: "failed", status: "active", kind: "photo", ...extra });
+    const photos = [0, 1, 2].map((index) => own(`p${index}`, 10.5 + index / 1000, { photo_group_id: "g", photo_index: index, photo_count: 3 }));
+    const words = own("words", 10.503, { kind: "text", follows_group: "g" }), later = own("later", 10.504, { kind: "text" });
+    const current = [said(10), ...photos, words, later];
+    const order = (items) => [...items].sort((left, right) => left.room_sequence - right.room_sequence).map((message) => message.id);
+
+    assert.deepEqual(order(withUnsent([said(10), said(11)], current, "ana")), ["m-10", "pending:p0", "pending:p1", "pending:p2", "pending:words", "pending:later", "m-11"]);
+    // A page from after the block: below it, still together and in order.
+    const far = withUnsent([said(200), said(201)], current, "ana");
+    assert.deepEqual(order(far), ["m-200", "m-201", "pending:p0", "pending:p1", "pending:p2", "pending:words", "pending:later"]);
+    assert.equal(roomRows(far.sort((left, right) => left.room_sequence - right.room_sequence)).filter((row) => row.group_photos).length, 1);
+    assert.equal(latestSequence(far), 201);
+    // The server has the photos by now: only the words are still to go.
+    const arrived = [said(10), ...[0, 1, 2].map((index) => said(11 + index, { sender_user_id: "ana", client_request_id: `p${index}`, photo_group_id: "g", photo_index: index, photo_count: 3 }))];
+    assert.deepEqual(order(withUnsent(arrived, [said(10), ...photos, words], "ana")).filter((id) => id.startsWith("pending:")), ["pending:words"]);
+    // The saved block is one record; its name is no photo's bubble.
+    assert.equal(pendingMediaId({ kind: "chat_photo_group", photo_group_id: "g" }), "pending:photos:g");
+});
+
+test("twelve full blocks of photos wait like twelve photos do", () => {
+    const now = 1_800_000_000_000;
+    const blocks = Array.from({ length: 13 }, (_, index) => ({ id: `b${index}`, user_id: "ana", kind: "chat_photo_group", created_at: now - (13 - index) * 1000, file_bytes: { byteLength: 8 * 1024 * 1024 } }));
+    assert.deepEqual([...mediaToPrune(blocks, now)], ["b0"]);
 });
