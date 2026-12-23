@@ -4840,8 +4840,9 @@ function showAuthBrowserHelp(error, signup) {
     const recoverable = ['embedded_browser', 'passkeys_unavailable', 'related_origins_unavailable', 'unsupported_origin', 'secure_context', 'passkey_security'].includes(error?.code)
         && error?.passkeyContext !== 'webauthn.related_origin_unreachable';
     if (signup) {
-        // A new browser cannot read the in-app browser's tab storage.
-        const carry = recoverable && error.code === "embedded_browser" && Boolean(signupInviteURL(state.inviteToken));
+        // Chrome cannot read another browser's tab storage. Keep the
+        // invitation in an explicit copy, never in the Android intent.
+        const carry = recoverable && isAndroidDevice() && Boolean(signupInviteURL(state.inviteToken));
         $("#signupCopyInvite").classList.toggle("hidden", !carry);
         if (carry) {
             link.classList.add("hidden");
@@ -6017,10 +6018,10 @@ async function createAccount(event) {
             state.signupRetryAt = Date.now() + error.retryAfterSeconds * 1000;
             state.signupRetryMessage = userMessage(error, "Could not create your account.");
         }
-        showAuthBrowserHelp(error, true);
         state.signupCompletionUncertain = error.code === 'signup_result_unknown';
         $('#signupRecoverAccount').classList.toggle('hidden', !state.signupCompletionUncertain);
         $("#signupStatus").textContent = userMessage(error, "Could not create your account.");
+        showAuthBrowserHelp(error, true);
     } finally {
         setButtonLoading(button, false);
         submitButtons.forEach((candidate) => { candidate.disabled = state.signupCompletionUncertain; });
