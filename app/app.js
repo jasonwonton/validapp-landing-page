@@ -6763,68 +6763,11 @@ async function shareDetailImage(platform, item, reply) {
     try {
         const cards = await shareCards();
         if (!current()) return;
-        const file = await (reply ? cards.createAnonymousAnswerShareFile(item) : cards.createPollShareFile(item));
-        if (!current()) return;
-        const payload = { files: [file] };
-        const supported = navigator.share && navigator.canShare?.(payload);
-        const copied = await (linkCopy || (!reply && !supported && copyShareLink(POLL_SHARE_URL)));
-        if (!current()) return;
-        if (!imageOnly) {
-            payload.title = reply ? `Share your Valid reply to ${label}` : `Share to ${label}`;
-            if (!reply) payload.text = `A poll on Valid · ${POLL_SHARE_URL}`;
-        }
-
-        function download() {
-            if (!current()) return;
-            downloadShareFile(file);
-            if (!reply && !imageOnly) {
-                showToast(copied ? "Image saved • Link copied" : "Image saved");
-                finish(copied ? `Poll photo saved and link copied. Open ${label} to post it.` : `Poll photo saved. Open ${label} to post it.`);
-                return;
-            }
-            message.textContent = `Download started. Choose the image in ${label}.`;
-            status.replaceChildren(message);
-        }
-
-        function offerImage(retry) {
-            message.textContent = retry ? "Your image is ready." : `Download the image and open it in ${label}.`;
-            const actions = document.createElement("span");
-            actions.className = "ui-sheet-actions";
-            actions.innerHTML = '<button type="button" class="secondary-button">Download image</button><button type="button" class="primary-button">Share image</button>';
-            const [save, share] = actions.children;
-            save.addEventListener("click", download);
-            if (retry) share.addEventListener("click", () => void handoff(false));
-            else {
-                share.textContent = "Cancel";
-                share.addEventListener("click", () => finish());
-            }
-            status.replaceChildren(message, actions);
-            status.scrollIntoView({ block: "center" });
-        }
-
-        async function handoff(first) {
-            if (!current()) return;
-            status.replaceChildren(message);
-            message.textContent = copied ? `Link copied. Choose ${label} in the share sheet, then paste it.` : `Choose ${label} in the share sheet.`;
-            if (!first) busy(true);
-            try {
-                await navigator.share(payload);
-            } catch (error) {
-                if (!current()) return;
-                if (error.name === "AbortError") finish();
-                else offerImage(first && error.name === "NotAllowedError");
-                return;
-            } finally {
-                if (!first) busy(false);
-            }
-            if (!current()) return;
-            finish();
-            if (reply) api.trackAskShare(api.user.id, platform).catch(() => null);
-            else showToast(copied ? "Poll photo shared • Link copied" : "Poll photo shared");
-        }
-
-        if (supported) await handoff(true);
-        else download();
+        await cards.shareDetailImage(
+            { item, reply, platform, label, imageOnly, linkCopy, pollURL: POLL_SHARE_URL },
+            { current, busy, finish, status, message },
+            { copyShareLink, downloadShareFile },
+        );
     } catch (error) {
         if (current()) finish(error.name === "AbortError" ? "" : reply
             ? "Could not create the reply image. Please try again."
@@ -12058,7 +12001,18 @@ function registerAppServiceWorker() {
         watchForAppUpdates(registration);
     }).catch(() => null);
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (!state.appUpdateRequested) return;
+        if (!state.appUpdateRequested) {
+            // A different window can activate an update before this one
+            // observes installation. Never reload over work in this window.
+            const worker = navigator.serviceWorker.controller;
+            if (worker && !appUpdatePromptVisible()) {
+                pageIsBehindActiveWorker().then(behind => {
+                    if (behind && worker === navigator.serviceWorker.controller &&
+                        !state.appUpdateRequested && !appUpdatePromptVisible()) showAppUpdatePrompt(worker);
+                }).catch(() => null);
+            }
+            return;
+        }
         // The new version controls the page now. A fallback reload started
         // while it was taking over can be dropped by Chrome (the page then
         // stayed on the old version), so this reload always goes ahead.

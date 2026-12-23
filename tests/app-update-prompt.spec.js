@@ -171,6 +171,70 @@ test.describe("app update prompt", () => {
         }
     });
 
+    test("a window that missed the install offers the active update without discarding work", async ({ context, page }, info) => {
+        const fixture = await updateFixture();
+        const other = await context.newPage();
+        try {
+            await fixture.writeVersion(CURRENT_VERSION);
+            await signIn(page, fixture.origin);
+            await page.goto(`${fixture.origin}/app/`);
+            await waitForController(page);
+            await page.keyboard.press("Shift");
+
+            // Hold just the registration callback. Another window can update
+            // the controller before this one starts watching updatefound.
+            await other.addInitScript(() => {
+                if (sessionStorage.heldFirstRegistration) return;
+                sessionStorage.heldFirstRegistration = "1";
+                const register = ServiceWorkerContainer.prototype.register;
+                ServiceWorkerContainer.prototype.register = function (...args) {
+                    return register.apply(this, args).then(registration => new Promise(resolve => {
+                        window.resumeRegistration = () => resolve(registration);
+                    }));
+                };
+            });
+            await signIn(other, fixture.origin);
+            await other.goto(`${fixture.origin}/app/`);
+            await other.waitForFunction(() => !!window.resumeRegistration);
+            await other.evaluate(() => {
+                const draft = document.createElement("textarea");
+                draft.id = "localDraft";
+                draft.value = "unsent";
+                document.body.append(draft);
+                const before = navigator.serviceWorker.controller;
+                navigator.serviceWorker.addEventListener("controllerchange", () => {
+                    window.tookOver = before !== navigator.serviceWorker.controller;
+                });
+            });
+            await fixture.writeVersion(NEXT_VERSION);
+            await installWaiting(page);
+            await page.locator("#applyAppUpdate").click();
+            await expect.poll(() => version(page)).toBe(NEXT_VERSION);
+            await other.waitForFunction(() => window.tookOver);
+            await other.evaluate(() => {
+                window.resumeRegistration();
+                document.dispatchEvent(new Event("visibilitychange"));
+            });
+            const update = other.locator("#applyAppUpdate");
+            await expect(update).toBeVisible();
+            await expect(update).toBeEnabled();
+            expect(await version(other)).toBe(CURRENT_VERSION);
+            await expect(other.locator("#localDraft")).toHaveValue("unsent");
+            for (const colorScheme of ["light", "dark"]) {
+                await other.emulateMedia({ colorScheme });
+                const hit = await hitTestUpdateButton(other);
+                expect(hit.hitsButton && hit.onScreen).toBe(true);
+                await other.locator("#appUpdatePrompt").screenshot({ path: info.outputPath("resume-" + colorScheme + ".png"), animations: "disabled" });
+            }
+            await update.click();
+            await expect.poll(() => version(other)).toBe(NEXT_VERSION);
+            await expect(update).toBeHidden();
+        } finally {
+            await other.close();
+            await fixture.close();
+        }
+    });
+
     test("a worker that ignores SKIP_WAITING never leaves the button stuck", async ({ page }) => {
         const fixture = await updateFixture();
         try {
