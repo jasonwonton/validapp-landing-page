@@ -134,6 +134,9 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
     bar.addEventListener("click", click);
     return {
         openPlans, restoreAccount,
+        resumeMatches() {
+            if (matches && !closed && !document.hidden && navigator.onLine !== false && listVisible()) void matches.resume();
+        },
         recentItems: () => discovery?.rows() || [],
         refreshDiscovery: force => discovery ? discovery.refresh(force) : void syncDiscovery().catch(()=>{}),
         async sync(refresh) {
