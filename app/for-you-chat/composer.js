@@ -24,6 +24,18 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
         if (!body()) warned = nudged = null;
         update();
     }
+    function clearReply() {
+        target = null;
+        reply.hidden = true;
+        reply.replaceChildren();
+    }
+    function reconcileReply(visible) {
+        if (!target || visible(target.id)) return;
+        clearReply();
+        // A warning is still an unsent draft. After an ambiguous send,
+        // the server requires both the original key and quote on retry.
+        if (pending && !sending && status.querySelector("[data-anyway]")) delete pending.reply_to_message_id;
+    }
     function replyTo(message) {
         if (sending) return;
         target = message;
@@ -51,9 +63,7 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
             const message = await send(payload);
             if (!valid()) return;
             text.value = "";
-            reply.hidden = true;
-            reply.replaceChildren();
-            target = null;
+            clearReply();
             resetWarning();
             window.ValidPreferences?.haptic?.("success");
             onMessage(message);
@@ -68,8 +78,17 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
                 });
             } else {
                 status.hidden = false;
-                status.textContent = detail?.message || "Couldn't send your message.";
-                if (!error.status || error.status >= 500 || error.status === 408) {
+                const unavailable = error.status === 400 && detail?.code === "reply_unavailable" && payload.reply_to_message_id;
+                if (unavailable) {
+                    // The server refused this quote before writing. Preserve
+                    // the draft's safety choices and wait for an explicit tap.
+                    clearReply();
+                    pending = { ...payload };
+                    delete pending.reply_to_message_id;
+                    status.innerHTML = "<p>That message can’t be replied to. Tap to send without the reply.</p>";
+                    onRefusal(detail.code, payload.reply_to_message_id);
+                } else status.textContent = detail?.message || "Couldn't send your message.";
+                if (unavailable || !error.status || error.status >= 500 || error.status === 408) {
                     const retry = document.createElement("button");
                     retry.type = "button";
                     retry.textContent = "Try again";
@@ -104,5 +123,5 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
         if (kind) warn("This might make someone uncomfortable. Are you sure you want to send it?", deliver);
         else void deliver();
     };
-    return { replyTo, busy: () => sending, remove: id => { if (target?.id === id) replyTo(null); } };
+    return { replyTo, reconcileReply, busy: () => sending };
 }
