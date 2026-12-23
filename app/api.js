@@ -61,6 +61,16 @@ function webClientVersion() {
     return cachedWebClientVersion;
 }
 
+function reactorParams(offset, limit, cursor) {
+    const params = new URLSearchParams();
+    if (cursor?.reacted_at && cursor.user_id) {
+        params.set("before_reacted_at", cursor.reacted_at);
+        params.set("before_user_id", cursor.user_id);
+    } else if (offset != null) params.set("offset", offset);
+    if (limit != null) params.set("limit", limit);
+    return params;
+}
+
 export class ValidAPI {
     constructor() {
         this.baseURL = apiBaseURL();
@@ -442,8 +452,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}`, { method: "DELETE" });
     }
 
-    getFeedReactors(userId, questionAnswerId, reactionType = "") {
-        const params = new URLSearchParams();
+    getFeedReactors(userId, questionAnswerId, reactionType = "", offset, limit, cursor) {
+        const params = reactorParams(offset, limit, cursor);
         if (reactionType) params.set("reaction_type", reactionType);
         const query = params.size ? `?${params}` : "";
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}${query}`);
@@ -572,8 +582,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments/${commentId}/reaction`, { method: "DELETE" });
     }
 
-    getPollCommentReactors(userId, questionAnswerId, commentId, offset = 0, limit = 50) {
-        const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    getPollCommentReactors(userId, questionAnswerId, commentId, offset = 0, limit = 50, cursor) {
+        const params = reactorParams(offset, limit, cursor);
         return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments/${commentId}/reactors?${params}`);
     }
 
@@ -599,8 +609,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/activities/${activityId}/reaction`, { method: "DELETE" });
     }
 
-    getFeedActivityReactors(userId, activityId, reactionType = "") {
-        const params = new URLSearchParams();
+    getFeedActivityReactors(userId, activityId, reactionType = "", offset, limit, cursor) {
+        const params = reactorParams(offset, limit, cursor);
         if (reactionType) params.set("reaction_type", reactionType);
         const query = params.size ? `?${params}` : "";
         return this.request(`/users/${userId}/feed/activities/${activityId}/reactions${query}`);
@@ -639,8 +649,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/activities/${activityId}/comments/${commentId}/reaction`, { method: "DELETE" });
     }
 
-    getFeedActivityCommentReactors(userId, activityId, commentId, offset = 0, limit = 50) {
-        const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    getFeedActivityCommentReactors(userId, activityId, commentId, offset = 0, limit = 50, cursor) {
+        const params = reactorParams(offset, limit, cursor);
         return this.request(`/users/${userId}/feed/activities/${activityId}/comments/${commentId}/reactors?${params}`);
     }
 

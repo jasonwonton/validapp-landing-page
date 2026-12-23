@@ -1,3 +1,4 @@
+import { bindReactionLedger } from "./reaction-ledger.js";
 import { optimisticReactionState } from "./reaction-state.js";
 import { isPlanToken } from "./routes/plan-link.js";
 import { authAttempt, endWebSession, onOtherSignOut, signOutPending, withSessionLock, withSignOutLock } from "./auth-guard.js";
@@ -1345,6 +1346,11 @@ function openDetailScreen(screen, { historyMode = "push" } = {}) {
     closeDetailActionMenus();
     state.detailReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!$(".detail-screen:not(.hidden)")) state.detailUnderlyingScroll = { panel: state.activePanel, y: window.scrollY };
+    // Keep the comment draft and scroll position mounted behind a profile.
+    if (screen.id === "classmateProfileDialog") {
+        const thread = $("#commentsDialog:not(.hidden)");
+        if (thread) thread.inert = true;
+    }
     screen.classList.remove("hidden");
     screen.classList.remove("detail-screen-closing");
     screen.classList.add("detail-screen-opening");
@@ -1359,6 +1365,7 @@ function openDetailScreen(screen, { historyMode = "push" } = {}) {
 }
 
 function closeDetailScreen(screen, { fromHistory = false } = {}) {
+    if (screen.id === "classmateProfileDialog" && $("#commentsDialog")?.inert) $("#commentsDialog").inert = false;
     if (screen.id === "tbhRequestDialog") closeTbhPicker();
     closeDetailActionMenus();
     screen.classList.add("hidden");
@@ -6301,7 +6308,7 @@ function updateCommentCount(type, targetId, delta) {
 function prepareCommentsView() {
     if (!commentsViewPromise) {
         commentsViewPromise = import("./comments/index.js").then(({ createCommentsView }) => createCommentsView({
-            root: $("#commentsRoot"), api, getUser: () => api.user, getProfile: () => state.profile || api.user,
+            root: $("#commentsRoot"), api, openReactorList, getUser: () => api.user, getProfile: () => state.profile || api.user,
             escapeHTML, avatarMarkup, relativeTime: shortRelativeTime, openDetailScreen, closeDetailScreen, showToast,
         })).catch((error) => {
             commentsViewPromise = null;
@@ -6507,25 +6514,22 @@ function openReactionPicker(target, anchor) {
     softHaptic();
 }
 
-async function openReactorList(target) {
-    const [targetType, targetId] = String(target).split(":");
-    state.reactorTarget = target;
-    const dialog = $("#reactorListDialog");
-    $("#reactorList").innerHTML = '<div class="empty-card">Loading reactions…</div>';
-    dialog.showModal();
-    try {
-        const reactors = targetType === "poll"
-            ? await api.getFeedReactors(api.user.id, targetId)
-            : await api.getFeedActivityReactors(api.user.id, targetId);
-        $("#reactorList").innerHTML = reactors.length ? reactors.map((reactor) => `<div class="reactor-row">${avatarMarkup({ first_name: reactor.first_name, last_name: reactor.last_name, profile_picture_url: reactor.profile_picture_url }, "row-avatar")}<strong>${escapeHTML(`${reactor.first_name} ${reactor.last_name}`)}</strong><span aria-label="${escapeHTML(REACTION_BY_TYPE.get(reactor.reaction_type)?.label || "Reaction")}">${REACTION_BY_TYPE.get(reactor.reaction_type)?.emoji || uiIcon("smile")}</span></div>`).join("") : '<div class="empty-card"><strong>No reactions yet</strong><p>Be the first to react.</p></div>';
-    } catch (error) {
-        if (state.reactorTarget !== target || !dialog.open) return;
-        // A refusal (not visible to this account, or gone) never shows the server's sentence.
-        const refused = isContentRefusal(error);
-        const items = reactionItems(targetType, targetId);
-        if (refused && items.length && items.every(hidesBlockedFeedRow)) return void dialog.close();
-        $("#reactorList").innerHTML = `<div class="empty-card"><strong>Couldn't load reactions</strong><p>${escapeHTML(refused ? "Please try again." : userMessage(error, "Please try again."))}</p></div>`;
-    }
+let showReactions;
+function openReactorList(target, comment = null) {
+    const [type, id] = String(target).split(":");
+    const viewer = api.user?.id, current = accountScope();
+    const valid = () => {
+        if (!current() || (comment && !comment.current())) return false;
+        const items = reactionItems(type, id);
+        return !items.length || !items.every(hidesBlockedFeedRow);
+    };
+    showReactions ||= bindReactionLedger({
+        dialog: $("#reactorListDialog"), list: $("#reactorList"), ensureBlocks: loadBlockedPeople, blocked: repeatPartnerBlocked,
+        openProfile: openFeedRowProfile, reactions: REACTION_BY_TYPE, avatar: avatarMarkup, time: shortRelativeTime, esc: escapeHTML,
+    });
+    showReactions({ viewer, valid, read: comment?.read || ((offset, limit, cursor) => type === "poll"
+        ? api.getFeedReactors(viewer, id, "", offset, limit, cursor)
+        : api.getFeedActivityReactors(viewer, id, "", offset, limit, cursor)) });
 }
 
 function detailSendButton(type, id) {

@@ -753,7 +753,10 @@ export class DemoAPI {
 
     async setFeedReaction(_userId, answerId, reactionType) { return this.mutateReaction(answerId, reactionType, false); }
     async removeFeedReaction(_userId, answerId) { return this.mutateReaction(answerId, null, false); }
-    async getFeedReactors(_userId, answerId) { return structuredClone(this.reactors[String(answerId)] || []); }
+    async getFeedReactors(_userId, answerId, type, offset = 0, limit = 50) {
+        const people = this.reactors[String(answerId)] || [];
+        return structuredClone(people.filter(p => !type || p.reaction_type === type).slice(offset, offset + limit));
+    }
     // Shared links (/app/?poll= / ?tbh=): "demo-poll-<id>" and "demo-tbh-<id>" resolve; anything else is not found.
     async resolveSharedPoll(token) {
         const match = /^demo-poll-(\d+)$/.exec(String(token));
@@ -798,7 +801,10 @@ export class DemoAPI {
     }
     async setFeedActivityReaction(_userId, activityId, reactionType) { return this.mutateReaction(activityId, reactionType, true); }
     async removeFeedActivityReaction(_userId, activityId) { return this.mutateReaction(activityId, null, true); }
-    async getFeedActivityReactors(_userId, activityId) { return structuredClone(this.reactors[String(activityId)] || []); }
+    async getFeedActivityReactors(_userId, activityId, type, offset = 0, limit = 50) {
+        const people = this.reactors[String(activityId)] || [];
+        return structuredClone(people.filter(p => !type || p.reaction_type === type).slice(offset, offset + limit));
+    }
 
     commentThread(type, targetId) {
         const key = `${type}:${targetId}`;
