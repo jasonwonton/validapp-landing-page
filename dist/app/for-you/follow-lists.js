@@ -7,9 +7,11 @@
 // People you know first, "Followed by …", and Follow / Requested / Following
 // on each row as your selected profile; Block in ⋯. Your own: Follow back,
 // Requested, Following, and Remove follower / Unfollow and Block in ⋯. The
-// server leaves out anyone you couldn't otherwise see.
+// server leaves out anyone you couldn't otherwise see, and tells us when
+// Message can replace Following (or appear beside a mutual follower).
 
-import { confirmSheet } from "../ui-dialogs.js";
+import { alertSheet, confirmSheet } from "../ui-dialogs.js";
+import { currentForYouSelection, forYouScreens, forYouUserId, PROFILES_CHANGED } from "./profile-gate.js";
 import { COPY } from "./model.js";
 import { ICONS, esc } from "./view.js";
 import { ensureSetupStyles, noticeMarkup } from "./setup.js";
@@ -39,7 +41,11 @@ export async function openFollowLists({
     identityId, handle, list, own = false, isPrivate = false, actingIdentityId = null, setupAPI, mediaKeys,
     openScreen, closeScreen, openProfile, onBlocked, onFollowChanged, blockMessage,
 }) {
+    const owner = forYouUserId();
+    const host = forYouScreens();
+    const actor = own ? identityId : actingIdentityId;
     await ensureSetupStyles();
+    if (owner !== forYouUserId() || host !== forYouScreens()) return;
     const screen = document.createElement("section");
     screen.id = `forYouFollows${++serial}`;
     screen.className = "detail-screen fy-screen fy-follows-screen hidden";
@@ -88,6 +94,49 @@ export async function openFollowLists({
     const activeQuery = (model) => model.query.trim() || null;
     const showsFollow = (row) => Boolean(actingIdentityId) && !row.is_self && row.id !== actingIdentityId;
 
+    // Manage profiles can show an inactive profile's lists. Only the selected
+    // profile can open a room, and a switch must never repurpose old rows.
+    const chatOn = () => owner && owner === forYouUserId() && host === forYouScreens() && host?.chatEnabled?.();
+    const requestIds = new WeakMap();
+    let selectedActor = false, chatRead = 0, opening = null;
+    async function syncChat() {
+        const turn = ++chatRead;
+        const selection = actor && chatOn() ? await currentForYouSelection() : null;
+        if (turn !== chatRead || !screen.isConnected) return;
+        const matches = selection?.for_you_mode === "profile" && selection.identity_id === actor;
+        if (matches === selectedActor) return;
+        selectedActor = matches;
+        if (current().loadedOnce) render();
+    }
+
+    function rowAction(row, model) {
+        const chat = selectedActor && row.id && row.id !== actor && chatOn();
+        return own ? ownAction(row, model.name, chat) : othersAction(row, showsFollow(row), chat);
+    }
+
+    async function message(row, model, button) {
+        if (opening || model.working.has(row.id) || rowAction(row, model) !== "message") return;
+        const visit = chatRead;
+        const stillOpen = () => screen.isConnected && !screen.classList.contains("hidden") &&
+            visit === chatRead && current() === model && model.rows.includes(row) && rowAction(row, model) === "message";
+        opening = row.id;
+        button.disabled = true;
+        button.setAttribute("aria-busy", "true");
+        try {
+            const requestId = requestIds.get(row) || crypto.randomUUID();
+            requestIds.set(row, requestId);
+            await host.openChat({ identityId: actor, peerId: row.id, peerHandle: row.username, requestId, stillOpen });
+        } catch (_) {
+            if (button.isConnected && stillOpen()) await alertSheet({ title: "Couldn't open this chat." });
+        } finally {
+            opening = null;
+            if (button.isConnected) {
+                button.disabled = false;
+                button.removeAttribute("aria-busy");
+            } else if (screen.isConnected) render();
+        }
+    }
+
     async function load(model, { more = false } = {}) {
         if (more && (model.loading || !model.cursor || model.failed)) return;
         if (!more) model.generation += 1;
@@ -124,12 +173,14 @@ export async function openFollowLists({
     }
 
     function rowMarkup(row, model) {
-        const action = own ? ownAction(row, model.name) : othersAction(row, showsFollow(row));
+        const action = rowAction(row, model);
         const known = LIST_COPY.known[row.known_as] || (own && row.is_mutual ? LIST_COPY.mutual : null);
         const newPosts = newPostsLabel(Number(row.new_posts) || 0);
-        const label = action === "followBack" ? `${LIST_COPY.followBack} @${row.username}` : action ? `${ACTION_TITLE[action]} @${row.username}` : "";
+        const label = action === "message" && row.message_request === true ? `Send @${row.username} a message request`
+            : action ? `${ACTION_TITLE[action]} @${row.username}` : "";
+        const working = model.working.has(row.id) || opening === row.id;
         const button = action
-            ? `<button class="fy-follows-action${action === "follow" || action === "followBack" ? " is-primary" : ""}" type="button" data-haptic="selection" data-follows-action="${action}" data-follows-id="${esc(row.id)}" aria-label="${esc(label)}"${action === "following" && own ? ` aria-description="${esc(LIST_COPY.unfollow)}"` : ""}${model.working.has(row.id) || (own && action === "requested") ? " disabled" : ""}>${esc(ACTION_TITLE[action])}</button>`
+            ? `<button class="fy-follows-action${action === "follow" || action === "followBack" ? " is-primary" : ""}" type="button" data-haptic="${action === "message" ? "light" : "selection"}" data-follows-action="${action}" data-follows-id="${esc(row.id)}" aria-label="${esc(label)}"${action === "following" && own ? ` aria-description="${esc(LIST_COPY.unfollow)}"` : ""}${working || (own && action === "requested") ? " disabled" : ""}>${esc(ACTION_TITLE[action])}</button>`
             : !own && row.is_self ? `<span class="fy-follows-you">${esc(LIST_COPY.you)}</span>` : "";
         const menu = !own && row.is_self
             ? '<span class="fy-follows-more-space" aria-hidden="true"></span>'
@@ -396,6 +447,7 @@ export async function openFollowLists({
         const row = rowOf(action.dataset.followsId);
         if (!row) return undefined;
         switch (action.dataset.followsAction) {
+            case "message": return message(row, model, action);
             case "follow": return toggleFollow(model, row);
             case "followBack": return followBack(model, row);
             case "following":
@@ -412,6 +464,8 @@ export async function openFollowLists({
 
     openScreen(screen);
     show(list);
+    window.addEventListener(PROFILES_CHANGED, syncChat);
+    void syncChat();
     void requests?.refresh();
     await new Promise((resolve) => {
         const watcher = new MutationObserver(() => {
@@ -423,6 +477,7 @@ export async function openFollowLists({
     });
     observer?.disconnect();
     clearTimeout(searchTimer);
+    window.removeEventListener(PROFILES_CHANGED, syncChat);
     screen.remove();
 }
 

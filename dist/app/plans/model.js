@@ -87,11 +87,23 @@ export function appendUnique(current = [], next = [], key) {
     return [...new Map([...current, ...next].map(row => [row[key], row])).values()];
 }
 
+// The server splits each chronological page by media kind. Sort within
+// that page once, retaining the cursor order for equal or missing dates.
+function pageMedia(page) {
+    const time = item => Date.parse(item.created_at) || 0;
+    return [...(page.pics || []), ...(page.videos || [])].sort((a,b) => time(b) - time(a));
+}
+
+export const albumMedia = page => page.orderedItems ?? pageMedia(page);
+
 export function mergePage(current, next) {
     // A changed audience invalidates every earlier signed URL. Always paint
     // School from one fresh response if membership changes mid-scroll.
-    if (!current || current.plan_id !== next.plan_id || current.view !== next.view) return next;
-    return { ...next, pics:appendUnique(current.pics,next.pics,"item_id"), videos:appendUnique(current.videos,next.videos,"item_id") };
+    const items = pageMedia(next);
+    if (!current || current.plan_id !== next.plan_id || current.view !== next.view) return {...next,orderedItems:items};
+    return { ...next, pics:appendUnique(current.pics,next.pics,"item_id"), videos:appendUnique(current.videos,next.videos,"item_id"),
+        orderedItems:appendUnique(albumMedia(current),items,"item_id"),
+        next_cursor:current.next_cursor === next.next_cursor ? null : next.next_cursor };
 }
 
 export function reviewTitle({activity,custom}) {

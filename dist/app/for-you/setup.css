@@ -244,7 +244,7 @@
     border: 1.5px solid var(--outline); border-radius: 22px; background: var(--white); color: var(--muted);
 }
 .fy-follows-search input {
-    flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent;
+    flex: 1; width: 0; min-width: 0; height: 100%; border: 0; outline: none; background: transparent;
     color: var(--ink); font: inherit; font-family: var(--app-font); font-size: 16px;
 }
 .fy-follows-search input::-webkit-search-cancel-button { display: none; }
@@ -265,7 +265,7 @@
     display: flex; flex: 1; gap: 10px; align-items: center; min-width: 0; min-height: 44px; padding: 0;
     border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
 }
-.fy-follows-text { display: grid; gap: 3px; justify-items: start; min-width: 0; overflow: hidden; }
+.fy-follows-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; justify-items: start; min-width: 0; overflow: hidden; }
 .fy-follows-handle { display: flex; gap: 5px; align-items: center; max-width: 100%; font-size: 17px; line-height: 1.2; }
 .fy-follows-handle > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fy-follows-handle .fy-creator-star .fy-icon { width: 16px; height: 16px; }
@@ -284,6 +284,9 @@
 .fy-follows-action::before { content: ""; position: absolute; inset: -6px -2px; }
 .fy-follows-you { flex: none; min-width: 96px; padding: 0 14px; color: var(--muted); font-size: 14px; text-align: center; }
 .fy-follows-more, .fy-follows-more-space { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -8px 0 -6px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
+/* Include the pill's border in a 44px hit target and keep it clear of More. */
+.fy-follows-row [data-follows-action="message"]::before { inset: -7px 0; }
+.fy-follows-row [data-follows-action="message"] + .fy-follows-more { margin-left: -2px; }
 .fy-follows-more .fy-icon { width: 18px; height: 18px; }
 .fy-follows-empty { margin: 24px 0 0; color: var(--muted); font-size: 14px; text-align: center; }
 .fy-follows-closed { justify-items: center; gap: 10px; padding: 24px 16px; text-align: center; }
@@ -297,6 +300,11 @@
     .fy-setup-body, .fy-follows-body { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
     .fy-setup-card { padding: 14px; }
     .fy-follows-action, .fy-follows-you { min-width: 84px; padding: 4px 10px; }
+    .fy-follows-row:has(.fy-follows-action) {
+        display: grid; grid-template-columns: minmax(0, 1fr) 44px; row-gap: 8px;
+    }
+    .fy-follows-row > .fy-follows-action { grid-area: 2 / 1; justify-self: start; margin-inline-start: 54px; }
+    .fy-follows-row > .fy-follows-more { grid-area: 1 / 2; }
 }
 
 /* Follow requests (follow-requests.js) */

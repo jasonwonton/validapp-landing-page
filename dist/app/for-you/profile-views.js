@@ -45,7 +45,6 @@ export function openViews(identity, api, editor = null) {
                 cursor = null;
                 seen.clear();
                 list.replaceChildren();
-                window.ValidPreferences?.haptic?.("selection");
                 if (!enabled) return;
             }
             const first = !cursor;
@@ -68,7 +67,7 @@ export function openViews(identity, api, editor = null) {
                 const label = `${avatarMarkup(item, { size: "comment" })}<span>@${esc(item.username)}${item.creator_badge ? CREATOR_MARK : ""}</span>
                     <small>${esc(compactTime(item.viewed_at))}</small>`;
                 rows.push(editor ? `<div class="fy-privacy-option">${label}</div>`
-                    : `<button type="button" class="fy-privacy-option" data-viewer="${esc(item.id)}">${label}</button>`);
+                    : `<button type="button" class="fy-privacy-option" data-haptic="selection" data-viewer="${esc(item.id)}">${label}</button>`);
             }
             list.insertAdjacentHTML("beforeend", rows.join(""));
             if (first && rows.length && page.has_new_views && page.seen_through) {

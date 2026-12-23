@@ -37,7 +37,8 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
     function retryFor(post) {
         if (!failure || failure.id !== post.id || failure.owner !== api.userId() || !enabled()) return;
         const { request } = failure;
-        if (request.saved !== Boolean(post.saved_by_me) && !wrongProfile(request.profile)) return request;
+        if (wrongProfile(request.profile)) return;
+        if (request.saved !== Boolean(post.saved_by_me) || failure.unconfirmed?.has(post)) return request;
     }
 
     // A player can close before a response arrives. Its grid still holds the
@@ -56,8 +57,11 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
         const entry = existing?.owner === owner ? existing : {
             owner, copies: new Set(), saved: Boolean(post.saved_by_me), count: Number(post.counts?.saves) || 0, tail: Promise.resolve(),
         };
-        const saved = !(entry.preview?.saved ?? entry.saved);
-        if (retry && (retry.saved !== saved || retry !== retryFor(post))) return;
+        if (retry && retry !== retryFor(post)) return;
+        // A retry repeats the user's exact intent, even when the last confirmed
+        // value still matches it because neither write was acknowledged.
+        const saved = retry ? retry.saved : !(entry.preview?.saved ?? entry.saved);
+        if (retry && saved === entry.saved) entry.uncertain = true;
         if (failure?.id === id) failure = null;
         // null means a confirmed private save. An unresolved selection must
         // not turn a public tap into a bookmark, including on a retry.
@@ -66,6 +70,7 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
         const count = () => Math.max(0, entry.count + Number(saved) - Number(entry.saved));
         const preview = { saved, count: count() };
         entry.preview = preview;
+        entry.copies.add(post);
         pending.set(id, entry);
         publish(id, preview);
         const current = () => {
@@ -76,7 +81,7 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
         };
         entry.tail = entry.tail.then(async () => {
             if (!current()) return;
-            let failed = false, notice;
+            let failed = false, writing = false, notice;
             try {
                 if (profile === undefined) {
                     await ensureSelection();
@@ -89,14 +94,20 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
                 if (!current()) return;
                 // A queued tap must never publish under a different profile.
                 if (!enabled() || (profile && profile !== publicProfile())) throw new Error("Repost unavailable");
+                writing = true;
                 await api.setRepost(id, saved, Boolean(profile));
             } catch (error) {
+                // A lost reply can leave a public repost behind. A rejected
+                // Undo cannot prove that the first write never committed.
+                const status = error?.status;
+                if (writing && saved !== entry.saved && (status === 0 || status === 408 || status >= 500)) entry.uncertain = true;
                 if (current() && isWebOff(error)) turnOff();
                 failed = true;
                 notice = reactionNotice(error);
             }
             if (!current()) return;
             if (!failed) {
+                entry.uncertain = false;
                 entry.count = count();
                 entry.saved = saved;
                 onChange(id, entry.preview);
@@ -104,14 +115,17 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
             // Earlier failures can't roll back a more recent tap.
             if (entry.preview !== preview) return;
             pending.delete(id);
-            const state = { saved: entry.saved, count: entry.count, failed: failed && saved !== entry.saved };
+            const state = { saved: entry.saved, count: entry.count, failed: failed && (saved !== entry.saved || entry.uncertain === true) };
             if (state.failed && wrongProfile(profile)) {
                 if (enabled()) state.notice = retryNotice(profile);
             } else if (state.failed && notice) state.notice = notice;
             else if (state.failed && enabled()) {
                 const old = failure;
                 state.retry = { saved, profile };
-                failure = { owner, id, request: state.retry };
+                // A fresh server card already at the requested value needs no
+                // retry. Keep only weak references to the affected copies.
+                const unconfirmed = saved === entry.saved ? new WeakSet(entry.copies) : null;
+                failure = { owner, id, request: state.retry, unconfirmed };
                 if (old) publish(old.id);
             }
             for (const copy of entry.copies) apply(copy, state);

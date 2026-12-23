@@ -30,8 +30,16 @@ export async function checkPasskeyEnvironment(rpId = RP_ID) {
     }
 }
 
+const browserOrigin = () => WEB_ORIGINS.has(location.origin) ? location.origin : 'https://validapp.lol';
+
+// Only for a deliberate copy. Never put an invitation into the Chrome intent.
+export function signupInviteURL(token) {
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(token)) return null;
+    return browserOrigin() + '/app/?signup=1&invite=' + token;
+}
+
 export function authBrowserURL({ signup = false } = {}) {
-    const origin = WEB_ORIGINS.has(location.origin) ? location.origin : 'https://validapp.lol';
+    const origin = browserOrigin();
     const target = new URL(`/app/?${signup ? 'signup=1' : 'signin=1'}`, origin);
     // Do not carry phone numbers, invitations, challenge data or arbitrary URLs.
     return /Android/i.test(navigator.userAgent)

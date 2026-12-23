@@ -60,9 +60,12 @@ function content(prompt, api) {
     </div>`}`;
 }
 
-export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, openChat, knownChat, updateChat }) {
+export function createRepeatPicks({ root, api, getConfig, userId, isBlocked, ensureBlocks, softHaptic, openChat, knownChat, updateChat }) {
+    // A match can outlive a block, and its room may be outside the first
+    // inbox page. Check this viewer's list as well as live block events.
     const blocked = new Set();
     let uid, revision, prompt, pending, timer, nextLoad = 0, seen = [];
+    const partnerBlocked = id => blocked.has(id) || isBlocked?.(uid, id) !== false;
 
     function enabled() {
         const config = getConfig();
@@ -75,7 +78,7 @@ export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, op
         if (prompt.state !== 'matched') return prompt.expires > serverClock.now();
         // A second yes can arrive before the inbox lists the new room.
         // A known block/removal always wins over an older match response.
-        if (blocked.has(prompt.partnerId)) return false;
+        if (partnerBlocked(prompt.partnerId)) return false;
         const chat = knownChat?.(prompt.chatId);
         return !chat || accepted(chat);
     }
@@ -84,7 +87,11 @@ export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, op
         if (!enabled() || detail?.viewerId !== uid || !detail.personId) return;
         if (detail.blocked === false) blocked.delete(detail.personId);
         else blocked.add(detail.personId);
-        if (prompt?.partnerId === detail.personId && !visible()) render();
+        checkBlocks();
+    }
+
+    function checkBlocks() {
+        if (prompt?.state === 'matched' && !visible()) render();
     }
 
     // A mutual yes can resolve a direct invitation created since the offer.
@@ -94,7 +101,10 @@ export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, op
         if (!enabled()) return null;
         const next = readPrompt(result, uid, seen);
         if (next?.state !== 'matched') return next;
-        if (blocked.has(next.partnerId)) return null;
+        // The match can arrive ahead of the account's blocks or while Feed
+        // is locked. Do not load even the avatar until the list is known.
+        if (!await ensureBlocks?.()) return null;
+        if (request !== pending || !enabled() || partnerBlocked(next.partnerId)) return null;
         const previous = knownChat?.(next.chatId);
         if (!previous || accepted(previous)) return next;
         if (previous.has_viewer_blocked_member || !['active', 'pending'].includes(previous.status) ||
@@ -105,7 +115,7 @@ export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, op
         let detail;
         try { detail = await api.getChat(uid, next.chatId); }
         catch { return null; }
-        if (request !== pending || !enabled() || blocked.has(next.partnerId)) return null;
+        if (request !== pending || !enabled() || partnerBlocked(next.partnerId)) return null;
         const { chat, members } = detail || {};
         if (chat?.id !== next.chatId || !accepted(chat) || !Array.isArray(members) || members.length !== 2 ||
             ![uid, next.partnerId].every(id => members.some(m => m?.user_id === id &&
@@ -138,6 +148,7 @@ export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, op
 
     function reset() {
         removeEventListener(BLOCK_CHANGE_EVENT, onBlock);
+        removeEventListener('valid:blocked-people-updated', checkBlocks);
         blocked.clear();
         pending?.abort();
         pending = uid = prompt = null;
@@ -156,6 +167,7 @@ export function createRepeatPicks({ root, api, getConfig, userId, softHaptic, op
             if (uid) {
                 seen = readSeen(uid);
                 addEventListener(BLOCK_CHANGE_EVENT, onBlock);
+                addEventListener('valid:blocked-people-updated', checkBlocks);
             }
         }
         if (!enabled()) return reset();
