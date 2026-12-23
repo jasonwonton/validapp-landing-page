@@ -231,7 +231,8 @@ test("Join and Add back use the Friends action colors in both themes", async ({ 
             const style = getComputedStyle(button);
             return [style.backgroundColor, style.color];
         }));
-        for (const pair of colors) expect(pair).toEqual(["rgb(52, 199, 89)", "rgb(0, 0, 0)"]);
+        // ValidDecisionButtons: the app's green, and its white (dark ink in dark mode).
+        for (const pair of colors) expect(pair).toEqual(colorScheme === "light" ? ["rgb(51, 179, 77)", "rgb(255, 255, 255)"] : ["rgb(97, 217, 143)", "rgb(27, 52, 55)"]);
         await page.screenshot({ path: info.outputPath("requests-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
     }
 });

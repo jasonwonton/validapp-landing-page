@@ -13230,7 +13230,7 @@ function bindEvents() {
     $("#profilePanel").addEventListener("click", (event) => {
         if (event.target.closest("[data-profile-settings]")) openDetailScreen($("#profileSettingsScreen"));
         if (event.target.closest("[data-close-settings]")) closeDetailScreen($("#profileSettingsScreen"));
-        if (event.target.closest("[data-profile-friends]")) void friends().then((people) => people.open());
+        if (event.target.closest("[data-profile-friends]")) void friends().then((people) => people.open({ section: "friends" }));
         if (event.target.closest("[data-open-god-mode]")) openGodModePitch();
         if (event.target.closest("[data-edit-photo]")) {
             if (state.pendingProfilePhoto?.status === "uploading") return;
