@@ -188,8 +188,8 @@
 .fy-dm [data-group=comments] i { background: var(--peach); color: var(--on-peach); }
 .fy-dm [data-group=reposts] i { background: #ffde44; color: black; }
 .fy-dm .activity-rows.activity-content { --row-leading: 4px; --row-trailing: 4px; padding: 0; }
-.fy-dm .activity-rows button.activity-row { padding: 13px 4px; border-radius: 12px; }
-.fy-dm .activity-rows button.activity-row.is-unread { background: color-mix(in srgb, var(--peach) 12%, transparent); }
+.fy-dm .activity-rows .activity-row { padding: 13px 4px; border-radius: 12px; }
+.fy-dm .activity-rows .activity-row.is-unread { background: color-mix(in srgb, var(--peach) 12%, transparent); }
 
 /* Time breaks occupy the full conversation width while bubbles hug their sender. */
 .fy-dm .dm-line > :not(time,.dm-notice) { max-width: 85%; min-width: 0; }

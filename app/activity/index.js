@@ -14,6 +14,7 @@ import {
     faces, isForYouProfile, isNewFriendship, lastVisitKey, merge, newFriendCount, profileLine, readRequest,
     sections, sentence, shownCount,
 } from "./model.js";
+import { createPeople, faceAction } from "./people.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { bellMarkup, listMarkup, screenFrameMarkup } from "./view.js";
 
@@ -50,7 +51,7 @@ export function ensureStylesheet() {
 export const PROFILE_ACTIVITY_READ = "valid:profile-activity-read";
 
 // The profile inbox already identifies the profile in its header.
-export function activityEntry(item, id, index, api, at, isUnread, line) {
+export function activityEntry(item, id, index, api, at, isUnread, line, canOpen = () => false) {
     const words = sentence(item);
     const shape = faces(item);
     // A person's photo; a For You profile's needs the account's headers, so its letter.
@@ -63,7 +64,7 @@ export function activityEntry(item, id, index, api, at, isUnread, line) {
         : shape.kind === "two" ? { ...shape, front: { ...faceOf(shape.front), size: "two" }, back: { ...faceOf(shape.back), size: "two" } }
             : shape;
     return {
-        type: "activity", id, index, isUnread, sentence: words, profileLine: line,
+        type: "activity", id, index, isUnread, sentence: words, profileLine: line, faceAction: faceAction(item, canOpen),
         time: compactTime(item.latest_at, at), faces: shaped,
         label: [words.plain, line, abbreviatedTime(item.latest_at, at), isUnread ? COPY.unread : null].filter(Boolean).join(", "),
     };
@@ -85,8 +86,10 @@ export function activityEntry(item, id, index, api, at, isUnread, line) {
  */
 export function createActivityInbox({
     getAPI, demoMode = false, getUserId, getConfig, openScreen, closeScreen, routeTo, openChat, openInboxFilter,
-    openPokes, openForYou, storage = globalThis.localStorage, now = () => new Date(),
+    openPokes, openForYou, getForYou, storage = globalThis.localStorage, now = () => new Date(),
 }) {
+    let people, forYou;
+    const canOpen = id => Boolean(forYou?.activityActor(id));
     let demoConfig = null;
     let plans;
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
@@ -405,15 +408,39 @@ export function createActivityInbox({
         if (isOpen()) closeScreen(screen);
     }
 
+    function refreshProfiles() {
+        const visit = store.visit;
+        if (!visit) return;
+        const next = getForYou?.();
+        if (!next || !activityEnabled()) {
+            if (forYou || !activityEnabled()) people?.reset();
+            forYou = null;
+            return;
+        }
+        void next.then(fy => {
+            if (store.visit !== visit || next !== getForYou?.() || !activityEnabled()) return;
+            forYou = fy;
+            render();
+        }).catch(() => null);
+    }
+
     /** NotificationsHub.beginVisit: the friends part of the count clears now; dots stay for the visit. */
     function beginVisit() {
         if (store.visit) return;
-        store.visit = { seenThrough: store.lastVisitAt };
+        const visit = store.visit = { seenThrough: store.lastVisitAt };
+        const api = getAPI(), revision = api.sessionRevision, userId = store.userId;
+        people = createPeople({
+            api, openScreen, closeScreen, canOpen, openDestination: openForYou,
+            current: () => store.visit === visit && isOpen() && activityEnabled() &&
+                userId === getUserId() && api === getAPI() && revision === api.sessionRevision,
+        });
+        refreshProfiles();
         recordVisit();
         renderBells();
     }
 
     function endVisit() {
+        people?.reset();
         store.visit = null;
         store.newThisVisit = new Set();
         recordVisit();
@@ -441,7 +468,7 @@ export function createActivityInbox({
                 };
             }
             const { item, id } = entry;
-            return activityEntry(item, id, index, api, at, item.unread === true || store.newThisVisit.has(item.id), profileLine(item));
+            return activityEntry(item, id, index, api, at, item.unread === true || store.newThisVisit.has(item.id), profileLine(item), canOpen);
         });
     }
 
@@ -483,7 +510,17 @@ export function createActivityInbox({
     function onScreenClick(event) {
         if (event.target.closest("[data-activity-action='close']")) return close();
         const row = event.target.closest("[data-activity-row]");
-        if (row) openRow(row.dataset.activityRow);
+        if (!row) return;
+        people?.cancelTap();
+        if (event.target.closest("[data-activity-faces]")) {
+            const item = store.items.find(candidate => "activity-" + candidate.id === row.dataset.activityRow);
+            if (item && store.visit) {
+                store.visit.tap = null;
+                void people.open(item);
+            }
+            return;
+        }
+        openRow(row.dataset.activityRow);
     }
 
     function leave() {
@@ -582,6 +619,11 @@ export function createActivityInbox({
         if (!started) {
             started = true;
             document.addEventListener("visibilitychange", onVisibilityChange);
+            window.addEventListener("valid:config-refreshed", () => { refreshProfiles(); if (store.visit) render(); });
+            window.addEventListener("valid:for-you-owner-blocked", () => queueMicrotask(() => {
+                people?.reset();
+                if (store.visit) render();
+            }));
             window.addEventListener(PROFILE_ACTIVITY_READ, () => {
                 if (currentUser() && activityEnabled()) live.receive({ type: "activity_changed" });
             });
@@ -601,6 +643,8 @@ export function createActivityInbox({
 
     /** Signed out: nothing of the account stays. */
     function reset() {
+        people?.reset();
+        forYou = null;
         plans?.reset();
         clearTimeout(launchFriendsTimer);
         headerObserver?.disconnect();

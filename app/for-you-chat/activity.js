@@ -1,4 +1,5 @@
 import { activityEntry, ensureStylesheet, PROFILE_ACTIVITY_READ } from "../activity/index.js";
+import { createPeople } from "../activity/people.js";
 import { activityRowMarkup } from "../activity/view.js";
 import { createLiveRefresh } from "../activity/model.js";
 import { uiIcon } from "../ui-icons.js";
@@ -122,6 +123,9 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
     const status = pane.querySelector("p");
     const more = pane.querySelector("button");
     const items = new Map();
+    const canOpen = id => current() && !host.blocked(id);
+    const people = createPeople({ api: host.getAPI(), current, canOpen, openScreen: host.openScreen, closeScreen: host.closeScreen,
+        openDestination: (target, valid) => host.openDestination(target, valid, visit.signal) });
     let cursor, loading, opening, resume;
     async function load() {
         if (loading || !current()) return;
@@ -142,10 +146,9 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
             const now = new Date();
             for (const item of page.items) {
                 if (!matches(item, actor, group) || !Number.isSafeInteger(item.id) || items.has(item.id)) continue;
-                const entry = activityEntry(item, item.id, items.size, host.getAPI(), now, item.unread === true);
+                const entry = activityEntry(item, item.id, items.size, host.getAPI(), now, item.unread === true, null, canOpen);
                 const row = document.createElement("li");
                 row.innerHTML = activityRowMarkup(entry);
-                row.firstElementChild.dataset.haptic = "selection";
                 rows.append(row);
                 items.set(item.id, item);
                 if (entry.isUnread) ids.push(item.id);
@@ -172,7 +175,10 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
         const item = row && items.get(Number(row.dataset.activityRow));
         if (!visible() || opening || !item?.destination) return;
         opening = true;
-        try { await host.openDestination(item.destination, current, visit.signal); }
+        try {
+            if (event.target.closest("[data-activity-faces]")) await people.open(item);
+            else await host.openDestination(item.destination, current, visit.signal);
+        }
         catch { if (visible()) showToast("Couldn’t load this. Try again."); }
         finally {
             opening = false;
@@ -191,6 +197,7 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
     void load();
     return () => {
         visit.abort();
+        people.reset();
         document.removeEventListener("close", refresh, true);
         window.removeEventListener("valid:config-refreshed", refresh);
         document.removeEventListener("visibilitychange", refresh);

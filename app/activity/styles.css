@@ -154,3 +154,37 @@
 
 .activity-loading, .activity-loading-more { display: grid; place-items: center; padding-top: 80px; }
 .activity-loading-more { padding: 16px 0; }
+
+.activity-content .activity-row button {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: start;
+}
+.activity-content .activity-row button.activity-text { font-size: 15px; min-width: 0; }
+.activity-row button.activity-text::before { content: ""; position: absolute; inset: 0; }
+.activity-row [data-activity-faces] { position: relative; z-index: 1; flex: 0 0 var(--face-column); }
+.activity-row [data-activity-faces]:active, .activity-person:is(button):active { opacity: .65; }
+
+.activity-person {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 8px 16px;
+    border: 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+    background: none;
+    font: inherit;
+    font-size: 16px;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+.activity-person .activity-face { flex: 0 0 44px; }
+.activity-person .ui-icon { width: 13px; height: 13px; margin-left: auto; color: var(--muted); }
+.activity-others { margin: 16px; color: var(--muted); font-size: 14px; }
