@@ -291,6 +291,17 @@ test("a video whose sound was refused goes to Drafts with its words, to be given
     await expect(page.locator("[data-fy-ed-clip]")).toHaveCount(1);
 });
 
+test("a sound search that fails says so, not that nothing matches", async ({ page }) => {
+    await openRecorder(page, ",soundsearchfail");
+    await page.locator("[data-fy-rec-file]").setInputFiles([clip("photo1.jpg"), clip("photo2.jpg")]);
+    await page.getByRole("button", { name: "Remove sound" }).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Add sound" }).click();
+    const picker = page.getByRole("dialog", { name: "Choose a sound" });
+    await picker.locator("[data-fy-snd-search]").fill("keys");
+    await expect(picker.getByRole("status")).toContainText(/try again/i);
+    await expect(picker.getByText("No sounds match")).toHaveCount(0);
+});
+
 test("a sound this site can't read into a video is said so, and the video still posts without one", async ({ page }) => {
     await openRecorder(page, ",soundfail");
     await page.locator("[data-fy-rec-file]").setInputFiles(clip("post/portrait.mp4"));

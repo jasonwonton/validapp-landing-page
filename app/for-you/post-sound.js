@@ -266,7 +266,7 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
                     if (!searching) return;
                     const asked = query;
                     searchTimer = setTimeout(async () => {
-                        const found = await api.searchSounds(asked).catch(() => []);
+                        const found = await api.searchSounds(asked).catch((error) => { if (query === asked) message = userMessage(error); return []; });
                         if (query !== asked || !dialog.open) return;
                         results = found.filter(isReusable);
                         searching = false;
