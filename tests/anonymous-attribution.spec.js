@@ -1,17 +1,16 @@
 import { expect, test } from '@playwright/test';
+import { modulePath } from './fixtures/app-modules.js';
 
 // An anonymous question reads "Someone at your school" to everyone, its author
-// included, in Play and in the poll detail the feed and inbox open. The API
-// sends the author their own name for their anonymous question (marked
-// revealed); these tests feed exactly that. The author also sees a private
-// hint. The demo account's user id is "demo-user".
+// included, in Play and poll detail. These fixtures also exercise legacy
+// responses carrying the author's own name marked as revealed.
 
 const QUESTION = 'Who would survive a zombie apocalypse?';
 
 async function signInWith(page, { play = null, feed = null }) {
     await page.goto('/app/?demo=1&signin=1');
-    await page.evaluate(async ({ play, feed }) => {
-        const { DemoAPI } = await import('/app/demo-api.js');
+    await page.evaluate(async ({ play, feed, path }) => {
+        const { DemoAPI } = await import(path);
         if (play) {
             DemoAPI.prototype.getPlayQuestions = async function () {
                 return { questions: [{ id: 990042, image_url: '../assets/app/pencil-clipboard.webp', ...play }] };
@@ -24,7 +23,7 @@ async function signInWith(page, { play = null, feed = null }) {
                 return original.apply(this, args);
             };
         }
-    }, { play, feed });
+    }, { play, feed, path: modulePath('demo-api.js') });
     await page.getByRole('button', { name: /^sign in$/i }).click();
     await expect(page.getByRole('button', { name: 'Feed', exact: true })).toHaveAttribute('aria-current', 'page');
 }
@@ -78,4 +77,34 @@ test('Poll detail: classmates see an anonymous question anonymously, without the
     const author = page.locator('.poll-submitter-row');
     await expect(author).toContainText('Someone at your school');
     await expect(author.locator('[data-submitter-author-hint]')).toHaveCount(0);
+});
+
+for (const theme of ['light', 'dark']) test('Play: a global copy has no school byline and stays reportable in ' + theme, async ({ page }, info) => {
+    await page.setViewportSize({ width: theme === 'light' ? 320 : 390, height: 740 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    // The API redacts a named submission outside its school. Also exercise
+    // a stale reveal permission on an anonymous copy.
+    const global = { ...playClassmate, is_school_question: false, is_anonymous: false };
+    await signInWith(page, { play: theme === 'light' ? global : { ...global, is_anonymous: true, can_reveal_submitter: true } });
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    const card = page.locator('#playCard .play-card:not(.play-card-leaving)');
+    await expect(card.locator('h3')).toHaveText(QUESTION);
+    await card.evaluate(async element => {
+        await document.fonts.ready;
+        await Promise.allSettled([...element.querySelectorAll('img')].map(img => img.decode()));
+    });
+    await page.screenshot({ path: info.outputPath('global-' + theme + '.png'), scale: 'css', animations: 'disabled' });
+    await expect(card.locator('.question-attribution, [data-play-reveal-submitter]')).toHaveCount(0, { timeout: 1200 });
+    await card.getByRole('button', { name: 'More question actions' }).click();
+    await expect(card.locator('[data-play-question-action="block"]')).toHaveCount(0);
+    await card.getByRole('menuitem', { name: 'Report a Safety Issue' }).click();
+    await expect(page.getByRole('dialog', { name: 'Report this question' })).toBeVisible();
+});
+
+test('Play: the API reveal survives a fresh load without another reveal', async ({ page }) => {
+    await signInWith(page, { play: { ...playAuthor, submitted_by_user_id: 'another-user' } });
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    const row = page.locator('#playCard .question-attribution');
+    await expect(row).toContainText('Jamie Rivera', { timeout: 1800 });
+    await expect(row.locator('[data-play-reveal-submitter]')).toHaveCount(0);
 });

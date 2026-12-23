@@ -248,10 +248,10 @@ export class DemoAPI {
         ];
         this.questions = [
             { id: 201, question_text: "Who would survive longest on a deserted island?", image_url: "../assets/app/lock.webp" },
-            { id: 202, question_text: "Who should plan the senior trip?", image_url: "../assets/app/pencil-clipboard.webp", is_user_submitted: true, is_anonymous: false, submitted_by_name: "Maya Chen", submitted_by_avatar_url: "../assets/app/anonymous.webp" },
+            { id: 202, question_text: "Who should plan the senior trip?", image_url: "../assets/app/pencil-clipboard.webp", is_school_question: true, is_user_submitted: true, is_anonymous: false, submitted_by_name: "Maya Chen", submitted_by_avatar_url: "../assets/app/anonymous.webp" },
             // ?anonq=1: an anonymous classmate question God Mode can reveal.
             demoParams.get("anonq") === "1"
-                ? { id: 203, question_text: "Who gives the best advice?", image_url: "../assets/app/anonymous.webp", is_user_submitted: true, is_anonymous: true, can_reveal_submitter: true }
+                ? { id: 203, question_text: "Who gives the best advice?", image_url: "../assets/app/anonymous.webp", is_school_question: true, is_user_submitted: true, is_anonymous: true, can_reveal_submitter: true }
                 : { id: 203, question_text: "Who gives the best advice?", image_url: "../assets/app/anonymous.webp" },
             { id: 204, question_text: "Who is secretly the funniest person here?", image_url: "../assets/AppIconV2.png" },
         ];
