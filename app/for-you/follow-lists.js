@@ -12,7 +12,7 @@
 
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { currentForYouSelection, forYouScreens, forYouUserId, PROFILES_CHANGED } from "./profile-gate.js";
-import { COPY } from "./model.js";
+import { COPY, canFollow } from "./model.js";
 import { ICONS, esc } from "./view.js";
 import { ensureSetupStyles, noticeMarkup } from "./setup.js";
 import {
@@ -54,7 +54,7 @@ export async function openFollowLists({
     screen.setAttribute("aria-label", `@${handle}`);
     screen.innerHTML = `<header class="fy-screen-bar">
             <button class="fy-icon-button" type="button" data-follows="back" aria-label="${esc(COPY.back)}">${ICONS.back}</button>
-            <strong></strong><span></span>
+            <strong></strong><button class="fy-setup-text-button" type="button" data-follows="refresh">${esc(COPY.refresh)}</button>
         </header>
         <div class="fy-follows-body">
             <h2 class="fy-setup-title fy-follows-title">@${esc(handle)}</h2>
@@ -65,9 +65,12 @@ export async function openFollowLists({
         </div>`;
     document.body.append(screen);
     const content = screen.querySelector("[data-follows-content]");
+    const refresh = screen.querySelector("[data-follows=refresh]");
+    const sameSession = () => owner && owner === forYouUserId() && host === forYouScreens();
+    const active = () => screen.isConnected && !screen.classList.contains("hidden") && sameSession();
 
     const makeList = (name) => ({
-        name, rows: [], cursor: null, loadedOnce: false, loading: false, failed: false, closed: null,
+        name, rows: [], cursor: null, loadedOnce: false, loading: false, refreshing: false, failed: null, closed: null, reload: false,
         sort: initialSort(name, own), query: "", known: null, error: null, working: new Set(), generation: 0,
     });
     const lists = { followers: makeList("followers"), following: makeList("following") };
@@ -96,13 +99,18 @@ export async function openFollowLists({
 
     // Manage profiles can show an inactive profile's lists. Only the selected
     // profile can open a room, and a switch must never repurpose old rows.
-    const chatOn = () => owner && owner === forYouUserId() && host === forYouScreens() && host?.chatEnabled?.();
+    const chatOn = () => sameSession() && host?.chatEnabled?.();
+    const matchesActor = selection => selection && canFollow(selection) && (selection.identity_id ?? null) === actor;
     const requestIds = new WeakMap();
     let selectedActor = false, chatRead = 0, opening = null;
-    async function syncChat() {
+    async function syncActor(event) {
         const turn = ++chatRead;
-        const selection = actor && chatOn() ? await currentForYouSelection() : null;
-        if (turn !== chatRead || !screen.isConnected) return;
+        if (event?.detail?.reset) return;
+        const selection = !own || (actor && chatOn()) ? await currentForYouSelection() : null;
+        if (turn !== chatRead || !active()) return;
+        // Public pages use the server's selection. Never mix their refreshed
+        // rows with writes addressed to the profile that opened the list.
+        if (!own && !matchesActor(selection)) return closeScreen(screen);
         const matches = selection?.for_you_mode === "profile" && selection.identity_id === actor;
         if (matches === selectedActor) return;
         selectedActor = matches;
@@ -120,6 +128,7 @@ export async function openFollowLists({
         const stillOpen = () => screen.isConnected && !screen.classList.contains("hidden") &&
             visit === chatRead && current() === model && model.rows.includes(row) && rowAction(row, model) === "message";
         opening = row.id;
+        refresh.disabled = true;
         button.disabled = true;
         button.setAttribute("aria-busy", "true");
         try {
@@ -131,37 +140,61 @@ export async function openFollowLists({
         } finally {
             opening = null;
             if (button.isConnected) {
+                refresh.disabled = model.loading || Boolean(model.working.size);
                 button.disabled = false;
                 button.removeAttribute("aria-busy");
             } else if (screen.isConnected) render();
         }
     }
 
-    async function load(model, { more = false } = {}) {
-        if (more && (model.loading || !model.cursor || model.failed)) return;
+    async function load(model, { more = false, retry = false } = {}) {
+        if (!active()) return;
+        if (more && (model.loading || !model.cursor || (model.failed && !retry))) return;
+        // An approval, search or sort can request a fresh list while a
+        // removal is still optimistic. Read once after the last write settles.
+        if (model.working.size) {
+            if (!more) model.reload = true;
+            return;
+        }
         if (!more) model.generation += 1;
         const mine = model.generation;
         model.loading = true;
+        model.refreshing = !more;
+        model.failed = null;
+        if (!more) model.error = null;
         if (model === current()) render();
         try {
+            // A removal can finish before an overlapping page arrives.
+            const known = new Set(more ? model.rows.map(row => row.id) : []);
             const options = { cursor: more ? model.cursor : null, sort: model.sort, search: activeQuery(model) };
             const page = own ? await setupAPI.ownFollowPage(identityId, model.name, options) : await setupAPI.publicFollowPage(identityId, model.name, options);
-            if (mine !== model.generation) return;
+            if (mine !== model.generation || !active()) return;
             const rows = page?.[model.name] || page?.followers || page?.following || [];
-            model.rows = more ? [...model.rows, ...rows.filter((row) => !model.rows.some((have) => have.id === row.id))] : rows;
+            if (!more) model.rows = [];
+            for (const row of rows) {
+                if (!known.has(row.id)) model.rows.push(row);
+                known.add(row.id);
+            }
             model.cursor = page?.next_cursor || null;
             if (!more) model.known = knownLine(page);
             model.loadedOnce = true;
-            model.failed = false;
+            if (more && model.cursor === options.cursor) model.failed = "more";
             model.closed = null;
-            model.loading = false;
+            model.loading = model.refreshing = false;
             // Everyone on this page was skipped: read on.
-            if (!rows.length && model.cursor) return load(model, { more: true });
+            if (!model.failed && !rows.length && model.cursor) return load(model, { more: true });
         } catch (error) {
-            if (mine !== model.generation) return;
-            model.loading = false;
-            model.failed = true;
-            if (!more) model.closed = own ? null : closedReason(error);
+            if (mine !== model.generation || !active()) return;
+            model.loading = model.refreshing = false;
+            model.closed = own ? null : closedReason(error);
+            if (model.closed || [401, 403, 404, 410].includes(error?.status)) {
+                model.rows = [];
+                model.cursor = null;
+                model.loadedOnce = false;
+                model.known = null;
+                model.error = null;
+            }
+            model.failed = more && model.cursor ? "more" : "first";
         }
         if (model === current()) render();
     }
@@ -220,6 +253,8 @@ export async function openFollowLists({
             tab.setAttribute("aria-selected", String(on));
         }
         const closed = closedText(model);
+        refresh.hidden = !model.loadedOnce || Boolean(closed);
+        refresh.disabled = model.loading || Boolean(model.working.size) || Boolean(opening);
         if (closed) {
             content.innerHTML = `<div class="fy-setup-card fy-follows-closed">${ICONS.lock}<p>${esc(closed)}</p></div>`;
             return;
@@ -233,7 +268,7 @@ export async function openFollowLists({
                     </label>
                     <button class="fy-follows-sort" type="button" data-follows="sort"></button>
                 </div>
-                <div data-follows-rows></div>`;
+                <div class="fy-follows-controls" data-follows-rows></div>`;
         }
         const search = content.querySelector("[data-follows-search]");
         if (search.value !== model.query) search.value = model.query;
@@ -257,9 +292,12 @@ export async function openFollowLists({
             ${noticeMarkup(model.error)}
             <ul class="fy-follows-list">${rows}</ul>
             ${footer}`;
+        content.querySelector(".fy-follows-list").inert = model.refreshing;
+        const retry = content.querySelector("[data-setup=retry]");
+        if (retry) retry.disabled = Boolean(model.working.size);
         observer?.disconnect();
         const sentinel = content.querySelector("[data-follows-more-sentinel]");
-        if (sentinel && model.loadedOnce && model.cursor) {
+        if (sentinel && !model.loading && model.loadedOnce && model.cursor) {
             observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) void load(model, { more: true }); }, { root: screen, rootMargin: "0px 0px 400px 0px" });
             observer.observe(sentinel);
         }
@@ -272,12 +310,24 @@ export async function openFollowLists({
         if (!model.loadedOnce && !model.loading && !model.closed) void load(model);
     }
 
+    const canAct = (model, row) => active() && current() === model && !model.refreshing &&
+        model.rows.includes(row) && !model.working.has(row.id);
+
+    function finishWrite(model, row) {
+        model.working.delete(row.id);
+        if (model.reload && !model.working.size) {
+            model.reload = false;
+            void load(model);
+        } else if (active()) render();
+    }
+
     const rowOf = (id) => current().rows.find((row) => row.id === id);
     const update = (model, id, change) => { model.rows = model.rows.map((row) => (row.id === id ? { ...row, ...change } : row)); };
 
     /** Someone else's list: Follow, or (after its confirm) unfollow / cancel. Shown at once, put back on failure. */
     async function toggleFollow(model, row) {
-        if (!actingIdentityId || !showsFollow(row) || model.working.has(row.id)) return;
+        if (!actingIdentityId || !showsFollow(row) || !canAct(model, row)) return;
+        if (!matchesActor(await currentForYouSelection()) || !canAct(model, row)) return;
         const follow = !(row.is_following || row.is_requested);
         const before = { is_following: row.is_following, is_requested: row.is_requested };
         model.working.add(row.id);
@@ -286,19 +336,19 @@ export async function openFollowLists({
         render();
         try {
             const state = follow ? await setupAPI.follow(row.id, actingIdentityId) : await setupAPI.unfollow(row.id, actingIdentityId);
+            if (!sameSession() || !matchesActor(await currentForYouSelection())) return;
             update(model, row.id, { is_following: Boolean(state?.following), is_requested: Boolean(state?.requested) });
             onFollowChanged?.(row.id, { following: Boolean(state?.following), requested: Boolean(state?.requested) });
         } catch (_) {
             update(model, row.id, before);
             model.error = follow ? `Couldn’t follow @${row.username}. Try again.` : "Couldn’t update your follow. Try again.";
         } finally {
-            model.working.delete(row.id);
+            finishWrite(model, row);
         }
-        render();
     }
 
     async function followBack(model, row) {
-        if (row.is_mutual || model.working.has(row.id)) return;
+        if (row.is_mutual || !canAct(model, row)) return;
         model.working.add(row.id);
         model.error = null;
         update(model, row.id, { is_mutual: true });
@@ -310,38 +360,53 @@ export async function openFollowLists({
             update(model, row.id, { is_mutual: false });
             model.error = `Couldn’t follow @${row.username} back. Try again.`;
         } finally {
-            model.working.delete(row.id);
+            finishWrite(model, row);
         }
-        render();
     }
 
     /** Remove (own Followers) or Unfollow (own Following): the row goes, and comes back on failure. */
     async function drop(model, row, request, failure) {
-        const index = model.rows.findIndex((item) => item.id === row.id);
-        if (index < 0) return;
+        if (!canAct(model, row)) return;
+        model.working.add(row.id);
+        const index = model.rows.indexOf(row);
         model.rows = model.rows.filter((item) => item.id !== row.id);
         model.error = null;
         render();
         try {
             await request();
         } catch (_) {
-            model.rows.splice(Math.min(index, model.rows.length), 0, row);
-            model.error = failure;
+            if (model.loadedOnce) {
+                model.rows.splice(Math.min(index, model.rows.length), 0, row);
+                model.error = failure;
+            }
+        } finally {
+            finishWrite(model, row);
         }
-        render();
     }
 
     async function block(model, row) {
         const ok = await confirmSheet({ title: LIST_COPY.blockTitle, message: blockMessage, confirmLabel: LIST_COPY.block, cancelLabel: COPY.cancel, destructive: true });
-        if (!ok) return;
+        if (!ok || !canAct(model, row)) return;
+        model.working.add(row.id);
+        render();
+        // The account-wide block must reach Feed and Discover even after
+        // Back, but a session reset retires it even if the same user returns.
+        let reset = false;
+        const onChange = event => { if (event.detail?.reset) reset = true; };
+        window.addEventListener(PROFILES_CHANGED, onChange);
         try {
             await setupAPI.block(row.id);
+            if (reset || !sameSession()) return;
+            if (active()) {
+                for (const each of Object.values(lists)) each.rows = each.rows.filter((item) => item.id !== row.id);
+            }
         } catch (_) {
             model.error = `Couldn’t block @${row.username}. Try again.`;
-            return render();
+            return;
+        } finally {
+            window.removeEventListener(PROFILES_CHANGED, onChange);
+            finishWrite(model, row);
         }
-        for (const each of Object.values(lists)) each.rows = each.rows.filter((item) => item.id !== row.id);
-        render();
         onBlocked?.(row.id);
     }
 
@@ -418,6 +483,13 @@ export async function openFollowLists({
         }
         const control = event.target.closest("[data-follows], [data-setup]");
         if (control?.dataset.follows === "back") return closeScreen(screen);
+        if (!active()) return closeScreen(screen);
+        if (control?.dataset.follows === "refresh") {
+            if (refresh.disabled) return;
+            clearTimeout(searchTimer);
+            screen.scrollTop = 0;
+            return load(model);
+        }
         if (control?.dataset.follows === "clear") {
             model.query = "";
             const search = content.querySelector("[data-follows-search]");
@@ -430,7 +502,11 @@ export async function openFollowLists({
             const { openFollowRequests } = await import("./follow-requests.js");
             return openFollowRequests({ identityId, setupAPI, model: requests, mediaKeys, openScreen, closeScreen, openProfile });
         }
-        if (control?.dataset.setup === "retry") return load(model, { more: model.loadedOnce });
+        if (control?.dataset.setup === "retry") {
+            if (!model.failed || model.loading) return;
+            return load(model, { more: model.failed === "more", retry: true });
+        }
+        if (model.refreshing) return;
         const opened = event.target.closest("[data-follows-open]");
         if (opened) {
             const row = rowOf(opened.dataset.followsOpen);
@@ -440,7 +516,7 @@ export async function openFollowLists({
         const more = event.target.closest("[data-follows-more]");
         if (more) {
             const row = rowOf(more.dataset.followsMore);
-            return row ? rowMenu(model, row) : undefined;
+            return row && canAct(model, row) ? rowMenu(model, row) : undefined;
         }
         const action = event.target.closest("[data-follows-action]");
         if (!action || action.disabled) return undefined;
@@ -464,8 +540,8 @@ export async function openFollowLists({
 
     openScreen(screen);
     show(list);
-    window.addEventListener(PROFILES_CHANGED, syncChat);
-    void syncChat();
+    window.addEventListener(PROFILES_CHANGED, syncActor);
+    void syncActor();
     void requests?.refresh();
     await new Promise((resolve) => {
         const watcher = new MutationObserver(() => {
@@ -477,7 +553,7 @@ export async function openFollowLists({
     });
     observer?.disconnect();
     clearTimeout(searchTimer);
-    window.removeEventListener(PROFILES_CHANGED, syncChat);
+    window.removeEventListener(PROFILES_CHANGED, syncActor);
     screen.remove();
 }
 
