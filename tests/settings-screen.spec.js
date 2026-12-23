@@ -49,3 +49,24 @@ for (const [width, height] of [[412, 915], [320, 640]]) for (const colorScheme o
         await page.screenshot({ path: `artifacts/settings-help-${width}-${colorScheme}.png`, scale: "css" });
     });
 }
+
+for (const colorScheme of ["light", "dark"]) test(`Privacy starts its card with Friends and For You ${colorScheme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.emulateMedia({ colorScheme });
+    const settings = await open(page, "&identities=1");
+    await settings.locator("#privacyButton").click();
+    const privacy = page.getByRole("dialog", { name: "Privacy", exact: true });
+    const first = privacy.locator(".privacy-section").nth(1).locator("button").first();
+    await expect(first).toContainText("How your profiles and followers work");
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `artifacts/privacy-${colorScheme}.png`, scale: "css" });
+    await first.click();
+    const info = page.getByRole("dialog", { name: "Friends and For You", exact: true });
+    await expect(info).toContainText("When two For You profiles follow each other, they’re mutuals.");
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `artifacts/privacy-friends-info-${colorScheme}.png`, scale: "css" });
+    await info.getByRole("button", { name: "Done" }).click();
+    await expect(info).toHaveCount(0);
+    await privacy.locator("[data-who-can=posts]").click();
+    await expect(page.locator(".privacy-audience-sheet")).toContainText("Mutuals on For You are separate.");
+});

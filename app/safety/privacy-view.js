@@ -52,7 +52,7 @@ function textsMarkup(texts, copy) {
 }
 
 /** The Privacy screen. */
-export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, username = null, discoveryError = "", school = null, forYouBlocks = false, texts = null, textsCopy = null, parentAccess = null }) {
+export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, profiles = null, username = null, discoveryError = "", school = null, forYouBlocks = false, texts = null, textsCopy = null, parentAccess = null }) {
     const whoCan = rows.length
         ? `<section class="privacy-section" aria-labelledby="privacyWhoCan">
             <h3 id="privacyWhoCan" class="privacy-section-title">${escapeHTML(copy.whoCan)}</h3>
@@ -99,6 +99,11 @@ export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, 
             ${whoCan}
             <section class="privacy-section">
                 <div class="privacy-card">
+                    ${profiles ? `<button class="privacy-row" type="button" data-privacy-profiles aria-haspopup="dialog">
+                        <span class="privacy-row-icon">${TIER_ICONS.friends}</span>
+                        <span class="privacy-row-text"><strong>${escapeHTML(profiles.title)}</strong><small>${escapeHTML(profiles.subtitle)}</small></span>
+                        <span class="privacy-row-chevron">${ROW_ICONS.chevron}</span>
+                    </button>` : ""}
                     ${school ? `<button class="privacy-row" type="button" data-privacy-school aria-haspopup="dialog">
                         <span class="privacy-row-icon">${school.icon}</span>
                         <span class="privacy-row-text"><strong>${escapeHTML(school.title)}</strong><small>${escapeHTML(school.subtitle)}</small></span>
@@ -152,6 +157,15 @@ export function audienceSheetMarkup({ title, kind, choices, selected, locked, lo
             </div>
             <div class="privacy-sheet-footers">${footers.map((line) => `<p>${escapeHTML(line)}</p>`).join("")}</div>
         </div>
+        <button class="primary-button privacy-sheet-done" type="button" data-sheet-done>${escapeHTML(doneLabel)}</button>
+    </div>`;
+}
+
+/** A setting's longer explanation (SettingsInfoSheet). */
+export function infoSheetMarkup({ title, info, doneLabel }) {
+    return `<div class="privacy-audience-content">
+        <h2 id="privacyInfoTitle" tabindex="-1">${escapeHTML(title)}</h2>
+        <div class="privacy-audience-body privacy-info-body">${info.map((line) => `<p>${escapeHTML(line)}</p>`).join("")}</div>
         <button class="primary-button privacy-sheet-done" type="button" data-sheet-done>${escapeHTML(doneLabel)}</button>
     </div>`;
 }
