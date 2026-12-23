@@ -203,3 +203,134 @@ test("a definitive refusal keeps text for editing without persisting an override
     await expect(button(page, "Send anyway")).toBeVisible();
     for (const request of await sends(page)) expect(request.body.nudge_response).toBeUndefined();
 });
+
+const chatModule = modulePath("for-you-chat/index.js");
+const leo = "a1000000-0000-4000-8000-000000000002";
+const primary = "d4000000-0000-4000-8000-000000000001";
+const secondary = "d4000000-0000-4000-8000-000000000021";
+
+async function switchTo(page, id) {
+    await dm(page).locator("[data-dm-accounts]").click();
+    await page.locator('dialog[open] [data-switcher-use="' + id + '"]').click();
+    await enter(page);
+}
+
+for (const action of ["same peer", "opaque peer", "cancel", "failed"]) test("outside chat a For You profile block clears drafts only on confirmation · " + action, async ({ page }) => {
+    await start(page);
+    await input(page).fill("Private text");
+    await leave(page);
+    await button(page, "Back").click();
+    await expect(dm(page)).toHaveCount(0);
+    await page.evaluate(async ({ path, id }) => {
+        const screens = (await import(path)).forYouScreens();
+        void screens.openProfile({ user_id: id, identity_kind: "alt", username: id.endsWith("2") ? "leo_on_keys" : "sunny.days" });
+    }, { path: gate, id: action === "opaque peer" ? "a1000000-0000-4000-8000-000000000003" : leo });
+    const profile = page.locator(".fy-profile-screen:not(.hidden)");
+    await profile.locator("[data-fy-profile-menu]").click();
+    await page.locator('[data-fy-choice="block"]').click();
+    const confirmed = action !== "cancel" && action !== "failed";
+    if (action === "failed") await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        api.blockProfile = async () => { throw { status: 503 }; };
+    }, gate);
+    await page.locator("dialog[open] .ui-sheet-" + (action === "cancel" ? "cancel" : "confirm")).click();
+    if (action === "failed") {
+        await expect(page.getByText("Couldn't confirm the block. Please try again.")).toBeVisible();
+        await page.locator("dialog[open] .ui-sheet-confirm").click();
+    }
+    if (!confirmed) await profile.locator("[data-fy-close]").click();
+    await expect(profile).toHaveCount(0);
+    const blocks = await page.evaluate(() => window.__validForYou.debug().requests.filter(r => r.path.endsWith("/public/block")));
+    expect(blocks).toHaveLength(confirmed ? 1 : 0);
+    // The demo still returns the room, like an unblock before the next open.
+    await page.evaluate(async path => (await import(path)).openForYouChat({ chatId: "room-1" }), chatModule);
+    await expect(input(page)).toBeVisible();
+    await expect(input(page)).toHaveValue(confirmed ? "" : "Private text", { timeout: 900 });
+});
+
+async function denyOpen(page, delayed = false) {
+    await page.evaluate(async ({ gate, delayed }) => {
+        const { api } = (await import(gate)).forYouScreens();
+        const request = api.request;
+        api.request = async (url, options) => {
+            if (url.endsWith("/for-you-chats") && options?.method === "POST") {
+                api.request = request;
+                if (delayed) await new Promise(resolve => { window.releaseDenial = resolve; });
+                throw { status: 404, detail: { code: "chat_unavailable" } };
+            }
+            return request(url, options);
+        };
+    }, { gate, delayed });
+}
+
+for (const via of ["direct", "search"]) test("open denial through " + via + " forgets only that profile's text for the peer", async ({ page }) => {
+    await start(page);
+    await input(page).fill("Keep on primary");
+    await leave(page);
+    await switchTo(page, secondary);
+    await input(page).fill("Forget on second");
+    await leave(page);
+    await denyOpen(page);
+    if (via === "direct") {
+        await button(page, "Back").click();
+        await expect(dm(page)).toHaveCount(0);
+        await page.evaluate(async ({ chatModule, leo }) => (await import(chatModule)).openForYouChat({ peerId: leo }), { chatModule, leo });
+        await expect(button(page, "Try again")).toBeVisible();
+        await button(page, "Back").click();
+        await expect(dm(page)).toHaveCount(0);
+        await openForYouInbox(page, secondary);
+    } else {
+        await button(page, "New message").click();
+        await dm(page).getByRole("searchbox").fill("leo");
+        await button(page, "Message @leo_on_keys").click();
+        await expect(dm(page).getByRole("status")).toContainText("You can’t message");
+        await leave(page);
+    }
+    await enter(page);
+    await expect(input(page)).toHaveValue("", { timeout: 900 });
+    await leave(page);
+    await switchTo(page, primary);
+    await expect(input(page)).toHaveValue("Keep on primary", { timeout: 900 });
+});
+
+for (const mode of ["Back", "sign-out"]) test("stale new-message denial after " + mode + " preserves a newer draft", async ({ page }) => {
+    await start(page);
+    await leave(page);
+    await denyOpen(page, true);
+    await button(page, "New message").click();
+    await dm(page).getByRole("searchbox").fill("leo");
+    await button(page, "Message @leo_on_keys").click();
+    await page.waitForFunction(() => !!window.releaseDenial);
+    if (mode === "Back") await leave(page);
+    else {
+        await page.evaluate(async path => {
+            window.dispatchEvent(new Event("valid:signed-out"));
+            await (await import(path)).openForYouChat();
+        }, chatModule);
+    }
+    await enter(page);
+    await input(page).fill("After the stale request");
+    await leave(page);
+    await page.evaluate(() => window.releaseDenial());
+    await enter(page);
+    await expect(input(page)).toHaveValue("After the stale request");
+});
+
+test("only a confirmed account block for this viewer retires For You drafts", async ({ page }) => {
+    await start(page);
+    await input(page).fill("Not yet sent");
+    await leave(page);
+    await page.evaluate(() => {
+        window.notifyBlock = (viewerId, blocked) => dispatchEvent(new CustomEvent("valid:block-change", {
+            detail: { viewerId, blocked, personId: "b2000000-0000-4000-8000-000000000001" },
+        }));
+        window.notifyBlock("another-user", true);
+        window.notifyBlock("demo-user", false);
+    });
+    await enter(page);
+    await expect(input(page)).toHaveValue("Not yet sent");
+    await leave(page);
+    await page.evaluate(() => window.notifyBlock("demo-user", true));
+    await enter(page);
+    await expect(input(page)).toHaveValue("", { timeout: 900 });
+});

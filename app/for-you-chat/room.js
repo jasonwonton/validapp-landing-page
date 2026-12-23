@@ -55,7 +55,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
     const form = $("form");
     const error = $("[data-error]");
     const more = screen.querySelector("[data-options]");
-    const title = peerTitle({ host, screen, actor, valid, back, forgetPeer: drafts.forgetPeer });
+    const title = peerTitle({ host, screen, actor, valid, back });
     const messages = new Map();
     const revealed = new Set();
     const reactionsDue = new Map();

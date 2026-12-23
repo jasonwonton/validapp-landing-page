@@ -681,6 +681,8 @@ export async function createForYou(context) {
     }
 
     function blockOwner(ownerId, { alt = true } = {}) {
+        // Chat can also be loaded directly from the inbox.
+        window.dispatchEvent(new Event("valid:for-you-owner-blocked"));
         list.blockOwner(ownerId, { alt });
         postRoute?.recheckReplies();
         discover?.applyRemovals();

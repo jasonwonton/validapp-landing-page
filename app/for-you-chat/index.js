@@ -40,13 +40,14 @@ function roomDrafts(account, owner, actor) {
     function forget(id) { texts.delete(key(id)); }
     return {
         forget,
+        clear: () => texts.clear(),
         forgetPeer(peer) {
-            for (const [id, saved] of texts) if (saved.peer === peer) texts.delete(id);
+            for (const [id, saved] of texts) if (saved.actor === actor && saved.peer === peer) texts.delete(id);
         },
         keep(room, text) {
             const peer = room.peer_identity_id;
             if (!peer || peer === actor || !text.trim()) return forget(room.id);
-            texts.set(key(room.id), { peer, text });
+            texts.set(key(room.id), { actor, peer, text });
         },
         read(room) {
             const saved = texts.get(key(room.id));
@@ -66,6 +67,9 @@ export function resetForYouChat(event) {
     active?.close();
 }
 window.addEventListener(PROFILES_CHANGED, resetForYouChat);
+// A confirmed account or profile block covers all of their For You profiles.
+// The server keeps those links private, so no saved text can be assumed unrelated.
+window.addEventListener("valid:for-you-owner-blocked", () => draftSession?.texts.clear());
 for (const event of ["valid:signed-out", "valid:session-expired"]) window.addEventListener(event, resetForYouChat);
 
 export async function openForYouChat({ stillOpen, ...options } = {}) {
@@ -166,8 +170,10 @@ function start(host, owner, profile, options, ids) {
                     else if (/\/(read|unread|accept|decline|block|for-me)([?]|$)/.test(path)) invalidateUnread(actor);
                     // Only a whole-room deletion retires a draft. Deleting
                     // one message also ends in /for-me.
-                    const removed = path.startsWith(base + "/") && path.slice(base.length).match(/^\/([^/]+)\/(?:for-me|decline|block)(?:\?|$)/);
-                    if (removed) drafts.forget(decodeURIComponent(removed[1]));
+                    const removed = path.startsWith(base + "/") && path.slice(base.length).match(/^\/([^/]+)\/(for-me|decline|block)(?:\?|$)/);
+                    // A block can finish after the acting profile switched.
+                    if (removed?.[2] === "block") drafts.clear();
+                    else if (removed) drafts.forget(decodeURIComponent(removed[1]));
                     if (sameProfile()) onCommit?.();
                 }
                 if (!valid()) throw new Error("Stale chat");
@@ -185,10 +191,7 @@ function start(host, owner, profile, options, ids) {
             ? request(base + path + "?identity_id=" + enc(actor), { method })
             : request(base + path, { method, signal, body: { ...data, identity_id: actor } });
         const block = room => request(base + "/" + enc(room.id) + "/block",
-            { method:"PUT", body:{ identity_id:actor } }, () => {
-                drafts.forgetPeer(room.peer_identity_id);
-                host.blockOwner(room.peer_identity_id);
-            });
+            { method:"PUT", body:{ identity_id:actor } }, () => host.blockOwner(room.peer_identity_id));
         const find = () => { if (valid()) push({ searching: true }); };
         const show = (room, initial) => { if (valid()) push({ chat: room, preview: initial }); };
         const back = () => host.closeScreen(screen);
