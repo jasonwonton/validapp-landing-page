@@ -34,7 +34,13 @@ const declineContacts = (page) => page.locator("#contactsSheet").getByRole("butt
 
 async function answerSet(page) {
     for (let answered = 0; answered < 4; answered += 1) {
-        await currentCard(page).locator("[data-choice]").first().click();
+        const choice = currentCard(page).locator("[data-choice]").first();
+        await expect(choice).toBeEnabled();
+        // The pick, and any invite sheet with it, shows once the vote is on the device (play-votes/).
+        await choice.evaluate(async (button) => {
+            button.click();
+            while (button.isConnected && !button.classList.contains("selected")) await new Promise((resolve) => setTimeout(resolve, 5));
+        });
         const cancel = page.locator(".ui-sheet .ui-sheet-cancel");
         if (await cancel.isVisible().catch(() => false)) await cancel.click();
     }
