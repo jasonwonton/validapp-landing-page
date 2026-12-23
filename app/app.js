@@ -1494,10 +1494,13 @@ async function showSignedIn() {
     $("#authView").classList.add("hidden");
     hideLaunchSplash();
     try { localStorage.setItem(PRIOR_SESSION_KEY, "1"); } catch (_) { /* First-visit detection falls back to the installation id. */ }
-    // Notification links carry ?signin=1 for signed-out devices; drop it once in.
+    // A restored session can skip signup entirely. Neither its launch URL nor
+    // an unfinished signup in this tab can sponsor a later account.
+    clearSignupInvite();
     const launchURL = new URL(location.href);
-    if (launchURL.searchParams.has("signin")) {
-        launchURL.searchParams.delete("signin");
+    const consumed = ["signin", "invite", "inviteToken"];
+    if (consumed.some(key => launchURL.searchParams.has(key))) {
+        for (const key of consumed) launchURL.searchParams.delete(key);
         history.replaceState(history.state, "", `${launchURL.pathname}${launchURL.search}${launchURL.hash}`);
     }
     $("#appView").classList.remove("hidden");
@@ -4932,6 +4935,11 @@ function renderSignupConfigOptions() {
 // the token for this tab and sends it with signup (backend inviteToken).
 const INVITE_TOKEN_KEY = "valid:invite-token";
 
+function clearSignupInvite() {
+    state.inviteToken = null;
+    try { sessionStorage.removeItem(INVITE_TOKEN_KEY); } catch (_) { /* Nothing stored. */ }
+}
+
 function readInviteToken() {
     const url = new URL(location.href);
     const token = url.searchParams.get("invite") ?? url.searchParams.get("inviteToken");
@@ -5960,8 +5968,7 @@ async function createAccount(event) {
                 .finally(() => { if (quizSignupClaim === claim) quizSignupClaim = null; });
             quizSignupClaim = claim;
         }
-        state.inviteToken = null;
-        try { sessionStorage.removeItem(INVITE_TOKEN_KEY); } catch (_) { /* Nothing stored. */ }
+        clearSignupInvite();
         state.signupPhotoUpload = profilePicture
             ? api.uploadProfilePicture(api.user.id, profilePicture).then(() => true, () => false)
             : Promise.resolve(true);

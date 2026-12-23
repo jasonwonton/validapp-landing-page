@@ -1038,6 +1038,46 @@ test("unified search debounces rapid typing into one bounded request pair", asyn
     expect(requests.filter((request) => request.path.includes("/feed?limit=20&offset=0&search=")).length).toBe(1);
 });
 
+test("a restored account discards incoming and unfinished signup invites before expiry", async ({ page }) => {
+    await page.route("https://**/*", route => route.abort());
+    await installCredentialStub(page, "create");
+    await installTurnstileStub(page);
+    const requests = await interceptProductionAPI(page, { signup: true });
+    await page.goto("/app/?signup=1&invite=first_invite");
+    await expect(page.locator("#signupDialog")).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem("valid:invite-token"))).toBe("first_invite");
+
+    // An existing app window is navigated to a second invite after login in another tab.
+    await page.route(`${API_ORIGIN}/api/v1/auth/session`, route => route.fulfill({
+        json: { access_token: "session-token", user: { id: USER_ID } },
+    }));
+    await page.addInitScript(() => {
+        // The tab router deliberately replaces the hash later. Inspect the scrub itself.
+        const replace = history.replaceState.bind(history);
+        history.replaceState = (...args) => {
+            const before = location.search;
+            replace(...args);
+            if (before.includes("invite=") && !location.search.includes("invite=")) {
+                window.scrubbed = location.search + location.hash;
+            }
+        };
+    });
+    await page.goto("/app/?signup=1&invite=second_invite&inviteToken=old_alias&tag=one&tag=two#keep");
+    await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
+    expect(await page.evaluate(() => window.scrubbed)).toBe("?signup=1&tag=one&tag=two#keep");
+    expect(await page.evaluate(() => sessionStorage.getItem("valid:invite-token"))).toBeNull();
+
+    await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
+    await page.getByRole("dialog", { name: "Welcome Back" }).getByRole("button", { name: "Cancel" }).click();
+    const dialog = page.locator("#signupDialog");
+    await fillProductionSignup(dialog);
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await dialog.getByRole("button", { name: "Create passkey" }).click();
+    await expect(dialog.getByRole("button", { name: "Let's Go!" })).toBeVisible();
+    const completion = requests.find(r => r.path.endsWith("/auth/passkey/signup/complete"));
+    expect(completion.body).not.toHaveProperty("inviteToken");
+});
+
 test("real adapter links signup only after Turnstile-backed SMS verification", async ({ page }) => {
     await installCredentialStub(page, "create");
     await installTurnstileStub(page);
@@ -1048,6 +1088,8 @@ test("real adapter links signup only after Turnstile-backed SMS verification", a
     const dialog = page.locator("#signupDialog");
     await expect(dialog).toBeVisible();
     expect(page.url()).not.toContain("demo_invite_888");
+    await page.reload();
+    await expect(dialog).toBeVisible();
     await fillProductionSignup(dialog);
     await dialog.getByLabel(/Profile photo/).setInputFiles("assets/valid_logo.png");
     await page.locator(".avatar-crop-dialog").getByRole("button", { name: "Use photo" }).click();
@@ -1620,10 +1662,13 @@ test("a second person in the same tab never sees an unfinished sign-up", async (
     expect(await page.evaluate((key) => sessionStorage.getItem(key), SIGNUP_DRAFT)).not.toBeNull();
 
     // Person B signs in in the same tab, then signs out.
-    await page.goto("/app/?signin=1");
+    await page.goto("/app/?signin=1&inviteToken=demo_invite_888");
+    await expect(page.locator("#signInDialog")).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem("valid:invite-token"))).toBe("demo_invite_888");
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
     expect(await page.evaluate((key) => sessionStorage.getItem(key), SIGNUP_DRAFT)).toBeNull();
+    expect(await page.evaluate(() => sessionStorage.getItem("valid:invite-token"))).toBeNull();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect.poll(() => requests.some((request) => request.path === "/api/v1/auth/logout")).toBe(true);
@@ -1634,6 +1679,7 @@ test("a second person in the same tab never sees an unfinished sign-up", async (
     await expect(dialog.getByLabel("Phone number")).toHaveValue("");
     await expect(dialog.getByLabel("First name")).toHaveValue("");
     expect(await page.evaluate((key) => sessionStorage.getItem(key), SIGNUP_DRAFT)).toBeNull();
+    expect(await page.evaluate(() => sessionStorage.getItem("valid:invite-token"))).toBeNull();
 });
 
 async function signupUntilApprovalRunsOut(page, completeAnswers) {
