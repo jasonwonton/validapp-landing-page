@@ -175,7 +175,7 @@ test("only the most recent retry survives rebuilding cards and reset clears it",
     assert.equal(reposts.retryFor(next), undefined);
 });
 
-async function lostRepost({ initial = false, status = 408, undoFails = true } = {}) {
+async function lostRepost({ initial = false, status = 408, undoError = { status: 0 } } = {}) {
     const context = setup();
     const { api, post, calls, reposts } = context;
     post.saved_by_me = initial;
@@ -193,7 +193,7 @@ async function lostRepost({ initial = false, status = 408, undoFails = true } = 
             await new Promise(resolve => { release = resolve; });
             throw { status };
         }
-        if (calls.length === 2 && undoFails) throw { status: 0 };
+        if (calls.length === 2 && undoError) throw undoError;
         server.saved = args[1];
     };
     reposts.toggle(post);
@@ -248,10 +248,36 @@ test("uncertain Undo retry survives another failure and expires on actor change,
 });
 
 test("a confirmed Undo or a known initial refusal never creates an unnecessary retry", async () => {
-    for (const options of [{ status: 0, undoFails: false }, { status: 403 }]) {
+    for (const options of [{ status: 0, undoError: null }, { status: 403 }]) {
         const { post, server, states, reposts } = await lostRepost(options);
         assert.equal(server.saved, false);
         assert.equal(states.at(-1).failed, false);
         assert.equal(reposts.retryFor(post), undefined);
     }
+});
+
+test("a rate-limited Undo still offers removal after a lost public reply and honors Retry-After", async t => {
+    const clock = t.mock.method(Date, "now", () => 1_000);
+    const undoError = { status: 429, detail: { code: "posts_rate_limited" }, retryAfterSeconds: 5 };
+    const { reposts, post, states, calls, server } = await lostRepost({ undoError });
+    assert.equal(server.saved, true);
+    assert.equal(states.at(-1).notice, "Too many tries. Wait a moment and try again.");
+    const retry = reposts.retryFor(post);
+    assert.deepEqual(retry, { saved: false, profile: null });
+    await reposts.toggle(post, retry);
+    assert.equal(calls.length, 2);
+    assert.equal(reposts.retryFor(post), retry);
+    clock.mock.mockImplementation(() => 6_000);
+    await reposts.toggle(post, retry);
+    assert.deepEqual(calls.slice(2), [["post", false, false]]);
+    assert.equal(server.saved, false);
+    assert.equal(reposts.retryFor(post), undefined);
+});
+
+test("a refused repost still shows only the rate-limit notice", async () => {
+    const { api, post, states, reposts } = setup();
+    api.setRepost = async () => { throw { status: 429, detail: { code: "posts_rate_limited" } }; };
+    await reposts.toggle(post);
+    assert.equal(states.at(-1).notice, "Too many tries. Wait a moment and try again.");
+    assert.equal(reposts.retryFor(post), undefined);
 });
