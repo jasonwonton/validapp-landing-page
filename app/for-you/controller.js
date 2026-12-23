@@ -484,8 +484,11 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (followersOnly) {
                 // Never display the server's handle or disclose which other
                 // profile can see the post. A new choice needs a fresh tap.
-                const isCurrent = () => current === showing && !document.hidden && api.userId() === viewer
-                    && selection()?.identity_id === actor && !document.querySelector("dialog[open]");
+                // Before opening, require a clear screen. During selection only
+                // the picker that belongs to this refusal may still be open.
+                const isCurrent = picker => current === showing && !document.hidden && api.userId() === viewer
+                    && selection()?.identity_id === actor
+                    && [...document.querySelectorAll("dialog[open]")].every(dialog => dialog === picker);
                 if (!isCurrent() || sheetsOpen) return;
                 try {
                     const choice = await withSheet(() => followersOnlySheet(showing));
