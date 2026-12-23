@@ -112,6 +112,7 @@ const APP_SHELL = [
     "./question-attribution.js",
     "./notification-soft-prompt.js",
     "./chat/outbox.js",
+    "./chat/unsent.js",
     "./chat/thumbhash.js",
     "./chat/realtime.js",
     "./calls/service.js",

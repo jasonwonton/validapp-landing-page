@@ -5,6 +5,7 @@ import {
     MAX_MEDIA_AUTOMATIC_ATTEMPTS, chatTextSendIsRetryable, deliveringMediaRecords, listChatMediaOutbox,
     markChatMediaOutboxAttempt, patchChatMediaOutbox, putChatMediaOutbox, putChatTextOutbox, removeChatMediaOutbox,
 } from "./outbox.js";
+import { unsentPlace } from "./unsent.js";
 
 // Choosing several photos and sending them as one block (iPhone
 // ChatComposerPhotoStrip + ChatPhotoGroupSend). Loaded only for accounts whose
@@ -130,6 +131,8 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
     // ---- blocks on their way ------------------------------------------------
     // By photo_group_id, for this account's session only.
     const sends = new Map();
+    // Sent or deleted: a retry or restore still holding its record leaves it be.
+    const settled = new Set();
 
     function session() {
         const owner = String(userId() || ""), revision = api.sessionRevision;
@@ -137,7 +140,7 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
     }
 
     // Below everything the room has, until the server gives it its place.
-    const nextPlace = (chatId) => Math.max(0, ...store.messages(chatId).map((message) => Number(message.room_sequence) || 0)) + 0.5;
+    const nextPlace = (chatId) => unsentPlace(store.messages(chatId));
 
     function track(record, photos, account) {
         const send = { record, photos, account, state: "failed", stalled: false, timer: null, controller: null, base: nextPlace(record.chat_id) };
@@ -196,8 +199,11 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
             const mine = messages.filter((message) => message.photo_group_id === send.record.photo_group_id);
             const arrived = mine.some((message) => !isPending(message));
             if (arrived && mine.some(isPending)) store.replaceMessages(chatId, messages.filter((message) => !mine.includes(message) || !isPending(message)), store.state.messagePageByChat.get(String(chatId)) || {});
-            // Another page of the room is loaded now: go below it.
-            if (send.base < Number(messages[0]?.room_sequence)) send.base = nextPlace(chatId);
+            // Another page of the room is loaded now: go below it, or stay
+            // where that read already put this block (withUnsent).
+            const placed = arrived ? null : mine.find((message) => message.photo_index === 0);
+            if (placed) send.base = placed.room_sequence;
+            else if (send.base < Number(messages[0]?.room_sequence)) send.base = nextPlace(chatId);
             const missing = messagesOf(send).filter((message) => !have.has(message.id) && !(arrived && message.kind === "photo"));
             if (missing.length) store.mergeMessages(chatId, missing);
         }
@@ -241,6 +247,7 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
                     userId: account.owner, chatId, clientRequestId: record.caption.client_request_id, body: record.caption.body, phoneNumberConfirmed: false,
                 }).catch(() => null)),
             };
+            settled.add(record.photo_group_id);
             await removeChatMediaOutbox(record.id).catch(() => null);
             finish(send);
             if (!account.current()) return true;
@@ -304,7 +311,7 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
         const records = await listChatMediaOutbox(account.owner).catch(() => []);
         if (!account.current()) return;
         for (const record of records) {
-            if (record.kind !== PHOTO_GROUP_RECORD || record.chat_id !== String(chatId) || sends.has(record.photo_group_id)) continue;
+            if (record.kind !== PHOTO_GROUP_RECORD || record.chat_id !== String(chatId) || sends.has(record.photo_group_id) || settled.has(record.photo_group_id)) continue;
             show(track(record, unpackPhotos(record), account));
         }
     }
@@ -312,7 +319,7 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
     /** The outbox's own retry (back online, the next attempt is due). */
     async function resume(record) {
         // Listed for the last account, reached after this one signed in.
-        if (String(record.user_id) !== String(userId())) return;
+        if (String(record.user_id) !== String(userId()) || settled.has(record.photo_group_id)) return;
         const send = sends.get(record.photo_group_id) || track(record, unpackPhotos(record), session());
         return deliver(send);
     }
@@ -325,6 +332,7 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
     async function discard(groupId) {
         const send = sends.get(groupId);
         if (!send || send.state === "sending") return;
+        settled.add(groupId);
         finish(send);
         drop(send);
         room.render();
