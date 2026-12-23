@@ -2377,8 +2377,15 @@ function profileInviteTracker({ goal, progress, reached }) {
         <div class="invite-slots">${slots.join("")}</div>`;
 }
 
+function godModeInviteGoal() {
+    const goal = state.inviteStatus?.god_mode_invite_goal;
+    return Number.isSafeInteger(goal) && goal > 0 ? goal : null;
+}
+
 function profileEarns(invites) {
-    return invites && !invites.reached && state.inviteStatus?.god_mode_invite_goal > 0;
+    if (invites) return !invites.reached;
+    // A missing count hides the tracker but must not strip a known reward origin.
+    return godModeInviteGoal() && state.inviteStatus.god_mode_invite_goal_reached !== true;
 }
 
 // SettingsView+InviteAndPurchases.inviteFriendsSection.
@@ -2386,9 +2393,9 @@ function renderProfileInviteCard() {
     const container = $("#profileInviteCard");
     const invites = godModeInviteProgress();
     const creator = state.config?.enable_god_mode_ugc_program === true;
-    const compact = profileRedesign() && invites && Number.isInteger(invites.goal) && !hasActiveGodMode();
+    const compact = profileRedesign() && !hasActiveGodMode();
     const shareLabel = isAndroidDevice() ? "Share invite link" : "Invite via iMessage";
-    const reward = compact ? profileInviteTracker(invites) : invites
+    const reward = compact && invites ? profileInviteTracker(invites) : invites
         ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
         <div class="profile-invite-progress"><progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} qualifying invites"></progress><small>Qualifying invites: ${invites.progress} / ${invites.goal}</small></div>`
         : `<p class="profile-invite-reward">Bring your friends in to unlock more polls and see more classmates</p>`;
@@ -2654,7 +2661,7 @@ function activityInbox() {
         openInboxFilter: openFeedInboxFilter,
         openPokes: () => void pokes().then((module) => module.open()).catch(() => null),
         // A For You row (a like, a comment, a follow): its post or profile, as the iPhone opens them.
-        openForYou: (destination) => void forYouPromise?.then((forYou) => forYou.openDestination(destination)).catch(() => null),
+        openForYou: (destination, valid) => void forYouPromise?.then(fy => valid() && fy.openDestination(destination, valid)).catch(() => null),
     })).catch((error) => {
         activityInboxPromise = null;
         throw error;
@@ -3070,12 +3077,12 @@ function godModeNeedsPaymentUpdate() {
 function godModeInviteProgress() {
     const status = state.inviteStatus;
     if (!status) return null;
-    const progress = Number(status.god_mode_invite_progress ?? status.aura_reward_progress);
-    const goal = Number(status.god_mode_invite_goal ?? status.aura_reward_goal);
-    if (!Number.isFinite(progress) || !Number.isFinite(goal)) return null;
-    const safeGoal = Math.max(1, goal);
-    const reached = (status.god_mode_invite_goal_reached ?? status.aura_reward_max_reached) === true || progress >= safeGoal;
-    return { progress: Math.max(0, Math.min(progress, safeGoal)), goal: safeGoal, reached };
+    // Aura and God Mode count different signups. Only show a complete God Mode pair.
+    const goal = godModeInviteGoal();
+    const progress = status.god_mode_invite_progress;
+    if (!goal || !Number.isSafeInteger(progress)) return null;
+    const reached = status.god_mode_invite_goal_reached === true || progress >= goal;
+    return { progress: Math.max(0, Math.min(progress, goal)), goal, reached };
 }
 
 // The one-line Earn button's note (GodModePitchView.compactEarnNote): the
@@ -3379,7 +3386,7 @@ function renderEarnGodModeProgress() {
 function renderGodModeEarnChooser() {
     const creator = state.config?.enable_god_mode_ugc_program === true;
     const invites = godModeInviteProgress();
-    const goal = invites?.goal || Math.max(1, Number(state.config?.god_mode_invite_friend_goal || 5));
+    const goal = godModeInviteGoal() || Math.max(1, Number(state.config?.god_mode_invite_friend_goal || 5));
     $("#godModeEarnChooserSubtitle").textContent = creator ? "Choose how you want to unlock reveals." : "Invite friends to unlock reveals.";
     $("#godModeEarnInviteTitle").textContent = `Invite ${goal} friends`;
     $("#godModeEarnInviteSubtitle").textContent = invites

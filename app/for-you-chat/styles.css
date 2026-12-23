@@ -7,6 +7,19 @@
 .fy-dm .fy-screen-bar strong > * { display: block; overflow: hidden; text-overflow: ellipsis; }
 .fy-dm small { font-size: 14px; color: var(--muted); }
 .fy-dm .dm-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; padding: 8px 14px calc(12px + var(--safe-bottom)); }
+.fy-dm .dm-timeline { position: relative; display: flex; flex: 1; min-height: 0; }
+.fy-dm .dm-timeline button[data-latest]:not([hidden]) {
+    position: absolute; right: 0; bottom: 10px; display: flex; align-items: center; justify-content: center;
+    background: var(--white); color: var(--ink); border: 2px solid var(--outline); padding: 0;
+    font-size: 14px; font-weight: bold;
+}
+.fy-dm [data-latest] span:not(:empty) { margin: 0 6px 0 14px; }
+.fy-dm [data-latest] svg { width: 19px; height: 19px; }
+.fy-dm [data-latest] span:not(:empty) + svg { margin-right: 14px; }
+@media (prefers-reduced-motion: no-preference) {
+    .fy-dm [data-latest]:not([hidden]) { animation: dm-arrive .18s ease-out; }
+    @keyframes dm-arrive { from { transform: scale(.6); opacity: 0; } }
+}
 .fy-dm .dm-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; text-align: center; padding: 6px 6px 6px 2px; overflow-anchor: none; }
 .fy-dm button { font-family: inherit; font-size: 16px; cursor: pointer; min-height: 44px; min-width: 44px; }
 .fy-dm button:disabled { opacity: .5; }
@@ -54,7 +67,8 @@
 .fy-dm [data-messages] { display: flex; flex-direction: column; justify-content: flex-end; gap: 9px; min-height: 100%; }
 .fy-dm .dm-line { display: grid; align-self: flex-start; justify-items: start; max-width: 85%; }
 .fy-dm .dm-line.mine { align-self: flex-end; justify-items: end; }
-.fy-dm .dm-line button[data-do] { background: var(--white); border: 2px solid var(--outline); border-bottom-left-radius: 6px; padding: 10px 14px; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fy-dm .dm-line button[data-do=hide] { color: var(--muted); font-size: 14px; }
+.fy-dm .dm-line button[data-do=message] { background: var(--white); border: 2px solid var(--outline); border-bottom-left-radius: 6px; padding: 10px 14px; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; }
 .fy-dm .mine button[data-do] { background: var(--peach); color: var(--on-peach); border-radius: 22px 22px 6px 22px; }
 .fy-dm .dm-line button small { display: block; color: inherit; font-size: 13px; opacity: .8; border-bottom: 1px solid currentColor; margin-bottom: 5px; }
 .fy-dm .dm-line button em { display: block; font-style: normal; margin-top: 4px; }
@@ -102,3 +116,43 @@
     content: ""; flex: none; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
     transform: translateY(-2px) rotate(45deg);
 }
+
+.fy-dm .fy-screen-bar button.dm-peer-title {
+    display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 0 4px;
+}
+.fy-dm .dm-peer-title .fy-avatar { width: 32px; height: 32px; flex: none; }
+.fy-dm .dm-peer-title strong { text-align: left; min-width: 0; }
+.fy-dm .dm-peer-title strong > span { display: flex; align-items: center; gap: 4px; }
+.fy-dm .dm-peer-title [data-title] { overflow: hidden; text-overflow: ellipsis; }
+.fy-dm .dm-peer-title strong svg { flex: none; width: 15px; height: 15px; color: var(--dark-teal); }
+.fy-dm .dm-peer-title small { font-size: 12px; }
+
+/* ForYouInboxView's profile activity card, above the first conversation. */
+.fy-dm [data-groups]:not(:empty) {
+    background: var(--white); border: 2px solid var(--outline); border-radius: 18px;
+    margin: 2px 3px 14px 0; overflow: hidden;
+}
+.fy-dm [data-groups] button[data-group] {
+    display: flex; gap: 12px; align-items: center; text-align: left; padding: 8px 14px;
+    min-height: 64px; width: 100%; position: relative; border-radius: 0;
+}
+.fy-dm [data-group]:not(:first-child)::before {
+    content: ""; position: absolute; top: 0; right: 0; left: 66px; height: 1px; background: var(--divider);
+}
+.fy-dm [data-groups] button[data-group]:active { background: var(--tab-selection); }
+.fy-dm [data-group] > span:first-of-type { flex: 1; min-width: 0; }
+.fy-dm [data-group] small {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    margin-top: 2px; font-size: 13px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere;
+}
+.fy-dm [data-group]:has(.fy-unread-count) small { font-weight: bold; color: var(--ink); }
+.fy-dm [data-group] .fy-unread-count { background: var(--peach); color: var(--on-peach); padding: 3px 7px; border-radius: 99px; font-size: 13px; }
+.fy-dm [data-group] > svg { width: 15px; height: 15px; transform: rotate(180deg); color: var(--muted); }
+.fy-dm [data-group] i { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: #003f42; color: white; }
+.fy-dm [data-group] i svg { width: 19px; height: 19px; }
+.fy-dm [data-group=likes] i { background: var(--heart-pink); }
+.fy-dm [data-group=comments] i { background: var(--peach); color: var(--on-peach); }
+.fy-dm [data-group=reposts] i { background: #ffde44; color: black; }
+.fy-dm .activity-rows.activity-content { --row-leading: 4px; --row-trailing: 4px; padding: 0; }
+.fy-dm .activity-rows button.activity-row { padding: 13px 4px; border-radius: 12px; }
+.fy-dm .activity-rows button.activity-row.is-unread { background: color-mix(in srgb, var(--peach) 12%, transparent); }

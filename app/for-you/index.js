@@ -376,13 +376,14 @@ export async function createForYou(context) {
         getAPI,
         getConfig,
         screens: {
-            api, getAPI, chatEnabled, openChat, blockOwner, turnOff,
+            api, getAPI, chatEnabled, openChat, blockOwner, turnOff, openDestination,
+            activityEnabled: () => chatEnabled() && getConfig()?.activity_log_enabled === true,
             followChanged,
             importVideos: async (identity, current) => {
                 const { importTikTok } = await import("./tiktok-import.js");
                 if (current()) return importTikTok({ api, identity, current });
             },
-            openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            openProfile: async (owner, fromChat) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null, fromChat }),
             openScreen: context.openScreen, closeScreen: context.closeScreen, mediaKeys,
             enabled, blocked: id => list.blockedProfiles.has(id),
             // A viewer visit can suspend several dialogs while the profile
@@ -696,10 +697,11 @@ export async function createForYou(context) {
      * (`commentId`, with "Report comment" in ⋯ when `onReportComment` is
      * given), a link or a list (public). The feed pauses under it.
      */
-    async function openProfileById({ identityId, commentId = null, onReportComment = null } = {}) {
+    async function openProfileById({ identityId, commentId = null, onReportComment = null, current } = {}) {
         if (!identityId || !enabled()) return;
         await ensureSelection();
         await ensureProfiles();
+        if (current && !current()) return;
         const wasShown = feed.isShown();
         if (wasShown) feed.hide();
         try {
@@ -715,10 +717,11 @@ export async function createForYou(context) {
      * (`commentId`, `rootCommentId`): `hooks.openCommentsFor` (the comments
      * module) opens them on the post once it shows.
      */
-    async function openPost(postId, { commentId = null, rootCommentId = null } = {}) {
+    async function openPost(postId, { commentId = null, rootCommentId = null, current } = {}) {
         if (!postId || !enabled()) return;
         await ensureSelection();
         const { createPostRoute } = await import("./post-route.js");
+        if (current && !current()) return;
         postRoute ||= createPostRoute({
             api, mediaKeys, outbox: () => outbox, selection: () => selection, sound, hooks, playable, getUserId,
             openScreen: context.openScreen, closeScreen: context.closeScreen,
@@ -726,7 +729,7 @@ export async function createForYou(context) {
         const wasShown = feed.isShown();
         if (wasShown) feed.hide();
         try {
-            await postRoute.open(postId, { onShown: (post) => { if (commentId) hooks.openCommentsFor?.(post, { commentId, rootCommentId }); } });
+            await postRoute.open(postId, { onShown: (post) => { if (commentId && (!current || current())) hooks.openCommentsFor?.(post, { commentId, rootCommentId }); } });
         } finally { if (wasShown && !document.hidden && shown) feed.show(); }
     }
 
@@ -768,10 +771,22 @@ export async function createForYou(context) {
     }
 
     /** An Activity row's For You destination (ActivityModels.swift: post, for_you_profile). */
-    function openDestination(destination = {}) {
-        if (destination.route === "post" && destination.post_id) return openPost(destination.post_id, { commentId: destination.comment_id || null, rootCommentId: destination.root_comment_id || null });
-        if (destination.route === "for_you_profile" && destination.identity_id) return openProfileById({ identityId: destination.identity_id });
-        return null;
+    async function openDestination(destination = {}, valid, signal) {
+        const owner = getUserId(), session = getAPI(), revision = session?.sessionRevision;
+        const current = () => enabled() && !document.hidden && sameAccount(owner) && session === getAPI()
+            && revision === session?.sessionRevision && (!valid || valid());
+        if (!current()) return;
+        if (destination.route === "post" && destination.post_id) {
+            // Replies in Activity may name only the thread root.
+            return openPost(destination.post_id, { commentId: destination.comment_id || destination.root_comment_id || null,
+                rootCommentId: destination.root_comment_id || null, current });
+        }
+        const identityId = destination.identity_id;
+        if (!identityId) return;
+        if (destination.route === "for_you_profile") return openProfileById({ identityId, current });
+        if (destination.route === "for_you_follow_requests") {
+            return openFromLink(destination.route, new URLSearchParams({ identity_id: identityId }), current, signal);
+        }
     }
 
     /**
@@ -782,7 +797,7 @@ export async function createForYou(context) {
      * opens the post on its own (openPost), with its comment when the link
      * names one.
      */
-    async function openFromLink(open, params) {
+    async function openFromLink(open, params, current, signal) {
         const identityId = params.get("identity_id");
         if (open === "for_you_post") {
             const postId = params.get("post_id");
@@ -792,7 +807,9 @@ export async function createForYou(context) {
         if (!identityId || !/^[0-9a-f-]{36}$/i.test(identityId)) return undefined;
         const { createSetupAPI } = await import("./setup-api.js");
         setupAPI ||= createSetupAPI({ forYouAPI: api, getAPI, getUserId });
+        if (current && !current()) return;
         const list = await setupAPI.profiles().catch(() => null);
+        if (current && !current()) return;
         const mine = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === identityId) || null;
         if (open === "for_you_profile") {
             const owner = { user_id: identityId, identity_kind: "alt", username: mine?.username || "", is_mine: Boolean(mine) };
@@ -803,7 +820,7 @@ export async function createForYou(context) {
             if (!mine) return undefined;
             const { openFollowRequests } = await import("./follow-requests.js");
             return openFollowRequests({
-                identityId, setupAPI, mediaKeys, openScreen: context.openScreen, closeScreen: context.closeScreen, fromPush: true,
+                identityId, setupAPI, mediaKeys, openScreen: context.openScreen, closeScreen: context.closeScreen, fromPush: true, current, signal,
                 openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
             });
         }

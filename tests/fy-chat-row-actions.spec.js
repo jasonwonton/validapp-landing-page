@@ -33,8 +33,10 @@ async function select(page,name) {
 
 test("Reading a request preview never marks it read before Accept", async ({page}) => {
     await inbox(page,true);
+    await expect(dm(page)).toContainText("They won’t know you’ve read them until you accept.", { timeout: 1500 });
     await entry(page).locator(".dm-row").click();
     await expect(button(page,"Accept")).toBeVisible();
+    await expect(dm(page)).toContainText("They won’t know you’ve seen it unless you accept.", { timeout: 1500 });
     expect(await reads(page)).toHaveLength(0);
     await button(page,"Back").click();
     await expect(entry(page).locator("em")).toHaveText("1");

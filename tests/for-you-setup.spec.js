@@ -270,7 +270,7 @@ test("follow list Message respects the server's request limit on another profile
         };
     }, modulePath("for-you/profile-gate.js"));
     await list.getByRole("button", { name: "Send @private.priya a message request" }).click();
-    await expect(page.locator(".fy-dm")).toContainText("Wait for a reply to send more.");
+    await expect(page.locator(".fy-dm")).toContainText("Request sent. You can send more once @private.priya replies.");
     await expect(page.locator(".fy-dm textarea")).toBeHidden();
     expect(await chatOpens(page)).toHaveLength(1);
 });
