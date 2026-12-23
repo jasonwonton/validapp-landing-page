@@ -21,8 +21,13 @@ async function inbox(page, requests = false) {
     if (requests) await button(page,"Requests (1)").click();
     await expect(dm(page).locator(".dm-row")).toHaveCount(requests ? 1 : 2);
 }
-async function select(page,name) {
+async function openMenu(page) {
+    // The previous sheet can be closed while its row write is still pending.
+    await expect(menu(page)).not.toHaveAttribute("aria-busy","true");
     await menu(page).click();
+}
+async function select(page,name) {
+    await openMenu(page);
     await choice(page,name).click();
 }
 
@@ -51,7 +56,7 @@ test("Requests can be muted or accepted from the inbox without loading a message
         expect(await entry(page).evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
         expect((await menu(page).boundingBox()).height).toBeGreaterThanOrEqual(44);
         await page.screenshot({path:info.outputPath("request-"+theme+".png"),animations:"disabled",scale:"css"});
-        await menu(page).click();
+        await openMenu(page);
         await expect(choice(page,"accept")).toBeVisible();
         await expect(choice(page,"decline")).toBeVisible();
         await expect(choice(page,"read")).toHaveCount(0);
@@ -60,8 +65,9 @@ test("Requests can be muted or accepted from the inbox without loading a message
         await page.locator("dialog[open] [data-sheet-cancel]").click();
     }
     await select(page,"mute");
+    await expect(entry(page).locator(".dm-row > svg")).toBeVisible();
     await expect(entry(page).locator("em")).toHaveText("1");
-    await menu(page).click();
+    await openMenu(page);
     await expect(choice(page,"mute")).toHaveText("Unmute");
     await choice(page,"accept").click();
     await expect(dm(page)).toContainText("No message requests");
