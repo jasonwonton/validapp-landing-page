@@ -152,10 +152,9 @@ test("existing messages survive offline and reconnect without a new chat request
     await start(page);
     await select(page, "classmate-2");
     await picker(page).locator('[data-pick-group="chat-friends"]').click();
-    await page.evaluate(async ({ delivery, outbox }) => {
-        await import(delivery);
-        window.pending = (await import(outbox)).listChatTextOutbox;
-    }, { delivery: modulePath("chat/creation-delivery.js"), outbox: modulePath("chat/outbox.js") });
+    await page.evaluate(async path => {
+        window.pending = (await import(path)).listChatTextOutbox;
+    }, modulePath("chat/outbox.js"));
     await context.setOffline(true);
     await send(page);
     await expect(picker(page)).toBeHidden();

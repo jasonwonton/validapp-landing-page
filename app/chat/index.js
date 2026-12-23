@@ -3410,6 +3410,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         $(".chat-person-search input").value = "";
         renderCreation();
         const current = creation;
+        // Keep delivery available if connectivity drops while composing.
+        if (!addToCurrent && friendsDraftsOn()) void import("./creation-delivery.js").catch(() => {});
         try {
             const { loadPeople } = await import("./creation-people.js");
             if (!currentCreation(current)) return;
