@@ -24,7 +24,7 @@ import {
 import { compactTime, formatShort } from "./model.js";
 import { PROFILES_CHANGED, requireForYouProfile } from "./profile-gate.js";
 import { showSupportCard } from "./support.js";
-import { CREATOR_MARK, ICONS, avatarMarkup, esc } from "./view.js";
+import { CREATOR_MARK, ICONS, SCHOOL_MARK, avatarMarkup, esc } from "./view.js";
 
 /** ForYouMentionSuggestions: the pause before asking, and how many come back. */
 const MENTION_DEBOUNCE_MS = 250;
@@ -61,7 +61,6 @@ const GLYPHS = {
     search: SVG('<circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
 };
 /** SchoolEmailBadgeMark (.verified): a book with mint pages and a check, in dark teal. */
-const SCHOOL_MARK = `<span class="fy-c-school-mark" role="img" aria-label="School email verified"><svg class="fy-icon" viewBox="0 0 25 20" aria-hidden="true" focusable="false"><path d="M12.5 4Q7.5 .4 1.5 2V16Q7.5 14.4 12.5 18ZM12.5 4Q17.5 .4 23.5 2V16Q17.5 14.4 12.5 18Z" fill="var(--fy-c-school-pages)" stroke="var(--dark-teal)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M15 10 17.25 12 21.25 7.2" fill="none" stroke="var(--dark-teal)" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
 
 /**
  * A media address that may reach `src`: https, this page's own origin (the

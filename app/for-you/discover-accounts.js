@@ -2,7 +2,7 @@
 // Top and Accounts share changes, including ones made on the opened profile.
 import { COPY, formatShort } from "./model.js";
 import { hasForYouProfile } from "./setup-model.js";
-import { CREATOR_MARK, avatarMarkup, esc } from "./view.js";
+import { CREATOR_MARK, SCHOOL_MARK, avatarMarkup, esc } from "./view.js";
 
 function detail(item) {
     const parts = [];
@@ -35,7 +35,7 @@ export function createSearchAccounts({ selection, hooks, blocked, body, current 
             <button class="fy-discover-row-main" type="button" data-fy-open-account="${esc(item.id)}">
                 ${avatarMarkup(item, { size: "row" })}
                 <span class="fy-discover-row-text">
-                    <span class="fy-search-handle"><strong>@${esc(item.username)}</strong>${item.creator_badge ? CREATOR_MARK : ""}</span>
+                    <span class="fy-search-handle"><strong>@${esc(item.username)}</strong>${item.creator_badge ? CREATOR_MARK : ""}${item.school_email_verified ? SCHOOL_MARK : ""}</span>
                     ${line ? `<small>${esc(line)}</small>` : ""}
                 </span>
             </button>

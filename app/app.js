@@ -103,6 +103,7 @@ function votesAreIn() {
 // demand, only while /config's enable_web_for_you is on (for-you/contract.js;
 // a local-host ?foryou=1 for development). With it off nothing loads.
 let forYouPromise = null;
+let forYouSettled = false;
 function forYouMayShow() {
     if (state.config?.enable_web_for_you === true && state.config?.for_you_enabled === true) return true;
     return ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && /[?&]foryou=(?!0)/.test(location.search);
@@ -121,6 +122,8 @@ function syncForYou() {
         openFriend: (userId, friend) => classmateOnTop(() => openFeedRowProfile(userId, friend)),
         friendBlocked: id => state.blockedPeopleAccount === api?.user?.id && state.playBlockedUserIds.includes(id),
         switchHost: $("#feedPanel"),
+        feedUnread: () => state.feedUnread,
+        feedPageChanged: () => { renderTabBadges(); if (state.activePanel === "feed" && state.feedItems.length) renderFeed(); },
         feedTabActive: () => state.activePanel === "feed" && document.body.classList.contains("authenticated"),
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen) => closeDetailScreen(screen),
@@ -128,7 +131,11 @@ function syncForYou() {
         forYouPromise = null;
         throw error;
     });
-    void forYouPromise.then((forYou) => forYou.sync()).catch(() => null);
+    void forYouPromise.then((forYou) => forYou.sync()).catch(() => null).then(() => {
+        if (forYouSettled) return;
+        forYouSettled = true;
+        renderTabBadges();
+    });
 }
 // For You's queued watch events are the account's own: none stay on the device after a sign-out.
 function forgetForYouOutboxes() {
@@ -444,6 +451,7 @@ const state = {
     profile: null,
     activePanel: "feed",
     chatUnreadCount: 0,
+    feedUnread: 0,
     feedType: "personal",
     personalInboxFilter: "all",
     myVotesOnly: false,
@@ -614,7 +622,7 @@ const state = {
 // when that account leaves the page (forgetSignedInAccount), so the next
 // account starts from nothing of it. Generation counters are bumped instead,
 // so a late answer for the old account is dropped.
-const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults", "inboxSearch", "feedOffset", "feedCursor",
+const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedUnread", "feedClassmateResults", "inboxSearch", "feedOffset", "feedCursor",
     "tbhSending", "tbhRemoving", "tbhResponseIdempotencyKey", "selectedTbhStarter",
     "selectedFeedItemId", "tbhPendingRequests", "tbhInboxItems", "tbhSentItems", "schoolTbhItems", "selectedTbhRequestId",
     "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
@@ -2667,6 +2675,8 @@ function markLoadedPersonalItemsRead() {
 function syncPersonalInboxVisit() {
     const showing = document.body.classList.contains("authenticated")
         && state.activePanel === "feed" && state.feedType === "personal"
+        // Under For You (or before it is known to show) the Inbox is not on screen.
+        && state.config && (forYouSettled || !forYouMayShow()) && !document.body.classList.contains("fy-showing")
         && document.visibilityState !== "hidden" && !isFeedVoteLocked();
     if (!showing) {
         state.personalInboxVisible = false;
@@ -2698,11 +2708,18 @@ function renderTabBadges() {
     const counts = personalInboxUnreadCounts();
     // While the Inbox is on screen its loaded polls count as read for the tab badge.
     const unread = counts.all - (state.personalInboxVisible ? counts.polls : 0);
-    // FeedTabBadge: unread polls plus waiting TBH requests, at most 99 (TabBadgeCount).
+    // FeedTabBadge: new polls, TBH requests, TBHs and Ask Me since the Inbox was last seen, at most 99 (TabBadgeCount).
+    const seen = readPersonalInboxLastOpened() || 0;
+    const others = [...state.tbhPendingRequests, ...state.tbhInboxItems, ...(state.anonymousInbox?.questions || [])]
+        .filter((item) => !item.opened_at && (!seen || Date.parse(item.created_at) > seen)).length;
     const feedBadge = $("#feedTabBadge");
-    const feedBadgeCount = Math.min(TAB_BADGE_CAP, (state.personalInboxVisible ? 0 : counts.polls) + counts.tbhRequests);
+    const feedBadgeCount = state.personalInboxVisible ? 0 : Math.min(TAB_BADGE_CAP, counts.polls + others);
     feedBadge.textContent = String(feedBadgeCount || "");
     feedBadge.classList.toggle("hidden", feedBadgeCount < 1);
+    if (state.feedUnread !== feedBadgeCount) {
+        state.feedUnread = feedBadgeCount;
+        void forYouPromise?.then((forYou) => forYou.unreadChanged()).catch(() => null);
+    }
     if ("setAppBadge" in navigator) {
         const totalUnread = unread + Number(state.chatUnreadCount || 0);
         const badgePromise = totalUnread > 0 ? navigator.setAppBadge(totalUnread) : navigator.clearAppBadge?.();

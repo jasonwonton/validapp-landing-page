@@ -14,7 +14,7 @@ import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { currentForYouSelection, forYouScreens, forYouUserId, PROFILES_CHANGED } from "./profile-gate.js";
 import { COPY, canFollow } from "./model.js";
 import { publicListPhotos } from "./follow-photos.js";
-import { ICONS, esc } from "./view.js";
+import { ICONS, SCHOOL_MARK, esc } from "./view.js";
 import { ensureSetupStyles, noticeMarkup } from "./setup.js";
 import {
     ACTION_TITLE, LIST_COPY, closedHidden, closedReason, initialSort, knownLine, newPostsLabel, othersAction, ownAction,
@@ -231,7 +231,7 @@ export async function openFollowLists({
             <button class="fy-follows-open" type="button" data-haptic="selection" data-follows-open="${esc(row.id)}">
                 ${photo(row)}
                 <span class="fy-follows-text">
-                    <span class="fy-follows-handle"><span>@${esc(row.username)}</span>${row.creator_badge ? `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>` : ""}</span>
+                    <span class="fy-follows-handle"><span>@${esc(row.username)}</span>${row.creator_badge ? `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>` : ""}${row.school_email_verified ? SCHOOL_MARK : ""}</span>
                     ${known ? `<span class="fy-follows-known">${esc(known)}</span>` : ""}
                     ${newPosts ? `<span class="fy-follows-new">${esc(newPosts)}<i aria-hidden="true"></i></span>` : ""}
                     ${row.bio ? `<span class="fy-follows-bio">${esc(row.bio)}</span>` : ""}

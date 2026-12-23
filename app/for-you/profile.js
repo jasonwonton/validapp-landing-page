@@ -10,7 +10,7 @@ import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profile
 import { forYouScreens, forYouConfig, forYouSetupAPI, profilesChanged } from "./profile-gate.js";
 import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
-import { CREATOR_MARK, ICONS, avatarMarkup, esc } from "./view.js";
+import { CREATOR_MARK, ICONS, SCHOOL_MARK, avatarMarkup, esc } from "./view.js";
 import { shareSheet } from "./share.js";
 import { PROFILE_MORE_COPY, bellMarkup, bioMarkup, favoriteSongMarkup, loadFailedMarkup, openPhoto, setBell } from "./profile-more.js";
 
@@ -46,6 +46,8 @@ export function whenHidden(screen) {
 const ownIcon = (body) => `<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
 const LIKED_ICON = ownIcon('<path d="M12 20.5 10.6 19.3C5.6 14.8 2.5 12 2.5 8.4 2.5 5.6 4.7 3.5 7.4 3.5c1.7 0 3.4.8 4.6 2.1 1.2-1.3 2.9-2.1 4.6-2.1 2.7 0 4.9 2.1 4.9 4.9 0 3.6-3.1 6.4-8.1 10.9L12 20.5Z" fill="none" stroke="currentColor" stroke-width="2"/>');
 const EYE_ICON = ownIcon('<path d="M12 5.5c4.6 0 8.3 3.3 9.5 6.5-1.2 3.2-4.9 6.5-9.5 6.5S3.7 15.2 2.5 12C3.7 8.8 7.4 5.5 12 5.5Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>');
+// SF Symbol bubble.left.fill (ForYouMessageProfileButton).
+const BUBBLE = ownIcon('<path d="M12 3.5c5.5 0 9.5 3.3 9.5 7.7s-4 7.7-9.5 7.7c-.9 0-1.8-.1-2.6-.3L4.5 21.5l.9-4.3c-1.8-1.4-2.9-3.5-2.9-6C2.5 6.8 6.5 3.5 12 3.5Z" fill="currentColor"/>');
 const OWN_COPY = {
     onlyYouLiked: "Only you can see what you liked",
     onlyYouReposts: "Only you can see reposts with a lock",
@@ -272,28 +274,29 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         };
         screen.querySelector("[data-fy-bell-slot]").innerHTML = visit.isMine ? "" : bellMarkup(profile);
         const share = `<button class="fy-share-profile-button" type="button" data-fy-share-profile>${PROFILE_MORE_COPY.shareProfile}</button>`;
-        let actions;
+        const notice = visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}</p>` : "";
+        let actions, message = "";
         if (visit.isMine) actions = `<div class="fy-own-actions"><button class="fy-follow-button" type="button" data-fy-edit-profile>Edit profile</button>${share}</div>
             ${canImport(visit) && visit.own.emptyPosts === false ? '<button type="button" class="fy-follow-button fy-import-button" data-fy-import><img alt="" decoding="async" src="../assets/app/tiktok-icon-black-square.webp">Import from TikTok</button>' : ""}`;
         else if (watchOnly) actions = `<p class="fy-profile-note">${esc(watchOnly)}</p>`;
         else {
-            actions = followMarkup(visit);
+            actions = followMarkup(visit) + notice;
             const mutual = profile.is_mutual_follow && profile.accepts_messages;
             if (forYouScreens()?.chatEnabled?.() && selection()?.for_you_mode === "profile" && selection().identity_id
                 && (mutual || profile.messages_everyone)) {
-                actions += `<button type="button" data-fy-message="${esc(selection().identity_id)}" class="fy-follow-button${mutual ? " is-primary" : ""}">Message</button>`;
+                message = `<button type="button" data-fy-message="${esc(selection().identity_id)}" class="fy-follow-button${mutual ? " is-primary" : ""}">${BUBBLE}Message</button>`;
             }
         }
         const header = `<div class="fy-profile-header">
             ${profile.avatar_url ? `<button class="fy-photo-button" type="button" data-fy-photo aria-label="${esc(handle)}">${avatarMarkup(profile, { size: "profile" })}</button>` : avatarMarkup(profile, { size: "profile" })}
             <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? CREATOR_MARK : ""}</h2>
             ${profile.is_mutual_follow ? `<span class="fy-pill-label">${COPY.mutuals}</span>` : ""}
+            ${profile.school_email_verified ? `<button class="fy-school-pill" type="button" data-fy-school-email aria-haspopup="dialog" aria-label="School email verified, more information">${SCHOOL_MARK}<span>School email verified</span></button>` : ""}
             ${stats.length ? `<dl class="fy-profile-stats">${stats.map(stat).join("")}</dl>` : ""}
             ${profile.bio ? `<p class="fy-profile-bio">${bioMarkup(profile.bio, profile.bio_mentions)}</p>` : ""}
             ${favoriteSongMarkup(profile.favorite_song)}
             ${actions}
-            ${visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}</p>` : ""}
-            ${visit.isMine ? "" : share}
+            ${visit.isMine ? notice : `<div class="fy-profile-pair">${message}${share}</div>`}
         </div>`;
         const body = screen.querySelector("[data-fy-profile-body]");
         const existing = body.querySelector(".fy-profile-header");
@@ -685,6 +688,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (!event.target.closest("[data-fy-views-note]")) visit.screen.querySelector("[data-fy-views-note]")?.remove();
             if (event.target.closest("[data-fy-photo]")) return void openPhoto(visit.profile);
             if (event.target.closest("[data-fy-share-profile]")) return void shareSheet({ profile: { identityId: visit.identityId, handle: visit.profile?.username || "" }, api, chatsEnabled: api.chatsEnabled() });
+            if (event.target.closest("[data-fy-school-email]")) return void import("../settings/school-email.js").then(m => m.showSchoolEmailExplanation()).catch(() => null);
             if (event.target.closest("[data-fy-bell]")) return void toggleBell(visit);
             const mention = event.target.closest("[data-fy-mention]");
             if (mention) {

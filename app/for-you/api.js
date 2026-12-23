@@ -164,6 +164,8 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         clearWatchedPosts() { return call(`/users/${u()}/watched-posts`, { method: "DELETE" }); },
         /** One post on its own (a link, a notification): GET /users/{u}/posts/{p}. */
         post(postId, { signal, cache } = {}) { return call(`/users/${u()}/posts/${enc(postId)}`, { signal, cache }); },
+        /** Creator feedback on the viewer's own post (post-insight.js): `{ insight }`, or null in it. */
+        postInsight(postId) { return call(`/users/${u()}/posts/${enc(postId)}/insight`); },
         /** Settings (settings.js): the For You feed switch and Refresh your For You. */
         feedSettings({ playEndCard = false } = {}) { return call(`/users/${u()}/for-you-feed${playEndCard ? "?play_end_card=true" : ""}`); },
         setFeedSettings(enabled) { return call(`/users/${u()}/for-you-feed`, { method: "PUT", body: { enabled } }); },

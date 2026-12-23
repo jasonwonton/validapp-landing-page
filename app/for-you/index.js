@@ -9,6 +9,7 @@ import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { showToast } from "../toast.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { installModePager } from "./mode-pager.js";
+import { createOpeningPage } from "./opening-page.js";
 import { createForYouAPI } from "./api.js";
 import { createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, needsMediaKey, pickVideo } from "./contract.js";
 import { ProfileDwell, Visits } from "./measure.js";
@@ -54,6 +55,8 @@ function ensureStylesheet() {
  * @param {() => boolean} context.feedTabActive
  * @param {(screen: HTMLElement) => void} context.openScreen app.js openDetailScreen
  * @param {(screen: HTMLElement) => void} context.closeScreen app.js closeDetailScreen
+ * @param {() => number} [context.feedUnread] the Feed tab's count (FeedTabBadge)
+ * @param {() => void} [context.feedPageChanged] the Feed page came on screen, or left it
  * @param {(userId: string) => void} [context.onAccountBlocked]
  */
 export async function createForYou(context) {
@@ -169,6 +172,7 @@ export async function createForYou(context) {
         },
     });
     const hooks = {
+        postShown: () => opening.postShown(),
         hearts, reposts, actorCheck, refreshActor: () => recheckSelection(true),
         // Posting (post.js), for the comments' Reply with video.
         loadPostFlow: () => import("./post.js"),
@@ -263,7 +267,29 @@ export async function createForYou(context) {
         if (!on) switchElement.remove();
         switchElement.innerHTML = on ? headerRowMarkup("feed", { slots: false }) : "";
         document.body.classList.toggle("fy-enabled", on);
+        paintFeedBadge();
     }
+
+    // FeedModeSwitch's CountBadge, on the Feed label of both headers.
+    const feedUnread = () => context.feedUnread?.() || 0;
+    function paintFeedBadge() {
+        const count = feedUnread();
+        for (const badge of document.querySelectorAll("[data-fy-feed-badge]")) {
+            badge.textContent = count || "";
+            if (count) badge.setAttribute("aria-label", `${count} new`);
+            else badge.removeAttribute("aria-label");
+        }
+    }
+
+    // The page the tab opens on (opening-page.js). The demo's Inbox is always
+    // new, so there it runs only with ?fyopening=1.
+    let launched = Boolean(demo) && !/[?&]fyopening=1/.test(location.search);
+    const opensByItself = !launched;
+    const opening = createOpeningPage({
+        unread: feedUnread, userId: getUserId, openFeed: () => setMode("feed", { remember: false }),
+        atRest: () => enabled() && mode === "for-you" && context.feedTabActive() && !feed.covered()
+            && !document.body.classList.contains("detail-screen-open") && !document.querySelector("dialog[open]"),
+    });
 
     /** Call when the Feed tab shows or hides, config changes, or the app returns. */
     function sync() {
@@ -281,17 +307,24 @@ export async function createForYou(context) {
         if (want && !shown) show();
         else if (!want && shown) hide();
         rows.render();
+        const feedShown = context.feedTabActive() && !document.hidden && (!enabled() || mode === "feed");
+        if (opening.feedShown(feedShown)) context.feedPageChanged?.();
+        if (launched || !enabled() || !context.feedTabActive()) return;
+        launched = true;
+        // A link or a notification is opening something of its own.
+        if (!new URLSearchParams(location.search).has("open")) opening.launched();
     }
 
     const modePager = installModePager({
         layer, panel: switchHost, current: () => mode, active: () => enabled() && context.feedTabActive(), commit: setMode,
     });
 
-    function setMode(next) {
+    function setMode(next, { remember = true } = {}) {
         modePager.reset();
+        opening.cancel();
         if (mode === next) return;
         mode = next;
-        try { sessionStorage.setItem(MODE_KEY, mode); } catch (_) { /* memory only */ }
+        if (remember) try { sessionStorage.setItem(MODE_KEY, mode); } catch (_) { /* memory only */ }
         sync();
     }
 
@@ -341,7 +374,12 @@ export async function createForYou(context) {
     function onVisibility() {
         rows.render();
         recheckSelection(document.hidden);
-        if (document.hidden) return pausePlayers();
+        if (document.hidden) {
+            opening.left();
+            opening.feedShown(false);
+            return pausePlayers();
+        }
+        if (opensByItself) opening.returned();
         // Resume the list that owned playback, never the feed underneath it.
         const resumed = players().filter(player => player.wasShown);
         for (const player of resumed) {
@@ -989,6 +1027,8 @@ export async function createForYou(context) {
         },
         sync,
         renderFeedRows: rows.render,
+        /** The Feed tab's count changed (app.js renderTabBadges). */
+        unreadChanged() { paintFeedBadge(); opening.unreadChanged(); },
         enabled,
         isShown: () => shown,
         showFeed: () => setMode("feed"),
@@ -1028,6 +1068,8 @@ export async function createForYou(context) {
         /** Sign-out: stop, send what is queued, forget everything. */
         reset() {
             modePager.reset();
+            opening.reset();
+            launched = !opensByItself;
             if (shown) hide();
             profiles?.closeAll();
             discover?.stopPreview();

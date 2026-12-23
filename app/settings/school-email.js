@@ -282,3 +282,18 @@ export async function loadSchoolEmail({ getAPI, demoMode, getConfig, getProfile,
 
     return { render, reset };
 }
+
+/** The badge's explanation over any screen (SchoolEmailExplanationSheet), from a For You profile's pill. */
+export async function showSchoolEmailExplanation() {
+    await loadStylesheet();
+    if (document.querySelector("#schoolEmailExplanation")) return;
+    const dialog = document.createElement("dialog");
+    dialog.id = "schoolEmailExplanation";
+    dialog.className = "modal school-email-sheet";
+    dialog.setAttribute("aria-labelledby", "schoolEmailTitle");
+    dialog.innerHTML = explanationMarkup();
+    dialog.addEventListener("click", (event) => { if (event.target.closest("[data-school-email=close]")) dialog.close(); });
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+}
