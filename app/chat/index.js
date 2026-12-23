@@ -906,6 +906,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         if (document.hidden) { void historyReceipts?.leave(store.state.activeChatId); closeMediaViewer(); closeMessageActions(); stopTyping(); }
         else if (activation) {
             void refreshSharedHistory(); requestAnimationFrame(recordVisibleHistory);
+            social?.resumeMatches();
             void retryPendingMessages(null);
         }
         scheduleHistorySweep();
@@ -1060,6 +1061,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
     window.addEventListener("valid:capture-sent", (event) => { if (activation && event.detail?.chatId) scheduleChatRowRefresh(String(event.detail.chatId)); });
     window.addEventListener("online", () => {
         if (!activation) return;
+        social?.resumeMatches();
         void retryPendingMessages(null);
         void retryPendingMediaUploads();
     });
@@ -1240,6 +1242,7 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         if (store.state.activeChatId) await openChat(store.state.activeChatId, { updateHistory: false, force: true });
         else {
             social?.refreshDiscovery(true);
+            social?.resumeMatches();
             await loadChats();
         }
     }
@@ -1253,7 +1256,10 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
         const listWasShown = !listScreen.classList.contains("hidden");
         if (name !== "list" && listWasShown && listScreen.getClientRects().length) chatListPlace = { top: window.scrollY, list: window.scrollY - chatListTop(), drawn: chatListDrawn, at: 0 };
         $$('[data-chat-screen]').forEach((screen) => screen.classList.toggle("hidden", screen.dataset.chatScreen !== name));
-        if (name === "list") social?.refreshDiscovery();
+        if (name === "list") {
+            social?.refreshDiscovery();
+            social?.resumeMatches();
+        }
         if (name === "list" && !listWasShown && chatListPlace) {
             chatListPlace.at = performance.now();
             restoreChatListPlace();
