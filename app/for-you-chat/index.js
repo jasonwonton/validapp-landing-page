@@ -256,18 +256,18 @@ function inbox(context, folder, select, find) {
         list.append(entry);
     }
 
-    async function load(refresh = false) {
+    async function load(replace = false) {
         if (!valid() || loading || acting || document.hidden) return;
         dirty = false;
         loading = true;
         more.hidden = true;
-        if (!refresh) status.textContent = "Loading…";
+        if (!replace) status.textContent = "Loading…";
         try {
-            const page = await read("", { folder, ...(!refresh && cursor && { cursor }) });
+            const page = await read("", { folder, ...(!replace && cursor && { cursor }) });
             if (!valid()) return;
             if (acting || dirty) { dirty = true; return; }
             count.textContent = page.requests?.count ? ` (${page.requests.count})` : "";
-            if (refresh) {
+            if (replace) {
                 seen.clear();
                 list.replaceChildren();
             }
@@ -281,7 +281,7 @@ function inbox(context, folder, select, find) {
             more.textContent = "Show more";
             more.hidden = !cursor;
         } catch (_) {
-            if (!valid()) return;
+            if (!valid() || dirty) return;
             status.textContent = "Couldn't load messages.";
             more.textContent = "Try again";
             more.hidden = false;

@@ -147,3 +147,35 @@ test("A late Accept cannot send a read from the next profile",async ({page})=>{
     await expect(dm(page)).toHaveCount(0);
     expect((await writes(page)).map(r=>r.path.split("/").at(-1))).toEqual(["accept"]);
 });
+
+test("A late page after muting is discarded and refreshes the inbox without a page error",async ({page})=>{
+    const errors = [];
+    page.on("pageerror",error=>errors.push(error.message));
+    await inbox(page);
+    await page.evaluate(async path=>{
+        const {api} = (await import(path)).forYouScreens();
+        const request = api.request;
+        window.pages = [];
+        api.request = async (path,options) => {
+            const {pathname,searchParams} = new URL(path,location.origin);
+            const result = await request(path,options);
+            if (!pathname.endsWith("/for-you-chats") || searchParams.get("folder") !== "inbox" || searchParams.has("limit")) return result;
+            const cursor = searchParams.get("cursor");
+            if (!cursor && !window.pages.length) return result;
+            window.pages.push(cursor);
+            if (cursor) await new Promise(resolve=>window.finishPage=resolve);
+            else result.chats[0].last_message = "Fresh inbox preview";
+            return result;
+        };
+    },modulePath("for-you/profile-gate.js"));
+    await button(page,"Show more").click();
+    await page.waitForFunction(()=>typeof window.finishPage==="function");
+    await select(page,"mute");
+    await expect(entry(page).locator(".dm-row > svg")).toBeVisible();
+    await page.evaluate(()=>window.finishPage());
+    await expect(entry(page)).toContainText("Fresh inbox preview");
+    await expect(dm(page).locator(".dm-row")).toHaveCount(2);
+    await expect(entry(page).locator(".dm-row > svg")).toBeVisible();
+    expect(await page.evaluate(()=>window.pages)).toEqual(["2",null]);
+    expect(errors).toEqual([]);
+});
