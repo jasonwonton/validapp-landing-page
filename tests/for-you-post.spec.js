@@ -19,6 +19,11 @@ async function openForYou(page, query = "") {
     await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
 }
 
+async function waitForPostingBridge(page) {
+    // The demo bridge is installed after the posting queue connects, independently of the + button.
+    await expect.poll(() => page.evaluate(() => typeof window.__validForYouPost?.open)).toBe("function");
+}
+
 const demo = (page) => page.evaluate(() => window.__validForYouPost.demo());
 const plus = (page) => page.getByRole("button", { name: "Post to For You" });
 
@@ -406,8 +411,7 @@ test("another account's waiting post on this browser is never shown or sent, and
 test("openPostFlow from another feature: an unknown entry opens the recorder, and it resolves when the screen closes", async ({ page }) => {
     await openForYou(page);
     await expect(plus(page)).toBeVisible();
-    // The demo bridge is installed after the posting queue connects, independently of the + button.
-    await expect.poll(() => page.evaluate(() => typeof window.__validForYouPost?.open)).toBe("function");
+    await waitForPostingBridge(page);
     const cancelled = page.evaluate(() => window.__validForYouPost.open({ kind: "something-new" }));
     await expect(page.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
     await page.getByRole("dialog", { name: "Post to For You" }).getByRole("button", { name: "Close" }).click();
@@ -949,6 +953,7 @@ test("Drafts: a full queue leaves the original draft intact", async ({ page }) =
 
 test("Drafts: opening from the profile preserves a video reply's target", async ({ page }) => {
     await openWithIngest(page);
+    await waitForPostingBridge(page);
     const closed = page.evaluate(() => window.__validForYouPost.open({ kind: "reply", target: "comment", post_id: "p-1", comment_id: "c-1" }));
     await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "portrait.mp4"));
     await writeCaption(page, "reply");
@@ -1032,6 +1037,7 @@ test("Drafts: a failed recording save keeps the video open for retry", async ({ 
 
 test("Reply with video: a video-only recorder, and the post answers the comment", async ({ page }) => {
     await openWithIngest(page);
+    await waitForPostingBridge(page);
     expect(await page.evaluate(() => window.__validForYouPost.canReply())).toBe(true);
     const closed = page.evaluate(() => window.__validForYouPost.open({ kind: "reply", target: "comment", post_id: "p-1", comment_id: "c-1", root_comment_id: null, body: "nice", username: "mia_b" }));
     const screen = page.getByRole("dialog", { name: "Post to For You" });
@@ -1050,6 +1056,7 @@ test("Reply with video: a video-only recorder, and the post answers the comment"
 // ---- The camera send sheet's "Post to For You" row ---------------------------------------
 test("the send sheet's row: toggles, says who it posts as, takes a caption and audience, and posts the captured photo", async ({ page }) => {
     await openForYou(page);
+    await waitForPostingBridge(page);
     expect(await page.evaluate(() => window.__validForYouPost.mountSend("photo"))).toBe(true);
     const row = page.locator("#fy-send-test [data-fy-send-toggle]");
     await expect(row).toContainText("Post to For You");
@@ -1085,7 +1092,7 @@ test("the send sheet's row: watch only has none; no profile yet sends the tap to
     await page.waitForTimeout(300);
     await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
     await expect(page.locator(".fy-layer")).toBeVisible({ timeout: 20_000 });
-    await expect.poll(() => page.evaluate(() => Boolean(window.__validForYouPost))).toBe(true);
+    await waitForPostingBridge(page);
     expect(await page.evaluate(() => window.__validForYouPost.mountSend("photo"))).toBe(false);
     await expect(page.locator("#fy-send-test [data-fy-send-toggle]")).toHaveCount(0);
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=noprofile");
@@ -1093,6 +1100,7 @@ test("the send sheet's row: watch only has none; no profile yet sends the tap to
     await page.waitForTimeout(300);
     await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
     await expect(plus(page)).toBeVisible({ timeout: 20_000 });
+    await waitForPostingBridge(page);
     await page.evaluate(() => window.__validForYouPost.mountSend("photo"));
     const row = page.locator("#fy-send-test [data-fy-send-toggle]");
     await expect(row).toContainText("Set up your For You profile first");
@@ -1102,7 +1110,7 @@ test("the send sheet's row: watch only has none; no profile yet sends the tap to
 
 test("the send sheet refuses an unconvertible recording or a failed queue write", async ({ page }) => {
     await openForYou(page);
-    await expect.poll(() => page.evaluate(() => Boolean(window.__validForYouPost))).toBe(true);
+    await waitForPostingBridge(page);
     await page.evaluate(() => window.__validForYouPost.mountSend("video"));
     expect(await page.evaluate(async () => {
         window.__fySend.setSelected(true);
@@ -1119,7 +1127,7 @@ test("the send sheet refuses an unconvertible recording or a failed queue write"
 
 test("the send sheet cannot change profiles while making one public", async ({ page }) => {
     await openForYou(page, "&fypost=private,many&foryoudelay=650");
-    await expect.poll(() => page.evaluate(() => Boolean(window.__validForYouPost))).toBe(true);
+    await waitForPostingBridge(page);
     await page.evaluate(() => window.__validForYouPost.mountSend("photo"));
     const host = page.locator("#fy-send-test");
     await host.locator("[data-fy-send-toggle] strong").click();
