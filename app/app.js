@@ -6063,7 +6063,7 @@ async function runPostAuthSheets({ reason }) {
         if (!current()) return;
         await waitForNoOpenDialog();
         await openFriendsClassmatesSheet({
-            api, state, current, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName,
+            api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName,
             formatSignupPhone, inviteLabel: isAppleTouchDevice() ? "Invite via iMessage" : "Invite via text",
         });
         // Day1MementoFlow: once per account, right after sign-up's sheets.

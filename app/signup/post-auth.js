@@ -1,8 +1,7 @@
 // This sheet belongs only to an explicit sign-in or signup, never session restoration.
 export async function openFriendsClassmatesSheet({
-    api, state, current, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName, formatSignupPhone, inviteLabel,
+    api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName, formatSignupPhone, inviteLabel,
 }) {
-    const $ = selector => document.querySelector(selector);
     function friendsSectionHeader(title) {
         return `<h3 class="friends-classmates-header">${escapeHTML(title)}</h3>`;
     }
