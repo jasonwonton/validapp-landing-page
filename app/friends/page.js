@@ -62,7 +62,7 @@ const isOpen = (screen) => Boolean(screen && !screen.classList.contains("hidden"
  */
 export function createFriendsPages({
     store, flows, faceURL, getUserId, getAPI, openScreen, closeScreen, openProfile, leaveForChat,
-    offerWave = (_, result) => result, postingIdentities = () => false, openRequest,
+    offerWave = (_, result) => result, postingIdentities = () => false, openRequest, reviewOutsideChats,
 }) {
     let page = null;
     let list = null;
@@ -93,6 +93,11 @@ export function createFriendsPages({
         page = makeScreen("friendsScreen", COPY.title);
         page.innerHTML = pageFrameMarkup();
         page.addEventListener("click", onPageClick);
+        // Back restores the mounted page without open(). A request may have
+        // been answered or its sender blocked while this page was hidden.
+        window.addEventListener("popstate", event => {
+            if (event.state?.detail === page.id && isOpen(page)) render();
+        });
         page.querySelector("[data-friends-search]").addEventListener("input", (event) => onSearch(event.target.value));
         return page;
     }
@@ -234,9 +239,32 @@ export function createFriendsPages({
             if (!person) return;
             if (open.closest("[data-friends-request]")) {
                 if (!isOpen(page) || !sameId(store.state.userId, getUserId()) || store.isForgotten(person.user_id) || busyOf(person)) return;
-                if (store.relation(person.user_id) === "added_you" && openRequest?.(person)) return closeAll({ leaving: true });
+                if (store.relation(person.user_id) === "added_you") {
+                    if (openRequest?.(person)) return closeAll({ leaving: true });
+                    if (person.chat_id && store.canAddPeople() && reviewOutsideChats) return reviewDirect(person);
+                }
             }
             openProfile(person);
+        }
+    }
+
+    // The inbox may not have loaded yet when Friends was opened from Profile.
+    // A second choice, Back or an account change cancels the pending navigation.
+    async function reviewDirect(person) {
+        const api = getAPI(), revision = api.sessionRevision, viewer = getUserId();
+        const intent = new AbortController();
+        for (const type of ["pointerdown", "keydown", "click", "popstate", "pagehide"]) {
+            window.addEventListener(type, () => intent.abort(), { capture: true, signal: intent.signal });
+        }
+        const current = () => !intent.signal.aborted && getAPI() === api && api.sessionRevision === revision &&
+            getUserId() === viewer && isOpen(page) && sameId(store.state.userId, viewer) &&
+            store.canAddPeople() && !store.isForgotten(person.user_id) && !busyOf(person) && store.relation(person.user_id) === "added_you" &&
+            store.incoming().some(row => row.user_id === person.user_id && row.chat_id === person.chat_id);
+        try {
+            if (await reviewOutsideChats(person, current)) closeAll({ leaving: true });
+            else if (current()) openProfile(personById(person.user_id));
+        } finally {
+            intent.abort();
         }
     }
 

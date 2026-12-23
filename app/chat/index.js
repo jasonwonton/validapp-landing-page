@@ -1319,6 +1319,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             return;
         }
         realtime.start();
+        if (context.requestReview?.account()) {
+            void startFriendsRequests();
+            requestsFromRequests = false;
+            const { chat, card } = context.requestReview;
+            delete context.requestReview;
+            openInvitation({ ...chat, invitation_preview: null }, { friendsCard: card });
+            return;
+        }
+        if (invitation?.fromFriends && sameInvitation(invitation) && history.state?.friendReview) return;
         // A new visit at the top of the page starts from the first rows again.
         // Never on the way back from a room: that returns to its place, also
         // when the browser put the page back at the top while the room was open.
@@ -3440,6 +3449,27 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let requestsViewPromise = null;
     let requestsFromRequests = false;
 
+    function canReviewRequest(chat, card) {
+        return chat?.membership_status === "invited" && chat.membership_id && chat.owner_user_id === card.user_id &&
+            chat.owner_user_id !== userId() && (!card.chat_id || chat.id === card.chat_id) &&
+            !chat.has_viewer_blocked_member && invitationIsFriendRequest(chat);
+    }
+
+    const requestCards = viewer => api.request(`/users/${encodeURIComponent(viewer)}/people/requests`, { cache: "no-store" });
+
+    // Outside Chats there is no live inbox to match against. The single
+    // summary also works for requests below the first page of the inbox.
+    async function prepareFriendReview(card) {
+        const viewer = userId(), revision = api.sessionRevision;
+        const [detail, answer] = await Promise.all([
+            api.getChat(viewer, card.chat_id), requestCards(viewer), ensureBlocks?.({ feed: true }),
+        ]);
+        if (viewer !== userId() || revision !== api.sessionRevision || isBlocked?.(viewer, card.user_id) ||
+            answer?.can_add_people === false || !canReviewRequest(detail?.chat, card)) return null;
+        const match = answer?.incoming?.find(item => item.chat_id === card.chat_id && item.user_id === card.user_id);
+        return match ? { chat: detail.chat, card: match } : null;
+    }
+
     async function startFriendsRequests() {
         if (friendsInstance || !getFriends) return;
         try {
@@ -3452,7 +3482,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     config?.enable_chats !== true || config.enable_web_chats !== true || store.state.activeChatId) return false;
                 // Resolve at tap time. A stale chat ID must never open a joined room or a different sender.
                 const chat = currentRequestEntries().find(entry => entry.card === card)?.chat;
-                if (!chat || chat.owner_user_id !== card.user_id || chat.has_viewer_blocked_member || !invitationIsFriendRequest(chat)) return false;
+                if (!canReviewRequest(chat, card)) return false;
                 // Only the current request card may preview a message, never an older wave.
                 requestsFromRequests = false;
                 openInvitation({ ...chat, invitation_preview: null });
@@ -3566,8 +3596,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         $(".chat-invite-body").replaceChildren();
     }
     function sameInvitation(item) {
-        return item && invitation === item && item.viewer === userId() && item.revision === api.sessionRevision;
+        return item && invitation === item && item.viewer === userId() && item.revision === api.sessionRevision &&
+            (!item.fromFriends || (activation?.isCurrent() && chatsEnabled() && previewEnabled()));
     }
+    window.addEventListener("popstate", () => {
+        if (invitation?.fromFriends && !activation?.isCurrent()) clearInvitation();
+    });
     function senderUnavailable(item) {
         return invitationIsFriendRequest(item.chat) && (item.chat.has_viewer_blocked_member
             || isBlocked?.(item.viewer, item.chat.owner_user_id));
@@ -3586,27 +3620,36 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         return friendsEnabled() || (demoMode && getConfig()?.friends_enabled !== false);
     }
     window.addEventListener("valid:config-refreshed", () => {
-        if (invitation?.preview && !previewEnabled()) {
+        if (invitation?.fromFriends && (!chatsEnabled() || !previewEnabled())) {
+            clearInvitation();
+            if (history.state?.friendReview) history.back();
+        } else if (invitation?.preview && !previewEnabled()) {
             invitation.preview = { count: 0 };
             renderInvitation();
         }
     });
 
-    function openInvitation(chat, { updateHistory = true } = {}) {
+    function openInvitation(chat, { updateHistory = true, friendsCard = null } = {}) {
+        const fromFriends = Boolean(friendsCard);
         if (store.state.activeChatId) leaveRoom();
-        invitation = { chat, viewer: userId(), revision: api.sessionRevision, detail: null, loadingPeople: false, peopleError: '', working: false, card: null, cardLoaded: false, friends: null };
-        if (updateHistory) pushRoomHistory(chat.id);
+        invitation = { chat, fromFriends, viewer: userId(), revision: api.sessionRevision, detail: null, loadingPeople: false, peopleError: '', working: false, card: null, cardLoaded: false, friends: null };
+        if (fromFriends) {
+            const url = new URL(location.href);
+            url.searchParams.set("tab", "chats");
+            url.searchParams.delete("chat");
+            history.pushState({ validApp: true, panel: "chats", friendReview: true }, "", url.pathname + url.search);
+        } else if (updateHistory) pushRoomHistory(chat.id);
         showScreen('invite');
         renderInvitation();
         if (isGroupChatSummary(chat)) void loadInvitationPeople();
-        if (invitationIsFriendRequest(chat)) void loadInvitationRequestCard();
+        if (invitationIsFriendRequest(chat)) void loadInvitationRequestCard(friendsCard);
     }
 
     // A friend request's card from the requests list (iOS reads
     // `people.pendingIncomingCards` by chat): its first message, whether their
     // messages are held, the warning when the viewer has no connection with
     // them, and whether the server counts them as known.
-    async function loadInvitationRequestCard() {
+    async function loadInvitationRequestCard(friendsCard = null) {
         const item = invitation;
         const current = () => sameInvitation(item) && activation?.isCurrent() && !senderUnavailable(item);
         if (!sameInvitation(item)) return;
@@ -3614,7 +3657,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         try {
             const [friends, answer] = await Promise.all([
                 import("../friends/model.js"),
-                api.request(`/users/${encodeURIComponent(item.viewer)}/people/requests`, { cache: "no-store" }),
+                friendsCard ? { incoming: [friendsCard] } : requestCards(item.viewer),
                 ensureBlocks?.({ feed: true }),
             ]);
             if (!current()) return;
@@ -3695,6 +3738,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function renderInvitation() {
         if (invitation?.cardFailed && !invitation.cardLoading && navigator.onLine !== false && Date.now() - (invitation.cardFailedAt || 0) > 10_000) queueMicrotask(retryInvitationCard);
         const body = $('.chat-invite-body');
+        $(".chat-invite-screen [data-chat-list]").setAttribute("aria-label", invitation?.fromFriends ? "Back to Friends" : "Back to chats");
         const friendRequest = Boolean(invitation) && invitationIsFriendRequest(invitation.chat);
         // The toolbar: "Friend request" with its "…" (Report, Block), else "Chat invite".
         $('[data-invite-title]').textContent = friendRequest ? 'Friend request' : 'Chat invite';
@@ -3828,6 +3872,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         try {
             const chat = await api.acceptChatInvitation(userId(), current.chat.membership_id);
             if (!sameInvitation(current) || chat.id !== current.chat.id) return;
+            if (current.fromFriends) friendsInstance?.store.noteRequestAnswer(current.chat, true);
             if (wave) await api.sendChatMessage(userId(), chat.id, { body: SAY_HI_WAVE, client_request_id: current.waveRequestId ||= crypto.randomUUID(), reply_to_message_id: null }).catch(() => null);
             if (!sameInvitation(current)) return;
             store.upsertChat(chat);
@@ -3835,7 +3880,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             clearInvitation();
             requestsFromRequests = false;
             renderChatList();
-            await openChat(chat.id, { updateHistory: false, force: true, latest: Boolean(current.preview?.count) });
+            await openChat(chat.id, { updateHistory: current.fromFriends, force: true, latest: Boolean(current.preview?.count) });
         } catch (error) {
             current.working = false;
             if (invitation === current) renderInvitation();
@@ -3884,13 +3929,16 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         // The server withdraws a pending request on a block (and a user report blocks).
         store.replaceChats(store.state.chats.filter((item) => item.id !== chat.id));
         renderInvitation();
-        leaveInvitationScreen();
+        leaveInvitationScreen(current);
         await loadChats({ quiet: true });
     }
 
     // Answered or closed: back to Requests when it came from there (its
     // navigation stack on iOS), else to the list.
-    function leaveInvitationScreen() {
+    function leaveInvitationScreen(current) {
+        if (current.fromFriends && history.state?.friendReview) {
+            return history.back();
+        }
         if (requestsFromRequests) {
             requestsFromRequests = false;
             // The request's entry becomes Requests again (a sheet may have
@@ -3925,16 +3973,17 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // Decline is immediate and goes back, as on iOS.
     async function declineInvitation() {
         const current = invitation;
-        if (!current || current.working) return;
+        if (!sameInvitation(current) || current.working) return;
         current.working = true;
         renderInvitation();
         try {
             await api.declineChatInvitation(userId(), current.chat.membership_id);
             if (!sameInvitation(current)) return;
+            if (current.fromFriends) friendsInstance?.store.noteRequestAnswer(current.chat, false);
             clearInvitation();
             store.replaceChats(store.state.chats.filter((item) => item.id !== current.chat.id));
             renderInvitation();
-            leaveInvitationScreen();
+            leaveInvitationScreen(current);
             await loadChats({ quiet: true });
         } catch (error) {
             current.working = false;
@@ -5948,6 +5997,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     // The Back button and the interactive edge swipe share this path.
     function backFromRoom() {
+        if (invitation?.fromFriends && history.state?.friendReview) {
+            clearInvitation();
+            return history.back();
+        }
         if (requestsFromRequests && invitation) {
             requestsFromRequests = false;
             invitation = null;
@@ -6296,7 +6349,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
-    return { activate, refresh, openChat, openDirect, store, openCaptureFlow, beforeSessionEnd: async () => {
+    return { activate, refresh, openChat, openDirect, prepareFriendReview, store, openCaptureFlow, beforeSessionEnd: async () => {
         closeCreation();
         resetSearch();
         clearInvitation();

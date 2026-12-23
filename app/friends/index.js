@@ -51,7 +51,7 @@ const QUICK_ADD_ERROR_MS = 3_000;
  */
 export function createFriends({
     getAPI, demoMode = false, getUserId, getConfig, openScreen, closeScreen, openChat, openProfile, safety,
-    onBlocked = null, storage = globalThis.localStorage,
+    reviewOutsideChats, onBlocked = null, storage = globalThis.localStorage,
 }) {
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
     const store = createFriendsStore({ request, getUserId, userMessage });
@@ -105,6 +105,7 @@ export function createFriends({
     let reviewRequest;
     const pages = createFriendsPages({
         openRequest: card => enabled() && reviewRequest?.(card),
+        reviewOutsideChats: (card, current) => enabled() && reviewOutsideChats?.(card, () => enabled() && current()),
         store, flows, faceURL, getUserId, getAPI, openScreen, closeScreen, openProfile, leaveForChat, offerWave, postingIdentities,
     });
 

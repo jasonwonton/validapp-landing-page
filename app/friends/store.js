@@ -621,6 +621,20 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         if (looked && !looked.notFound && !looked.failed) state.cards.set(id, { ...looked, relation: "added", relationship: "friends", chat_id: roomId || looked.chat_id });
     }
 
+    // A confirmed chat invitation answer already performed the write. Settle
+    // only the corresponding pending card, never a newer request from them.
+    function noteRequestAnswer(chat, accepted) {
+        if (!sameId(state.userId, getUserId())) return;
+        const person = incoming().find(row => row.user_id === chat.owner_user_id && row.chat_id === chat.id);
+        if (!person) return;
+        if (accepted) markFriends(person, chat.id);
+        else {
+            state.requests.incoming = incoming().filter(item => item !== person);
+            state.relations.set(String(person.user_id).toLowerCase(), "none");
+        }
+        emit({ kind: "relation", personId: person.user_id, changed: true });
+    }
+
     /** Follow back / Add back: the friend goes to the top, with no re-read. */
     async function accept(person) {
         const userId = viewer();
@@ -803,6 +817,6 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         incoming, outgoing, friendItems, groupKnown, addGroupFriends,
         loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup, resolveLink, myLink,
         loadFollows, loadFans, dropFan, dropFollowing, noteFollowerGone,
-        add, accept, ignore, cancel, unfriend, dismiss, forget, reset,
+        add, accept, ignore, cancel, unfriend, dismiss, forget, noteRequestAnswer, reset,
     };
 }

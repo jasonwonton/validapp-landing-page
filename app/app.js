@@ -3990,6 +3990,20 @@ function friends() {
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
         openChat: openChatFromElsewhere, openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
+        async reviewOutsideChats(card, current) {
+            if (state.activePanel === "chats" || !chatsOn()) return false;
+            const account = accountScope();
+            try {
+                const route = await preloadCameraRoute();
+                if (!current() || !account() || !chatsOn()) return false;
+                const review = await route.ensureView(chatsRouteContext()).prepareFriendReview(card);
+                if (!review || !current() || !account() || !chatsOn() || state.activePanel === "chats") return false;
+                // Keep the Friends entry underneath. Never deep-link to a room
+                // that may already have become an accepted conversation.
+                switchPanel("chats", { historyMode: "none", restoreScroll: false, requestReview: { ...review, account } });
+                return true;
+            } catch { return false; }
+        },
         // A block or report from a Friends row's "…": off the lists a profile block clears, and out of Play.
         onBlocked: (personId) => {
             state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(personId));
@@ -11139,7 +11153,7 @@ async function stopCallListener() {
     await import("./calls/service.js").then(({ stopCallListener: stop }) => stop(api)).catch(() => null);
 }
 
-function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap = false } = {}) {
+function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap = false, requestReview } = {}) {
     if (!["feed", "play", "chats", "profile"].includes(panel)) return;
     if (panel === "chats" && !(state.config?.enable_chats === true && state.config?.enable_web_chats === true)) return;
     const previousPanel = state.activePanel;
@@ -11166,7 +11180,7 @@ function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap
     syncForYou();
     // A return to the Inbox starts a new visit; redraw its chip counts.
     if (panel === "feed" && previousPanel !== panel && state.feedItems.length) renderFeed();
-    void activatePanelRoute(panel, tabTap);
+    void activatePanelRoute(panel, tabTap, requestReview);
 }
 
 let panelScrollRestoreGeneration = 0;
@@ -11292,7 +11306,7 @@ async function openCamera({ startsWithStory = false, day1 = null } = {}) {
 // Tabs whose route code failed to load; the next visit or reconnect retries.
 const failedPanelRoutes = new Set();
 
-function activatePanelRoute(panel, tabTap) {
+function activatePanelRoute(panel, tabTap, requestReview) {
     const context = { isCurrent: () => state.activePanel === panel };
     if (panel === "feed") Object.assign(context, {
         refreshGate: refreshFeedGateStatus,
@@ -11303,7 +11317,7 @@ function activatePanelRoute(panel, tabTap) {
     });
     if (panel === "play") context.load = loadPlay;
     if (panel === "chats") {
-        Object.assign(context, chatsRouteContext());
+        Object.assign(context, chatsRouteContext(), { requestReview });
         if (pendingPlanInvite) {
             const viewer = api.user.id;
             context.takePlanInvite = () => {
