@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { scrollToFeedPost } from "./fixtures/for-you-pager.js";
-import { modulePath } from "./fixtures/app-modules.js";
 
 const postAt = (page, index) => page.locator(".fy-layer [data-fy-pager] [data-fy-page]").nth(index);
 const main = page => page.locator("#classmateProfileDialog");
@@ -55,16 +54,11 @@ for (const theme of ["light", "dark"]) test("main author opens above the " + (th
     }
 });
 
-test("main owner never opens self or an untyped identity, and alt still opens only the alt profile", async ({ page }) => {
+test("main owner never opens self, and alt still opens only the alt profile", async ({ page }) => {
     await open(page, "light", "&fysetup=mainowner");
     const mine = postAt(page, 0);
     await expect(mine.locator(".fy-owner")).toBeVisible();
     await expect(mine.locator("button[data-fy-action=profile]")).toHaveCount(0, { timeout: 900 });
-    const invalid = await page.evaluate(async path => {
-        const { postPageMarkup } = await import(path);
-        return [undefined, "other"].map(identity_kind => postPageMarkup({ id: "p", owner: { user_id: "demo", identity_kind, username: "handle" } }));
-    }, modulePath("for-you/view.js"));
-    for (const html of invalid) expect(html).not.toContain('data-fy-action="profile"');
     await scrollToFeedPost(page, 1);
     await postAt(page, 1).locator(".fy-avatar-button").click();
     await expect(alt(page)).toBeVisible();

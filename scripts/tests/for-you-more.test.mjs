@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 globalThis.btoa ||= (value) => Buffer.from(value, "binary").toString("base64");
 const { postLink, profileLink, compactId, newShareToken, shareLine, sendableChats } = await import("../../app/for-you/share.js");
-const { captionLinks } = await import("../../app/for-you/view.js");
+const { captionLinks, postPageMarkup } = await import("../../app/for-you/view.js");
 const { bioMarkup, favoriteSongMarkup } = await import("../../app/for-you/profile-more.js");
 const { postMissing } = await import("../../app/for-you/post-route.js");
 const { refreshMessage } = await import("../../app/for-you/settings.js");
@@ -28,6 +28,13 @@ test("only chats a post can go to (ForYouShareSheet.sendable)", () => {
     for (const change of [{ status: "pending" }, { membership_status: "invited" }, { accepted_count: 1 }, { read_only: true },
         { friendship_state: "ended" }, { people_request_messages_held: true }, { has_viewer_blocked_member: true }]) {
         assert.equal(sendableChats([{ ...base, ...change }]).length, 0, JSON.stringify(change));
+    }
+});
+
+test("a missing or unknown owner type never links to a profile", () => {
+    for (const identity_kind of [undefined, "other"]) {
+        const html = postPageMarkup({ id: "p", owner: { user_id: "demo", identity_kind, username: "handle" } });
+        assert.doesNotMatch(html, /data-fy-action="profile"/);
     }
 });
 
