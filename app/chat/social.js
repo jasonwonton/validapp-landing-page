@@ -1,5 +1,7 @@
+import { safeMediaURL } from "./models.js";
+
 // The room list outlives a login. Keep all social surfaces scoped to one viewer.
-export function createChatSocial({ $, api, userId, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode,
+export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode,
     openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast, refreshRecent, renderChatList, listVisible }) {
     const viewer = userId();
     const bar = $(".chat-social");
@@ -42,9 +44,58 @@ export function createChatSocial({ $, api, userId, isBlocked, ensureBlocks, getC
             await plans.open(options);
         } catch { failed(); }
     }
-    async function openInbox() {
+    const title = $(".chat-page-header h1");
+    const canChoose = () => enabled("for_you_chat_enabled") && enabled("enable_web_for_you") && enabled("for_you_enabled");
+    function mainProfile() {
+        const profile = getProfile?.();
+        return profile?.user_id === viewer ? profile : null;
+    }
+    function handle() {
+        const username = mainProfile()?.username;
+        return username ? "@" + username : "Chats";
+    }
+    let picking = false;
+    function showAccounts(allowed) {
+        if (!title) return;
+        const button = title.querySelector("[data-chat-accounts]");
+        if (!allowed) {
+            if (button) title.textContent = "Chats";
+            return;
+        }
+        if (!button) {
+            title.innerHTML = '<button type="button" data-chat-accounts aria-haspopup="dialog" aria-description="Switches accounts" data-haptic="selection"><span></span></button>';
+            title.firstChild.onclick = () => void chooseAccount().catch(failed);
+        }
+        title.querySelector("span").textContent = handle();
+    }
+    async function openInbox(identityId) {
+        const session = api.sessionRevision;
         const fy = await getForYou();
-        if (enabled("for_you_chat_enabled")) await fy?.openChat();
+        const stillOpen = () => session === api.sessionRevision && canChoose() && listVisible() && !document.hidden;
+        if (!stillOpen()) return;
+        await fy?.openChat({ ...(identityId ? { identityId } : {}), stillOpen, chooseAccount });
+    }
+    async function chooseAccount(currentId, back, valid = () => true) {
+        const revision = api.sessionRevision;
+        const current = () => revision === api.sessionRevision && canChoose() && listVisible() && !document.hidden;
+        if (picking || !current() || !valid()) return;
+        picking = true;
+        try {
+            const { openSwitcher } = await import("../for-you/profile-switcher.js");
+            if (!current() || !valid()) return;
+            const choice = await openSwitcher({
+                chats: {
+                    main: handle(), currentId, photo: safeMediaURL(mainProfile()?.profile_picture_url, api),
+                    unread: mainUnread(),
+                },
+                isCurrent: () => current() && valid(),
+            });
+            if (!current() || choice === false || choice === currentId) return;
+            if (choice === null) {
+                if (valid()) back?.();
+            } else await openInbox(choice);
+        } catch { failed(); }
+        finally { picking = false; }
     }
     function click(event) {
         const button = event.target.closest("button");
@@ -64,11 +115,12 @@ export function createChatSocial({ $, api, userId, isBlocked, ensureBlocks, getC
             void syncDiscovery().catch(()=>{});
             const showPlans = enabled("plans_enabled");
             $("[data-plans]").hidden = $("[data-hangouts]").hidden = !showPlans;
-            const canMessage = enabled("for_you_chat_enabled") && enabled("enable_web_for_you") && enabled("for_you_enabled");
-            if (!canMessage) { inbox.hidden = true; clearUnread(); }
+            const canMessage = canChoose();
+            if (!canMessage) { showAccounts(false); inbox.hidden = true; clearUnread(); }
             bar.hidden = !showPlans && inbox.hidden;
             if (canMessage) void Promise.resolve(getForYou()).then(fy => fy?.canChat()).catch(() => false).then(allowed => {
                 if (!active() || turn !== revision) return;
+                showAccounts(allowed);
                 inbox.hidden = !allowed;
                 bar.hidden = !showPlans && !allowed;
                 if (!allowed) return clearUnread();
@@ -92,6 +144,7 @@ export function createChatSocial({ $, api, userId, isBlocked, ensureBlocks, getC
         },
         reset() {
             closed = true;
+            showAccounts(false);
             clearUnread();
             window.removeEventListener("valid:for-you-profiles", clearUnread);
             bar.removeEventListener("click", click);

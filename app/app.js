@@ -11235,7 +11235,7 @@ function restorePanelScroll(panel, targetScroll) {
 // What the Chats view is built with, whether Chats or the Camera tab opens it first.
 function chatsRouteContext() {
     return {
-        root: $("#chatsRoot"), api, presence: chatPresence,
+        root: $("#chatsRoot"), api, presence: chatPresence, getProfile: () => state.profile,
         getUser: () => api.user,
         getConfig: () => state.config,
         softHaptic, successHaptic, haptic, showToast,

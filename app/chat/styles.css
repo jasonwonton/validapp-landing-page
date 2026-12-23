@@ -1404,3 +1404,14 @@
 .chat-plan-card span { font-size: .88rem; text-decoration: underline; }
 .chat-social [data-fy-inbox] { position: relative; }
 .chat-social .fy-unread-count { position: absolute; top: -8px; right: 0; min-width: 20px; border-radius: 99px; background: #ff3b30; color: white; padding: 2px 5px; font: 14px/1.2 var(--app-font); }
+
+.chat-page-header [data-chat-accounts] {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    max-width: 100%; min-height: 44px; padding: 0 4px; border: none; background: none;
+    color: var(--ink); font: inherit; font-size: clamp(17px, 5vw, 26px); cursor: pointer;
+}
+.chat-page-header [data-chat-accounts] span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-page-header [data-chat-accounts]::after {
+    content: ""; flex: none; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+}

@@ -13,7 +13,7 @@ function clear() {
 for (const name of [PROFILES_CHANGED, "valid:signed-out", "valid:session-expired"]) window.addEventListener(name, clear);
 window.addEventListener("valid:config-refreshed", () => { if (!forYouScreens()?.chatEnabled?.()) clear(); });
 
-function badge(button, count) {
+export function badge(button, count) {
     if (!button) return;
     let mark = button.querySelector(".fy-unread-count");
     if (!count) return mark?.remove();
