@@ -62,8 +62,8 @@ test("double tapping toggles only this message’s heart without flashing the ac
         await tap();
         await expect.poll(async () => (await reactions(page)).length).toBe(count);
         await expect(dm(page).locator("[data-menu]")).toBeHidden();
-        if (count === 1) await expect(message(page)).toContainText("❤️");
-        else await expect(message(page)).not.toContainText("❤️");
+        if (count === 1) await expect(message(page).locator('[data-mark="love"]')).toBeVisible();
+        else await expect(message(page).locator('[data-mark="love"]')).toHaveCount(0);
     }
     const [add, remove] = await reactions(page);
     expect(add.method).toBe("PUT");

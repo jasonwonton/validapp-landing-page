@@ -1,18 +1,17 @@
 import { mediaImageMarkup } from "../media-url.js";
 import { uiIcon } from "../ui-icons.js";
 import { userMessage } from "../user-message.js";
-import { CHAT_REACTIONS, compactChatTime, displayMember, escapeChatHTML as esc, safeMediaURL } from "./models.js";
+import { compactChatTime, displayMember, escapeChatHTML as esc, safeMediaURL } from "./models.js";
 
-function personRow(person, index, api, kind) {
+function personRow(person, index, api, kind, mark) {
     const name = displayMember(person);
     const initial = Array.from(name)[0].toUpperCase();
     const image = safeMediaURL(person.profile_picture_url_thumb, api) || safeMediaURL(person.profile_picture_url, api);
     const avatar = image ? mediaImageMarkup(image, { initials: initial }) : esc(initial);
     const time = compactChatTime(person.reacted_at);
-    const reaction = CHAT_REACTIONS.find(([key]) => key === person.reaction_type)?.[1];
     const label = kind === "readers" ? ` aria-label="${esc(name)}, seen"` : "";
     const detail = time ? `<time datetime="${esc(person.reacted_at)}">${time}</time>` : "";
-    const badge = kind === "reactions" ? reaction || uiIcon("smile") : uiIcon("checkmark-circle-filled");
+    const badge = kind === "reactions" ? mark?.(person) || uiIcon("smile") : uiIcon("checkmark-circle-filled");
     return `<button type="button" data-message-person="${index}"${label}>
         <span class="chat-avatar" aria-hidden="true">${avatar}</span>
         <span><strong>${esc(name)}</strong>${detail}</span>
@@ -27,7 +26,7 @@ async function fetchPeople(api, item) {
 
 // Each opening owns its requests, including when someone closes and reopens
 // the same message or switches from reactions to readers.
-export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openProfile }) {
+export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openProfile, mark, onDrawn }) {
     dialog.innerHTML = `<div class="chat-reactors-content">
         <header><span></span><strong></strong><button type="button" data-close-people>Done</button></header>
         <section aria-live="polite"></section></div>`;
@@ -67,9 +66,10 @@ export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openPr
             if (!sync(item)) return;
             item.people = people.filter(person => allowed(item, person));
             if (item.kind === "readers") heading.textContent = "Seen by " + item.people.length;
-            body.innerHTML = item.people.length ? item.people.map((person, index) => personRow(person, index, api, item.kind)).join("")
+            body.innerHTML = item.people.length ? item.people.map((person, index) => personRow(person, index, api, item.kind, mark)).join("")
                 : reactions ? `<div class="chat-reactors-status">${uiIcon("smile")}<strong>No reactions yet</strong>Reactions to this message will appear here.</div>`
                 : `<p class="chat-reactors-status">No one has read this yet.</p>`;
+            onDrawn?.();
         } catch (error) {
             if (!sync(item)) return;
             body.innerHTML = `<div class="chat-reactors-status"><strong>${reactions ? "Couldn't load reactions" : "Couldn't load receipts"}</strong>

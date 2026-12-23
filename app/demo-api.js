@@ -102,6 +102,8 @@ export class DemoAPI {
             pixel_height: 256,
             created_at: new Date().toISOString(),
         }];
+        if (demoParams.has("ownreactions")) this.stickers = ["rocket", "crown", "aura", "magnifying_glass", "scroll", "lock"].slice(0, Number(demoParams.get("ownreactions")) || 0)
+            .map((name) => ({ id: `sticker-${name}`, image_url: `../assets/app/${name}.webp`, pixel_width: 256, pixel_height: 256, created_at: new Date().toISOString() }));
         this.passkeyCount = demoParams.get("passkeys") === "0" ? 0 : 1;
         this.feedVotesCast = demoParams.get("locked") === "1" ? 1 : 3;
         this.profile = {
@@ -542,6 +544,10 @@ export class DemoAPI {
                 { id: "msg-n5", chat_id: "chat-noah", room_sequence: 5, sender_user_id: "demo-user", sender_first_name: "Jules", kind: "photo", body: null, photo_image_url: null, view_once: true, view_once_available: false, view_once_consumed: true, view_once_remaining_views: 0, view_once_opened_count: 1, view_once_first_opener_first_name: "Noah", view_once_opened_at: ago(5), view_once_opened_by: [this.classmates[1]], view_once_recipient_count: 1, status: "active", viewer_is_sender: true, reaction_count: 0, reaction_summary: {}, created_at: ago(50), updated_at: ago(50) },
             ],
         };
+        if (demoParams.has("ownreactions")) Object.assign(this.chatMessages["chat-noah"].find((item) => item.id === "msg-n2"), {
+            reaction_count: 2, reaction_summary: { funny: 1, love: 1 },
+            reaction_stickers: { count: 1, newest: [{ sticker_id: "sticker-friend", image_url: "../assets/app/message.webp" }], mine: null },
+        });
         this.chatMediaAssets = {};
         this.dailyMediaAssets = {};
         if (new URLSearchParams(location.search).get("plancard") === "1") {
@@ -1103,6 +1109,8 @@ export class DemoAPI {
             chat_photo_max_dimension: 2560, chat_photo_jpeg_quality: 0.92, chat_photo_target_bytes: 800_000,
             chat_photo_preview_max_dimension: 640, chat_photo_preview_jpeg_quality: 0.7,
             enable_web_media_ingest: ["1", "fail"].includes(query.get("ingest")),
+            // ?ownreactions=<how many stickers the viewer has>: chat/sticker-reactions.js.
+            ...(query.has("ownreactions") && { chat_sticker_reactions_enabled: true }),
             // ?photogroups=1: several photos sent together (chat/photo-groups.js).
             ...(query.get("photogroups") === "1" && { chat_photo_groups_enabled: true }),
             contacts_upload_disclosure_text: CONTACTS_COPY.note,
@@ -1399,8 +1407,16 @@ export class DemoAPI {
             }],
         };
     }
-    async setChatMessageReaction(_userId, chatId, messageId, reaction) { const message = this.chatMessages[chatId].find((item) => item.id === messageId); const previous = message.current_user_reaction; if (previous) message.reaction_summary[previous] = Math.max(0, Number(message.reaction_summary[previous] || 0) - 1); if (reaction) message.reaction_summary[reaction] = Number(message.reaction_summary[reaction] || 0) + 1; message.current_user_reaction = reaction; message.reaction_count = Object.values(message.reaction_summary).reduce((sum, count) => sum + count, 0); return structuredClone(message); }
-    async getChatMessageReactors(_userId, chatId, messageId) { const message = this.chatMessages[chatId].find((item) => item.id === messageId); const reactions = Object.entries(message?.reaction_summary || {}).flatMap(([reaction_type, count]) => Array.from({ length: Number(count || 0) }, (_, index) => ({ user_id: `reactor-${reaction_type}-${index}`, first_name: index ? "Ava" : "Maya", last_name: index ? "Patel" : "Chen", reaction_type, reacted_at: new Date().toISOString() }))); return reactions; }
+    async setChatMessageReaction(_userId, chatId, messageId, reaction, stickerId) {
+        const { withChoice } = await import("./chat/sticker-reactions.js");
+        const message = this.chatMessages[chatId].find((item) => item.id === messageId);
+        const sticker = stickerId && this.stickers.find((item) => item.id === stickerId);
+        if (stickerId && !sticker) throw Object.assign(new Error("Sticker is unavailable"), { status: 400 });
+        Object.assign(message, withChoice(message, sticker ? { sticker_id: sticker.id, image_url: sticker.image_url } : reaction || null));
+        if (!message.reaction_stickers) delete message.reaction_stickers;
+        return structuredClone(message);
+    }
+    async getChatMessageReactors(_userId, chatId, messageId) { const message = this.chatMessages[chatId].find((item) => item.id === messageId); const reactions = Object.entries(message?.reaction_summary || {}).flatMap(([reaction_type, count]) => Array.from({ length: Number(count || 0) }, (_, index) => ({ user_id: `reactor-${reaction_type}-${index}`, first_name: index ? "Ava" : "Maya", last_name: index ? "Patel" : "Chen", reaction_type, ...(reaction_type === "love" && message.reaction_stickers?.newest[index] && { sticker: message.reaction_stickers.newest[index] }), reacted_at: new Date().toISOString() }))); return reactions; }
     async unsendChatMessage(_userId, chatId, messageId) { const message = this.chatMessages[chatId].find((item) => item.id === messageId); for (const part of this.chatPhotoBlock(chatId, messageId)) Object.assign(part, { kind: "tombstone", body: null, status: "deleted_by_author", updated_at: new Date().toISOString() }); return structuredClone(message); }
     async deleteChatMessageForMe(_userId, chatId, messageId) { const gone = this.chatPhotoBlock(chatId, messageId); this.chatMessages[chatId] = this.chatMessages[chatId].filter((item) => !gone.includes(item)); }
     async markChatRead(_userId, chatId, sequence) { const chat = this.chats.find((item) => item.id === chatId); Object.assign(chat, { unread_count: 0, regular_unread_count: 0, last_read_sequence: sequence }); return { last_read_sequence: sequence }; }
