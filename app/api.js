@@ -4,7 +4,7 @@ import { reportAuthFailure } from './auth-reliability.js';
 import { authStage, authRejectionCode } from './auth-diagnostics.js';
 import { apiErrorMessage, validationMessage } from './user-message.js';
 import { CLIENT_INSTANCE_HEADER, clientInstanceHash, readyClientInstanceHash } from './installation-id.js';
-import { chatReportBody, reportQuery } from './safety/report-model.js';
+import { chatReportBody, reportQuery } from './safety/report-request.js';
 import { measuringFetch } from './server-clock.js';
 
 function apiBaseURL() {

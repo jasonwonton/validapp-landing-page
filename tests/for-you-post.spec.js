@@ -539,6 +539,13 @@ test("a post that can't be kept on the device (storage full) isn't started, with
 
 // ---- Slice 3: recording, and every other video through the server's conversion ----------
 
+/** A library video opens the clip editor first, as on the iPhone; Next goes on to the post step. */
+async function nextFromClips(page) {
+    await expect(page.locator("[data-fy-ed-clip]")).toHaveCount(1, { timeout: 15_000 });
+    await page.locator("[data-fy-ed-next]").click();
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+}
+
 async function openWithIngest(page, query = "&fypost=ingest", { long = false } = {}) {
     await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1${query}`);
     await page.evaluate(async ({ demoModule, extra }) => {
@@ -796,10 +803,10 @@ test("hidden mid-recording: the microphone is let go, and the next take asks for
 });
 
 test("a WebM from the library goes through the conversion when the server offers it", async ({ page }) => {
-    await openWithIngest(page);
+    await openWithIngest(page, "&fypost=ingest,nosounds");
     await plus(page).click();
     await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "clip.webm"));
-    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await nextFromClips(page);
     await writeCaption(page, "webm");
     await page.locator("[data-fy-step-post]").click();
     await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
@@ -811,17 +818,17 @@ test("a WebM from the library goes through the conversion when the server offers
 });
 
 test("a conversion that fails drops the post with the iPhone's line", async ({ page }) => {
-    await openWithIngest(page, "&fypost=ingest,ingestfail");
+    await openWithIngest(page, "&fypost=ingest,ingestfail,nosounds");
     await plus(page).click();
     await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "fragmented.mp4"));
-    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await nextFromClips(page);
     await writeCaption(page, "x");
     await page.locator("[data-fy-step-post]").click();
     await expect(page.locator(".fy-post-status")).toContainText("This upload couldn't be processed. Choose the media again.", { timeout: 20_000 });
 });
 
 test("a server without the conversion: Couldn't post, then no shutter and the old refusal", async ({ page }) => {
-    await openWithIngest(page, "&fypost=ingestoff");
+    await openWithIngest(page, "&fypost=ingestoff,nosounds");
     await plus(page).click();
     const dialog = page.getByRole("dialog", { name: "Post to For You" });
     await expect(dialog.getByRole("button", { name: "Upload photos or videos" })).toBeVisible();
@@ -829,7 +836,7 @@ test("a server without the conversion: Couldn't post, then no shutter and the ol
     if (await page.evaluate(() => typeof MediaRecorder !== "undefined")) await expect(record).toBeVisible();
     else await expect(record).toHaveCount(0);
     await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "clip.webm"));
-    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await nextFromClips(page);
     await writeCaption(page, "x");
     await page.locator("[data-fy-step-post]").click();
     await expect(page.locator(".fy-post-status")).toContainText("Couldn't post", { timeout: 20_000 });
@@ -952,10 +959,11 @@ test("Drafts: a full queue leaves the original draft intact", async ({ page }) =
 });
 
 test("Drafts: opening from the profile preserves a video reply's target", async ({ page }) => {
-    await openWithIngest(page);
+    await openWithIngest(page, "&fypost=ingest,nosounds");
     await waitForPostingBridge(page);
     const closed = page.evaluate(() => window.__validForYouPost.open({ kind: "reply", target: "comment", post_id: "p-1", comment_id: "c-1" }));
     await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "portrait.mp4"));
+    await nextFromClips(page);
     await writeCaption(page, "reply");
     await page.getByRole("button", { name: "Save draft" }).click();
     expect(await closed).toEqual({ posted: false });
@@ -963,6 +971,7 @@ test("Drafts: opening from the profile preserves a video reply's target", async 
     const tile = page.getByRole("button", { name: "Drafts: 1" });
     await tile.click({ timeout: 5000 });
     await page.getByRole("button", { name: /^Video draft/ }).click();
+    await nextFromClips(page);
     await expect(page.locator("[data-fy-step-caption]")).toHaveAttribute("aria-label", "Caption, reply");
     await page.locator("[data-fy-step-post]").click();
     await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
@@ -1028,15 +1037,17 @@ test("Drafts: a failed recording save keeps the video open for retry", async ({ 
     });
     await screen.locator("[data-fy-rec-close]").click();
     await page.getByRole("dialog", { name: "Save this video?" }).getByRole("button", { name: "Save draft" }).click();
-    await expect(page.locator("[data-fy-step-message]")).toContainText("Free up space");
-    await screen.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.locator("[data-fy-rec-message]")).toContainText("Free up space");
+    await expect(page.locator("[data-fy-rec-tick]")).toHaveCount(1);
+    await screen.locator("[data-fy-rec-close]").click();
+    await page.getByRole("dialog", { name: "Save this video?" }).getByRole("button", { name: "Save draft" }).click();
     await expect(screen).toHaveCount(0);
     await plus(page).click();
     await expect(page.getByRole("button", { name: "Drafts: 1" })).toBeVisible();
 });
 
 test("Reply with video: a video-only recorder, and the post answers the comment", async ({ page }) => {
-    await openWithIngest(page);
+    await openWithIngest(page, "&fypost=ingest,nosounds");
     await waitForPostingBridge(page);
     expect(await page.evaluate(() => window.__validForYouPost.canReply())).toBe(true);
     const closed = page.evaluate(() => window.__validForYouPost.open({ kind: "reply", target: "comment", post_id: "p-1", comment_id: "c-1", root_comment_id: null, body: "nice", username: "mia_b" }));
@@ -1044,7 +1055,7 @@ test("Reply with video: a video-only recorder, and the post answers the comment"
     await expect(screen.getByRole("button", { name: "Upload video" })).toBeVisible();
     await expect(page.locator("[data-fy-rec-file]")).toHaveAttribute("accept", "video/*");
     await page.locator("[data-fy-rec-file]").setInputFiles(path.join(POST_FIXTURES, "portrait.mp4"));
-    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15_000 });
+    await nextFromClips(page);
     await writeCaption(page, "reply");
     await page.locator("[data-fy-step-post]").click();
     expect(await closed).toEqual({ posted: true });

@@ -58,3 +58,18 @@ SIGSEGV; WebKit failed the simulated Android install-to-signup handoff assertion
 These are unresolved validation failures, not passing release gates. Passkey
 integration was skipped by its environment gate. Do not bypass these checks or
 claim physical-device acceptance from the emulated browser results.
+
+## Reading added, December 23, 2026
+
+A second rule lets the same two origins `GET` and `HEAD`, with no extra request
+headers, so a For You video can be made with a library sound. The upload rule is
+unchanged. Links are still signed and expire; this only lets our own page read
+what its link already opens. Post sounds come from `stories.validappcdn.com`,
+which allows reading already.
+
+Checked live: a signed library sound returned 200 with the exact allow-origin
+for both sites and none for another origin; `DELETE` and unknown origins got 403.
+A new rule takes a few minutes to reach every edge server.
+
+Rollback: remove only the `GET, HEAD` rule. Choosing a library sound for a video
+then fails with "Couldn't get this sound. Try again."
