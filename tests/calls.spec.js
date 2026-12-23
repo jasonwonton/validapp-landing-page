@@ -420,7 +420,18 @@ for (const [state, outcome] of [['accepted', 'Answered on another device'], ['de
     });
 }
 
-async function signInToIncomingCall(page, search) {
+// `tapped`: the call whose notification's Answer opened this page, as its worker remembers it.
+async function signInToIncomingCall(page, search, { tapped = null } = {}) {
+    await page.addInitScript((tapped) => {
+        let left = tapped;
+        const worker = { postMessage(message, ports) {
+            if (message?.type !== 'VALID_TAKE_CALL_ANSWER') return;
+            const answer = Boolean(left) && message.callId === left;
+            if (answer) left = null;
+            ports[0].postMessage(answer);
+        } };
+        Object.defineProperty(navigator.serviceWorker, 'controller', { configurable: true, get: () => worker });
+    }, tapped);
     await installCallHarness(page, { chatUI: true });
     await page.evaluate(async () => {
         const { DemoAPI } = await import('/app/demo-api.js');
@@ -430,16 +441,23 @@ async function signInToIncomingCall(page, search) {
     await page.getByRole('button', { name: /^sign in$/i }).click();
 }
 
-test('the ?call= deep link with answer=1 joins once and drops answer from the URL', async ({ page }) => {
-    await signInToIncomingCall(page, 'demo=1&signin=1&calls=1&tab=chats&chat=chat-noah&call=incoming-1&answer=1');
+test('Answer on the notification with the app closed joins the call once', async ({ page }) => {
+    await signInToIncomingCall(page, 'demo=1&signin=1&calls=1&tab=chats&chat=chat-noah&call=incoming-1', { tapped: 'incoming-1' });
     await expect(page.locator('.call-overlay[open] [data-call-active-actions]')).toBeVisible();
     await expect.poll(() => page.evaluate(() => __callLog.filter(([name]) => name === 'accept').length)).toBe(1);
     expect(await page.evaluate(() => __callLog.some(([name]) => name === 'join'))).toBe(true);
-    const url = new URL(page.url());
-    expect(url.searchParams.get('call')).toBe('incoming-1');
-    expect(url.searchParams.has('answer')).toBe(false);
     await page.screenshot({ path: test.info().outputPath('answered-from-notification.png') });
     await page.locator('.call-overlay[open] [data-call-hangup]').click();
+});
+
+test('a call address with an old answer flag rings', async ({ page }) => {
+    await signInToIncomingCall(page, 'demo=1&signin=1&calls=1&tab=chats&chat=chat-noah&call=incoming-1&answer=1');
+    await expect(page.locator('.call-overlay[open] [data-call-accept]')).toBeVisible();
+    // The Chats route opens the same call after its room: still no answer.
+    await expect(page.locator('#chatsPanel .chat-composer-input, #chatsPanel textarea').first()).toBeAttached();
+    await page.waitForTimeout(1_200);
+    expect(await page.evaluate(() => __callLog.some(([name]) => name === 'accept' || name === 'join'))).toBe(false);
+    await page.locator('.call-overlay[open] [data-call-decline]').click();
 });
 
 test('the ?call= deep link without answer shows the ringer to accept or decline', async ({ page }) => {
