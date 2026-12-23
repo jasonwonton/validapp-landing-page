@@ -8,7 +8,7 @@
 // and following; Suggest this profile to my friends.
 
 import { alertSheet } from "../ui-dialogs.js";
-import { readConsent, rememberFriendChoice } from "./friend-ask.js";
+import { friendConsent, rememberFriendChoice } from "./friend-ask.js";
 import { COPY } from "./model.js";
 import { forYouConfig, forYouScreens, forYouUserId, profilesChanged } from "./profile-gate.js";
 import { SETUP_COPY, errorCode, errorDetail, hasForYouProfile, refusalMessage } from "./setup-model.js";
@@ -466,6 +466,7 @@ export function suggestionConsentCard(identity, setupAPI, current) {
     const card = document.createElement("div");
     card.className = "fy-setup-card fy-edit-setting";
     const state = { suggest: null, suggestWorking: false, suggestError: null };
+    const choice = friendConsent(identity.id, setupAPI);
     function render() {
         card.innerHTML = `${state.suggest !== null
                     ? switchMarkup("suggest", EDIT_COPY.suggestTitle, "", state.suggest, state.suggestWorking)
@@ -479,40 +480,34 @@ export function suggestionConsentCard(identity, setupAPI, current) {
         if (state.suggestWorking) return;
         state.suggestWorking = true;
         render();
-        try {
-            state.suggest = readConsent(await setupAPI.friendSuggestionConsent(identity.id));
-            state.suggestError = state.suggest === null ? EDIT_COPY.settingLoadFailed : null;
-        } catch (_) {
-            state.suggest = null;
-            state.suggestError = EDIT_COPY.settingLoadFailed;
-        } finally {
-            state.suggestWorking = false;
+        state.suggest = await choice.load();
+        if (!choice.current()) return;
+        state.suggestWorking = false;
+        state.suggestError = state.suggest === null ? EDIT_COPY.settingLoadFailed : null;
+        if (state.suggest) {
+            rememberFriendChoice(identity.id);
+            removePrompt();
         }
         render();
     }
 
+    function removePrompt() {
+        const prompt = document.querySelector("[data-fy-friend-ask]");
+        if (prompt?.dataset.fyFriendAsk === identity.id) prompt.remove();
+    }
+
     async function setSuggest(value) {
-        if (!current() || state.suggestWorking) return;
+        if (!current() || !choice.current() || state.suggestWorking || state.suggest === null) return;
         state.suggestWorking = true;
         render();
-        try {
-            await setupAPI.setFriendSuggestionConsent(identity.id, value);
-            state.suggest = value;
-            state.suggestError = null;
-        } catch (_) {
-            // A request can succeed even when its answer is lost.
-            if (!current()) return;
-            const confirmed = readConsent(await setupAPI.friendSuggestionConsent(identity.id).catch(() => null));
-            state.suggest = confirmed;
-            state.suggestError = confirmed === value ? null : confirmed === null ? EDIT_COPY.settingUnconfirmed : EDIT_COPY.settingFailed;
-        } finally {
-            state.suggestWorking = false;
-        }
-        if (current() && state.suggest === value) {
-            rememberFriendChoice(identity.id);
-            const prompt = document.querySelector("[data-fy-friend-ask]");
-            if (prompt?.dataset.fyFriendAsk === identity.id) prompt.remove();
-        }
+        // The editor may close while the write is still in flight. Keep
+        // the old prompt from offering a conflicting choice underneath it.
+        removePrompt();
+        const confirmed = await choice.save(value);
+        if (!choice.current()) return;
+        state.suggest = confirmed;
+        state.suggestError = confirmed === value ? null : confirmed === null ? EDIT_COPY.settingUnconfirmed : EDIT_COPY.settingFailed;
+        state.suggestWorking = false;
         render();
     }
 

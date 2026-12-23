@@ -236,7 +236,8 @@ export async function mountHeaderProfile(layer, api, enabled) {
         }
         button.innerHTML = `<span class="fy-header-profile-photo" aria-hidden="true">${ICONS.person}</span>`;
         const owner = api.userId();
-        const current = () => mine === drawn && enabled() && owner === api.userId() && active.id === store.active()?.id;
+        const sameSession = api.shareSession(owner);
+        const current = () => mine === drawn && enabled() && sameSession() && active.id === store.active()?.id;
         const ask = () => {
             if (current()) void askFriends(layer.querySelector(".fy-header"), active, current).catch(() => {});
         };
