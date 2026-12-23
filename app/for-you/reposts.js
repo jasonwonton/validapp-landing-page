@@ -6,6 +6,7 @@ import { errorCode, hasForYouProfile } from "./setup-model.js";
 // hearts, but only a heart can require the acting profile to follow.
 const RATE_LIMIT = "Too many tries. Wait a moment and try again.";
 export function reactionNotice(error) {
+    if (error?.status === 403 && error.accountReadOnly === true) return "Your account is read-only";
     const code = errorCode(error);
     if (error?.status === 429 && code === "posts_rate_limited") return RATE_LIMIT;
     // Profile likes return a plain detail, saves return a structured code.
