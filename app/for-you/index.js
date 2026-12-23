@@ -376,18 +376,23 @@ export async function createForYou(context) {
         getAPI,
         getConfig,
         screens: {
-            api, getAPI, enabled, chatEnabled, openChat, blockOwner, turnOff,
-            blocked: id => list.blockedProfiles.has(id),
+            api, getAPI, chatEnabled, openChat, blockOwner, turnOff,
             followChanged,
             importVideos: async (identity, current) => {
                 const { importTikTok } = await import("./tiktok-import.js");
                 if (current()) return importTikTok({ api, identity, current });
             },
-            openProfile: async (owner, current) => {
-                const screens = await ensureProfiles();
-                if (!current || current()) return screens.open({ owner, sourcePost: null, dwell: null });
-            },
+            openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
             openScreen: context.openScreen, closeScreen: context.closeScreen, mediaKeys,
+            enabled, blocked: id => list.blockedProfiles.has(id),
+            // A viewer visit can suspend several dialogs while the profile
+            // module loads. Check access again before adding a history entry.
+            openViewer: async (owner, current) => {
+                const screens = await ensureProfiles();
+                if (current() && !list.blockedProfiles.has(owner.user_id)) {
+                    return screens.open({ owner, sourcePost: null, dwell: null });
+                }
+            },
         },
     });
     // Your For You profile in the header (the profile slot before Search).

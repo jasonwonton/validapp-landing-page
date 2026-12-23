@@ -94,7 +94,7 @@ export function openViews(identity, api, editor = null) {
         const viewer = { ...item, identity_kind: "alt", user_id: item.id, is_mine: false };
         if (!editor) {
             dialog.close();
-            return screens.openProfile(viewer, sameSession);
+            return screens.openViewer(viewer, sameSession);
         }
         if (!editor.open) return;
         const switcher = document.querySelector("dialog[data-for-you-switcher][open]");
@@ -106,7 +106,7 @@ export function openViews(identity, api, editor = null) {
         window.addEventListener(PROFILES_CHANGED, invalidate);
         try {
             await overProfileDialogs([dialog, editor, switcher].filter(Boolean), async () => {
-                await screens.openProfile(viewer, active);
+                await screens.openViewer(viewer, active);
                 // Toolbar Back hides the profile before history moves. Restoring
                 // the switcher's sheet too early lets that Back dismiss it too.
                 if (switcher && active() && history.state?.detail !== origin) {
