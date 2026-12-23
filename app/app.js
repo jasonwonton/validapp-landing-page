@@ -499,6 +499,8 @@ const state = {
     highlightedQuestionSubmissionId: null,
     askLink: null,
     askAccess: null,
+    askSafetyRefresh: false,
+    askSafetyRefreshedAt: 0,
     askSafetyNotices: [],
     askSafetyNoticeHistory: [],
     pendingAskStoryPlatform: null,
@@ -607,7 +609,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults"
     "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
     "activeClassmatesThisWeek", "classmatesStatus", "questionIndex", "choicesByQuestion", "playContacts", "playPool",
     "playChoiceHistory", "playBlockedUserIds", "playNeedsFriends", "playLocked", "playComplete", "playAuraEarned",
-    "skipsUsedInSet", "inviteStatus", "questionSubmissions", "highlightedQuestionSubmissionId", "askLink", "askAccess",
+    "skipsUsedInSet", "inviteStatus", "questionSubmissions", "highlightedQuestionSubmissionId", "askLink", "askAccess", "askSafetyRefresh", "askSafetyRefreshedAt",
     "askSafetyNotices", "askSafetyNoticeHistory", "topQuestionsWeekly", "topQuestionsAllTime", "classmateDirectory",
     "selectedClassmateProfile", "selectedClassmateAskTarget", "selectedClassmateTopQuestionsWeekly",
     "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "targetedBoostClassmates", "godModeCancellation",
@@ -1597,7 +1599,11 @@ async function showSignedIn() {
         if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
         void deferredAccountState.then(([askAccess, askSafetyNotices, askSafetyNoticeHistory, passkeyStatus]) => {
             if (!current()) return;
-            state.askAccess = askAccess;
+            // A later profile read may have completed while safety history loaded.
+            if (askAccess && !state.askAccess) {
+                state.askAccess = askAccess;
+                if (state.askLink) renderAskLink();
+            }
             state.askSafetyNotices = askSafetyNotices;
             state.askSafetyNoticeHistory = askSafetyNoticeHistory;
             state.askSafetyRefreshedAt = Date.now();
@@ -9044,6 +9050,7 @@ function showNextAskSafetyNotice() {
 async function refreshAskSafetyState({ force = false } = {}) {
     // Three requests: refresh on foreground at most every 5 minutes.
     if (!api.user?.id || state.askSafetyRefresh || (!force && Date.now() - (state.askSafetyRefreshedAt || 0) < 300_000)) return;
+    const current = accountScope();
     state.askSafetyRefresh = true;
     state.askSafetyRefreshedAt = Date.now();
     try {
@@ -9052,6 +9059,7 @@ async function refreshAskSafetyState({ force = false } = {}) {
             api.getAnonymousAskSafetyNotices(api.user.id),
             api.getAnonymousAskSafetyNotices(api.user.id, true),
         ]);
+        if (!current()) return;
         state.askAccess = access;
         state.askSafetyNotices = notices;
         state.askSafetyNoticeHistory = history;
@@ -9059,9 +9067,9 @@ async function refreshAskSafetyState({ force = false } = {}) {
         showNextAskSafetyNotice();
     } catch (_) {
         // Keep the last authoritative safety state until the next refresh.
-        state.askSafetyRefreshedAt = 0;
+        if (current()) state.askSafetyRefreshedAt = 0;
     } finally {
-        state.askSafetyRefresh = false;
+        if (current()) state.askSafetyRefresh = false;
     }
 }
 
@@ -9106,12 +9114,28 @@ async function openAskSafetyHistory() {
     }
 }
 
+async function retryAskAccess(button) {
+    if (button.disabled || state.askAccess) return;
+    const current = accountScope();
+    button.disabled = true;
+    try {
+        const access = await api.getAnonymousAskAccess(api.user.id);
+        if (!current() || state.askAccess) return;
+        state.askAccess = access;
+        renderAskLink();
+    } catch (_) {
+        if (current()) showToast("We couldn’t check your Ask Me access.");
+    } finally {
+        if (current()) button.disabled = false;
+    }
+}
+
 function renderAskLink() {
     const link = state.askLink;
     if (!link) return;
     const restricted = askAccessRestricted();
     const host = $("#askLinkCard");
-    if (profileRedesign() && !restricted && !askLinkSectionHome.parentNode && state.config?.enable_ngl_link !== false) {
+    if (profileRedesign() && state.askAccess && !restricted && !askLinkSectionHome.parentNode && state.config?.enable_ngl_link !== false) {
         const draw = (module) => module.mountProfileAsk(host, {
             active: Boolean(link.is_active), busy: state.askLinkBusy, theme: state.profilePrompt,
             onTheme: (theme) => { state.profilePrompt = theme; }, shareIconMarkup,
@@ -9134,22 +9158,26 @@ function renderAskLink() {
 }
 
 function renderAskSettings(link, restricted) {
+    // Access and link are independent requests. On a partial response, let
+    // someone turn their link off, but never offer sharing or activation.
+    const unknown = !state.askAccess;
     const inactiveCopy = restricted
         ? "Your link is off while your Ask Me access is restricted."
         : "Turn this on when you are ready. You can switch it off again anytime.";
     const activeDescription = link.is_active && !restricted
-        ? "People can ask from your profile or shared link."
+        ? (unknown ? "You can still turn off your link." : "People can ask from your profile or shared link.")
         : "Your profile and shared links will not accept messages.";
     $("#askLinkCard").innerHTML = `<article class="ask-link-card">
         <div class="ask-link-heading"><div><strong>Ask Me</strong><span>Allow people with your Ask Me link to send you private questions. You'll see their grade and gender, but not their name. Nothing is posted to your school.</span></div></div>
+        ${unknown ? `<p role="status">We couldn’t check your Ask Me access.</p><button type="button" class="secondary-button" data-retry-ask-access>Try again</button>` : ""}
         ${restricted ? `<div class="ask-safety-restriction"><span>${escapeHTML(state.askAccess.message || "Your Ask Me access is currently unavailable.")}</span></div>` : ""}
-        <button class="ask-link-toggle-row" type="button" role="switch" aria-label="Allow private questions" aria-checked="${link.is_active && !restricted}" data-toggle-link ${restricted ? "disabled" : ""}>
+        <button class="ask-link-toggle-row" type="button" role="switch" aria-label="Allow private questions" aria-checked="${link.is_active && !restricted}" data-toggle-link ${restricted || (unknown && !link.is_active) ? "disabled" : ""}>
             <span><strong>${link.is_active && !restricted ? "Ask Me is on" : "Ask Me is off"}</strong><small>${escapeHTML(activeDescription)}</small></span>
             <span class="settings-switch" aria-hidden="true"><span></span></span>
         </button>
-        ${link.is_active && !restricted ? `<button class="ask-url" type="button" data-copy-link aria-label="Copy ask link"><span class="ask-url-icon">${appSymbolMarkup("link")}</span><span>${escapeHTML(link.share_url.replace(/^https:\/\//, ""))}</span><strong>Copy</strong></button>` : ""}
-        ${link.is_active && !restricted ? `<div class="share-platform-row"><span class="share-platform-label">Open On:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
-        ${!link.is_active || restricted ? `<p class="ask-link-paused">${escapeHTML(inactiveCopy)}</p>` : ""}
+        ${link.is_active && !restricted && !unknown ? `<button class="ask-url" type="button" data-copy-link aria-label="Copy ask link"><span class="ask-url-icon">${appSymbolMarkup("link")}</span><span>${escapeHTML(link.share_url.replace(/^https:\/\//, ""))}</span><strong>Copy</strong></button>` : ""}
+        ${link.is_active && !restricted && !unknown ? `<div class="share-platform-row"><span class="share-platform-label">Open On:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
+        ${(!link.is_active && !unknown) || restricted ? `<p class="ask-link-paused">${escapeHTML(inactiveCopy)}</p>` : ""}
         <div class="ask-link-controls"><button class="text-button icon-text-button" type="button" data-rotate-link>${appSymbolMarkup("reset")}<span>Reset ask link</span></button></div>
         ${state.askSafetyNoticeHistory.length ? `<button class="text-button ask-safety-history-button icon-text-button" type="button" data-ask-safety-history>${appSymbolMarkup("shield")}<span>Ask Me safety notices</span></button>` : ""}
     </article>`;
@@ -9166,7 +9194,10 @@ function requestAskStoryShare(platform) {
     const label = askStoryPlatformLabel(platform);
     $("#askStoryConfirmPlatformIcon").innerHTML = shareIconMarkup(platform);
     $("#askStoryConfirmTitle").textContent = `Share on ${label}?`;
-    $("#askStoryConfirmMessage").textContent = "Valid will create a story image and copy your ask link. On iPhone, choose Save Image in the next share sheet.";
+    const steps = platform === "instagram" ? "Add your link with a Link sticker." : "Add your link with Attach to Snap.";
+    $("#askStoryConfirmMessage").textContent = isAndroidDevice()
+        ? `Valid will create a Story image and copy your Ask Me link. ${steps}`
+        : "Valid will create a story image and copy your ask link. On iPhone, choose Save Image in the next share sheet.";
     $("#askStoryConfirmStatus").textContent = "";
     state.pendingAskPrompt = $("#askLinkCard [data-ask-preview]")?.getAttribute("aria-label") || undefined;
     state.askShareRevision++;
@@ -9228,11 +9259,11 @@ async function presentAskStoryFile(file) {
 
 async function prepareAskStoryShare() {
     const platform = state.pendingAskStoryPlatform;
-    if (!state.askLink || !platform || askAccessRestricted() || state.askLinkBusy) return;
+    if (!state.askLink || !platform || state.askAccess?.status !== "allowed" || state.askLinkBusy) return;
     const current = accountScope();
     const revision = state.askShareRevision;
     const sameRequest = () => current() && state.askShareRevision === revision;
-    const confirmed = () => sameRequest() && $("#askStoryConfirmDialog").open;
+    const confirmed = () => sameRequest() && state.askAccess?.status === "allowed" && $("#askStoryConfirmDialog").open;
     const prompt = state.pendingAskPrompt;
     const button = $("#confirmAskStoryShare");
     setButtonLoading(button, true, "Creating story…");
@@ -9331,10 +9362,11 @@ function openAskLinkSettings() {
  * `prompt`, the link copied, the share sheet or a download, then the posting
  * steps. Throws for the caller's alert.
  */
-async function startAskStoryShare(platform, { prompt, link } = {}) {
+async function startAskStoryShare(platform, { prompt, link, stillOpen } = {}) {
     const current = accountScope();
     const revision = ++state.askShareRevision;
-    const valid = () => current() && revision === state.askShareRevision;
+    const valid = () => current() && revision === state.askShareRevision && (!stillOpen || stillOpen());
+    if (!valid()) return;
     if (link) state.askLink = link;
     state.pendingAskStoryPlatform = platform;
     state.askStoryFile = null;
@@ -9356,7 +9388,7 @@ async function startAskStoryShare(platform, { prompt, link } = {}) {
 }
 
 async function shareAskLink(forceCopy, platform = "other") {
-    if (!state.askLink) return;
+    if (!state.askLink || !state.askAccess) return;
     if (askAccessRestricted()) {
         showToast(state.askAccess.message || "Your Ask Me access is restricted.");
         return;
@@ -9366,7 +9398,9 @@ async function shareAskLink(forceCopy, platform = "other") {
         return;
     }
     try {
+        const current = accountScope();
         const copied = await copyShareLink(state.askLink.share_url);
+        if (!current()) return;
         if (!copied) throw new Error("Copy failed");
         const copy = $("#askLinkCard .profile-ask [data-copy-link]");
         if (copy) {
@@ -9390,22 +9424,35 @@ async function shareAskLink(forceCopy, platform = "other") {
 }
 
 async function toggleAskLink() {
+    if (!state.askAccess && !state.askLink?.is_active) return;
     if (askAccessRestricted()) {
         showToast(state.askAccess.message || "Your Ask Me access is restricted.");
         return;
     }
+    return updateAskLink(id => api.setAskLinkActive(id, !state.askLink.is_active), "Could not update your link.");
+}
+
+async function rotateAskLink() {
+    const current = accountScope();
+    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", destructive: true })) return;
+    if (!current()) return;
+    return updateAskLink(id => api.rotateAskLink(id), "Could not replace your link.", "New ask me link created");
+}
+
+async function updateAskLink(update, failure, success) {
     if (state.askLinkBusy || !state.askLink) return;
     const current = accountScope();
     state.askLinkBusy = true;
     const card = $("#askLinkCard");
     card.inert = true;
     try {
-        const link = await api.setAskLinkActive(api.user.id, !state.askLink.is_active);
+        const link = await update(api.user.id);
         if (!current()) return;
         state.askLink = link;
         asksView?.syncAskLink(link);
+        if (success) showToast(success);
     } catch (error) {
-        if (current()) showToast(userMessage(error, "Could not update your link."));
+        if (current()) showToast(userMessage(error, failure));
     } finally {
         if (current()) {
             card.inert = false;
@@ -9413,16 +9460,6 @@ async function toggleAskLink() {
             renderAskLink();
         }
     }
-}
-
-async function rotateAskLink() {
-    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", destructive: true })) return;
-    try {
-        state.askLink = await api.rotateAskLink(api.user.id);
-        renderAskLink();
-        asksView?.syncAskLink(state.askLink);
-        showToast("New ask me link created");
-    } catch (error) { showToast(userMessage(error, "Could not replace your link.")); }
 }
 
 function profileOriginalInformation() {
@@ -12921,6 +12958,8 @@ function bindEvents() {
         if (candidate) nominateClassmate(candidate.dataset.nomination);
     });
     $("#askLinkCard").addEventListener("click", (event) => {
+        const retry = event.target.closest("[data-retry-ask-access]");
+        if (retry) return void retryAskAccess(retry);
         if (event.target.closest("[data-profile-ask-settings]")) return openAskLinkSettings();
         const share = event.target.closest("[data-share-link]");
         if (share) shareAskLink(false, share.dataset.shareLink || "other");

@@ -149,6 +149,37 @@ test("a Story tap with the link off turns it on, then starts the Story share wit
     await expect(screen).toBeVisible();
 });
 
+test("Instagram Story keeps the tapped card while enabling the link and shares one image", async ({ page }) => {
+    await signIn(page, "&askprompt=off");
+    const screen = prompt(page);
+    await expect(screen).toBeVisible({ timeout: 8000 });
+    await expect(screen.getByRole("button", { name: /TikTok/i })).toHaveCount(0);
+    await screen.getByRole("button", { name: `${HEADLINES[0]}. Switch prompt` }).click();
+    await expect(screen.getByRole("button", { name: "Instagram Story" })).toBeEnabled();
+    const pending = await screen.evaluate(root => {
+        window.__askSharedFiles = [];
+        navigator.canShare = () => true;
+        navigator.share = async data => window.__askSharedFiles.push({
+            keys: Object.keys(data),
+            files: data.files.map(file => [file.name, file.type, file.size > 0]),
+        });
+        // Attempt a second tap before the link PATCH can resolve.
+        root.querySelector('[data-ask-prompt-story="instagram"]').click();
+        const theme = root.querySelector("[data-ask-prompt-theme]");
+        theme.click();
+        return { locked: theme.disabled, headline: root.querySelector("[data-ask-prompt-headline]").textContent };
+    });
+    expect(pending).toEqual({ locked: true, headline: HEADLINES[1] });
+    await expect(page.locator("#askStoryInstructionsDialog")).toContainText("Open Instagram");
+    expect(await page.evaluate(() => window.__askSharedFiles)).toEqual([
+        { keys: ["files"], files: [["valid-ask-instagram.png", "image/png", true]] },
+    ]);
+    expect((await requests(page)).filter(line => line.startsWith("PATCH "))).toHaveLength(1);
+    await page.locator("#askStoryInstructionsDialog").evaluate(dialog => dialog.close());
+    await expect(screen.locator("[data-ask-prompt-theme]")).toBeEnabled();
+    await expect(screen.locator("[data-ask-prompt-headline]")).toHaveText(HEADLINES[1]);
+});
+
 test("a link that can't be turned on shows the iPhone's alert and shares nothing", async ({ page }) => {
     await signIn(page, "&askprompt=fail");
     const screen = prompt(page);

@@ -1,8 +1,10 @@
 import { currentForYouSelection, forYouScreens, forYouSetupAPI, forYouUserId, profilesChanged, PROFILES_CHANGED } from "../for-you/profile-gate.js";
 import { isWebOff } from "../for-you/contract.js";
 import { screenElement, whenHidden } from "../for-you/profile.js";
-import { avatarMarkup, esc, ICONS } from "../for-you/view.js";
+import { esc, ICONS } from "../for-you/view.js";
 import { showToast } from "../toast.js";
+import { inboxRowMarkup } from "./inbox-row.js";
+import { chatActions } from "./actions.js";
 import { newMessage } from "./new-message.js";
 import { openRoom } from "./room.js";
 import { invalidateUnread } from "./unread.js";
@@ -10,7 +12,7 @@ import { listen } from "./signals.js";
 import { updateOpeners } from "./safety.js";
 
 let active, styles;
-let generation = 0;
+let generation = 0, profileGeneration = 0;
 
 function ensureStyles() {
     return styles ||= new Promise((resolve, reject) => {
@@ -25,16 +27,20 @@ function ensureStyles() {
 
 export function resetForYouChat() {
     generation++;
+    profileGeneration++;
     active?.close();
 }
 window.addEventListener(PROFILES_CHANGED, resetForYouChat);
 
-export async function openForYouChat(options = {}) {
+export async function openForYouChat({ stillOpen, ...options } = {}) {
     const host = forYouScreens();
     const owner = forYouUserId();
-    if (!owner || document.hidden || !host?.chatEnabled?.()) return false;
+    if (!owner || document.hidden || !host?.chatEnabled?.() || (stillOpen && !stillOpen())) return false;
     const token = ++generation;
-    const current = () => token === generation && owner === forYouUserId() && host === forYouScreens() && host.chatEnabled();
+    // Starting a room can create it on the server. The originating row must
+    // still be eligible until the last read finishes, even if Back was tapped.
+    const current = () => token === generation && owner === forYouUserId() && host === forYouScreens() &&
+        host.chatEnabled() && !document.hidden && (!stillOpen || stillOpen());
     const selection = await currentForYouSelection();
     const actor = selection?.identity_id;
     if (!current() || !actor || selection.for_you_mode !== "profile" || (options.identityId && options.identityId !== actor)) return false;
@@ -57,6 +63,9 @@ export async function openForYouChat(options = {}) {
 const enc = encodeURIComponent;
 function start(host, owner, profile, options) {
     const actor = profile.id;
+    const account = host.getAPI(), revision = account.sessionRevision, epoch = profileGeneration;
+    const sameProfile = () => epoch === profileGeneration && host === forYouScreens() && owner === forYouUserId()
+        && account === host.getAPI() && account.sessionRevision === revision && host.chatEnabled();
     const base = `/users/${enc(owner)}/for-you-chats`;
     const stack = [];
     const session = { close };
@@ -106,14 +115,18 @@ function start(host, owner, profile, options) {
     function render({ screen, chat, preview, searching }) {
         dispose?.();
         const run = ++visit;
-        const valid = () => run === visit && !screen.classList.contains("hidden") && host === forYouScreens()
-            && owner === forYouUserId() && host.chatEnabled();
-        const request = async (path, options) => {
+        const valid = () => run === visit && !screen.classList.contains("hidden") && sameProfile();
+        const request = async (path, options, onCommit) => {
             if (!valid()) throw new Error("Stale chat");
             try {
                 const result = await host.api.request(path, options);
+                // Leaving the screen cannot undo a committed write. Update
+                // the profile before dropping the departed visit's UI work.
+                if (options?.method && sameProfile()) {
+                    if (/\/(read|unread|accept|decline|block|for-me)([?]|$)/.test(path)) invalidateUnread(actor);
+                    onCommit?.();
+                }
                 if (!valid()) throw new Error("Stale chat");
-                if (options?.method && /\/(read|unread|accept|decline|block|for-me)([?]|$)/.test(path)) invalidateUnread(actor);
                 return result;
             } catch (error) {
                 if (valid() && isWebOff(error)) host.turnOff();
@@ -127,6 +140,8 @@ function start(host, owner, profile, options) {
         const write = (path, data = {}, method = "POST", signal) => method === "DELETE"
             ? request(base + path + "?identity_id=" + enc(actor), { method })
             : request(base + path, { method, signal, body: { ...data, identity_id: actor } });
+        const block = room => request(base + "/" + enc(room.id) + "/block",
+            { method:"PUT", body:{ identity_id:actor } }, () => host.blockOwner(room.peer_identity_id));
         const find = () => { if (valid()) push({ searching: true }); };
         const show = (room, initial) => { if (valid()) push({ chat: room, preview: initial }); };
         const back = () => host.closeScreen(screen);
@@ -137,7 +152,7 @@ function start(host, owner, profile, options) {
             <button type="button" class="fy-icon-button" aria-label="Chat options" data-options hidden>${ICONS.more}</button>
         </header><div class="dm-pane"></div>`;
         screen.querySelector("[data-dm-back]").onclick = back;
-        const context = { actor, screen, host, valid, read, write, back, show, request, base };
+        const context = { actor, screen, host, valid, read, write, block, back, show, request, base };
         if (searching) dispose = newMessage(context, search, profile.username);
         else if (chat) dispose = openRoom(context, chat, preview);
         else dispose = inbox(context, folder, next => { folder = next; render(stack.at(-1)); }, find);
@@ -146,6 +161,10 @@ function start(host, owner, profile, options) {
     void host.api.request("/for-you/chats/opener-rules").then(updateOpeners).catch(() => {});
     return session;
 }
+
+// A row's Block can outlive this folder or even an inbox visit. Its effect
+// applies across the account's profiles, never across sign-in sessions.
+const rowActivity = new WeakMap();
 
 function inbox(context, folder, select, find) {
     const { actor, screen, valid, read, show, base, request } = context;
@@ -158,58 +177,181 @@ function inbox(context, folder, select, find) {
         ${received ? "" : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}Search For You profiles</button>`}
         <div data-pause></div><div data-list></div>
         <p role="status"></p><button class="fy-follow-button" data-more hidden></button>
+        ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.hand}Blocked profiles${ICONS.back}</button>`}
     </div>`;
-    if (!received) pane.querySelector("[data-new-message]").onclick = find;
+    const account = context.host.getAPI();
+    let activity = rowActivity.get(account);
+    if (!activity || activity.revision !== account.sessionRevision) {
+        activity = { revision: account.sessionRevision, pending: 0, shortcut: null };
+        rowActivity.set(account, activity);
+    }
+    const blocks = pane.querySelector("[data-dm-blocks]");
+    let openingBlocks = false;
+    if (blocks) {
+        pane.querySelector("[data-new-message]").onclick = find;
+        activity.shortcut = blocks;
+        blocks.disabled = activity.pending > 0;
+        blocks.onclick = async () => {
+            if (blocks.disabled || activity.pending || !valid() || document.hidden) return;
+            openingBlocks = blocks.disabled = true;
+            try {
+                const [setupAPI, { ensureSetupStyles }, { openBlockedProfiles }] = await Promise.all([
+                    forYouSetupAPI(), import("../for-you/setup.js"), import("../for-you/profiles-manage.js"),
+                ]);
+                await ensureSetupStyles();
+                if (!valid() || activity.pending || document.hidden || !blocks.isConnected || !setupAPI) return;
+                screen.inert = true;
+                try {
+                    await openBlockedProfiles({ setupAPI, screens: context.host });
+                } finally {
+                    screen.inert = false;
+                }
+            } catch (_) {
+                if (valid()) showToast("Couldn't load blocked profiles.");
+            } finally {
+                openingBlocks = false;
+                blocks.disabled = activity.pending > 0;
+                if (valid() && blocks.isConnected && !document.hidden && !blocks.disabled) blocks.focus({ preventScroll: true });
+            }
+        };
+    }
     const list = pane.querySelector("[data-list]");
     const more = pane.querySelector("[data-more]");
     const status = pane.querySelector('[role="status"]');
     const seen = new Set();
-    let cursor, refreshTimer, loading;
+    const actions = chatActions(context);
+    const count = pane.querySelector("nav span");
+    let cursor, refreshTimer, loading, acting, dirty, hold;
 
-    async function load(refresh = false) {
-        if (!valid() || loading || document.hidden) return;
+    // Block and decline may also hide other profiles owned by the
+    // same person. Clear stale previews even if the next read fails.
+    function invalidateList() {
+        dirty = true;
+        list.replaceChildren();
+        seen.clear();
+        count.textContent = "";
+        cursor = null;
+    }
+
+    function addRow(room) {
+        const entry = document.createElement("div");
+        entry.className = "dm-entry";
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "dm-row";
+        const menu = document.createElement("button");
+        menu.type = "button";
+        menu.setAttribute("data-row-menu", "");
+        menu.dataset.haptic = "selection";
+        menu.setAttribute("aria-label", "More actions");
+        menu.setAttribute("aria-haspopup", "dialog");
+        menu.setAttribute("aria-describedby", screen.id + "-peer-" + seen.size);
+        menu.innerHTML = ICONS.more;
+        function paint() {
+            row.innerHTML = inboxRowMarkup(room, menu.getAttribute("aria-describedby"));
+        }
+        async function manage() {
+            if (!valid() || !entry.isConnected || acting || openingBlocks || document.hidden) return;
+            acting = true;
+            activity.pending++;
+            if (activity.shortcut) activity.shortcut.disabled = true;
+            menu.setAttribute("aria-busy", "true");
+            try {
+                const result = await actions.menu(room);
+                if (!result || !valid()) return;
+                if (result.updated) {
+                    dirty ||= loading;
+                    // The detail response may omit the inbox preview.
+                    if (result.name === "mute") room.muted = result.updated.muted;
+                    else room.unread_count = result.updated.unread_count;
+                    paint();
+                    if (result.name === "mute") showToast(room.muted ? "Muted" : "Unmuted");
+                } else {
+                    invalidateList();
+                }
+            } catch (error) {
+                if (!valid()) return;
+                if (error.status === 404) invalidateList();
+                showToast(error.detail?.message || "Couldn't do that. Try again.");
+            } finally {
+                acting = false;
+                activity.pending--;
+                if (!activity.pending && activity.shortcut) activity.shortcut.disabled = false;
+                menu.removeAttribute("aria-busy");
+                if (dirty && valid()) refresh();
+            }
+        }
+        menu.onclick = manage;
+        // A hold (400 ms as in Chats) must never also open the thread.
+        let held = false;
+        function longPress() {
+            if (held || !valid() || !entry.isConnected) return;
+            held = true;
+            window.ValidPreferences?.haptic?.("medium");
+            void manage();
+        }
+        row.onpointerdown = event => {
+            clearTimeout(hold);
+            held = false;
+            if (!event.isPrimary || event.button !== 0 || event.pointerType === "mouse") return;
+            const x = event.clientX, y = event.clientY;
+            hold = setTimeout(longPress, 400);
+            row.onpointermove = e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) clearTimeout(hold); };
+        };
+        row.onpointerup = row.onpointerleave = row.onpointercancel = () => clearTimeout(hold);
+        row.oncontextmenu = event => { event.preventDefault(); longPress(); };
+        row.onclick = event => {
+            if (acting || (held && event.detail)) return;
+            show({ chatId:room.id, peerHandle:room.peer_username });
+        };
+        paint();
+        entry.append(row, menu);
+        list.append(entry);
+    }
+
+    async function load(replace = false) {
+        if (!valid() || loading || acting || document.hidden) return;
+        dirty = false;
         loading = true;
         more.hidden = true;
-        if (!refresh) status.textContent = "Loading…";
+        if (!replace) status.textContent = "Loading…";
         try {
-            const page = await read("", { folder, ...(!refresh && cursor && { cursor }) });
+            const page = await read("", { folder, ...(!replace && cursor && { cursor }) });
             if (!valid()) return;
-            pane.querySelector("nav span").textContent = page.requests?.count ? ` (${page.requests.count})` : "";
-            if (refresh) {
+            if (acting || dirty) { dirty = true; return; }
+            count.textContent = page.requests?.count ? ` (${page.requests.count})` : "";
+            if (replace) {
                 seen.clear();
                 list.replaceChildren();
             }
             for (const room of page.chats) {
                 if (room.identity_id !== actor || seen.has(room.id)) continue;
                 seen.add(room.id);
-                const row = document.createElement("button");
-                row.type = "button";
-                row.className = "dm-row";
-                const preview = room.last_message || (received ? "Message request" : "Say hi");
-                row.innerHTML = `${avatarMarkup({ avatar_url: room.peer_avatar_url })}
-                    <span><b>@${esc(room.peer_username)}</b><small>${room.last_message_from_me ? "You · " : ""}${esc(preview)}</small></span>
-                    ${room.unread_count ? `<em>${esc(room.unread_count)}</em>` : room.muted ? ICONS.muted : ""}`;
-                row.onclick = () => show({ chatId: room.id, peerHandle: room.peer_username });
-                list.append(row);
+                addRow(room);
             }
             status.textContent = seen.size ? "" : received ? "No message requests" : "No messages yet";
             cursor = page.next_cursor;
             more.textContent = "Show more";
             more.hidden = !cursor;
         } catch (_) {
-            if (!valid()) return;
+            if (!valid() || dirty) return;
             status.textContent = "Couldn't load messages.";
             more.textContent = "Try again";
             more.hidden = false;
-        } finally { loading = false; }
+        } finally {
+            loading = false;
+            if (dirty && valid()) refresh();
+        }
     }
     pane.querySelectorAll("[data-folder]").forEach(tab => tab.onclick = () => select(tab.dataset.folder));
     more.onclick = () => load();
     function refresh() {
         clearTimeout(refreshTimer);
         if (document.hidden || !valid()) return;
+        if (acting) { dirty = true; return; }
+        if (dirty && !loading) return void load(true);
         refreshTimer = setTimeout(() => {
-            if (loading) return refresh();
+            if (loading || acting) return refresh();
             // Don't jump to the top while someone is paging through history.
             if (seen.size <= 30 && pane.querySelector(".dm-scroll").scrollTop < 20) void load(true);
         }, 500);
@@ -237,6 +379,9 @@ function inbox(context, folder, select, find) {
     void request(path).then(renderPause).catch(() => {});
     return () => {
         stop();
+        actions.close();
+        if (activity.shortcut === blocks) activity.shortcut = null;
+        clearTimeout(hold);
         clearTimeout(refreshTimer);
         document.removeEventListener("visibilitychange", refresh);
     };

@@ -307,10 +307,15 @@ export function createAskClassmates({
         composeScreen.setAttribute("role", "dialog");
         composeScreen.setAttribute("aria-modal", "true");
         composeScreen.setAttribute("aria-label", COPY.brand);
+        // Keep the keyboard action visible until click, including on touch browsers
+        // that blur a textarea before delivering the click to its new target.
+        composeScreen.addEventListener("pointerdown", event => {
+            if (event.target.closest("[data-ask-compose-keyboard-done]")) event.preventDefault();
+        });
         composeScreen.addEventListener("click", onComposerClick);
         composeScreen.addEventListener("input", (event) => {
             const field = event.target.closest("[data-ask-compose-text]");
-            if (!field || !compose?.context) return;
+            if (!field || !compose?.context || compose.sending || compose.sent) return;
             const clamped = clampDraft(field.value, compose.context.max_length);
             if (clamped !== field.value) field.value = clamped;
             compose.question = clamped;
@@ -365,7 +370,8 @@ export function createAskClassmates({
         const state = compose;
         const header = `<header class="detail-screen-header ask-composer-header">
             <button class="detail-back-button sheet-text-control" type="button" data-ask-compose-close data-focus-on-open><span>${COPY.close}</span></button>
-            <strong>${COPY.brand}</strong><span></span></header>`;
+            <strong>${COPY.brand}</strong>
+            <button class="detail-back-button sheet-text-control" type="button" data-ask-compose-keyboard-done><span>${COPY.done}</span></button></header>`;
         let body;
         if (state.loading) {
             body = `<div class="ask-composer-center" role="status"><span class="ask-classmates-spinner large" aria-hidden="true"></span><span>${COPY.opening}</span></div>`;
@@ -383,7 +389,7 @@ export function createAskClassmates({
                 ? `<span class="ask-composer-photo">${avatarMarkup({ first_name: context.recipient_display_name, profile_picture_url: context.recipient_profile_picture_url }, "row-avatar ask-composer-avatar")}</span>` : "";
             const editor = restricted
                 ? `<article class="ask-composer-restricted" data-ask-compose-restricted>${HAND}<strong>${escapeHTML(restricted.title)}</strong><p>${escapeHTML(restricted.message)}</p></article>`
-                : `<label class="ask-composer-editor"><span class="visually-hidden">${COPY.placeholder}</span><textarea data-ask-compose-text placeholder="${COPY.placeholder}" rows="6" maxlength="${Number(context.max_length) * 2 || 1000}">${escapeHTML(state.question)}</textarea></label>
+                : `<label class="ask-composer-editor"><span class="visually-hidden">${COPY.placeholder}</span><textarea data-ask-compose-text ${state.sending ? "readonly" : ""} placeholder="${COPY.placeholder}" rows="6" maxlength="${Number(context.max_length) * 2 || 1000}">${escapeHTML(state.question)}</textarea></label>
                    <div class="ask-composer-meta"><span></span><span data-ask-compose-count>${COPY.counter(characterCount(state.question), context.max_length)}</span></div>
                    <p class="ask-composer-note">${COPY.disclosure}</p>
                    <p class="ask-composer-rules">${COPY.rules}</p>`;
@@ -394,7 +400,7 @@ export function createAskClassmates({
                 <p class="ask-composer-handle">${escapeHTML(COPY.username(context.recipient_username))}</p>
                 ${editor}
             </div>
-            ${restricted ? "" : `<div class="ask-composer-send-bar"><button class="primary-button ask-composer-send" type="button" data-ask-compose-send ${sendDisabled(state) ? "disabled" : ""} ${state.sending ? 'aria-busy="true"' : ""}>${state.sending ? '<span class="ask-classmates-spinner" aria-hidden="true"></span>' : COPY.send}</button></div>`}`;
+            ${restricted ? "" : `<div class="ask-composer-send-bar"><button class="primary-button ask-composer-send" type="button" data-ask-compose-send aria-label="${COPY.send}" ${sendDisabled(state) ? "disabled" : ""} ${state.sending ? 'aria-busy="true"' : ""}>${state.sending ? '<span class="ask-classmates-spinner" aria-hidden="true"></span>' : COPY.send}</button></div>`}`;
         }
         const focused = composeScreen.contains(document.activeElement) && document.activeElement.matches("[data-ask-compose-text]");
         composeScreen.innerHTML = header + body;
@@ -404,6 +410,12 @@ export function createAskClassmates({
     function onComposerClick(event) {
         if (!compose) return;
         if (event.target.closest("[data-ask-compose-close]")) return void closeScreen(composeScreen);
+        const done = event.target.closest("[data-ask-compose-keyboard-done]");
+        if (done) {
+            composeScreen.querySelector("[data-ask-compose-text]")?.blur();
+            done.blur();
+            return;
+        }
         const send = event.target.closest("[data-ask-compose-send]");
         if (send) void submit(send);
     }
@@ -411,7 +423,7 @@ export function createAskClassmates({
     /** AskComposerModel.send. */
     async function submit(button) {
         const state = compose;
-        if (!state || sendDisabled(state)) return;
+        if (!state || state.userId !== getUserId() || sendDisabled(state)) return;
         state.sending = true;
         composeScreen.querySelector("[data-ask-compose-text]")?.blur();
         drawComposer();

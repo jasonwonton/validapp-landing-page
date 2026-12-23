@@ -31,7 +31,7 @@ export function requestsCountLabel(requests, nextCursor) {
 export function createRequestsModel(setupAPI, identityId) {
     const model = {
         requests: [], cursor: null, loaded: false, loading: false, moreFailed: false, error: null, approvals: 0, listeners: new Set(),
-        changed() { for (const listener of model.listeners) listener(); },
+        changed(reason) { for (const listener of model.listeners) listener(reason); },
         async refresh() {
             if (model.loading) return;
             model.loading = true;
@@ -77,8 +77,10 @@ export function createRequestsModel(setupAPI, identityId) {
             try {
                 if (approve) await setupAPI.approveRequest(identityId, request.id);
                 else await setupAPI.removeRequest(identityId, request.id);
-                if (approve) model.approvals += 1;
-                model.changed();
+                if (approve) {
+                    model.approvals += 1;
+                    model.changed("approved");
+                }
                 return true;
             } catch (error) {
                 // Gone already (withdrawn, or answered elsewhere): done.
@@ -143,7 +145,7 @@ export async function openFollowRequests({ identityId, setupAPI, model = null, m
 
     function render() {
         const rows = requests.requests.map((request) => `<li class="fy-setup-card fy-requests-item">
-            <button class="fy-follows-open" type="button" data-requests-open="${esc(request.id)}" aria-label="${esc(`@${request.username}`)}" aria-description="${esc(REQUESTS_COPY.opensProfile)}">
+            <button class="fy-follows-open" type="button" data-haptic="selection" data-requests-open="${esc(request.id)}" aria-label="${esc(`@${request.username}`)}" aria-description="${esc(REQUESTS_COPY.opensProfile)}">
                 ${photo(request)}
                 <span class="fy-follows-handle"><span>@${esc(request.username)}</span>${request.creator_badge ? `<span class="fy-creator-star" aria-hidden="true">${ICONS.seal}</span>` : ""}</span>
                 <span class="fy-requests-chevron" aria-hidden="true">${ICONS.back}</span>
@@ -165,7 +167,9 @@ export async function openFollowRequests({ identityId, setupAPI, model = null, m
         }
     }
 
-    const listener = () => render();
+    // The row left on tap. Replacing the remaining buttons on acknowledgement
+    // would cancel a second tap or move keyboard focus away from the next row.
+    const listener = reason => { if (reason !== "approved") render(); };
     // A failed later page is asked for again once the list is scrolled.
     screen.addEventListener("scroll", () => {
         if (!requests.moreFailed) return;

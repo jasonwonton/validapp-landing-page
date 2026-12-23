@@ -3,11 +3,11 @@ import { modulePath } from "./fixtures/app-modules.js";
 
 // Use the app's real delegate and throttle. Both light and selection feel
 // like one tick, so also record the kind delivered to the delegate.
-async function openFeed(page, { delay = 60, enabled = true } = {}) {
-    await page.addInitScript(({ apple, enabled }) => {
+async function openFeed(page, { delay = 60, enabled = true, supported = true, setup = "", chat = false } = {}) {
+    await page.addInitScript(({ apple, enabled, supported }) => {
         if (!enabled) localStorage.setItem("valid:haptics", "off");
         window.pulses = [];
-        Object.defineProperty(navigator, "userAgent", { configurable: true, value: apple ? "iPhone" : "Android" });
+        Object.defineProperty(navigator, "userAgent", { configurable: true, value: !supported ? "Linux" : apple ? "iPhone" : "Android" });
         if (apple) {
             // WebKit records native switch requests. A desktop browser cannot
             // reproduce how those feel through an iPhone's Taptic Engine.
@@ -19,7 +19,7 @@ async function openFeed(page, { delay = 60, enabled = true } = {}) {
             };
         } else {
             Object.defineProperty(navigator, "vibrate", { configurable: true, value: (pattern) => {
-                window.pulses.push(pattern.length === 1 ? "tick" : pattern);
+                window.pulses.push(pattern.length !== 1 ? pattern : pattern[0] === 22 ? "medium" : "tick");
                 return true;
             } });
         }
@@ -27,16 +27,16 @@ async function openFeed(page, { delay = 60, enabled = true } = {}) {
             const button = event.target.closest?.("button");
             if (event.isTrusted && button) window.tapKind = button.dataset.haptic || "light";
         });
-    }, { apple: page.context().browser().browserType().name() === "webkit", enabled });
-    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1&foryoudelay=${delay}`);
-    await page.evaluate(async (demoModule) => {
+    }, { apple: page.context().browser().browserType().name() === "webkit", enabled, supported });
+    await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1&foryoudelay=${delay}&fysetup=${setup}`);
+    await page.evaluate(async ({ demoModule, chat }) => {
         const { DemoAPI } = await import(demoModule);
         const getConfig = DemoAPI.prototype.getConfig;
         DemoAPI.prototype.getConfig = async function (...args) {
             return { ...await getConfig.apply(this, args), enable_web_for_you: true, for_you_enabled: true,
-                for_you_saves_enabled: true, for_you_follow_lists_enabled: true, for_you_giphy_gifs_enabled: true };
+                for_you_chat_enabled: chat, for_you_saves_enabled: true, for_you_follow_lists_enabled: true, for_you_giphy_gifs_enabled: true };
         };
-    }, modulePath("demo-api.js"));
+    }, { demoModule: modulePath("demo-api.js"), chat });
     await page.locator("#signInDialog[open]").getByRole("button", { name: /^sign in$/i }).first().click();
     await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 10_000 });
     const id = await page.evaluate(() => window.__validForYou.debug().current);
@@ -44,8 +44,7 @@ async function openFeed(page, { delay = 60, enabled = true } = {}) {
 }
 
 async function tick(page, button, kind = "selection") {
-    await page.waitForTimeout(100); // The shared haptic throttle covers the first 80 ms.
-    await page.evaluate(() => { window.pulses.length = 0; window.tapKind = null; });
+    await clearTicks(page);
     await button.click();
     const actual = await page.evaluate(() => ({ kind: window.tapKind, pulses: window.pulses }));
     expect.soft(actual, String(button)).toEqual({ kind, pulses: kind === "manual" ? [] : ["tick"] });
@@ -136,4 +135,120 @@ test("Opting out silences both taps and confirmed follow patterns", async ({ pag
     await expect(follow).toHaveCount(0);
     await page.waitForTimeout(120);
     expect(await page.evaluate(() => window.pulses)).toEqual([]);
+});
+
+async function clearTicks(page) {
+    await page.waitForTimeout(100); // Let the shared 80 ms throttle and any second iPhone tick settle.
+    await page.evaluate(() => { window.pulses.length = 0; window.tapKind = null; });
+}
+
+const pulses = page => page.evaluate(() => window.pulses);
+
+async function ownProfile(page) {
+    await page.locator(".fy-layer [data-fy-header-profile]").click();
+    return page.locator(".fy-profile-screen:not(.hidden)");
+}
+
+test("Message gives one light tap without another tick when the room opens", async ({ page }) => {
+    const first = await openFeed(page, { chat: true, delay: 150 });
+    await first.locator(".fy-owner").click();
+    await tick(page, page.locator("[data-fy-message]"), "light");
+    await expect(page.locator(".fy-dm textarea")).toBeVisible();
+    expect(await pulses(page)).toEqual(["tick"]);
+});
+
+test("Message and comment choices use selection and ignore synthetic clicks", async ({ page }) => {
+    await openFeed(page, { chat: true, delay: 150 });
+    await (await ownProfile(page)).locator("[data-fy-edit-profile]").click();
+    const editor = page.locator("[data-for-you-edit]");
+    const nobody = editor.locator('[data-pick="nobody"]');
+    await tick(page, nobody);
+    await expect(nobody).toBeEnabled();
+    expect(await pulses(page)).toEqual(["tick"]);
+    await clearTicks(page);
+    await nobody.evaluate(button => button.click());
+    expect(await pulses(page)).toEqual([]);
+    await editor.locator("[data-comments]").click();
+    const choice = page.getByRole("dialog", { name: "Who can comment" }).locator('[data-pick="friends"]');
+    await tick(page, choice);
+    await expect(choice).toHaveAttribute("aria-pressed", "true");
+    expect(await pulses(page)).toEqual(["tick"]);
+});
+
+test("Switching profiles ticks once and picking the already active profile stays silent", async ({ page }) => {
+    await openFeed(page, { setup: "two" });
+    const profile = await ownProfile(page);
+    await profile.locator("[data-fy-switcher]").click();
+    const sheet = page.locator("dialog[data-for-you-switcher][open]");
+    await tick(page, sheet.locator('[data-switcher-use][aria-pressed="false"]'));
+    const active = profile.getByRole("button", { name: "For You, @jules.plays" });
+    await expect(active).toBeVisible();
+    expect(await pulses(page)).toEqual(["tick"]);
+    await active.click();
+    await tick(page, sheet.locator('[data-switcher-use][aria-pressed="true"]'), "manual");
+});
+
+test("Opening a follow request profile gives one selection tick", async ({ page }) => {
+    await openFeed(page, { setup: "private" });
+    await (await ownProfile(page)).locator("[data-fy-follow-list=followers]").click();
+    await page.getByRole("button", { name: /^Follow requests/ }).click();
+    await tick(page, page.locator("[data-requests-open]").first());
+});
+
+test("Opening a profile from view history gives one selection tick", async ({ page }) => {
+    await openFeed(page, { setup: "tools" });
+    await (await ownProfile(page)).locator("[data-fy-views]").click();
+    const views = page.getByRole("dialog", { name: "Profile views" });
+    await views.locator("[data-toggle]").click();
+    await tick(page, views.locator("[data-viewer]").first());
+});
+
+test("A slow change to view history does not buzz again on completion", async ({ page }) => {
+    await openFeed(page, { setup: "tools", delay: 200 });
+    await (await ownProfile(page)).locator("[data-fy-views]").click();
+    const views = page.getByRole("dialog", { name: "Profile views" });
+    await views.locator("[data-toggle]").click();
+    await tick(page, views.getByRole("button", { name: "Turn off profile views" }), "light");
+    await expect(views.getByRole("button", { name: "Turn on profile views" })).toBeEnabled();
+    expect(await pulses(page)).toEqual(["tick"]);
+});
+
+async function deleteSheet(page, options = {}) {
+    await openFeed(page, { delay: 150, ...options });
+    await (await ownProfile(page)).locator("[data-fy-switcher]").click();
+    await page.locator("[data-for-you-switcher]").getByRole("button", { name: "Manage profiles" }).click();
+    await page.getByRole("button", { name: "Options for @jules.fy" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    const sheet = page.locator("dialog.fy-delete-sheet[open]");
+    await expect(sheet.locator("[data-delete=confirm]")).toBeEnabled();
+    return sheet;
+}
+
+test("Delete gives medium feedback when armed and success only once confirmed", async ({ page, browserName }) => {
+    const sheet = await deleteSheet(page);
+    const confirm = sheet.locator("[data-delete=confirm]");
+    await clearTicks(page);
+    await confirm.press("Enter");
+    await expect(confirm).toHaveText("Tap again to delete");
+    expect(await pulses(page)).toEqual([browserName === "webkit" ? "tick" : "medium"]);
+    await tick(page, confirm, "manual");
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(() => pulses(page)).toEqual(browserName === "webkit" ? ["tick", "tick"] : [[16, 40, 24]]);
+});
+
+test("A refused deletion never plays the success pattern", async ({ page }) => {
+    const sheet = await deleteSheet(page, { setup: "nodelete" });
+    const confirm = sheet.locator("[data-delete=confirm]");
+    await confirm.click();
+    await tick(page, confirm, "manual");
+    await expect(sheet.getByRole("alert")).toContainText("A parent turned off For You profiles.");
+    expect(await pulses(page)).toEqual([]);
+});
+
+for (const mode of ["disabled", "unsupported"]) test(`Delete stays silent with haptics ${mode}`, async ({ page }) => {
+    const sheet = await deleteSheet(page, { enabled: mode !== "disabled", supported: mode !== "unsupported" });
+    await sheet.locator("[data-delete=confirm]").click();
+    await sheet.locator("[data-delete=confirm]").click();
+    await expect(sheet).toHaveCount(0);
+    expect(await pulses(page)).toEqual([]);
 });

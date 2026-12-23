@@ -14,7 +14,7 @@ const commentRows = COMMENTS_FROM.map(key => [key, COMMENTS_FROM_TITLES[key], CO
 const wordKey = word => word.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu, " ");
 
 function options(rows, current, busy) {
-    return rows.map(([key, title, detail]) => `<button type="button" class="fy-privacy-option" data-pick="${key}"
+    return rows.map(([key, title, detail]) => `<button type="button" class="fy-privacy-option" data-haptic="selection" data-pick="${key}"
         aria-pressed="${current === key}" ${busy ? "disabled" : ""}>
         <span>${esc(title)}<small>${esc(detail)}</small></span>
         <i aria-hidden="true">${current === key ? ICONS.check : ""}</i>
@@ -114,7 +114,6 @@ export function createPrivacyCards(editor, identity, api) {
         body.onclick = async event => {
             const value = event.target.closest("[data-pick]")?.dataset.pick;
             if (!active() || !COMMENTS_FROM.includes(value) || comments.busy || value === comments.current) return;
-            window.ValidPreferences?.haptic?.("selection");
             comments.busy = true;
             comments.error = null;
             draw();
@@ -205,10 +204,7 @@ export function createPrivacyCards(editor, identity, api) {
         } else if (button.hasAttribute("data-comments")) openComments();
         else if (button.hasAttribute("data-words")) openWords();
         else if (button.hasAttribute("data-load")) void updateMessages();
-        else if (button.dataset.pick) {
-            window.ValidPreferences?.haptic?.("selection");
-            void updateMessages(button.dataset.pick);
-        }
+        else if (button.dataset.pick) void updateMessages(button.dataset.pick);
     };
     if (active()) {
         render();
