@@ -27,7 +27,8 @@ const FIRST = ["Alex", "Bea", "Cam", "Dee", "Eden", "Finn", "Gia", "Hugo", "Indi
 const LAST = ["Demo", "Sample", "Tester", "Example", "Fixture"];
 
 const picked = (list) => list.map(({ name, phone }) => ({ name: [name], tel: [phone] }));
-const hashOf = (phone) => String(phone).replace(/\D/g, "").slice(-10).padStart(64, "0");
+// Like the server's hash, it can't be read as the number: tests look for numbers that got out.
+const hashOf = (phone) => String(phone).replace(/\D/g, "").slice(-10).replace(/\d/g, (digit) => `a${digit}`).padStart(64, "0");
 const clone = (value) => structuredClone(value);
 let settings = null;
 
