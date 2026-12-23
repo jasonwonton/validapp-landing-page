@@ -98,3 +98,26 @@ test("School posting requires an enabled choice and explicit consent on an open 
     assert.equal(createPayload({...draft,schoolChoice:ready,open:false}).post_hangout_to_school,false);
     assert.equal(schoolChoice({available:false,code:"school_post_no_school",message:"  "}).detail,"Add your school to post to School.");
 });
+
+test("Hangout viewer keeps Next available at a page boundary and stops at the real end", async () => {
+    const { photoView } = await import("../../app/plans/view.js");
+    const one = { plan_id:"a", view:"member", pics:[{item_id:"one",first_name:"Hana"}], next_cursor:"next" };
+    const button = (markup,key) => markup.match(new RegExp('<button[^>]*data-plan="'+key+'"[^>]*>'))[0];
+    const markup = photoView(one,0,{});
+    assert.match(button(markup,"prev"),/disabled/);
+    assert.doesNotMatch(button(markup,"next"),/disabled/);
+    assert.match(button(photoView({...one,next_cursor:null},0,{}),"next"),/disabled/);
+});
+
+test("Hangout viewer orders media within each page, retains identity and drops all former member media", async () => {
+    const { media } = await import("../../app/plans/view.js");
+    const ids = page => media(page).map(item => item.item_id);
+    const pic = (item_id, minute) => ({item_id,created_at:minute ? "2026-01-01T12:"+minute+":00Z" : null});
+    const first = {view:"member",plan_id:"a",next_cursor:"page2",pics:[pic("one",15),pic("three",12)],videos:[pic("two",14),pic("four")]};
+    assert.deepEqual(ids(first),["one","two","three","four"]);
+    const second = {view:"member",plan_id:"a",pics:[pic("three",12),pic("five")],next_cursor:"page2"};
+    const merged = mergePage(first,second);
+    assert.deepEqual(ids(merged),["one","two","three","four","five"]);
+    assert.ok(!merged.next_cursor);
+    assert.deepEqual(ids(mergePage(merged,{view:"school",plan_id:"a",pics:[pic("public",13)]})),["public"]);
+});
