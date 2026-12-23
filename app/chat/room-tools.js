@@ -5,6 +5,7 @@ import { setRuntimeStyles, clearRuntimeStyles } from "../runtime-style.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
+import { voiceBars, voicePath } from "./voice-interaction.js";
 
 const VOICE_SPEEDS = [1, 1.5, 2];
 
@@ -166,7 +167,24 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
 
 // One small player for the composer preview and every voice bubble (iOS
 // ChatVoiceMessageViews): play/pause, scrub, "0:12 · −0:30", 1×/1.5×/2×.
-export function bindVoicePlayers(root, { composerAudio, showToast, onChange } = {}) {
+export function bindVoicePlayers(root, { composerAudio, onChange } = {}) {
+    // The speed is one setting for every note, as on iPhone.
+    let rate = 1;
+    // Notes heard here: the bars of their real sound.
+    const waves = new Map();
+    async function readWave(container, audio) {
+        const id = container.dataset.voiceMessage;
+        if (!id || waves.has(id)) return;
+        waves.set(id, null);
+        try {
+            const sound = await fetch(audio.currentSrc || audio.src);
+            if (!sound.ok) return;
+            const context = new OfflineAudioContext(1, 1, 8000);
+            const data = (await context.decodeAudioData(await sound.arrayBuffer())).getChannelData(0);
+            waves.set(id, voicePath(voiceBars(data)));
+            if (container.isConnected) render(container);
+        } catch { /* The shape drawn from its id stays. */ }
+    }
     const containerOf = (node) => node?.closest?.(".chat-voice-player, [data-voice-message]");
     function parts(container) {
         const composer = container.classList.contains("chat-voice-player");
@@ -184,14 +202,17 @@ export function bindVoicePlayers(root, { composerAudio, showToast, onChange } = 
         if (!audio) return;
         const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number(clock?.dataset.duration) || 0;
         if (toggle) {
-            const icon = audio.paused ? "play" : "pause";
+            const icon = container.dataset.failed ? "retake" : audio.paused ? "play" : "pause";
             if (toggle.dataset.icon !== icon) { toggle.dataset.icon = icon; toggle.innerHTML = uiIcon(icon); }
             toggle.setAttribute("aria-label", `${audio.paused ? "Play" : "Pause"} ${label}`);
         }
         if (seek && !seek.matches(":active")) seek.value = duration ? String(audio.currentTime / duration * 100) : "0";
         seek?.setAttribute("aria-valuetext", `${formatClock(audio.currentTime)} of ${formatClock(duration)}`);
-        if (clock) clock.textContent = `${formatClock(audio.currentTime)} · −${formatClock(Math.max(0, duration - audio.currentTime))}`;
-        if (speed) speed.textContent = `${audio.playbackRate || 1}×`;
+        setRuntimeStyles(container, { "--played": `${duration ? Math.min(100, audio.currentTime / duration * 100) : 0}%` });
+        const wave = waves.get(container.dataset.voiceMessage);
+        if (wave) for (const path of container.querySelectorAll(".chat-voice-wave path")) if (path.getAttribute("d") !== wave) path.setAttribute("d", wave);
+        if (clock) clock.textContent = container.dataset.failed ? "Playback failed. Tap to retry." : `${formatClock(audio.currentTime)} · −${formatClock(Math.max(0, duration - audio.currentTime))}`;
+        if (speed) speed.textContent = `${rate}×`;
     }
     for (const type of ["play", "pause", "ended", "timeupdate", "loadedmetadata", "durationchange", "ratechange"]) {
         root.addEventListener(type, (event) => {
@@ -212,17 +233,24 @@ export function bindVoicePlayers(root, { composerAudio, showToast, onChange } = 
             if (!audio) return;
             if (!audio.paused) return audio.pause();
             for (const other of root.querySelectorAll("audio")) if (other !== audio) other.pause();
-            void audio.play().catch(() => showToast?.("Could not play this voice message."));
+            if (container.dataset.failed) { delete container.dataset.failed; audio.load(); }
+            audio.playbackRate = audio.defaultPlaybackRate = rate;
+            void audio.play().then(() => readWave(container, audio), (error) => {
+                if (error?.name === "AbortError") return;
+                container.dataset.failed = "true";
+                render(container);
+            });
         },
         cycleSpeed(node) {
             const container = containerOf(node);
             const { audio, speed } = container ? parts(container) : {};
             if (!audio || !speed) return;
-            const next = VOICE_SPEEDS[(VOICE_SPEEDS.indexOf(audio.playbackRate) + 1) % VOICE_SPEEDS.length] || 1;
-            audio.playbackRate = next;
-            audio.defaultPlaybackRate = next;
-            speed.textContent = `${next}×`;
-            speed.setAttribute("aria-label", `Playback speed ${next}×`);
+            rate = VOICE_SPEEDS[(VOICE_SPEEDS.indexOf(rate) + 1) % VOICE_SPEEDS.length];
+            for (const other of root.querySelectorAll("audio")) other.playbackRate = other.defaultPlaybackRate = rate;
+            for (const button of root.querySelectorAll("[data-voice-speed]")) {
+                button.textContent = `${rate}×`;
+                button.setAttribute("aria-label", `Playback speed ${rate}×`);
+            }
             onChange?.();
         },
     };
