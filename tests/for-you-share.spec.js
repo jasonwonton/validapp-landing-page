@@ -15,10 +15,15 @@ async function openForYou(page, { query = "foryou=1", config = null, share = nul
         }
         window.__chatSends = [];
         const send = DemoAPI.prototype.sendChatMessage;
-        let failNoah = shareMode === "fail-noah";
+        const failures = new Set();
+        if (["fail-noah", "partial", "two-failures"].includes(shareMode)) failures.add("chat-noah");
+        if (shareMode === "two-failures") failures.add("chat-mateo");
         DemoAPI.prototype.sendChatMessage = async function (userId, chatId, payload) {
-            window.__chatSends.push({ chatId, ...payload });
-            if (failNoah && chatId === "chat-noah") { failNoah = false; throw Object.assign(new Error("offline"), { status: 503 }); }
+            window.__chatSends.push({ userId, chatId, ...payload });
+            if (failures.delete(chatId)) throw Object.assign(new Error("offline"), { status: 503 });
+            if (shareMode === "partial" && chatId === "chat-friends") {
+                await new Promise(resolve => { window.releaseFriends = resolve; });
+            }
             return send.call(this, userId, chatId, payload);
         };
         window.__systemShares = [];
@@ -90,6 +95,106 @@ test("a failed send stays picked with Retry, and the retry reuses its request id
     const sends = await page.evaluate(() => window.__chatSends);
     expect(sends).toHaveLength(2);
     expect(sends[0].client_request_id).toBe(sends[1].client_request_id);
+});
+
+async function sendPair(page) {
+    const id = await openShare(page);
+    for (const chat of ["chat-friends", "chat-noah"]) {
+        await sheet(page).locator(`[data-fy-chat="${chat}"]`).click();
+    }
+    await sheet(page).getByRole("button", { name: "Send to 2" }).click();
+    return id;
+}
+
+for (const [colorScheme, width, height] of [["light", 320, 568], ["dark", 390, 844]]) {
+    test("a partial round keeps its recipients fixed and retries only the failed chat in " + colorScheme, async ({ page }, info) => {
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({ colorScheme });
+        await openForYou(page, { share: "partial" });
+        const post = await sendPair(page);
+        const dialog = sheet(page);
+        const noah = dialog.locator('[data-fy-chat="chat-noah"]');
+        const friends = dialog.locator('[data-fy-chat="chat-friends"]');
+        await expect(noah).toContainText("Retry");
+        await expect(friends).toContainText("Sending…");
+        // A quick tap on the early failure or a new recipient cannot change this round.
+        await noah.evaluate(button => button.click());
+        await dialog.locator('[data-fy-chat="chat-mateo"]').evaluate(button => button.click());
+        await page.evaluate(() => window.releaseFriends());
+        await expect(friends).toContainText("Sent");
+        await expect(noah).toContainText("Retry");
+        await expect(dialog.getByRole("alert")).toContainText("Couldn't send to Noah Williams.");
+        const retry = dialog.locator("[data-fy-send]");
+        await expect(retry).toHaveText("Retry");
+        await expect(retry).toBeInViewport({ ratio: 1 });
+        const first = await page.evaluate(() => window.__chatSends);
+        expect(first).toHaveLength(2);
+        expect(first.every(item => item.userId === "demo-user" && item.body === `https://validapp.lol/v/${post}`)).toBe(true);
+        const sent = first.find(item => item.chatId === "chat-friends");
+        const failed = first.find(item => item.chatId === "chat-noah");
+        expect(sent.client_request_id).not.toBe(failed.client_request_id);
+        const report = item => expect.objectContaining({
+            destination: "in_app_dm", post_id: post, chat_id: item.chatId, client_request_id: item.client_request_id,
+        });
+        await expect.poll(async () => (await debug(page)).shares).toEqual([report(sent)]);
+        await page.screenshot({ path: info.outputPath("partial-" + colorScheme + ".png"), animations: "disabled", scale: "css" });
+        await friends.evaluate(button => button.click());
+        await retry.click();
+        await expect(dialog).toHaveCount(0);
+        expect(await page.evaluate(() => window.__chatSends)).toEqual([...first, failed]);
+        await expect.poll(async () => (await debug(page)).shares).toEqual([report(sent), report(failed)]);
+    });
+}
+
+test("retrying two failed chats preserves each request ID and skips the successful one", async ({ page }) => {
+    await openForYou(page, { share: "two-failures" });
+    await openShare(page);
+    const dialog = sheet(page);
+    for (const chat of ["chat-noah", "chat-friends", "chat-mateo"]) {
+        await dialog.locator(`[data-fy-chat="${chat}"]`).click();
+    }
+    await dialog.getByRole("button", { name: "Send to 3" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Couldn't send to 2 chats.");
+    await dialog.locator("[data-fy-send]").click();
+    await expect(dialog).toHaveCount(0);
+    const sends = await page.evaluate(() => window.__chatSends);
+    const first = sends.slice(0, 3);
+    expect(new Set(first.map(item => item.client_request_id)).size).toBe(3);
+    expect(sends.slice(3)).toEqual(first.filter(item => item.chatId !== "chat-friends"));
+    await expect.poll(async () => (await debug(page)).shares).toHaveLength(3);
+    const { shares } = await debug(page);
+    for (const item of first) expect(shares).toContainEqual(expect.objectContaining({
+        chat_id: item.chatId, client_request_id: item.client_request_id,
+    }));
+});
+
+test("switching For You profiles retires an old post's partial share", async ({ page }) => {
+    await openForYou(page, { query: "foryou=1&fysetup=two", share: "fail-noah" });
+    await sendPair(page);
+    await expect(sheet(page).locator("[data-fy-send]")).toHaveText("Retry");
+    await page.evaluate(async path => {
+        const { forYouSetupAPI, profilesChanged } = await import(path);
+        const setup = await forYouSetupAPI();
+        profilesChanged({ selection: await setup.select((await setup.profiles())[1].id) });
+    }, modulePath("for-you/profile-gate.js"));
+    await expect(sheet(page)).toHaveCount(0);
+    expect(await page.evaluate(() => window.__chatSends)).toHaveLength(2);
+    await expect.poll(async () => (await debug(page)).shares).toHaveLength(1);
+});
+
+test("a new session with the same user ID cannot retry an old share", async ({ page }) => {
+    await openForYou(page, { share: "fail-noah" });
+    await sendPair(page);
+    const retry = sheet(page).locator("[data-fy-send]");
+    await expect(retry).toHaveText("Retry");
+    await page.evaluate(async path => {
+        const api = (await import(path)).forYouScreens().getAPI();
+        api.sessionRevision = (api.sessionRevision || 0) + 1;
+    }, modulePath("for-you/profile-gate.js"));
+    await retry.click();
+    await expect(sheet(page)).toHaveCount(0);
+    expect(await page.evaluate(() => window.__chatSends)).toHaveLength(2);
+    await expect.poll(async () => (await debug(page)).shares).toHaveLength(1);
 });
 
 test("search narrows the chats; no match says so", async ({ page }) => {
@@ -194,9 +299,9 @@ test("the support card: the iPhone's words and links, once at a time, closed wit
     await expect(page.locator("dialog.fy-support-sheet[open]")).toHaveCount(0);
 });
 
-test("a send round stops at a sign-out: queued chats are never sent as the next account, and nothing more is reported", async ({ page }) => {
+for (const sameUser of [false, true]) test("a send round stops at sign-out before queued chats or reports reach " + (sameUser ? "the same account again" : "another account"), async ({ page }) => {
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1");
-    await page.evaluate(async (demoModule) => {
+    await page.evaluate(async ({ demoModule, sameUser }) => {
         const { DemoAPI } = await import(demoModule);
         // Six chats a post can go to, so two wait behind the four sends at once.
         const getChats = DemoAPI.prototype.getChats;
@@ -220,9 +325,9 @@ test("a send round stops at a sign-out: queued chats are never sent as the next 
         DemoAPI.prototype.demoLogin = async function (...args) {
             const answer = await login.apply(this, args);
             logins += 1;
-            return logins > 1 ? { ...answer, user: { ...answer.user, id: "demo-user-b" } } : answer;
+            return logins > 1 && !sameUser ? { ...answer, user: { ...answer.user, id: "demo-user-b" } } : answer;
         };
-    }, modulePath("demo-api.js"));
+    }, { demoModule: modulePath("demo-api.js"), sameUser });
     const dialog = page.locator("#signInDialog[open]");
     await page.waitForTimeout(300);
     await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
@@ -235,13 +340,15 @@ test("a send round stops at a sign-out: queued chats are never sent as the next 
     await expect.poll(() => page.evaluate(() => window.__chatSends.length)).toBe(4);
     // The session ends with four sends out and two queued; the next account signs in.
     await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
+    await expect(sheet(page)).toHaveCount(0);
     await page.waitForTimeout(300);
     await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
+    await expect(page.locator(".fy-page").first()).toBeVisible();
     await page.evaluate(() => window.__release());
     await page.waitForTimeout(1500);
     const sends = await page.evaluate(() => window.__chatSends);
     expect(sends).toHaveLength(4);
     expect(sends.every((item) => item.userId === "demo-user")).toBe(true);
     const { requests } = await debug(page);
-    expect(requests.filter((item) => item.path.startsWith("/users/demo-user-b/post-shares"))).toEqual([]);
+    expect(requests.filter((item) => item.path.endsWith("/post-shares"))).toEqual([]);
 });
