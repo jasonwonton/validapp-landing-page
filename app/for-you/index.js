@@ -8,6 +8,7 @@ import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { showToast } from "../toast.js";
 import { setRuntimeStyles } from "../runtime-style.js";
+import { installModePager } from "./mode-pager.js";
 import { createForYouAPI } from "./api.js";
 import { createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, needsMediaKey, pickVideo } from "./contract.js";
 import { ProfileDwell, Visits } from "./measure.js";
@@ -275,13 +276,19 @@ export async function createForYou(context) {
         reposts.sync();
         if (getUserId() && settingsFor !== getUserId() && forYouEnabled(getConfig())) { settingsFor = getUserId(); void settings.load(); }
         renderSwitch();
+        if (!enabled() || !context.feedTabActive()) modePager.reset();
         const want = enabled() && mode === "for-you" && context.feedTabActive();
         if (want && !shown) show();
         else if (!want && shown) hide();
         rows.render();
     }
 
+    const modePager = installModePager({
+        layer, panel: switchHost, current: () => mode, active: () => enabled() && context.feedTabActive(), commit: setMode,
+    });
+
     function setMode(next) {
+        modePager.reset();
         if (mode === next) return;
         mode = next;
         try { sessionStorage.setItem(MODE_KEY, mode); } catch (_) { /* memory only */ }
@@ -384,7 +391,7 @@ export async function createForYou(context) {
     channel?.addEventListener("message", () => recheckSelection(true));
     document.addEventListener("click", (event) => {
         const button = event.target.closest("[data-fy-mode]");
-        if (button) setMode(button.dataset.fyMode);
+        if (button) modePager.tap(button.dataset.fyMode);
     });
 
     // ---- the signed-in account -----------------------------------------------------
@@ -559,6 +566,7 @@ export async function createForYou(context) {
     }
 
     function turnOff() {
+        modePager.reset();
         chat?.resetForYouChat();
         off = true;
         mode = "feed";
@@ -1003,6 +1011,7 @@ export async function createForYou(context) {
         openSound,
         /** Sign-out: stop, send what is queued, forget everything. */
         reset() {
+            modePager.reset();
             if (shown) hide();
             profiles?.closeAll();
             discover?.stopPreview();

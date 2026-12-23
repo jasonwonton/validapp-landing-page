@@ -795,3 +795,13 @@ label.fy-import-cover:not(:has(input:enabled))::before { content: ""; position: 
 [data-fy-strip] [data-fy-pick] { position: relative; flex: 0 0 96px; aspect-ratio: 9/16; border-radius: 14px; overflow: hidden; background: #08393b; color: white; text-align: left; scroll-snap-align: start; }
 [data-fy-pick] img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 [data-fy-pick] span { position: absolute; inset: auto 0 0; padding: 28px 6px 6px; background: linear-gradient(transparent,#000b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* During a page turn the mode switch stays put over both moving pages. */
+.fy-layer.is-turning { background: transparent; overflow: clip; }
+.fy-layer.is-turning .fy-pager, .fy-layer.is-turning .fy-state { backface-visibility: hidden; }
+body.fy-turning .fy-switch-host { visibility: hidden; }
+body.fy-turning { overflow: hidden; background: #000; }
+/* Clip the offscreen face before Android can resize its layout viewport.
+   Keep the 15px gutter from main inside that clip. */
+body.fy-turning main { width: 100%; padding-inline: 15px; overflow: clip; }
+body.fy-turning #feedPanel { background: var(--aqua); box-shadow: 0 0 0 16px var(--aqua); min-height: 100dvh; }
