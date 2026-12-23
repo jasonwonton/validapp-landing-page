@@ -420,17 +420,21 @@ export async function createForYou(context) {
         }
         if (!selectionDirty) return;
         const before = selection;
-        return ensureSelection().then(next => Boolean(next && next === before && !selectionDirty));
+        return ensureSelection({ followNewer: true }).then(next => Boolean(next && next === before && !selectionDirty));
     }
 
-    async function ensureSelection() {
+    async function ensureSelection({ followNewer = false } = {}) {
         if (!selectionDirty && selection !== undefined) return selection;
         const owner = getUserId();
+        const session = getAPI(), revision = session?.sessionRevision;
         // Feed, header and Settings share one read. A late response must
         // never overwrite an explicit selection or cross a session reset.
         const pending = selectionRead ||= api.profileSelection().catch(() => null);
         const read = await pending;
-        if (!sameAccount(owner)) return null;
+        if (!sameAccount(owner) || session !== getAPI() || revision !== session?.sessionRevision) {
+            if (selectionRead === pending) selectionRead = null;
+            return null;
+        }
         if (selectionRead === pending) {
             selectionRead = null;
             if (read) {
@@ -438,6 +442,10 @@ export async function createForYou(context) {
                     if (acceptSelection(read)) profilesChanged();
                 } else selection = read;
             }
+        } else if (followNewer && selectionDirty && selectionRead) {
+            // Two posts can lose their replies together. A later profile
+            // check covers both cards. Join it without starting another read.
+            return ensureSelection({ followNewer });
         }
         return selectionDirty ? null : selection ?? null;
     }

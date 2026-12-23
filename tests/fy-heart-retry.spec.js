@@ -67,3 +67,54 @@ for (const scenario of ["gray heart", "failed card read", "offline profile check
         await expect(heart).toHaveAttribute("aria-pressed", "true");
     });
 }
+
+for (const scenario of ["same profile", "new session", "failed confirmation"]) {
+    test("overlapping lost replies share the newest profile check: " + scenario, async ({ page }) => {
+        await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1&fysetup=two");
+        const hearts = page.locator(".fy-layer .fy-page [data-fy-action=like]");
+        await page.getByRole("button", { name: /^sign in$/i }).first().click();
+        await expect(hearts.first()).toHaveAttribute("aria-pressed", "false");
+        await page.evaluate(async path => {
+            const { api, getAPI } = (await import(path)).forYouScreens();
+            const put = api.like, cards = api.refreshPosts, profile = api.profileSelection;
+            const reads = window.cardReads = [], checks = window.profileChecks = [];
+            window.relogin = () => { getAPI().sessionRevision = 2; };
+            api.like = async post => {
+                await put(post);
+                throw { status: 408 };
+            };
+            api.refreshPosts = async (...args) => {
+                const result = await cards(...args);
+                const first = !reads.length;
+                await new Promise(resolve => { reads.push(resolve); });
+                if (!first) throw { status: 503 };
+                return result;
+            };
+            api.profileSelection = async () => {
+                const result = await profile();
+                if (!await new Promise(resolve => { checks.push(resolve); })) throw { status: 503 };
+                return result;
+            };
+        }, modulePath("for-you/profile-gate.js"));
+
+        await tap(hearts.first());
+        await page.waitForFunction(() => window.cardReads.length === 1);
+        await page.locator(".fy-layer [data-fy-pager]").evaluate(root => {
+            root.scrollTo({ top: root.clientHeight, behavior: "instant" });
+        });
+        await tap(hearts.nth(1));
+        await page.waitForFunction(() => window.cardReads.length === 2);
+        for (const index of [0, 1]) {
+            await page.evaluate(i => window.cardReads[i](), index);
+            await page.waitForFunction(i => window.profileChecks.length === i + 1, index);
+        }
+        await page.evaluate(() => window.profileChecks[0](true));
+        await expect(hearts.first()).toHaveAttribute("aria-pressed", "true");
+        if (scenario === "new session") await page.evaluate(() => window.relogin());
+        await page.evaluate(ok => window.profileChecks[1](ok), scenario !== "failed confirmation");
+        await expect(hearts.nth(1)).toHaveAttribute("aria-pressed", "false");
+        await expect(hearts.first()).toHaveAttribute("aria-pressed", String(scenario === "same profile"), { timeout: 1500 });
+        expect(await writes(page)).toEqual(["PUT", "PUT"]);
+        expect(await page.evaluate(() => window.profileChecks.length)).toBe(2);
+    });
+}
