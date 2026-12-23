@@ -140,7 +140,7 @@ test("with the switch off only the picks show, everyone with it on, nobody after
     await toggle.click();
     const confirm = page.getByRole("dialog", { name: "Turn this off?" });
     await expect(confirm).toContainText("This empties your contacts on the web, including the friends you picked.");
-    await confirm.getByRole("button", { name: "Turn Off" }).click();
+    await confirm.getByRole("button", { name: "Turn off" }).click();
     await expect(screen.getByRole("button", { name: "Choose Friends" })).toBeVisible();
     await expect(screen.getByRole("tab")).toHaveCount(0);
     // It can be turned back on, now or on the next visit.
@@ -163,7 +163,7 @@ test("a saved switch stays saved when the list can't be read after it", async ({
         window.addEventListener("valid:contacts-changed", () => { window.contactsChanged = true; });
     });
     await toggle.click();
-    await page.getByRole("button", { name: "Turn Off" }).click();
+    await page.getByRole("button", { name: "Turn off" }).click();
     // Everybody goes at once, here and in Play, invites, New Chat and Send To.
     await expect(screen.getByRole("tab")).toHaveCount(0);
     await expect(screen.getByRole("button", { name: "Choose Friends" })).toBeVisible();
@@ -182,7 +182,7 @@ test("a saved switch stays saved when the list can't be read after it", async ({
     // A save that fails says so, and nothing moves.
     await page.evaluate(() => { window.__demoContactSettingsError = true; });
     await toggle.click();
-    await page.getByRole("button", { name: "Turn Off" }).click();
+    await page.getByRole("button", { name: "Turn off" }).click();
     await expect(screen).toContainText("save your change");
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await expect(screen.getByRole("tab", { name: "Not on Valid (61)" })).toBeVisible();
@@ -204,7 +204,7 @@ test("turning the switch off stops an upload, and nobody in it comes back as pic
     await expect.poll(() => page.evaluate(() => window.uploads)).toBe(1);
     await sheet.getByRole("button", { name: "Done" }).click();
     await screen.getByRole("switch").click();
-    await page.getByRole("button", { name: "Turn Off" }).click();
+    await page.getByRole("button", { name: "Turn off" }).click();
     await page.waitForTimeout(300);
     await page.evaluate(() => window.finishUpload());
 
