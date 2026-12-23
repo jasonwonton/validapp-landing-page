@@ -1,5 +1,5 @@
 // Only an open people picker needs the whole school. Contacts remain useful
-// when the school is locked, but neither list can bypass a failed block read.
+// when the school can't load, but neither list can bypass a failed block read.
 import { uiIcon } from "../ui-icons.js";
 import { schoolPeople } from "../classmate-directory.js";
 import { mediaImageMarkup } from "../media-url.js";
@@ -63,7 +63,7 @@ function renderPeople({ list, query, members, groups, api, partners, conversatio
         ["Friends on Valid", people.filter(person => person.contact)],
         ["At your school", people.filter(person => !person.contact)],
     ];
-    if (!this.people.length && this.mode !== "add") {
+    if (!this.people.length && !groups.length && this.mode !== "add") {
         list.innerHTML = empty;
         return;
     }

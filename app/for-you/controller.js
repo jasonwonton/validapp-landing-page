@@ -695,6 +695,14 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         try { return await open(); } finally { sheetsOpen--; }
     }
 
+    // Another full screen over this player (a video reply, the recorder):
+    // the video under it stops until that screen closes.
+    async function underScreen(run) {
+        const wasShown = shown;
+        if (wasShown) instance.hide();
+        try { return await run(); } finally { if (wasShown && !document.hidden) instance.show(); }
+    }
+
     // Only a full screen interrupts a photo's music. Resuming on dismissal
     // of the friends sheet would re-arm the timeout on an audible track.
     async function withCover(open, active) {
@@ -777,7 +785,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             openTag: hooks.openTag ? (tag) => hooks.openTag(tag) : null,
             // Reply with video: the posting flow (post.js), where index.js offers it.
             loadPostFlow: hooks.loadPostFlow || null,
-            postContext: { api, mediaKeys, selection, hooks },
+            postContext: { api, mediaKeys, selection, hooks: Object.assign(Object.create(hooks), { openPost: (...args) => underScreen(() => hooks.openPost(...args)) }) },
+            openRecorder: underScreen,
             onCountChange: (delta) => paintCommentCount(post, delta),
             onBlocked: (identityId) => hooks.blockOwner(identityId),
             openProfile: async (owner, commentId) => {
@@ -858,7 +867,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             try {
                 if (await hooks.actorCheck(true) === false || !allowed()) return;
                 const entry = await reply.video.readVideoReplyEntry({ api, post, signal });
-                if (allowed()) await withSheet(() => reply.flow.openPostFlow(context, { entry }));
+                if (allowed()) await withSheet(() => underScreen(() => reply.flow.openPostFlow(context, { entry })));
             } catch (error) {
                 if (active()) showToast(reply.video.videoReplyError(error));
             }

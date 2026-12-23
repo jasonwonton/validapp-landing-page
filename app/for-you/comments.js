@@ -128,11 +128,12 @@ async function safetyFlows(notify) {
  * @param {(covered: number|null) => void} [options.stage] the post shrinks into the room above the comments
  * @param {object} [options.postContext] handed to post.js's openPostFlow for Reply with video
  * @param {() => Promise<{ openPostFlow: Function, canReplyWithVideo: Function }>} [options.loadPostFlow] post.js, loaded on demand
+ * @param {(run: () => Promise<*>) => Promise<*>} [options.openRecorder] runs the recorder with the video under it stopped
  * @param {{ commentId?: string, rootCommentId?: string }} [options.focus] a notification's comment (a push: its thread open, scrolled to it)
  */
 export async function openForYouComments({
     post, api, selection, config = () => null, mediaKeys = null, onCountChange = () => {}, onBlocked = () => {},
-    openProfile = null, focus = null, stage = () => {}, openTag = null, postContext = null, loadPostFlow = null,
+    openProfile = null, focus = null, stage = () => {}, openTag = null, postContext = null, loadPostFlow = null, openRecorder = (run) => run(),
 }) {
     await ensureStylesheet();
     const userId = String(api.userId());
@@ -355,7 +356,7 @@ export async function openForYouComments({
             if (await postContext.hooks.actorCheck(true) === false || !allowed()) return;
             if (!dialog.open) return;
             const entry = await readVideoReplyEntry({ api, post, comment, signal: alive.signal });
-            if (allowed() && dialog.open) await overComments(() => allowed() && posting(postContext, { entry }));
+            if (allowed() && dialog.open) await overComments(() => allowed() && openRecorder(() => posting(postContext, { entry })));
         } catch (error) {
             if (currentProfile()) notify({ kind: "failed", title: videoReplyError(error, comment) });
         } finally { opening = false; }

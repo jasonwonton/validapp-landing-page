@@ -466,7 +466,8 @@ test.describe("Large school Send to", () => {
             DemoAPI.prototype.getClassmatesWithMetadata = async (_, q, limit) => {
                 window.directoryReads++;
                 if (failure === "roster" && window.directoryReads === 1) throw new Error("offline");
-                return { classmates: limit == null ? roster : roster.slice(0, limit), headers: new Headers({ "X-Classmates-Unlocked": "true" }) };
+                if (failure === "no-school") throw Object.assign(new Error("User has no school"), { status: 400 });
+                return { classmates: limit == null ? roster : roster.slice(0, limit), headers: new Headers({ "X-Classmates-Unlocked": String(failure !== "locked") }) };
             };
             DemoAPI.prototype.getBlockedUsers = async () => {
                 if (failure === "offline") { failure = ""; throw new Error("offline"); }
@@ -531,10 +532,16 @@ test.describe("Large school Send to", () => {
         await expect(sheet.locator("[data-send-to-person]")).toHaveCount(1);
     });
 
-    test("keeps outside contacts but skips the locked directory", async ({ page }) => {
+    test("offers the school before the day's votes unlock Classmates", async ({ page }) => {
         const sheet = await open(page, "locked");
+        await sheet.getByRole("searchbox").fill("@student629");
+        await expect(sheet.locator('[data-send-to-person="school-629"]')).toBeVisible();
+    });
+
+    test("an account with no school sends to contacts, without an error", async ({ page }) => {
+        const sheet = await open(page, "no-school");
         await expect(sheet.locator('[data-send-to-person="outside"]')).toBeVisible();
-        await expect(sheet.locator("[data-send-to-person]")).toHaveCount(1, { timeout: 1500 });
-        expect(await page.evaluate(() => window.directoryReads)).toBe(0);
+        await expect(sheet.locator("[data-send-to-person]")).toHaveCount(1);
+        await expect(sheet.getByRole("button", { name: "Try again" })).toHaveCount(0);
     });
 });

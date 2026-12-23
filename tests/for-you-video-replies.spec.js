@@ -53,6 +53,25 @@ test("watch latest reply opens the correct video and Back restores the comments"
     await expect(chip).toBeVisible();
 });
 
+test("a video reply opened over a post on its own stops the video under it, and Back plays it again", async ({ page }) => {
+    const id = await start(page);
+    await page.keyboard.press("Escape");
+    await expect(sheet(page)).toHaveCount(0);
+    await page.evaluate(id => void window.__validForYou.openPost(id), id);
+    const route = page.locator(".fy-post-route:not(.hidden)");
+    const playing = () => page.locator("video").evaluateAll(all => all.filter(v => v.isConnected && !v.paused).length);
+    await expect(route.locator(`[data-fy-page="${id}"]`)).toBeVisible();
+    await expect.poll(playing).toBe(1);
+    await route.locator("[data-fy-action=comments]").first().click();
+    await sheet(page).getByRole("button", { name: "Watch latest reply" }).click();
+    await expect(page.locator(".fy-post-route:not(.hidden)")).toHaveCount(2);
+    await page.waitForTimeout(600);
+    expect(await playing()).toBeLessThanOrEqual(1);
+    await page.goBack();
+    await expect(sheet(page)).toBeVisible();
+    await expect.poll(playing).toBe(1);
+});
+
 test("camera checks the post even when there are no replies and blocks a refused target", async ({ page }) => {
     const id = await start(page, { count: 0 });
     const camera = sheet(page).getByRole("button", { name: "Reply with video" });
@@ -112,9 +131,12 @@ test("an unavailable reply target leaves no camera on the share sheet", async ({
 });
 
 test("a reply started from comments posts against the original post only", async ({ page }) => {
-    const id = await start(page);
+    const id = await start(page, { mode: "1&fypost=ingest,nosounds" });
     await strip(page).getByRole("button", { name: "Reply with video" }).click();
     await page.locator("[data-fy-rec-file]").setInputFiles("tests/fixtures/for-you/post/portrait.mp4");
+    // A library video opens the clip editor first.
+    await expect(page.locator("[data-fy-ed-clip]")).toHaveCount(1, { timeout: 15000 });
+    await page.locator("[data-fy-ed-next]").click();
     await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 15000 });
     await page.locator("[data-fy-step-caption]").click();
     await page.locator("[data-fy-cap-text]").fill("a video reply");
