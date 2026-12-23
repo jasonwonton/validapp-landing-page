@@ -101,6 +101,7 @@ export class ValidAPI {
         const silentAuthFailure = options.silentAuthFailure === true;
         const fetchOptions = { ...options };
         delete fetchOptions.includeResponseHeaders;
+        delete fetchOptions.retryAfterOnUnavailable;
         delete fetchOptions.silentAuthFailure;
         delete fetchOptions.validationOnly;
         // An early challenge (fetched before the tap) is not the person's
@@ -182,7 +183,7 @@ export class ValidAPI {
                 }
             }
             const detail = payload?.detail ?? payload;
-            const waitSeconds = response.status === 429
+            const waitSeconds = response.status === 429 || (response.status === 503 && options.retryAfterOnUnavailable)
                 ? retryAfterSeconds(response.headers.get("retry-after"))
                 : null;
             const detailIsHTML = typeof detail === "string" && /<!doctype|<html|<body|<head/i.test(detail);
@@ -1484,7 +1485,7 @@ export class ValidAPI {
 
     setChatMessageReaction(userId, chatId, messageId, reactionType) {
         return this.request(`/users/${userId}/chats/${chatId}/messages/${messageId}/reaction`, {
-            method: "PUT",
+            method: "PUT", retryAfterOnUnavailable: true,
             body: JSON.stringify({
                 reaction_type: reactionType || null,
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",

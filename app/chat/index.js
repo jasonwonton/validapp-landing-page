@@ -1,3 +1,4 @@
+import { createChatReactions } from "./reactions.js";
 import { recapAvailable, recapButton } from "./plan-recap-card.js";
 import { appendPage, requestBody } from "../search/paging.js";
 import { cameraStreamRequest, releaseStreamRequest } from "../camera/stream-request.js";
@@ -1902,6 +1903,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const savedAnchor = savedPosition && !savedPosition.bottom
             ? savedPosition.anchors.map(anchor => store.messages().find(item => item.id === anchor.key)).find(Boolean) : null;
         if (store.state.activeChatId !== String(chatId)) {
+            reactions.reset();
             photoPaste.clear();
             schoolOffer?.abort();
             store.state.typingUserIds.clear();
@@ -2261,7 +2263,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             });
             entries.push({
                 key: message.id,
-                html: messageMarkup(message, byId.get(String(message.reply_to_message_id)), items[index - 1], items[index + 1], index, visible.total, context),
+                html: messageMarkup(reactions.display(message), byId.get(String(message.reply_to_message_id)), items[index - 1], items[index + 1], index, visible.total, context),
             });
         });
         if (visible.hiddenAfter || historyHasNewer) entries.push({
@@ -5476,7 +5478,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         try {
             const updated = await api.saveChatMessage(uid, chatId, messageId, !message.saved_in_chat);
             if (!current() || updated?.id !== messageId || updated.chat_id !== chatId) return;
-            store.updateMessage(chatId, updated); renderMessages(false);
+            const latest = store.messages().find(m => m.id === messageId);
+            if (!latest || !historyVisible(latest) || !canSaveMessage(latest)) return;
+            const { saved_in_chat, saved_by, history_expires_at } = updated;
+            store.updateMessage(chatId, { ...latest, saved_in_chat, saved_by, history_expires_at });
+            renderMessages(false);
             void refreshSharedHistory();
         } catch (_) { if (current()) showToast?.('Could not change the saved message. Try again.'); }
         finally { if (button?.isConnected) button.disabled = false; }
@@ -5588,20 +5594,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         renderChatList();
     }
 
-    async function reactToMessage(messageId, type) {
-        const message = store.messages().find((item) => item.id === messageId);
-        if (!message) return;
-        const reaction = message.current_user_reaction === type ? null : type;
-        const chatId = store.state.activeChatId, uid = userId(), generation = roomGeneration, revision = api.sessionRevision;
-        const current = () => uid === userId() && revision === api.sessionRevision && generation === roomGeneration && chatId === store.state.activeChatId;
-        try {
-            const updated = await api.setChatMessageReaction(uid, chatId, messageId, reaction);
-            if (!current() || updated?.id !== messageId || updated.chat_id !== chatId) return;
-            store.updateMessage(chatId, updated);
-            renderMessages(false);
-            softHaptic?.();
-        } catch (error) { if (current()) showToast?.(userMessage(error, "Could not add that reaction.")); }
-    }
+    const reactions = createChatReactions({
+        api, store, userId, haptic: softHaptic, showToast, render: () => renderMessages(false),
+        active: () => activation?.isCurrent() && chatsEnabled() && store.state.detail?.chat?.membership_status === "accepted",
+    });
+
+    function reactToMessage(messageId, type) { reactions.choose(messageId, type); }
 
     async function showMessageReactors(messageId) {
         const dialog = $("[data-chat-reactors-dialog]");
@@ -5913,6 +5911,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // change) runs this, so typing, receipts and timers always stop.
     function leaveRoom() {
         cancelTimelineGestures?.();
+        reactions.reset();
         schoolOffer?.abort();
         closeGroupFriends();
         const chatId = store.state.activeChatId;
@@ -6309,7 +6308,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (store.state.activeChatId) leaveRoom();
         realtime.stop();
         activation = null;
-        closeMessageActions(); await historyReceipts?.close(); historyReceipts = null; receiptUser = null; closeMediaViewer(); roomGeneration++; historyLoading = null; pendingRealtimeEvent = null; timelineScroll.reset(); mementoCamera?.close(); resetChatMediaComposer(); $('[data-chat-media-dialog]').close();
+        reactions.reset(); closeMessageActions(); await historyReceipts?.close(); historyReceipts = null; receiptUser = null; closeMediaViewer(); roomGeneration++; historyLoading = null; pendingRealtimeEvent = null; timelineScroll.reset(); mementoCamera?.close(); resetChatMediaComposer(); $('[data-chat-media-dialog]').close();
         reportActiveChat();
         return calls.beforeSessionEnd();
     } };
