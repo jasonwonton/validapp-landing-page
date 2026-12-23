@@ -303,7 +303,8 @@ test("the friends list pages in more friends", async ({ page }) => {
     await expect(screen.locator("[data-friends-action=open-list]")).toContainText("Friends · 12");
     await screen.locator("[data-friends-action=open-list]").click();
     const list = page.locator("#friendsListScreen");
-    await expect(list.locator(".friends-row")).toHaveCount(5);
+    // Five to a page here, and the next one loads as the end comes near.
+    await expect(list.locator(".friends-row").nth(4)).toBeVisible();
     await expect.poll(async () => {
         await list.evaluate((element) => element.scrollTo(0, element.scrollHeight));
         return list.locator(".friends-row").count();
@@ -436,16 +437,18 @@ for (const colorScheme of ["light", "dark"]) test("Friends searches the whole el
     await page.screenshot({ path: info.outputPath("friends-directory-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
 });
 
-test("Friends search does not read a locked school directory", async ({ page }) => {
+test("Friends search lists the school before the day's votes unlock Classmates, as the iPhone does", async ({ page }) => {
     const screen = await openFriends(page, "&locked=1");
     await page.evaluate(async () => {
         const { DemoAPI } = await import("/app/demo-api.js");
-        window.directoryReads = 0;
-        DemoAPI.prototype.getClassmatesWithMetadata = async () => { window.directoryReads++; return { classmates: [] }; };
+        DemoAPI.prototype.getClassmatesWithMetadata = async () => ({
+            classmates: [{ user_id: "person-new", display_name: "Robin Ashdown", first_name: "Robin", last_name: "Ashdown", school_name: "Westview High School" }],
+        });
     });
+    await screen.locator("[data-friends-search]").fill("Robin Ash");
+    await expect(screen.locator('.friends-search-results [data-friends-row="person-new"]')).toContainText("Robin Ashdown");
     await screen.locator("[data-friends-search]").fill("Nobody Here");
     await expect(screen.locator(".friends-empty-card")).toContainText("No matches");
-    expect(await page.evaluate(() => window.directoryReads)).toBe(0);
 });
 
 for (const theme of ["light","dark"]) test("Friends one page with inline actions in " + theme, async ({ page }, info) => {
