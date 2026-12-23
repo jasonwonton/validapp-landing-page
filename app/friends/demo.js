@@ -392,6 +392,12 @@ export function createDemo(api) {
             }
             return lookupCard(match.user_id);
         }
+        if (route[0] === "people" && route[1] === "fans" && route[2] === "ignore" && method === "POST") {
+            maybeFail();
+            const ignored = state.fans.size;
+            state.fans.clear();
+            return { ignored, remaining: 0 };
+        }
         if (route[0] === "people" && ["followers", "following", "fans"].includes(route[1]) && method === "GET") {
             if (followsMode === "old" && route[1] !== "fans") throw demoError(404, "Not Found");
             const isPublic = followsMode === "public";

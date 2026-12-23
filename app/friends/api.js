@@ -118,3 +118,8 @@ export function getFollowing(request, userId, { before = null } = {}) {
 export function getFans(request, userId, { before = null } = {}) {
     return request(`/users/${id(userId)}/people/fans${page(before)}`);
 }
+
+/** POST /people/fans/ignore → { ignored, remaining }: a batch of them, silently; ask again until none remain */
+export function ignoreFans(request, userId) {
+    return request(`/users/${id(userId)}/people/fans/ignore`, { method: "POST" });
+}

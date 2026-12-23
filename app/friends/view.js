@@ -113,8 +113,11 @@ function warningBox(lines) {
     return `<div class="friends-warning" role="note">${lines.map((line) => `<p>${escapeHTML(line)}</p>`).join("")}</div>`;
 }
 
-/** One incoming request (ChatRequestRow): face, name, details, preview, warning, Remove / Add back, … */
-export function requestRowMarkup(card, { face, busy = false, now = new Date() }) {
+/**
+ * One incoming request (ChatRequestRow): face, name, details, preview, warning, Remove / Add back, …
+ * A new follower's row says Follow back, and warns only when they are an adult (`warns`).
+ */
+export function requestRowMarkup(card, { face, busy = false, now = new Date(), acceptLabel = COPY.addBack, warns = true }) {
     const id = attr(card.user_id);
     const name = cardName(card);
     const preview = requestPreview(card);
@@ -128,10 +131,10 @@ export function requestRowMarkup(card, { face, busy = false, now = new Date() })
                 ${preview ? `<span class="friends-preview"><span class="friends-preview-text">${escapeHTML(preview)}</span>${time ? `<span class="friends-preview-time"> · ${escapeHTML(time)}</span>` : ""}</span>` : ""}
             </span>
         </button>
-        ${warningBox(warningLines(card))}
+        ${warningBox(warns ? warningLines(card) : [])}
         <div class="friends-request-actions">
             <button class="friends-decision friends-decision-remove" type="button" data-friends-act="remove-request" data-person-id="${id}" aria-label="${attr(`${COPY.remove} ${name}`)}" ${busy ? "disabled" : ""}>${uiIcon("close")}${escapeHTML(COPY.remove)}</button>
-            <button class="friends-decision friends-decision-accept" type="button" data-friends-act="follow-back" data-person-id="${id}" aria-label="${attr(`${COPY.addBack} ${name}`)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? '<span class="friends-spinner" aria-hidden="true"></span>' : uiIcon("check") + escapeHTML(COPY.addBack)}</button>
+            <button class="friends-decision friends-decision-accept" type="button" data-friends-act="follow-back" data-person-id="${id}" aria-label="${attr(`${acceptLabel} ${name}`)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? '<span class="friends-spinner" aria-hidden="true"></span>' : uiIcon("check") + escapeHTML(acceptLabel)}</button>
             <button class="friends-more" type="button" data-friends-act="more" data-person-id="${id}" aria-label="${attr(COPY.moreFor(name))}">${uiIcon("more")}</button>
         </div>
     </article>`;

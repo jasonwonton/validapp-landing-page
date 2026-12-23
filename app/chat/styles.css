@@ -1336,7 +1336,7 @@
 .memento-sheet.is-capturing .memento-form > header strong, .memento-sheet.is-capturing .memento-form > header > span { display: none; }
 .memento-sheet.is-capturing .memento-close { width: 46px; height: 46px; background: rgba(0,0,0,.52); }
 .chat-row-trailing { align-self: center; display: grid; place-items: center; }
-.chat-invite-screen .chat-room-header strong { text-align: center; font-size: 20px; font-weight: 400; }
+:is(.chat-invite-screen, .chat-requests-screen) .chat-room-header strong { text-align: center; font-size: 20px; font-weight: 400; }
 .chat-person-copy .chat-row-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .chat-person-copy .chat-row-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The review's bottom row: Save, the chat chip, then the Send pill taking the rest. */
@@ -1431,6 +1431,18 @@
 .chat-requests-chevron { color: var(--muted); }
 .chat-requests-chevron .ui-icon { width: 14px; height: 14px; }
 .chat-requests-screen.hidden { display: none; }
+.chat-requests-body .chat-fans-row { min-height: 0; padding: 14px; border-width: 3px; text-align: start; }
+.chat-fans-row .chat-requests-text strong { font-weight: 400; }
+.chat-fans-screen .detail-screen-header { grid-template-columns: minmax(84px, 1fr) auto minmax(84px, 1fr); }
+.chat-fans-screen .detail-screen-header strong { align-self: center; padding: 0; font-size: 20px; font-weight: 400; }
+.chat-fans-screen .detail-back-button .ui-icon { width: 23px; height: 23px; }
+.chat-fans-remove-all { justify-self: end; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; }
+.chat-fans-remove-all:disabled { opacity: .5; }
+.chat-fans-screen .detail-screen-content { padding-top: 12px; }
+.chat-fans-list { display: grid; gap: 10px; }
+.chat-fans-none { margin: 0; padding: 24px; color: var(--muted); font-size: 16px; text-align: center; }
+.chat-fans-more { display: grid; place-items: center; padding: 16px; }
+.chat-fans-more[hidden] { display: none; }
 .chat-requests-body { display: grid; gap: 10px; padding: 12px 16px 24px; }
 .chat-requests-explainer { margin: 0 4px 2px; color: var(--muted); font-size: 14px; }
 .chat-requests-empty { display: grid; justify-items: center; gap: 8px; padding: 24px; text-align: center; }

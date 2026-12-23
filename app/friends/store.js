@@ -457,6 +457,35 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         emit({ kind: "follows" });
     }
 
+    /** A page of new followers for Requests' own list (PeopleFansView), apart from Followers' pages above. */
+    async function fansPage(before = null) {
+        const userId = viewer(), epoch = generation;
+        const answer = await API.getFans(request, userId, { before });
+        return alive(userId, epoch) ? { fans: visiblePeople(answer?.fans), next: answer?.next_before || null } : null;
+    }
+
+    function setFanCount(count) {
+        if (!state.requests) return;
+        state.requests = { ...state.requests, fan_count: Math.max(0, count) };
+        emit({ kind: "requests" });
+    }
+
+    /** One new follower answered: one fewer in Requests' grouped line. */
+    const answeredFan = () => setFanCount((state.requests?.fan_count || 0) - 1);
+
+    /** Remove all, batch after batch (AddPeopleModel.ignoreAllFans). False when a batch failed. */
+    async function ignoreAllFans() {
+        const userId = viewer(), epoch = generation;
+        for (let batch = 0; batch < 1000; batch++) {
+            let answer;
+            try { answer = await API.ignoreFans(request, userId); } catch (_) { return false; }
+            if (!alive(userId, epoch)) return false;
+            setFanCount(Number(answer?.remaining || 0));
+            if (!answer?.remaining || !answer.ignored) return true;
+        }
+        return false;
+    }
+
     /** A fan answered (followed back or removed): off the fans list. */
     function dropFan(personId) {
         if (!state.follows) return;
@@ -880,7 +909,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         relation, isResolved, card, isForgotten: (personId) => state.forgotten.has(String(personId).toLowerCase()), isPublic, chatId, isBusy, canAddPeople, addLimitMessage, asksBefore,
         incoming, outgoing, friendItems, groupKnown, addGroupFriends,
         loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup, resolveLink, myLink,
-        loadFollows, loadFans, dropFan, dropFollowing, noteFollowerGone,
+        loadFollows, loadFans, fansPage, answeredFan, ignoreAllFans, dropFan, dropFollowing, noteFollowerGone,
         add, accept, ignore, cancel, unfriend, dismiss, forget, noteRequestAnswer, noteChatSend, requestFromChat, reset,
     };
 }

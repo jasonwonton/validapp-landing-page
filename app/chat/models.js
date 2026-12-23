@@ -494,6 +494,12 @@ export function requestEntries({ invitedChats = [], incoming = [], addedIds = ne
     return entries;
 }
 
+/** A public account's new followers, in one line (FriendsCopy.fansRow). */
+export function newFollowersLine(count, whilePublic = false) {
+    if (whilePublic) return count === 1 ? "1 person added you while you were public" : `${count} people added you while you were public`;
+    return count === 1 ? "1 new follower" : `${count} new followers`;
+}
+
 /** ChatRequestsInboxRow.subtitle: requests, not "people want to be friends". */
 export function requestsRowSubtitle(count, friendsEnabled) {
     if (friendsEnabled) return count === 1 ? "1 request waiting" : `${count} requests waiting`;
