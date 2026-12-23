@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 // The Wave toast after Add (app/friends/wave.js), as the iPhone's
 // WaveToast.swift / WaveNudgeModel.swift: "Requested Lena · 👋 Wave" on the
-// surfaces that have it (a profile, Suggested, Quick Add), one 👋 into the
+// surfaces that have it (a profile, Find friends, Quick Add), one 👋 into the
 // request's room, "Waved 👋", a failure with the button back, and gone on its
 // own, on a tap elsewhere or a swipe down. States: app/friends/demo.js.
 
@@ -13,12 +13,13 @@ async function openChats(page, query = "") {
     await expect(page.locator(".chat-page-header")).toBeVisible();
 }
 
-async function openSuggested(page, query = "") {
+async function openSuggestions(page, query = "") {
     await openChats(page, query);
     await page.locator("[data-open-friends]").click();
     const screen = page.locator("#friendsScreen");
     await expect(screen).toBeVisible();
-    await screen.locator("[data-friends-segment=suggested]").click();
+    await screen.locator("[data-friends-action=see-suggestions]").click();
+    await expect(screen.locator(".friends-suggestions .friends-suggestion")).toHaveCount(8);
     return screen;
 }
 
@@ -28,8 +29,8 @@ const sheet = (page) => page.locator("dialog.ui-sheet[open]");
 const waves = (page) => page.evaluate(() => (window.__validFriendsDemo?.requests || [])
     .filter((item) => item.method === "POST" && /\/chats\/[^/]+\/messages$/.test(item.path)));
 
-test("Suggested Add: Requested Lena · 👋 Wave, then one 👋 into the request's room and Waved", async ({ page }) => {
-    const screen = await openSuggested(page);
+test("Find friends Add: Requested Lena · 👋 Wave, then one 👋 into the request's room and Waved", async ({ page }) => {
+    const screen = await openSuggestions(page);
     await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").click();
     await expect(toast(page).locator("[data-wave-title]")).toHaveText("Requested Lena");
     const wave = toast(page).locator("[data-wave-send]");
@@ -51,9 +52,9 @@ test("Suggested Add: Requested Lena · 👋 Wave, then one 👋 into the request
 });
 
 test("a held pair: Requested, no Wave; no room: no toast", async ({ page }) => {
-    const screen = await openSuggested(page);
+    const screen = await openSuggestions(page);
     await screen.locator("[data-friends-row='person-ben'] [data-friends-act=follow]").click();
-    await sheet(page).getByRole("button", { name: "Follow" }).click();
+    await sheet(page).getByRole("button", { name: "Follow", exact: true }).click();
     await expect(toast(page).locator("[data-wave-title]")).toHaveText("Requested Ben");
     await expect(toast(page).locator("[data-wave-send]")).toHaveCount(0);
     await expect(page.locator("[data-wave-announcer]")).toHaveText("Friend request sent to Ben.");
@@ -65,7 +66,7 @@ test("a held pair: Requested, no Wave; no room: no toast", async ({ page }) => {
 });
 
 test("a failed Wave says so, keeps the button, and the retry reuses the request id", async ({ page }) => {
-    const screen = await openSuggested(page, "&wave=fail");
+    const screen = await openSuggestions(page, "&wave=fail");
     await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").click();
     await toast(page).locator("[data-wave-send]").click();
     await expect(toast(page).locator("[data-wave-title]")).toHaveText("Wave didn't send. Try again.");
@@ -78,7 +79,7 @@ test("a failed Wave says so, keeps the button, and the retry reuses the request 
 });
 
 test("it goes on its own after 4 s, and at a tap elsewhere", async ({ page }) => {
-    const screen = await openSuggested(page);
+    const screen = await openSuggestions(page);
     await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").click();
     await expect(toast(page)).toBeVisible();
     await expect(toast(page)).toHaveCount(0, { timeout: 5_500 });
@@ -89,7 +90,7 @@ test("it goes on its own after 4 s, and at a tap elsewhere", async ({ page }) =>
 });
 
 test("a new Add replaces the toast", async ({ page }) => {
-    const screen = await openSuggested(page);
+    const screen = await openSuggestions(page);
     await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").click();
     await expect(toast(page).locator("[data-wave-title]")).toHaveText("Requested Lena");
     await screen.locator("[data-friends-row='person-priya'] [data-friends-act=follow]").click();
@@ -98,7 +99,7 @@ test("a new Add replaces the toast", async ({ page }) => {
 });
 
 test("Add on a profile: the toast over the profile", async ({ page }) => {
-    const screen = await openSuggested(page);
+    const screen = await openSuggestions(page);
     await screen.locator("[data-friends-row='person-iris'] [data-friends-person]").click();
     await profile(page).locator("[data-friend-profile-act=add]").click();
     await expect(profile(page).locator("[data-friend-profile-act=cancel]")).toHaveText("Requested");
@@ -112,7 +113,7 @@ test("Add on a profile: the toast over the profile", async ({ page }) => {
 test("Quick Add on Chats: the toast over the list", async ({ page }) => {
     await openChats(page);
     const strip = page.locator("[data-quick-add]");
-    await strip.locator("[data-quick-add-card='person-lena'] [data-quick-add-act=follow]").click();
+    await strip.getByRole("button", { name: "Add Lena Ortiz", exact: true }).click();
     await expect(toast(page).locator("[data-wave-title]")).toHaveText("Requested Lena");
     // Above the tab bar.
     const box = await toast(page).boundingBox();
@@ -126,13 +127,14 @@ test("a search row's Add has no toast (as on the iPhone)", async ({ page }) => {
     const screen = page.locator("#friendsScreen");
     await screen.locator("[data-friends-search]").fill("@lena.o");
     const row = screen.locator(".friends-search-results [data-friends-act=follow]").first();
+    await expect(row).toHaveText("Add");
     await row.click();
     await page.waitForTimeout(600);
     await expect(toast(page)).toHaveCount(0);
 });
 
 test("session expiry takes the toast away", async ({ page }) => {
-    const screen = await openSuggested(page);
+    const screen = await openSuggestions(page);
     await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").click();
     await expect(toast(page)).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
@@ -140,7 +142,7 @@ test("session expiry takes the toast away", async ({ page }) => {
 });
 
 test("it stays while the pointer is on it, and goes 4 s after it leaves", async ({ page }) => {
-    const screen = await openSuggested(page);
+    const screen = await openSuggestions(page);
     await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").click();
     await expect(toast(page)).toBeVisible();
     await toast(page).hover();
@@ -153,7 +155,7 @@ test("it stays while the pointer is on it, and goes 4 s after it leaves", async 
 });
 
 test("an Add from the keyboard puts focus on Wave; it stays while focused; Escape dismisses", async ({ page }) => {
-    const screen = await openSuggested(page);
+    const screen = await openSuggestions(page);
     await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").press("Enter");
     const wave = toast(page).locator("[data-wave-send]");
     await expect(wave).toBeFocused();
@@ -172,7 +174,7 @@ test("an Add from the keyboard puts focus on Wave; it stays while focused; Escap
 });
 
 test("cancelling the request while the toast shows takes it away", async ({ page }) => {
-    const screen = await openSuggested(page);
+    const screen = await openSuggestions(page);
     await screen.locator("[data-friends-row='person-iris'] [data-friends-person]").click();
     await profile(page).locator("[data-friend-profile-act=add]").click();
     await expect(toast(page)).toBeVisible();

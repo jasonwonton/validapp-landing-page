@@ -8,9 +8,9 @@ const TOTAL = 300;
 // A row that was never on screen has a placeholder height (content-visibility), a few pixels off the real one.
 const PLACEHOLDER_SLACK = 4;
 
-async function mountLongInbox(page, { search = "" } = {}) {
+async function mountLongInbox(page, { search = "", paging = "" } = {}) {
     await page.goto(`/app/?signin=1${search}`);
-    await page.evaluate(async (total) => {
+    await page.evaluate(async ({ total, paging }) => {
         class FakeEventSource {
             static CLOSED = 2;
             static instance = null;
@@ -51,6 +51,34 @@ async function mountLongInbox(page, { search = "" } = {}) {
             getChatMessages: async (_userId, chatId) => ({ items: [message(chatId)], next_before_sequence: null, latest_sequence: 1 }),
             markChatRead: async () => ({}),
         };
+        if (paging) {
+            chats.length = 217;
+            Object.assign(chats[102], { membership_status: "invited", id: "late-request", name: "New group", accepted_count: 3 });
+            api.acceptChatInvitation = async () => {
+                chats.find(c => c.id === "late-request").membership_status = "accepted";
+                return null;
+            };
+            api.declineChatInvitation = async () => chats.splice(chats.findIndex(c => c.id === "late-request"), 1);
+            api.leaveChat = async () => new Promise((_, reject) => { window.rejectLeave = () => reject(new Error("Refused")); });
+            if (paging === "requests") chats.slice(0, 100).forEach(chat => { chat.membership_status = "invited"; });
+            if (paging === "revoke") api.getChat = async () => { throw { status: 403 }; };
+            api.getChats = async (viewer, limit, offset) => {
+                const state = window.__inbox;
+                state.pages.push([viewer, limit, offset]);
+                if (viewer === users.second.id) return { items: [{ ...chats[0], id: "new-account", display_name: "New account" }] };
+                const items = structuredClone(chats.slice(offset, offset + limit));
+                if (offset === 100 && state.pages.length === 4) {
+                    if (paging === "repair-failure") throw new Error("Offline");
+                    if (paging === "repair-hold") await new Promise(resolve => { state.releaseRepair = resolve; });
+                }
+                if (offset > 0 && !state.didPause) {
+                    state.didPause = true;
+                    if (paging === "retry") throw new Error("Offline");
+                    if (paging === "hold") await new Promise(resolve => { state.resume = resolve; });
+                }
+                return { items };
+            };
+        }
         const root = document.createElement("div");
         root.id = "inbox-test-root";
         document.body.replaceChildren(root);
@@ -66,9 +94,9 @@ async function mountLongInbox(page, { search = "" } = {}) {
             showToast: () => {},
             onUnreadChange: (count) => unread.push(count),
         });
-        window.__inbox = { view, chats, unread, users, user: users.first, presence, events: FakeEventSource };
+        window.__inbox = { view, chats, unread, users, user: users.first, presence, events: FakeEventSource, pages: [] };
         await view.activate({ isCurrent: () => true });
-    }, TOTAL);
+    }, { total: TOTAL, paging });
     if (!search) await expect(page.locator(".chat-list > .chat-row").first()).toBeVisible();
 }
 
@@ -419,4 +447,264 @@ test("in the app, content above the list that grows while a room is open moves n
         taller.style.height = "150px";
         document.querySelector(".chat-list").before(taller);
     }) });
+});
+
+const pageOffsets = page => page.evaluate(() => window.__inbox.pages.map(row => row[2]));
+const loadedIds = page => page.evaluate(() => window.__inbox.view.store.state.chats.map(chat => chat.id));
+const scrollToLast = page => scrollPage(page, 999999);
+
+test("server pages update requests and unread totals, survive refresh and stop on a short page", async ({ page }) => {
+    await mountLongInbox(page, { paging: "normal" });
+    expect(await pageOffsets(page)).toEqual([0]);
+    await scrollToLast(page);
+    await expect.poll(() => pageOffsets(page)).toEqual([0, 100]);
+    await expect(page.locator("[data-open-requests]")).toBeVisible();
+    await expect(page.locator('.chat-list [data-list-key="late-request"]')).toHaveCount(0);
+    const expected = await page.evaluate(() => window.__inbox.chats.slice(0, 200).reduce((sum, item) => sum + item.unread_count, 0));
+    expect(await page.evaluate(() => window.__inbox.unread.at(-1))).toBe(expected);
+    await page.evaluate(async () => {
+        const { chats, view } = window.__inbox;
+        chats.unshift({ ...chats[0], id: "new-head", last_message_at: "2026-12-03T12:00:00Z" });
+        await view.refresh();
+    });
+    expect(await loadedIds(page)).toContain("inbox-chat-199");
+    await scrollToLast(page);
+    await expect.poll(async () => (await loadedIds(page)).length).toBe(218);
+    await scrollToLast(page);
+    await expect(page.locator('.chat-list [data-list-key="inbox-chat-216"]')).toBeVisible();
+    expect(new Set(await loadedIds(page)).size).toBe(218);
+    await expect(page.locator("[data-more-chats]")).toBeHidden();
+    expect(await pageOffsets(page)).toEqual([0, 100, 0, 100, 200, 201]);
+    await page.evaluate(async () => {
+        window.__inbox.chats.length = 3;
+        await window.__inbox.view.refresh();
+    });
+    expect(await loadedIds(page)).toHaveLength(3);
+    await expect(page.locator("[data-open-requests]")).toHaveCount(0);
+});
+
+for (const colorScheme of ["light", "dark"]) test("server pages retry once in " + colorScheme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await mountLongInbox(page, { paging: "retry" });
+    await scrollToLast(page);
+    const more = page.locator("[data-more-chats]");
+    await expect(more).toHaveText("Try again");
+    await scrollToLast(page);
+    expect(await pageOffsets(page)).toEqual([0, 100]);
+    await page.screenshot({ path: info.outputPath("chat-more-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+    await more.evaluate(button => { button.click(); button.click(); });
+    await expect.poll(async () => (await loadedIds(page)).length).toBe(200);
+    expect(await pageOffsets(page)).toEqual([0, 100, 100]);
+});
+
+test("server pages cannot cross a user switch", async ({ page }) => {
+    await mountLongInbox(page, { paging: "hold" });
+    await scrollToLast(page);
+    await page.waitForFunction(() => !!window.__inbox.resume);
+    await page.evaluate(async () => {
+        const state = window.__inbox;
+        state.user = state.users.second;
+        await state.view.activate({ isCurrent: () => true });
+        state.resume();
+    });
+    await expect(page.locator('.chat-list [data-list-key="new-account"]')).toBeVisible();
+    expect(await loadedIds(page)).toEqual(["new-account"]);
+    await expect(page.locator("[data-open-requests]")).toHaveCount(0);
+});
+
+test("server pages keep the second page on quiet refresh and retire a removed head row", async ({ page }) => {
+    await mountLongInbox(page, { paging: "normal" });
+    await scrollToLast(page);
+    await expect.poll(async () => (await loadedIds(page)).length).toBe(200);
+    await page.evaluate(() => {
+        const { chats, events } = window.__inbox;
+        chats.splice(3, 1);
+        events.instance.emit({ id: "quiet", type: "message_created", chat_id: "other" });
+    });
+    await expect.poll(() => pageOffsets(page)).toEqual([0, 100, 0]);
+    expect(await loadedIds(page)).not.toContain("inbox-chat-3");
+    expect(await loadedIds(page)).toContain("inbox-chat-199");
+    await scrollToLast(page);
+    await expect.poll(async () => (await loadedIds(page)).length).toBe(216);
+    expect(await loadedIds(page)).toContain("inbox-chat-200");
+});
+
+test("server pages retain the room and its place on Back", async ({ page }) => {
+    await mountLongInbox(page, { paging: "normal" });
+    await scrollToLast(page);
+    await expect.poll(async () => (await loadedIds(page)).length).toBe(200);
+    const target = page.locator('.chat-list > [data-list-key="inbox-chat-101"]');
+    await target.scrollIntoViewIfNeeded();
+    await scrollPage(page, await page.evaluate(() => Math.round(window.scrollY)));
+    const top = await rowTop(page, "inbox-chat-101");
+    await target.locator(".chat-row-main").click();
+    await expect(page.locator(".chat-room-title strong")).toHaveText("Friend number 101");
+    await page.locator('[data-chat-screen="room"] [data-chat-list]').click();
+    await expect(target).toBeVisible();
+    await expect.poll(() => rowTop(page, "inbox-chat-101")).toBe(top);
+    expect(await pageOffsets(page)).toEqual([0, 100]);
+});
+
+test("server pages discard a late page after the list shrinks", async ({ page }) => {
+    await mountLongInbox(page, { paging: "hold" });
+    await scrollToLast(page);
+    await page.waitForFunction(() => !!window.__inbox.resume);
+    await page.evaluate(async () => {
+        const state = window.__inbox;
+        state.chats.length = 2;
+        await state.view.refresh();
+        state.resume();
+    });
+    await expect(page.locator(".chat-list > .chat-row")).toHaveCount(2);
+    expect(await loadedIds(page)).toEqual(["inbox-chat-0", "inbox-chat-1"]);
+    await expect(page.locator("[data-open-requests]")).toHaveCount(0);
+});
+
+test("server pages reach accepted chats beyond an invitations-only first page", async ({ page }) => {
+    await mountLongInbox(page, { paging: "requests" });
+    await expect(page.locator("[data-open-requests]")).toBeVisible();
+    await expect(page.locator('.chat-list > .chat-row').first()).toHaveAttribute("data-list-key", "inbox-chat-100");
+    expect(await pageOffsets(page)).toEqual([0, 100]);
+});
+
+test("server pages drop a later request when its room denies access", async ({ page }) => {
+    await mountLongInbox(page, { paging: "revoke" });
+    await scrollToLast(page);
+    await expect(page.locator("[data-open-requests]")).toBeVisible();
+    await page.evaluate(() => {
+        const { chats, events } = window.__inbox;
+        chats.splice(102, 1);
+        events.instance.emit({ id: "quiet", type: "message_created", chat_id: "late-request" });
+    });
+    await expect(page.locator("[data-open-requests]")).toHaveCount(0);
+    await expect.poll(() => pageOffsets(page)).toEqual([0, 100, 0]);
+    expect(await loadedIds(page)).not.toContain("late-request");
+    await scrollToLast(page);
+    await expect.poll(async () => (await loadedIds(page)).length).toBe(216);
+    expect(await loadedIds(page)).toContain("inbox-chat-200");
+});
+
+test("server pages reuse a held page while an unchanged head refreshes", async ({ page }) => {
+    await mountLongInbox(page, { paging: "hold" });
+    await scrollToLast(page);
+    await page.waitForFunction(() => !!window.__inbox.resume);
+    await page.evaluate(async () => {
+        const state = window.__inbox;
+        await state.view.refresh();
+        state.resume();
+    });
+    await expect.poll(async () => (await loadedIds(page)).length).toBe(200);
+    expect(await pageOffsets(page)).toEqual([0, 100, 0]);
+});
+
+async function mountTwoPages(page, paging = "normal") {
+    await mountLongInbox(page, { paging });
+    await scrollToLast(page);
+    await expect.poll(async () => (await loadedIds(page)).length).toBe(200);
+}
+
+for (const mode of ["refresh", "resync"]) test("a missed removal on page two is reconciled by " + mode, async ({ page }) => {
+    await mountTwoPages(page);
+    await page.evaluate(async mode => {
+        const { chats, view, events } = window.__inbox;
+        chats.splice(102, 1);
+        if (mode === "refresh") await view.refresh();
+        else events.instance.emit({ id: "missed", type: "resync" });
+    }, mode);
+    await expect(page.locator("[data-open-requests]")).toHaveCount(0, { timeout: 1800 });
+    expect(await pageOffsets(page)).toEqual([0, 100, 0, 100]);
+    expect(await loadedIds(page)).toContain("inbox-chat-200");
+    expect(await page.evaluate(() => window.__inbox.unread.at(-1))).toBe(298);
+    await scrollToLast(page);
+    await expect.poll(async () => (await loadedIds(page)).length).toBe(216);
+});
+
+test("a hint for an unknown room retires its pending page", async ({ page }) => {
+    await mountLongInbox(page, { paging: "hold" });
+    await scrollToLast(page);
+    await page.waitForFunction(() => !!window.__inbox.resume);
+    await page.evaluate(() => {
+        const { chats, events } = window.__inbox;
+        chats.splice(102, 1);
+        events.instance.emit({ id: "withdrawn", type: "message_created", chat_id: "late-request" });
+    });
+    await expect.poll(() => pageOffsets(page)).toEqual([0, 100, 0]);
+    await page.evaluate(() => window.__inbox.resume());
+    await expect.poll(async () => (await loadedIds(page)).length).toBe(200);
+    expect(await loadedIds(page)).not.toContain("late-request");
+    expect(await loadedIds(page)).toContain("inbox-chat-200");
+});
+
+test("promotions on both sides of the page boundary keep the displaced row", async ({ page }) => {
+    await mountTwoPages(page);
+    await page.evaluate(() => {
+        const { chats, events } = window.__inbox;
+        chats.unshift(...chats.splice(99, 2));
+        events.instance.emit({ id: "promoted", type: "message_created", chat_id: "unknown" });
+    });
+    await expect.poll(() => pageOffsets(page)).toEqual([0, 100, 0]);
+    expect(await loadedIds(page)).toContain("inbox-chat-98");
+    await scrollToLast(page);
+    await expect.poll(async () => (await loadedIds(page)).length).toBe(217);
+});
+
+test("declining a request beyond the first page cannot skip the next room", async ({ page }) => {
+    await mountTwoPages(page);
+    await page.locator("[data-open-requests]").click();
+    await page.getByRole("button", { name: /^Decline / }).click({ timeout: 2500 });
+    await expect.poll(() => pageOffsets(page)).toEqual([0, 100, 0]);
+    await page.evaluate(() => {
+        history.replaceState(null, "", "/app/?signin=1");
+        return window.__inbox.view.activate({ isCurrent: () => true });
+    });
+    await scrollToLast(page);
+    await expect.poll(async () => (await pageOffsets(page)).length).toBe(4);
+    expect(await loadedIds(page)).toContain("inbox-chat-200");
+});
+
+test("a refused leave restores just its own row after another page arrived", async ({ page }) => {
+    await mountLongInbox(page, { paging: "normal" });
+    await page.locator('[data-list-key="inbox-chat-3"] .chat-row-main').click({button: "right"});
+    await page.getByRole("button", { name: "Delete chat" }).click({ timeout: 2500 });
+    await page.getByRole("button", { name: "Leave & Delete" }).click();
+    await page.waitForFunction(() => !!window.rejectLeave);
+    await scrollToLast(page);
+    await expect.poll(async () => (await loadedIds(page)).length).toBeGreaterThan(180);
+    await page.evaluate(() => window.rejectLeave());
+    await expect(page.getByRole("dialog", { name: "Couldn't update chat" })).toBeVisible();
+    expect(await loadedIds(page)).toContain("inbox-chat-3");
+    expect(await loadedIds(page)).toContain("inbox-chat-150");
+});
+
+test("a later acceptance without a chat payload refreshes its exact room", async ({ page }) => {
+    await mountTwoPages(page);
+    await page.locator("[data-open-requests]").click();
+    await page.getByRole("button", { name: /^Join / }).click();
+    await expect.poll(() => page.evaluate(() => window.__inbox.view.store.state.chats.find(chat => chat.id === "late-request")?.membership_status)).toBe("accepted");
+    expect(await pageOffsets(page)).toEqual([0, 100, 0]);
+});
+
+test("an interrupted refresh offers a retry from the last verified page", async ({ page }) => {
+    await mountTwoPages(page, "repair-failure");
+    await page.evaluate(() => window.__inbox.view.refresh());
+    expect(await loadedIds(page)).toHaveLength(100);
+    await expect(page.locator("[data-open-requests]")).toHaveCount(0);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.locator("[data-open-requests]")).toBeVisible();
+    expect(await pageOffsets(page)).toEqual([0, 100, 0, 100, 100]);
+});
+
+test("a delayed range refresh cannot restore the prior account", async ({ page }) => {
+    await mountTwoPages(page, "repair-hold");
+    await page.evaluate(() => { window.repairDone = window.__inbox.view.refresh(); });
+    await page.waitForFunction(() => !!window.__inbox.releaseRepair);
+    await page.evaluate(async () => {
+        const state = window.__inbox;
+        state.user = state.users.second;
+        await state.view.activate({ isCurrent: () => true });
+        state.releaseRepair();
+        await window.repairDone;
+    });
+    expect(await loadedIds(page)).toEqual(["new-account"]);
+    await expect(page.locator("[data-open-requests]")).toHaveCount(0);
 });

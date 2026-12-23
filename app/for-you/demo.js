@@ -83,11 +83,15 @@ function makePosts() {
             liked_by_me: n === 4,
             saved_by_me: false,
             feed_source: n % 6 === 1 ? "friends" : n % 6 === 2 ? "following" : "global",
-            liked_by_friends: n === 1 ? [{ user_id: "f1", first_name: "Maya", username: "maya" }, { user_id: "f2", first_name: "Leo", username: "leo" }] : [],
-            liked_by_friends_count: n === 1 ? 4 : 0,
+            liked_by_friends: n === 5 ? [
+                { user_id: "classmate-1", first_name: "Maya", username: "maya_c", profile_picture_url: `${FIXTURES}/photo1.jpg` },
+                { user_id: "classmate-2", first_name: "Noah", username: "noahw", profile_picture_url: `${FIXTURES}/photo2.jpg` },
+                { user_id: "classmate-3", first_name: "Ava", username: "avap", profile_picture_url: `${FIXTURES}/photo3.jpg` },
+            ] : [],
+            liked_by_friends_count: n === 5 ? 4 : 0,
             recommendation: { impression_id: `imp-${n}`, token: `demo-token-${n}`, source: "global", stage: "proven" },
             music_credit: n === 6 ? { title: "Golden Hour", artist: "JVKE" } : null,
-            sound: n % 3 === 1 ? { id: "e1000000-0000-4000-8000-000000000003", title: "Valid theme", source: "user", owner_username: null } : null,
+            sound: n % 3 === 1 ? { id: "e1000000-0000-4000-8000-000000000003", title: "Valid theme", source: "user", owner_username: null, start_ms: carousel ? 1000 : 0 } : null,
         });
     }
     return posts;
@@ -204,6 +208,9 @@ export function createDemoBackend({ getUserId }) {
             const all = visible();
             const size = state === "short" ? all.length : PAGE_SIZE;
             const page = all.slice(start, start + size).map((post) => structuredClone(post));
+            if (params.get("fycards") === "popular") for (const post of page) post.feed_source = "global";
+            if (params.get("fycards") === "mixed" && start === 0 && page[3]) page[3].feed_source = "replay";
+            if (params.get("fycards") === "replay" && start === 0 && page[0]) page[0].feed_source = "replay";
             // The live owner.follow describes the viewer at page-read time.
             for (const post of page) if (post.owner.follow) post.owner.follow.follower_identity_id = selection.identity_id;
             const next = start + size < all.length && state !== "short" ? String(start + size) : null;

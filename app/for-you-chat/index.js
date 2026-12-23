@@ -8,7 +8,8 @@ import { chatActions } from "./actions.js";
 import { newMessage } from "./new-message.js";
 import { activityGroups, activityList } from "./activity.js";
 import { openRoom } from "./room.js";
-import { invalidateUnread, watchOtherAccounts } from "./unread.js";
+import { uiIcon } from "../ui-icons.js";
+import { badge, invalidateUnread, watchOtherAccounts } from "./unread.js";
 import { listen } from "./signals.js";
 import { updateOpeners } from "./safety.js";
 
@@ -26,12 +27,50 @@ function ensureStyles() {
     });
 }
 
-export function resetForYouChat() {
+// Like ForYouChatSignals, text lives only for this sign-in. A confirmed
+// profile switch keeps each profile's own rooms, never a pending send.
+let draftSession;
+function roomDrafts(account, owner, actor) {
+    const revision = account.sessionRevision;
+    if (!draftSession || draftSession.account !== account || draftSession.owner !== owner || draftSession.revision !== revision) {
+        draftSession = { account, owner, revision, texts: new Map() };
+    }
+    const { texts } = draftSession;
+    const key = id => actor + ":" + id;
+    function forget(id) { texts.delete(key(id)); }
+    return {
+        forget,
+        clear: () => texts.clear(),
+        forgetPeer(peer) {
+            for (const [id, saved] of texts) if (saved.actor === actor && saved.peer === peer) texts.delete(id);
+        },
+        keep(room, text) {
+            const peer = room.peer_identity_id;
+            if (!peer || peer === actor || !text.trim()) return forget(room.id);
+            texts.set(key(room.id), { actor, peer, text });
+        },
+        read(room) {
+            const saved = texts.get(key(room.id));
+            if (saved && saved.peer !== room.peer_identity_id) return forget(room.id);
+            return saved?.text;
+        },
+    };
+}
+
+export function resetForYouChat(event) {
+    if (!event?.detail?.switchedTo) {
+        draftSession?.texts.clear();
+        draftSession = null;
+    }
     generation++;
     profileGeneration++;
     active?.close();
 }
 window.addEventListener(PROFILES_CHANGED, resetForYouChat);
+// A confirmed account or profile block covers all of their For You profiles.
+// The server keeps those links private, so no saved text can be assumed unrelated.
+window.addEventListener("valid:for-you-owner-blocked", () => draftSession?.texts.clear());
+for (const event of ["valid:signed-out", "valid:session-expired"]) window.addEventListener(event, resetForYouChat);
 
 export async function openForYouChat({ stillOpen, ...options } = {}) {
     const host = forYouScreens();
@@ -66,9 +105,11 @@ const enc = encodeURIComponent;
 function start(host, owner, profile, options, ids) {
     const actor = profile.id;
     const account = host.getAPI(), revision = account.sessionRevision, epoch = profileGeneration;
-    const sameProfile = () => epoch === profileGeneration && host === forYouScreens() && owner === forYouUserId()
+    const sameSession = () => host === forYouScreens() && owner === forYouUserId()
         && account === host.getAPI() && account.sessionRevision === revision && host.chatEnabled();
+    const sameProfile = () => epoch === profileGeneration && sameSession();
     const base = `/users/${enc(owner)}/for-you-chats`;
+    const drafts = roomDrafts(account, owner, actor);
     const stack = [];
     const session = { close };
     let dispose, visit = 0;
@@ -122,12 +163,18 @@ function start(host, owner, profile, options, ids) {
             if (!valid()) throw new Error("Stale chat");
             try {
                 const result = await host.api.request(path, options);
-                // Leaving the screen cannot undo a committed write. Update
-                // the profile before dropping the departed visit's UI work.
-                if (options?.method && sameProfile()) {
-                    if (path.endsWith("/activity/read")) invalidateUnread("activity");
+                // A read can commit after switching profiles. Retire the
+                // original badge without acting on the new profile's UI.
+                if (options?.method && sameSession()) {
+                    if (path.endsWith("/activity/read")) invalidateUnread(actor, "activity");
                     else if (/\/(read|unread|accept|decline|block|for-me)([?]|$)/.test(path)) invalidateUnread(actor);
-                    onCommit?.();
+                    // Only a whole-room deletion retires a draft. Deleting
+                    // one message also ends in /for-me.
+                    const removed = path.startsWith(base + "/") && path.slice(base.length).match(/^\/([^/]+)\/(for-me|decline|block)(?:\?|$)/);
+                    // A block can finish after the acting profile switched.
+                    if (removed?.[2] === "block") drafts.clear();
+                    else if (removed) drafts.forget(decodeURIComponent(removed[1]));
+                    if (sameProfile()) onCommit?.();
                 }
                 if (!valid()) throw new Error("Stale chat");
                 return result;
@@ -160,13 +207,13 @@ function start(host, owner, profile, options, ids) {
             title.innerHTML = `<button type="button" data-dm-accounts data-haptic="selection" aria-haspopup="dialog" aria-description="Switches accounts"><span>For You</span><b>@${esc(profile.username)}</b></button>`;
             title.firstChild.onclick = () => void options.chooseAccount(actor, back, valid);
         }
-        const context = { actor, owner, screen, host, valid, read, write, block, back, show, request, base };
+        const context = { actor, owner, screen, host, valid, read, write, block, drafts, back, show, request, base };
         if (searching) dispose = newMessage(context, search, profile.username);
         else if (group) dispose = activityList(context, group, profile.username);
         else if (chat) dispose = openRoom(context, chat, preview);
         else {
             const header = screen.querySelector("[data-dm-accounts]");
-            const watcher = watchOtherAccounts(header, actor, ids, options.mainUnread, valid);
+            const watcher = watchOtherAccounts(header, actor, ids, options.mainUnread, valid, folder);
             context.beginActivity = watcher?.beginActivity;
             const stop = inbox(context, folder, next => { folder = next; render(stack.at(-1)); }, find,
                 group => { if (valid()) push({ group }); });
@@ -186,12 +233,15 @@ function inbox(context, folder, select, find, openGroup) {
     const { actor, screen, valid, read, show, base, request } = context;
     const pane = screen.querySelector(".dm-pane");
     const received = folder === "requests";
-    pane.innerHTML = `<nav aria-label="For You messages">
-        <button type="button" aria-pressed="${!received}" data-folder="inbox">Chats</button>
-        <button type="button" aria-pressed="${received}" data-folder="requests">Requests<span></span></button>
-    </nav><div class="dm-scroll">
-        ${received ? "<p><small>Messages from profiles that aren’t your mutuals. They won’t know you’ve read them until you accept.</small></p>" : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}Search For You profiles</button>`}
-        <div data-pause></div><div data-groups></div><div data-list></div>
+    pane.innerHTML = `<div class="dm-scroll">
+        ${received ? `<div class="dm-folder-title"><button type="button" data-folder="inbox" data-haptic="selection">${ICONS.back}Chats</button><b>Requests</b></div>
+            <p><small>Messages from profiles that aren’t your mutuals. They won’t know you’ve read them until you accept.</small></p>`
+            : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}Search For You profiles</button>`}
+        <div data-pause></div><div data-groups></div>
+        ${received ? "" : `<button type="button" class="dm-summary" hidden data-folder="requests" data-haptic="selection">
+            <i>${uiIcon("chat")}</i><span><b>Requests</b><small></small></span>${ICONS.back}
+        </button><h2>Messages</h2>`}
+        <div data-list></div>
         <p role="status"></p><button class="fy-follow-button" data-more hidden></button>
         ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.hand}Blocked profiles${ICONS.back}</button>`}
     </div>`;
@@ -234,10 +284,24 @@ function inbox(context, folder, select, find, openGroup) {
     const list = pane.querySelector("[data-list]");
     const more = pane.querySelector("[data-more]");
     const status = pane.querySelector('[role="status"]');
-    const seen = new Set();
+    const scroll = pane.querySelector(".dm-scroll");
+    let seen = new Map(), firstCount = 0;
     const actions = chatActions(context);
-    const count = pane.querySelector("nav span");
-    let cursor, refreshTimer, loading, acting, dirty, hold;
+    const requests = pane.querySelector("[data-folder=requests]");
+    let cursor, refreshTimer, loading, acting, dirty, hold, retryRefresh, serial = 0;
+
+    function showRequests(summary) {
+        if (!requests) return;
+        const count = summary?.count;
+        requests.hidden = !Number.isSafeInteger(count) || count <= 0;
+        if (requests.hidden) return;
+        const unread = Number.isSafeInteger(summary.unread) && summary.unread > 0 ? summary.unread : 0;
+        const line = count === 1 ? "1 message request" : `${count} message requests`;
+        requests.querySelector("small").textContent = line;
+        requests.setAttribute("aria-label", `Requests (${count})`);
+        requests.setAttribute("aria-description", unread ? `${line}, ${unread} new` : line);
+        badge(requests, unread);
+    }
 
     // Block and decline may also hide other profiles owned by the
     // same person. Clear stale previews even if the next read fails.
@@ -245,11 +309,12 @@ function inbox(context, folder, select, find, openGroup) {
         dirty = true;
         list.replaceChildren();
         seen.clear();
-        count.textContent = "";
+        firstCount = 0;
+        showRequests(null);
         cursor = null;
     }
 
-    function addRow(room) {
+    function createRow(room) {
         const entry = document.createElement("div");
         entry.className = "dm-entry";
         const row = document.createElement("button");
@@ -261,7 +326,7 @@ function inbox(context, folder, select, find, openGroup) {
         menu.dataset.haptic = "selection";
         menu.setAttribute("aria-label", "More actions");
         menu.setAttribute("aria-haspopup", "dialog");
-        menu.setAttribute("aria-describedby", screen.id + "-peer-" + seen.size);
+        menu.setAttribute("aria-describedby", screen.id + "-peer-" + ++serial);
         menu.innerHTML = ICONS.more;
         function paint() {
             row.innerHTML = inboxRowMarkup(room, menu.getAttribute("aria-describedby"));
@@ -322,35 +387,101 @@ function inbox(context, folder, select, find, openGroup) {
         };
         paint();
         entry.append(row, menu);
-        list.append(entry);
+        return entry;
+    }
+
+    function rooms(page) {
+        const result = new Map();
+        for (const room of page.chats) {
+            if (!room?.id || room.identity_id !== actor || result.has(room.id)) continue;
+            // An older server may ignore the requests folder entirely.
+            if (received && room.state !== "request_received") continue;
+            result.set(room.id, room);
+        }
+        return result;
+    }
+
+    async function refreshRows(page) {
+        const incoming = rooms(page);
+        const count = incoming.size;
+        const ids = [...seen.keys()];
+        const previous = ids.slice(0, firstCount);
+        let later = page.next_cursor ? ids.slice(firstCount) : [];
+        let next = page.next_cursor;
+        // A new message can push the old tail onto page two. Verify that
+        // boundary once rather than guessing whether missing rooms are hidden.
+        if (later.length && previous.at(-1) !== [...incoming.keys()].at(-1) && previous.some(id => !incoming.has(id))) {
+            const boundary = await read("", { folder, cursor: next }).catch(() => null);
+            if (!valid() || acting || dirty) { dirty = true; return; }
+            if (boundary) {
+                const second = rooms(boundary);
+                const last = later.indexOf([...second.keys()].at(-1));
+                later = boundary.next_cursor && last >= 0 ? later.slice(last + 1) : [];
+                next = boundary.next_cursor;
+                for (const [id, room] of second) if (!incoming.has(id)) incoming.set(id, room);
+            } else {
+                // Keep only the verified page. Show more retries its cursor.
+                later = [];
+            }
+        }
+
+        // Preserve the visible conversation and keyboard focus. Older rows
+        // below the refreshed range keep their existing nodes and cursor.
+        const bounds = scroll.getBoundingClientRect();
+        const anchor = scroll.scrollTop > 0 && document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 22)?.closest(".dm-entry");
+        const top = anchor && anchor.getBoundingClientRect().top;
+        const focused = document.activeElement;
+        const fresh = new Map();
+        let keep = anchor, focus;
+        for (const [id, room] of incoming) {
+            const entry = createRow(room);
+            const old = seen.get(id);
+            if (anchor && old === anchor) keep = entry;
+            if (old?.contains(focused)) focus = entry.querySelector(focused.matches("[data-row-menu]") ? "[data-row-menu]" : ".dm-row");
+            fresh.set(id, entry);
+        }
+        list.prepend(...fresh.values());
+        for (const id of later) if (!fresh.has(id)) fresh.set(id, seen.get(id));
+        for (const [id, node] of seen) if (fresh.get(id) !== node) node.remove();
+        if (fresh.size === incoming.size) cursor = next;
+        firstCount = count;
+        seen = fresh;
+        showRequests(page.requests);
+        if (keep?.isConnected) scroll.scrollTop += keep.getBoundingClientRect().top - top;
+        focus?.focus({ preventScroll: true });
     }
 
     async function load(replace = false) {
         if (!valid() || loading || acting || document.hidden) return;
         dirty = false;
         loading = true;
-        more.hidden = true;
-        if (!replace) status.textContent = "Loading…";
+        if (!replace || !seen.size) {
+            more.hidden = true;
+            status.textContent = "Loading…";
+        }
         try {
             const page = await read("", { folder, ...(!replace && cursor && { cursor }) });
             if (!valid()) return;
             if (acting || dirty) { dirty = true; return; }
-            count.textContent = page.requests?.count ? ` (${page.requests.count})` : "";
             if (replace) {
-                seen.clear();
-                list.replaceChildren();
-            }
-            for (const room of page.chats) {
-                if (room.identity_id !== actor || seen.has(room.id)) continue;
-                seen.add(room.id);
-                addRow(room);
+                await refreshRows(page);
+                if (!valid() || dirty) return;
+            } else {
+                for (const [id, room] of rooms(page)) {
+                    if (seen.has(id)) continue;
+                    const entry = createRow(room);
+                    seen.set(id, entry);
+                    list.append(entry);
+                }
+                cursor = page.next_cursor;
             }
             status.textContent = seen.size ? "" : received ? "No message requests" : "No messages yet";
-            cursor = page.next_cursor;
+            retryRefresh = false;
             more.textContent = "Show more";
             more.hidden = !cursor;
         } catch (_) {
             if (!valid() || dirty) return;
+            retryRefresh = replace;
             status.textContent = "Couldn't load messages.";
             more.textContent = "Try again";
             more.hidden = false;
@@ -360,7 +491,7 @@ function inbox(context, folder, select, find, openGroup) {
         }
     }
     pane.querySelectorAll("[data-folder]").forEach(tab => tab.onclick = () => select(tab.dataset.folder));
-    more.onclick = () => load();
+    more.onclick = () => load(retryRefresh);
     function refresh() {
         clearTimeout(refreshTimer);
         if (document.hidden || !valid()) return;
@@ -368,8 +499,7 @@ function inbox(context, folder, select, find, openGroup) {
         if (dirty && !loading) return void load(true);
         refreshTimer = setTimeout(() => {
             if (loading || acting) return refresh();
-            // Don't jump to the top while someone is paging through history.
-            if (seen.size <= 30 && pane.querySelector(".dm-scroll").scrollTop < 20) void load(true);
+            void load(true);
         }, 500);
     }
     const groups = received ? null : activityGroups(context, pane.querySelector("[data-groups]"), openGroup);
@@ -377,7 +507,7 @@ function inbox(context, folder, select, find, openGroup) {
         if (event.type !== "for_you_chat_typing" && event.type !== "for_you_chat_reaction") refresh();
     }, groups?.receive);
     document.addEventListener("visibilitychange", refresh);
-    void load();
+    void load(true);
     const pause = pane.querySelector("[data-pause]");
     const path = base.replace(/chats$/, "messaging-pause");
     function renderPause(data) {

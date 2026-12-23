@@ -23,8 +23,13 @@ async function setup(page, options = {}) {
         window.linkCalls = [];
         window.resumeLink = null;
         const invite = { id, status:"pending", viewer_role:"invitee", viewer_invite_state:"pending",
-            organizer:{first_name:"Maya"}, activity:{label:"Get boba"}, when:{kind:"this_weekend"}, asker_muted:false };
+            organizer:{user_id:"maya",first_name:"Maya"}, activity:{label:"Get boba"}, when:{kind:"this_weekend"}, asker_muted:false };
+        window.moderation = [];
+        window.feedback = [];
+        window.ValidPreferences = {...window.ValidPreferences, haptic:kind => window.feedback.push(kind)};
         const api = {
+            async blockUser(viewer, person) { window.moderation.push(["block",viewer,person]); },
+            async reportUser(viewer, person) { window.moderation.push(["report",viewer,person]); },
             async request(route, {method, body}) {
                 window.linkCalls.push({route, method, body:body && JSON.parse(body)});
                 const step = options.steps?.shift();
@@ -34,7 +39,7 @@ async function setup(page, options = {}) {
                 if (route.endsWith("/claim")) return {plan_ids:[id]};
                 if (route.endsWith("/plans")) return {plans:[invite]};
                 if (route.endsWith("/accept")) return {plan:{...invite, status:"active", viewer_role:"member",
-                    viewer_invite_state:"accepted", chat_id:"mine"}, chat_id:"mine"};
+                    viewer_invite_state:"accepted", participants:[{user_id:"viewer"}], chat_id:"mine", ...options.accepted}, chat_id:"mine"};
                 return {...invite, ...options.override};
             }
         };
@@ -54,7 +59,7 @@ test("a shared link creates an ask and opens the chat only after I'm in", async 
     },shared);
     expect(await requests(page)).toEqual([{route:resolve, method:"POST", body:{token:shared}}, {route:plan, method:"GET"}]);
     await expect(screen.getByText("Get boba")).toBeVisible();
-    await expect(screen.getByRole("button", {name:"Report or block"})).toBeVisible();
+    await expect(screen.getByRole("button", {name:"More"})).toBeVisible();
     await expect(screen.getByRole("button", {name:"Not now"})).toBeVisible();
     await screen.getByRole("button", {name:"I'm in"}).click({timeout:3000});
     await expect(screen).toHaveCount(0);
@@ -166,4 +171,126 @@ test("leaving the opening chat while the sheet loads sends no invitation request
     },shared);
     expect(await requests(page)).toEqual([]);
     await expect(screen).toHaveCount(0);
+});
+
+const member = {status:"active",viewer_role:"member",viewer_invite_state:"accepted",chat_id:"mine",
+    participants:[{user_id:"maya",first_name:"Maya"},{user_id:"viewer",first_name:"Me"},{user_id:"noah",first_name:"Noah"}],
+    invited_by:{user_id:"noah",first_name:"Noah"}};
+const more = screen => screen.getByRole("button",{name:"More",exact:true}).click({timeout:2200});
+
+for (const theme of ["light","dark"]) test("joined plan keeps organizer and inviter safety separate in "+theme, async ({page},info) => {
+    await page.setViewportSize({width:320,height:624});
+    await page.emulateMedia({colorScheme:theme});
+    const screen = await setup(page,{override:member});
+    await open(page);
+    await more(screen);
+    const menu = page.locator(".safety-action-sheet");
+    await expect(menu.getByText("Mute plans from Noah")).toBeVisible();
+    await expect(menu.getByText("Block Maya")).toBeVisible();
+    await expect(menu.getByText("Report Noah")).toBeVisible();
+    await page.screenshot({path:info.outputPath("plan-safety-"+theme+".png"),scale:"css",animations:"disabled"});
+    if (theme === "light") {
+        await menu.getByText("Block Noah").click();
+        await expect(page.locator(".ui-sheet")).toContainText("Block Noah?");
+        await page.locator(".ui-sheet-confirm").click();
+    } else {
+        await menu.getByText("Report Maya").click();
+        await page.getByRole("button",{name:"Spam or scam"}).click();
+        await page.getByRole("button",{name:"Report & Block"}).click();
+    }
+    await expect(screen).toHaveCount(0);
+    expect(await page.evaluate(()=>window.moderation)).toEqual([theme === "light" ? ["block","viewer","noah"] : ["report","viewer","maya"]]);
+});
+
+test("pending plan mute still targets the inviter, organizer is separate", async ({page}) => {
+    const screen = await setup(page,{override:{invited_by:member.invited_by}});
+    await open(page);
+    await more(screen);
+    await expect(page.getByText("Report Maya",{exact:true})).toBeVisible();
+    await page.locator("[data-sheet-action=mute]").click();
+    await expect.poll(async ()=>(await requests(page)).find(r=>r.method==="PUT")?.route).toBe("/users/viewer/plan-mutes/noah");
+});
+
+for (const phase of ["menu","report","block"]) test("changing accounts dismisses plan safety at "+phase, async ({page}) => {
+    const screen = await setup(page);
+    await open(page);
+    await more(screen);
+    await expect(page.locator(".safety-action-sheet")).toBeVisible();
+    if (phase !== "menu") {
+        await page.locator("[data-sheet-action="+phase+"]").click();
+        await expect(page.locator(phase === "report" ? ".report-flow" : ".ui-sheet-confirm")).toBeVisible();
+    }
+    await page.evaluate(()=>{ window.viewer = "other"; window.plans.sync(); });
+    await expect(page.locator("#plansScreen,.safety-action-sheet,.report-flow,.ui-sheet-confirm")).toHaveCount(0);
+    expect(await page.evaluate(()=>window.moderation)).toEqual([]);
+});
+
+for (const accepted of [{chat_id:"wrong"}, {id:"wrong"}, {viewer_invite_state:"left"}, {viewer_invite_state:"pending"}, {participants:[]}]) {
+    test("accept ignores inconsistent plan result "+JSON.stringify(accepted), async ({page}) => {
+        const screen = await setup(page,{accepted});
+        await open(page);
+        await screen.getByRole("button",{name:"I'm in"}).click();
+        await expect(screen).toContainText("This plan isn't available",{timeout:1800});
+        expect(await page.evaluate(()=>window.openedChat)).toBeUndefined();
+        expect(await page.evaluate(()=>window.feedback)).not.toContain("success");
+        expect((await requests(page)).filter(r=>r.route.endsWith("/accept"))).toHaveLength(1);
+    });
+}
+
+test("identical names in the plan safety menu identify who organized and who invited", async ({page}) => {
+    const screen = await setup(page,{override:{invited_by:{user_id:"another",first_name:"Maya"}}});
+    await open(page);
+    await more(screen);
+    const menu = page.locator(".safety-action-sheet");
+    await expect(menu).toContainText("Mute plans from Maya (inviter)",{timeout:1400});
+    await expect(menu).toContainText("Block Maya (organizer)");
+    await menu.getByText("Block Maya (inviter)").click();
+    await expect(page.locator(".ui-sheet")).toContainText("Block Maya (inviter)?");
+    await page.locator(".ui-sheet-confirm").click();
+    await expect(screen).toHaveCount(0);
+    expect(await page.evaluate(()=>window.moderation)).toEqual([["block","viewer","another"]]);
+});
+
+test("a late acceptance cannot open a chat or signal success after switching accounts", async ({page}) => {
+    const screen = await setup(page,{steps:[null,null,"pause"]});
+    await open(page);
+    await screen.getByRole("button",{name:"I'm in"}).click();
+    await expect.poll(()=>page.evaluate(()=>typeof window.resumeLink)).toBe("function");
+    await page.evaluate(async ()=>{
+        window.viewer = "next";
+        window.plans.sync();
+        window.resumeLink();
+        await new Promise(requestAnimationFrame);
+    });
+    await expect(screen).toHaveCount(0);
+    expect(await page.evaluate(()=>window.openedChat)).toBeUndefined();
+    expect(await page.evaluate(()=>window.feedback)).not.toContain("success");
+});
+
+// Current plan responses omit invited_by for accepted members, including
+// forwarded invitations. asker_muted may describe someone other than Maya.
+for (const [theme,muted] of [["light",true],["dark",false]]) test("a member with no inviter keeps organizer safety without guessing mute in "+theme, async ({page},info) => {
+    await page.setViewportSize({width:320,height:624});
+    await page.emulateMedia({colorScheme:theme});
+    const screen = await setup(page,{override:{...member,invited_by:null,asker_muted:muted}});
+    await open(page);
+    await more(screen);
+    const menu = page.locator(".safety-action-sheet");
+    await expect(menu).toContainText("Maya");
+    await expect(menu.locator("[data-sheet-action=mute]")).toHaveCount(0);
+    await expect(menu.locator("[data-sheet-action=report]")).toBeVisible();
+    await page.screenshot({path:info.outputPath("plan-member-"+theme+".png"),scale:"css",animations:"disabled"});
+    await menu.locator("[data-sheet-action=block]").click();
+    await page.locator(".ui-sheet-confirm").click();
+    await expect(screen).toHaveCount(0);
+    expect(await page.evaluate(()=>window.moderation)).toEqual([["block","viewer","maya"]]);
+    expect((await requests(page)).filter(r=>r.route.includes("/plan-mutes/"))).toEqual([]);
+});
+
+test("a direct pending invite still unmutes its organizer", async ({page}) => {
+    const screen = await setup(page,{override:{invited_by:null,asker_muted:true}});
+    await open(page);
+    await more(screen);
+    await page.getByText("Unmute plans from Maya",{exact:true}).click();
+    await expect.poll(async ()=>(await requests(page)).find(r=>r.method==="DELETE")?.route).toBe("/users/viewer/plan-mutes/maya");
 });

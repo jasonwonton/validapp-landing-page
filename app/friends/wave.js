@@ -146,6 +146,7 @@ export function createWave({ send, getUserId, timers = globalThis }) {
     function onKeydown(event) {
         if (event.key === "Escape" && nudge) {
             // Escape is the toast's while it shows; the screen under it keeps its own Escape after.
+            if (nudge.host) event.preventDefault();
             event.stopPropagation();
             dismiss();
         }
@@ -167,6 +168,11 @@ export function createWave({ send, getUserId, timers = globalThis }) {
             return;
         }
         const node = ensureElement();
+        // Outside the active dialog a toast would be visible but inert.
+        const parent = nudge.host || document.body;
+        if (nudge.host) node.removeAttribute("popover");
+        else node.setAttribute("popover", "manual");
+        if (node.parentNode !== parent) parent.append(node, live);
         const icon = nudge.failed && nudge.phase === "offered" ? ICON_WARNING : nudge.phase !== "waved" ? ICON_CHECK : "";
         const button = showsWave(nudge)
             ? `<button class="wave-toast-button ${nudge.phase === "sending" ? "is-working" : ""}" type="button" data-wave-send aria-label="${escapeText(waveLabel(nudge))}" aria-description="${WAVE_COPY.hint}" ${nudge.phase === "sending" ? "disabled aria-busy=\"true\"" : ""}><span class="wave-toast-button-label">${WAVE} Wave</span><span class="wave-toast-spinner" aria-hidden="true"></span></button>`
@@ -176,7 +182,8 @@ export function createWave({ send, getUserId, timers = globalThis }) {
         node.innerHTML = `<span class="wave-toast-title" data-wave-title>${icon}<span class="wave-toast-text">${escapeText(waveTitle(nudge, true))}</span></span>${button}`;
         // A new toast comes to the top (over a sheet opened since); a redraw of the same one stays put under the pointer.
         try {
-            if (!node.matches(":popover-open")) node.showPopover();
+            if (nudge.host) parent.scrollIntoView({ block: "nearest" });
+            else if (!node.matches(":popover-open")) node.showPopover();
             else if (raise) { node.hidePopover(); node.showPopover(); }
         } catch (_) { /* Without popovers it is a fixed layer. */ }
         node.classList.add("visible");
@@ -205,9 +212,9 @@ export function createWave({ send, getUserId, timers = globalThis }) {
     }
 
     /** An Add sent a request: its toast replaces whatever was showing. */
-    function show(request) {
+    function show(request, { host, current } = {}) {
         if (!request || String(getUserId?.() || "") !== request.viewerId) return;
-        nudge = { id: ++sequence, request, messageRequestId: crypto.randomUUID(), phase: "offered", failed: false };
+        nudge = { id: ++sequence, request, host, isCurrent: current, messageRequestId: crypto.randomUUID(), phase: "offered", failed: false };
         returnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
         render({ announce: true, raise: true });
         // The tap that made this Add is over; later taps elsewhere dismiss.
@@ -238,7 +245,9 @@ export function createWave({ send, getUserId, timers = globalThis }) {
         const hadFocus = element?.contains(document.activeElement);
         // A Wave in flight finishes on its own; only its toast goes.
         if (nudge) { nudge = null; render(); }
+        if (element && element.parentNode !== document.body) document.body.append(element, live);
         if (hadFocus) returnFocus?.focus?.({ preventScroll: true });
+        returnFocus = null;
     }
 
     /** They were blocked, reported, removed or un-requested: their toast goes. */
@@ -250,6 +259,7 @@ export function createWave({ send, getUserId, timers = globalThis }) {
     async function wave() {
         const current = nudge;
         if (!current || !showsWave(current) || current.phase !== "offered") return;
+        if (String(getUserId?.() || "") !== current.request.viewerId || (current.isCurrent && !current.isCurrent())) return dismiss();
         timers.clearTimeout(dismissal);
         dismissal = null;
         current.phase = "sending";

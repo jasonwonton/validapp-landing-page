@@ -1,11 +1,14 @@
 import { CHAT_REACTIONS } from "../chat/models.js";
 import { uiIcon } from "../ui-icons.js";
-import { esc } from "../for-you/view.js";
+import { avatarMarkup, esc, onAvatarError } from "../for-you/view.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { chatActions } from "./actions.js";
 import { showToast } from "../toast.js";
 import { listen } from "./signals.js";
 import { peerTitle } from "./peer-title.js";
+import { bindMessageGestures } from "./gestures.js";
+import { receipts, timeBreak } from "./rows.js";
+import { reconcileKeyedElements } from "../keyed-list.js";
 import { composer } from "./composer.js";
 
 const notices = {
@@ -20,7 +23,23 @@ const requestLimit = "Wait for a reply to send more.";
 const readOnly = "You can no longer send messages in this chat.";
 const action = (name, label, extra = "") => `<button type="button" data-do="${name}" ${extra}>${label}</button>`;
 
-export function openRoom({ actor, host, valid, screen, read, write, block, back }, options, preview) {
+function requestPanel(room, actor, reason) {
+    const handle = "@" + room.peer_username;
+    const avatar = avatarMarkup({ avatar_url: room.peer_avatar_url }, { size: "row" });
+    const profile = room.peer_identity_id && room.peer_identity_id !== actor && room.peer_username
+        ? action("peer", avatar, `aria-label="${esc(handle)}’s profile" data-haptic="selection"`) : avatar;
+    const decision = (name, label) => action(name, label,
+        `class="fy-follow-button${name === "accept" ? " is-primary" : ""}" aria-description="${esc(handle)}’s request"`);
+    return `<fieldset aria-label="Message request">
+        <div class="dm-request-peer">${profile}<div>${esc(handle)} wants to message you.<small>Not a mutual · From For You</small></div></div>
+        <div class="dm-request-note">${uiIcon("eye-slash")}<span>They won’t know you’ve seen it unless you accept.</span></div>
+        ${reason ? `<p>${esc(reason)}</p>` : ""}
+        <div class="dm-request-actions">${reason ? "" : decision("accept", "Accept")}${decision("decline", "Decline")}</div>
+        <div class="dm-request-safety">${action("block", "Block")}${action("report", "Report")}</div>
+    </fieldset>`;
+}
+
+export function openRoom({ actor, host, valid, screen, read, write, block, drafts, back }, options, preview) {
     const pane = screen.querySelector(".dm-pane");
     pane.innerHTML = `<div class="dm-timeline"><div class="dm-scroll" tabindex="0" aria-label="Messages">
         <div data-messages></div></div>
@@ -32,6 +51,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     const list = $("[data-messages]");
     const menu = $("[data-menu]");
     const controls = $("[data-controls]");
+    controls.addEventListener("error", onAvatarError, true);
     const form = $("form");
     const error = $("[data-error]");
     const more = screen.querySelector("[data-options]");
@@ -47,20 +67,28 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     const typing = $("[data-typing]");
     const openId = options.requestId || crypto.randomUUID();
     const received = () => room.state === "request_received";
-    let refusalLine;
+    let refusalLine, delivery, highlightTimer;
     const writable = () => !refusalLine && room.can_send === true && !received() && !(room.state === "request_sent" && room.requests_left === 0);
     const canReact = () => room.state === "open" && writable();
     const hidden = msg => Boolean(msg.notice || msg.notice_kind) && !revealed.has(msg.id);
     const draft = composer({
-        form, valid, room: () => room, send: payload => {
+        form, valid, mine, room: () => room,
+        remember: text => drafts.keep(room, text),
+        onDelivery(next) {
+            delivery = next;
+            if (valid() && room) render(Boolean(next) || atBottom());
+        },
+        send: payload => {
             if (!jump.hidden) latest();
             return write(path + "/messages", payload);
         },
         sentCount: () => [...messages.values()].filter(mine).length,
         onMessage(msg) {
             version++;
+            delivery = null;
+            const replay = messages.has(msg.id);
             messages.set(msg.id, msg);
-            if (room.state === "request_sent" && room.requests_left > 0) room.requests_left--;
+            if (!replay && room.state === "request_sent" && room.requests_left > 0) room.requests_left--;
             render(true);
             refreshSoon();
         },
@@ -132,19 +160,40 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         } catch (_) { /* The next refresh retries the visible range. */ }
         finally { inFlight = false; }
     }
-    function bubble(msg, seen) {
+    function timestamp(msg, previous) {
+        const stamp = timeBreak(msg, previous);
+        return stamp ? `<time datetime="${esc(msg.created_at)}">${esc(stamp)}</time>` : "";
+    }
+    function quoteMarkup(quote) {
+        if (!quote) return "";
+        const original = messages.get(quote.id);
+        // Older pages, a withdrawn original and a safety notice are never
+        // a source of preview text, even when a response includes it.
+        if (!original || hidden(original)) return '<small class="dm-unavailable">Reply</small>';
+        const author = (quote.from_me ?? mine(original)) ? "You" : "@" + room.peer_username;
+        return `<button type="button" data-quote="${esc(original.id)}"><small><b>${esc(author)}</b><span dir="auto">${esc(quote.body_preview || "Original message unavailable")}</span></small></button>`;
+    }
+    function bubble(msg, previous, { seen, sent }) {
+        const time = timestamp(msg, previous);
         if (hidden(msg)) {
-            return `<div class="dm-notice" data-id="${esc(msg.id)}">${esc(notices[msg.notice_kind] || notices.inappropriate)}
-                <div>${action("show", "Show")}${action("block", "Block")}${action("report", "Report")}</div></div>`;
+            return `<div class="dm-line dm-hidden" data-id="${esc(msg.id)}">${time}<div class="dm-notice">${esc(notices[msg.notice_kind] || notices.inappropriate)}
+                <div>${action("show", "Show")}${action("block", "Block")}${action("report", "Report")}</div></div></div>`;
         }
-        const quote = msg.reply_to;
-        const original = messages.get(quote?.id);
-        const preview = quote && original && !hidden(original) ? `<small>${esc(quote.body_preview)}</small>` : quote ? "<small>Reply</small>" : "";
         const reacts = [msg.my_reaction, msg.their_reaction].filter(Boolean);
-        return `<div class="dm-line${mine(msg) ? " mine" : ""}" data-id="${esc(msg.id)}">
-            ${action("message", `${preview}<span dir="auto">${esc(msg.body)}</span>${reacts.length ? `<em>${esc(reacts.join(" "))}</em>` : ""}`)}
+        const state = seen === msg ? "Seen" : sent === msg ? "Sent" : "";
+        return `<div class="dm-line${mine(msg) ? " mine" : ""}" data-id="${esc(msg.id)}">${time}
+            <div class="dm-bubble">${quoteMarkup(msg.reply_to)}${action("message", `<span dir="auto">${esc(msg.body)}</span>${reacts.length ? `<em>${esc(reacts.join(" "))}</em>` : ""}`)}</div>
             ${revealed.has(msg.id) ? action("hide", "Hide") : ""}
-            ${seen === msg ? "<small>Seen</small>" : ""}</div>`;
+            ${state ? `<small class="dm-state">${state}</small>` : ""}</div>`;
+    }
+    function pendingBubble(previous) {
+        const { sending, body, replyId } = delivery;
+        const original = messages.get(replyId);
+        const preview = original && !hidden(original) ? quoteMarkup({ id: replyId, body_preview: original.body }) : "";
+        const content = `<span class="dm-outgoing" dir="auto">${esc(body)}</span>
+            <small class="dm-state">${sending ? "Sending…" : "Didn’t send · Tap to try again"}</small>`;
+        return `<div class="dm-line mine dm-pending">${timestamp(delivery, previous)}${preview}
+            ${sending ? content : action("retry-send", content, 'aria-label="Try again"') + action("discard", "Delete")}</div>`;
     }
     function withdraw(id) {
         // A page already in flight can still contain the withdrawn text.
@@ -159,12 +208,30 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         if (selected && !visible(selected.id)) {
             selected = null;
             menu.hidden = true;
+            menu.replaceChildren();
         }
+    }
+    function introPrompt() {
+        if (!writable()) return "";
+        // Before the first send a request can still look like an open room.
+        // Only the originating profile or follow row knows how it was opened.
+        if (room.state === "request_sent" || (room.state === "open" && options.opensAsRequest === true)) {
+            const left = room.requests_left ?? 3; // ForYouChatRoomModel.requestMessages
+            if (!Number.isSafeInteger(left) || left <= 0) return "";
+            return `Send a message request. They’ll see it in Requests, and you can send ${left} ${left === 1 ? "message" : "messages"} until they reply.`;
+        }
+        return room.state === "open" && options.opensAsRequest === false ? "You’re mutuals. Say hi!" : "";
     }
     function renderControls() {
         form.hidden = !writable();
+        // A revoked header can arrive while the history read is offline.
+        if (!messages.size && !before && (!delivery || form.hidden)) {
+            reconcileKeyedElements(list, [{ key: "empty", html: title.intro(introPrompt()) }]);
+        }
         if (form.hidden) {
+            drafts.forget(room.id);
             typing.hidden = true;
+            list.querySelector(".dm-pending")?.remove();
             if (menu.querySelector("[data-do=reply], [data-do=react]")) {
                 menu.hidden = true;
                 menu.replaceChildren();
@@ -172,8 +239,10 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         }
         if (received()) {
             const reason = refusalLine || (room.can_send !== true && readOnly);
-            controls.innerHTML = `<p>${esc(reason || "@" + room.peer_username + " wants to message you.")}</p>
-                <small>They won’t know you’ve seen it unless you accept.</small><div>${action("decline", "Decline")}${reason ? "" : action("accept", "Accept")}</div>`;
+            // Preserve the focused control through live message refreshes.
+            if (!controls.firstElementChild) controls.replaceChildren();
+            reconcileKeyedElements(controls, [{ key: "request", html: requestPanel(room, actor, reason) }]);
+            controls.firstElementChild.disabled = Boolean(busy);
         } else if (refusalLine) controls.textContent = refusalLine;
         else if (room.state === "request_sent" && room.requests_left === 0) {
             controls.textContent = `Request sent. You can send more once @${room.peer_username} replies.`;
@@ -191,9 +260,12 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         title.update(room);
         const sorted = [...messages.values()].sort((a, b) => a.sequence - b.sequence);
         newest = sorted.at(-1)?.id;
-        const seen = sorted.findLast(m => mine(m) && m.sequence <= room.peer_read_sequence);
-        const html = (before ? action("older", "Earlier messages") : "") + sorted.map(m => bubble(m, seen)).join("");
-        if (list.innerHTML !== html) list.innerHTML = html || "<p>Say hi</p>";
+        const pending = delivery && writable();
+        const markers = receipts(sorted, room, mine, pending);
+        const entries = sorted.map((msg, i) => ({ key: msg.id, html: bubble(msg, sorted[i-1], markers) }));
+        if (before) entries.unshift({ key: "earlier", html: action("older", "Earlier messages") });
+        if (pending) entries.push({ key: "pending", html: pendingBubble(sorted.at(-1)) });
+        if (entries.length) reconcileKeyedElements(list, entries);
         renderControls();
         if (prepend) scroll.scrollTop = oldTop + scroll.scrollHeight - oldHeight;
         else if (pin) scroll.scrollTop = scroll.scrollHeight;
@@ -258,8 +330,12 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             }
             if (!fresh() || document.hidden) return;
             if (!next.id || next.identity_id !== actor || (room && (room.id !== next.id || room.peer_identity_id !== next.peer_identity_id))
-                || (options.chatId && options.chatId !== next.id) || (options.peerId && options.peerId !== next.peer_identity_id)) return back();
+                || (options.chatId && options.chatId !== next.id) || (options.peerId && options.peerId !== next.peer_identity_id)) {
+                drafts.forget(room?.id || options.chatId);
+                return back();
+            }
             // A revoked room header takes effect even if history is offline.
+            if (next.can_send !== true || next.state === "request_received") drafts.forget(next.id);
             if (room && !older && next.can_send === false && room.can_send) {
                 room = next;
                 renderControls();
@@ -290,10 +366,16 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             if (pagingHints?.size && reactionsDue.size) refreshSoon(false);
             if (older || initial || !page.next_before || page.next_before <= before) before = page.next_before;
             error.replaceChildren();
+            // Wait for both room authorization and history. Later page
+            // refreshes must never overwrite what the user is typing.
+            if (initial && writable()) draft.restore(drafts.read(room));
             render(initial || atBottom(), older);
         } catch (err) {
             if (!valid() || current !== version) return;
             if (err.status === 403 || err.status === 404) {
+                drafts.forget(room?.id || options.chatId);
+                if (options.peerId) drafts.forgetPeer(options.peerId);
+                draft.clear();
                 form.hidden = true;
                 controls.replaceChildren();
                 menu.hidden = true;
@@ -371,6 +453,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         selected = msg;
         const choices = msg ? [
             ...(writable() ? [action("reply", "Reply")] : []),
+            action("copy", "Copy"),
             ...(mine(msg) ? [action("unsend", "Unsend")] : [action("report", "Report")]),
             action("remove", "Delete for me"),
         ] : [action("mute", room.muted ? "Unmute" : "Mute"), ...(received() ? [] : [action("unread", "Mark as unread")]),
@@ -382,6 +465,13 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     }
     async function act(name, msg, button) {
         const item = path + "/messages/" + enc(msg?.id);
+        if (name === "copy") {
+            const source = messages.get(msg?.id);
+            if (!source || hidden(source)) return;
+            try { await navigator.clipboard.writeText(source.body); }
+            catch { if (valid()) showToast("Couldn't copy. Try again."); }
+            return;
+        }
         if (name === "reply") return draft.replyTo(msg);
         if (name === "show" || name === "hide") {
             if (name === "show") revealed.add(msg.id);
@@ -398,7 +488,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             if (!valid()) return;
             withdraw(msg.id);
         } else if (name === "react") {
-            const emoji = button.textContent;
+            const emoji = button?.textContent ?? "❤️";
             const remove = emoji === msg.my_reaction;
             const next = await write(item + "/reaction", remove ? {} : { emoji }, remove ? "DELETE" : "PUT");
             if (!valid() || !messages.has(msg.id)) return;
@@ -421,26 +511,64 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         }
     }
     more.onclick = () => { if (!busy && room) showMenu(null); };
-    pane.onclick = async e => {
-        const button = e.target.closest("[data-do]");
-        if (!button || !valid() || busy) return;
-        const name = button.dataset.do;
-        if (name === "retry" || name === "older") return load(name === "older" ? "older" : "latest");
-        if (!room || (name === "accept" && (refusalLine || !received() || room.can_send !== true))) return;
-        if ((name === "react" && !canReact()) || (name === "reply" && !writable())) return;
-        const msg = menu.contains(button) ? selected : messages.get(button.closest("[data-id]")?.dataset.id);
+    async function perform(name, msg, button) {
+        if (!valid() || busy || !room) return;
         if (name === "message") return showMenu(msg);
+        if ((name === "react" && !canReact()) || (name === "reply" && !writable())) return;
         menu.hidden = true;
         if (name === "cancel") return;
         version++;
-        button.disabled = true;
+        if (button) button.disabled = true;
         busy = true;
+        controls.firstElementChild?.toggleAttribute("disabled", true);
         try { await act(name, msg, button); }
         catch (err) {
             if (!valid() || (name === "accept" && refuseSending(err))) return;
             showToast(err.detail?.message || "Couldn't do that. Try again.");
         }
-        finally { busy = false; button.disabled = false; }
+        finally {
+            busy = false;
+            if (button) button.disabled = false;
+            controls.firstElementChild?.removeAttribute("disabled");
+        }
+    }
+    const unbind = bindMessageGestures(list, {
+        allowed(id, kind) {
+            const msg = messages.get(id);
+            return valid() && room && !busy && menu.hidden && msg && !hidden(msg) &&
+                (kind === "menu" || (kind === "heart" ? canReact() : writable() && !draft.busy()));
+        },
+        perform(id, kind) {
+            window.ValidPreferences?.haptic?.("light");
+            void perform(({ menu: "message", heart: "react", reply: "reply" })[kind], messages.get(id));
+        },
+    });
+    function jumpTo(id) {
+        if (!messages.has(id) || hidden(messages.get(id))) return;
+        const target = list.querySelector(`[data-id="${CSS.escape(id)}"] .dm-bubble`);
+        if (!target) return;
+        target.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+        clearTimeout(highlightTimer);
+        list.querySelector(".dm-highlight")?.classList.remove("dm-highlight");
+        target.classList.add("dm-highlight");
+        highlightTimer = setTimeout(() => target.classList.remove("dm-highlight"), 1200);
+    }
+    pane.onclick = e => {
+        if (!valid() || busy) return;
+        const quote = e.target.closest("[data-quote]");
+        if (quote) return jumpTo(quote.dataset.quote);
+        const button = e.target.closest("[data-do]");
+        if (!button) return;
+        const name = button.dataset.do;
+        if (name === "retry" || name === "older") return load(name === "older" ? "older" : "latest");
+        if (!room || (name === "accept" && (refusalLine || !received() || room.can_send !== true))) return;
+        if (name === "peer") return title.open(button);
+        if (name === "retry-send" || name === "discard") {
+            if (writable() && !form.hidden) return name === "discard" ? draft.discard() : draft.retry();
+            return;
+        }
+        const msg = menu.contains(button) ? selected : messages.get(button.closest("[data-id]")?.dataset.id);
+        return perform(name, msg, button);
     };
     scroll.onscroll = () => { updateJump(); void markRead(); };
     const resize = new ResizeObserver(() => updateJump());
@@ -448,6 +576,8 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     document.addEventListener("visibilitychange", onVisibility);
     void load();
     return () => {
+        unbind();
+        clearTimeout(highlightTimer);
         title.clear();
         actions.close();
         stop();

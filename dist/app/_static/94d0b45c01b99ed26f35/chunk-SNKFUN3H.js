@@ -1,0 +1,2 @@
+var i={after_school:"After school",this_weekend:"This weekend",next_week:"Next week",exact:"Pick a time",decide_later:"Decide later",later_today:"Later today",now:"Now"};function n(e){if(e?.kind!=="exact")return i[e?.kind]||"";let t=new Date(e.at);return Number.isFinite(t.valueOf())?t.toLocaleString(void 0,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):""}export{i as a,n as b};
+//# sourceMappingURL=chunk-SNKFUN3H.js.map

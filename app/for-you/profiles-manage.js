@@ -305,12 +305,12 @@ export async function openManageProfiles({ startsCreating = false, onImport = nu
         try {
             const answer = await setupAPI.select(identity.id);
             if (userId !== forYouUserId()) return;
-            profilesChanged({ selection: answer?.identity_id ? answer : { identity_id: identity.id, for_you_mode: "profile", for_you_mode_reason: null } });
+            profilesChanged({ switched: answer?.identity_id === identity.id, selection: answer?.identity_id ? answer : { identity_id: identity.id, for_you_mode: "profile", for_you_mode_reason: null } });
         } catch (error) {
             if (userId !== forYouUserId()) return;
             const confirmed = await setupAPI.selection().catch(() => null);
             if (userId !== forYouUserId()) return;
-            if (confirmed?.identity_id === identity.id) profilesChanged({ selection: confirmed });
+            if (confirmed?.identity_id === identity.id) profilesChanged({ selection: confirmed, switched: true });
             else state.selectionMessage = refusalMessage(error) || SETUP_COPY.choiceFailed;
         }
         if (current() && !state.selectionMessage) await loadSelection();

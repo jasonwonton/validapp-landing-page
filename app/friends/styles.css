@@ -1,7 +1,7 @@
 /* Friends and Add (friends/). Tokens from app/styles.css only; the two
    colours below are the ones the app already uses for them (iOS systemGreen
    on Play's invite, systemOrange for warnings). */
-.friends-screen, .chat-requests-screen, .quick-add, .friend-profile-slot, .friends-header-button {
+.friends-screen, .chat-people-list, .chat-search-people, .chat-requests-screen, .quick-add, .friend-profile-slot, .friends-header-button {
     --friends-accept: #34c759;
     --friends-warning: #ff9500;
 }
@@ -41,11 +41,21 @@
     border-radius: 14px;
     background: var(--white);
 }
+#friendsScreen { scroll-padding-top: calc(120px + env(safe-area-inset-top)); }
+#friendsScreen .friends-search {
+    border: 1px solid color-mix(in srgb, var(--outline) 15%, transparent);
+    border-radius: 999px;
+    font-size: 16px;
+    position: sticky;
+    top: calc(62px + env(safe-area-inset-top));
+    z-index: 2;
+    box-shadow: 0 0 0 7px var(--aqua);
+}
 .friends-search:focus-within { outline: 2px solid var(--dark-teal); outline-offset: 2px; }
 .friends-search .ui-icon { width: 18px; height: 18px; color: var(--muted); }
 .friends-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; text-overflow: ellipsis; outline: none; }
 
-.friends-search input::placeholder { color: var(--muted); opacity: 1; }
+.friends-search input::placeholder { color: color-mix(in srgb, var(--muted) 78%, var(--white)); opacity: 1; }
 .friends-segments { display: flex; gap: 8px; }
 .friends-segments:empty { display: none; }
 .friends-segment {
@@ -87,12 +97,14 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 4px 2px 0;
+    margin: 6px 4px 0;
     color: var(--ink);
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 400;
 }
-.friends-sent .friends-section-title, .friends-search-results .friends-row + h2 { margin-top: 6px; }
+.friends-inline-title { display: inline-flex; align-items: center; gap: 4px; padding: 0; min-height: 28px; border: none; background: transparent; color: inherit; font: inherit; }
+.friends-inline-title .ui-icon { width: 14px; height: 14px; color: var(--muted); }
+.friends-section + .friends-section .friends-section-title, .friends-search-results .friends-row + h2 { margin-top: 6px; }
 .friends-count-badge { position: static; }
 .friends-count-plain { color: var(--muted); }
 
@@ -108,21 +120,20 @@
 .friends-face img { width: 100%; height: 100%; object-fit: cover; }
 .friends-face-row { width: 48px; height: 48px; font-size: 20px; }
 .friends-face-large { width: 52px; height: 52px; font-size: 22px; }
-.friends-face-stack { width: 34px; height: 34px; font-size: 15px; box-shadow: 0 0 0 2px var(--white); }
 .friends-face-quick { width: 56px; height: 56px; font-size: 22px; }
-/* Each 34px portrait advances the stack by 24px, with room for the last portrait. */
-.friends-faces { display: grid; grid-auto-flow: column; grid-auto-columns: 24px; padding-inline-end: 10px; }
 
 .friends-person-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; text-align: start; }
 .friends-person-text strong { font-size: 17px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .friends-person-text small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.friends-suggestion .friends-person-text { gap: 3px; }
-.friends-suggestion .friends-person-text .friends-school { color: var(--dark-teal); white-space: normal; overflow-wrap: anywhere; }
+.friends-content .friends-row .friends-person-text { gap: 2px; line-height: 1.05; }
+.friends-content .friends-row .friends-face { width: 48px; height: 48px; }
+.friends-content .friends-suggestion .friends-school { color: #006adc; white-space: normal; overflow-wrap: anywhere; }
+:root[data-theme="dark"] .friends-content .friends-suggestion .friends-school { color: var(--blue); }
 .friends-person-text .friends-school { font-size: 12px; }
-.friends-person-text .friends-mutual { font-size: 12px; }
+
 
 /* Requests */
-.friends-request { display: grid; gap: 10px; padding: 12px 14px; }
+.friends-request { display: grid; gap: 9px; padding: 10px 12px; }
 .friends-request-person { display: flex; min-width: 0; align-items: flex-start; gap: 12px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .friends-preview { display: flex; align-items: baseline; gap: 4px; min-width: 0; margin-top: 2px; font-size: 14px; }
 .friends-preview-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -131,30 +142,35 @@
 .friends-warning p { margin: 0; font-size: 13px; line-height: 1.35; }
 .friends-request-actions { display: flex; align-items: center; gap: 6px; }
 .friends-decision {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
     flex: 1;
     min-height: 44px;
     border: 2px solid var(--outline);
-    border-radius: 999px;
+    border-radius: 17px;
     font: inherit;
     font-size: 15px;
     white-space: nowrap;
 }
+.friends-decision .ui-icon { height: 17px; width: 17px; stroke-width: 2.5; }
 .friends-decision-remove { background: var(--white); color: var(--ink); }
-.friends-decision-accept { border-color: transparent; background: var(--friends-accept); color: var(--on-peach); }
+.friends-decision-accept { background: var(--friends-accept); color: var(--on-peach); }
+/* Friends uses the iPhone's white labels. Deepen the fills for legibility. */
+.friends-requests .friends-decision-remove { background: #d62c37; color: #fff; }
+.friends-requests .friends-decision-accept { background: #17833b; color: #fff; }
 .friends-more, .friends-dismiss { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .friends-more .ui-icon { width: 18px; height: 18px; }
 .friends-dismiss .ui-icon { width: 13px; height: 13px; stroke-width: 3; }
-.friends-see-all { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 14px; color: var(--dark-teal); font: inherit; font-size: 15px; border-radius: 14px; }
+.friends-see-all { display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent; min-height: 44px; padding: 0 14px; color: var(--dark-teal); font: inherit; font-size: 15px; border-radius: 14px; }
 .friends-see-all .ui-icon { width: 14px; height: 14px; }
 
 /* Rows */
-.friends-row { display: flex; align-items: center; gap: 8px; min-height: 70px; padding: 11px 10px 11px 14px; }
+.friends-row { display: flex; align-items: center; gap: 8px; min-height: 70px; padding: 8px 8px 8px 12px; }
 .friends-row-person { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .friends-row-trailing { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 
-.friends-link-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px; font: inherit; cursor: pointer; text-align: start; }
-.friends-chevron { color: var(--muted); }
-.friends-chevron .ui-icon { width: 16px; height: 16px; }
 
 /* Pills (FriendAddButton) */
 .friends-pill {
@@ -354,3 +370,36 @@ body.detail-screen-open .wave-toast { bottom: calc(12px + env(safe-area-inset-bo
     .friends-follow-row:has(.friends-follow-back) .friends-name-link { padding-left: 0; }
     .friends-follow-row:has(.friends-follow-back) .friends-row-trailing { grid-column: 2; grid-row: 1 / span 2; }
 }
+
+/* Keep a surname visible beside the action even at narrow phone widths. */
+.friends-search-results .friends-person-text strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* FriendsEntryPoints: the same Quick Add cards, with one route into the list. */
+.modal.friends-intro { margin: auto auto 0; width: min(100%, 520px); max-width: 100%; border-radius: 28px 28px 0 0; background: var(--white); color: var(--ink); }
+.friends-intro-content { text-align: center; padding: 28px 20px max(16px, env(safe-area-inset-bottom)); }
+.friends-intro-content h2 { font-size: 1.65rem; line-height: 1.15; letter-spacing: -.035em; margin: 0; }
+.friends-intro-content p { margin: 8px 0 0; color: var(--muted); line-height: 1.35; }
+.friends-intro-faces { display: flex; justify-content: center; margin: 0 0 18px; }
+.friends-intro-faces .friends-face { width: clamp(36px, 13vw, 52px); height: auto; aspect-ratio: 1; border: 2px solid var(--white); }
+.friends-intro-faces .friends-face + .friends-face { margin-left: -12px; }
+.friends-intro-info { text-align: left; margin: 20px auto 0; max-width: max-content; }
+.friends-intro-content > .friends-intro-faces ~ p { color: var(--ink); font-size: 1.06rem; }
+.friends-intro-info p { display: flex; gap: 10px; font-size: .94rem; }
+.friends-intro-info svg { flex: none; width: 20px; height: 20px; color: var(--dark-teal); }
+.friends-intro .quick-add-rail { margin: 16px -20px 0; padding-inline: 20px; scroll-padding-inline: 20px; }
+.friends-intro [role=status]:not(:empty) { margin-top: 10px; color: var(--muted); }
+.friends-intro [data-see] { width: 100%; margin-top: 24px; min-height: 52px; border: 2px solid var(--outline); border-radius: 16px; font-size: 1.06rem; }
+.friends-intro div.quick-add-person { cursor: default; }
+.friends-intro [data-later] { background: transparent; border: 0; font: inherit; color: var(--muted); font-weight: 600; min-height: 44px; width: 100%; margin-top: 6px; }
+/* Reserve the same space for the explanation and the optional Wave.
+   The Follow buttons and the route into Suggested never move under a tap. */
+.friends-intro-message { margin-top: 8px; display: grid; place-items: center; min-height: 52px; }
+.friends-intro-message > p { grid-area: 1/1; margin: 0; }
+.friends-intro-message:has(.wave-toast.visible) > p { visibility: hidden; }
+.friends-intro-message .wave-toast { grid-area: 1/1; position: static; max-width: 100%; transform: none; }

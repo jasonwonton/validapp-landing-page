@@ -1,4 +1,7 @@
 import { activityEntry, ensureStylesheet, PROFILE_ACTIVITY_READ } from "../activity/index.js";
+import { createActivityMedia } from "../activity/media.js";
+import { changeFollow } from "../activity/follow.js";
+import { createPeople } from "../activity/people.js";
 import { activityRowMarkup } from "../activity/view.js";
 import { createLiveRefresh } from "../activity/model.js";
 import { uiIcon } from "../ui-icons.js";
@@ -60,6 +63,7 @@ export function activityGroups({ owner, actor, valid, host, request, beginActivi
                 const count = Number.isSafeInteger(summary?.unread) && summary.unread > 0 ? summary.unread : 0;
                 const button = document.createElement("button");
                 button.type = "button";
+                button.className = "dm-summary";
                 button.dataset.group = key;
                 button.dataset.haptic = "selection";
                 button.innerHTML = `<i>${group.icon}</i><span><b>${group.title}</b><small>${esc(latest || group.empty)}</small></span>`;
@@ -121,6 +125,13 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
     const status = pane.querySelector("p");
     const more = pane.querySelector("button");
     const items = new Map();
+    const blockedHere = new Set();
+    const canOpen = id => current() && !blockedHere.has(id) && !host.blocked(id);
+    const denied = item => !item.anonymous && item.actors?.some(person => person.identity_kind === "alt" && !canOpen(person.user_id));
+    const context = { api: host.getAPI(), owner, current, canOpen, request };
+    const media = createActivityMedia(context);
+    const people = createPeople({ ...context, openScreen: host.openScreen, closeScreen: host.closeScreen,
+        openDestination: (target, valid) => host.openDestination(target, valid, visit.signal) });
     let cursor, loading, opening, resume;
     async function load() {
         if (loading || !current()) return;
@@ -140,13 +151,13 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
             const ids = [];
             const now = new Date();
             for (const item of page.items) {
-                if (!matches(item, actor, group) || !Number.isSafeInteger(item.id) || items.has(item.id)) continue;
-                const entry = activityEntry(item, item.id, items.size, host.getAPI(), now, item.unread === true);
+                if (!matches(item, actor, group) || denied(item) || !Number.isSafeInteger(item.id) || items.has(item.id)) continue;
+                const entry = activityEntry(item, item.id, items.size, host.getAPI(), now, item.unread === true, null, canOpen);
                 const row = document.createElement("li");
                 row.innerHTML = activityRowMarkup(entry);
-                row.firstElementChild.dataset.haptic = "selection";
                 rows.append(row);
                 items.set(item.id, item);
+                media.mount(row, item);
                 if (entry.isUnread) ids.push(item.id);
             }
             cursor = page.next_cursor !== cursor ? page.next_cursor : null;
@@ -170,8 +181,13 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
         const row = event.target.closest("[data-activity-row]");
         const item = row && items.get(Number(row.dataset.activityRow));
         if (!visible() || opening || !item?.destination) return;
+        const button = event.target.closest("[data-activity-follow]");
+        if (button) return changeFollow({ item, owner, current, button });
         opening = true;
-        try { await host.openDestination(item.destination, current, visit.signal); }
+        try {
+            if (event.target.closest("[data-activity-faces]")) await people.open(item);
+            else await host.openDestination(item.destination, current, visit.signal);
+        }
         catch { if (visible()) showToast("Couldn’t load this. Try again."); }
         finally {
             opening = false;
@@ -183,6 +199,23 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
         if (!host.activityEnabled()) return back();
         if (resume && visible()) void load();
     }
+    function blocked(event) {
+        if (event.detail?.profileId) blockedHere.add(event.detail.profileId);
+        queueMicrotask(() => {
+            if (!current()) return;
+            people.reset();
+            media.clearRows();
+            for (const row of Array.from(rows.children)) {
+                const item = items.get(Number(row.firstElementChild.dataset.activityRow));
+                if (denied(item)) {
+                    items.delete(item.id);
+                    row.remove();
+                } else media.mount(row, item);
+            }
+            if (!items.size && !cursor && !loading) status.textContent = group.empty;
+        });
+    }
+    window.addEventListener("valid:for-you-owner-blocked", blocked);
     more.onclick = load;
     document.addEventListener("close", refresh, true);
     window.addEventListener("valid:config-refreshed", refresh);
@@ -190,6 +223,9 @@ export function activityList({ owner, actor, valid, host, request, screen, back 
     void load();
     return () => {
         visit.abort();
+        people.reset();
+        media.reset();
+        window.removeEventListener("valid:for-you-owner-blocked", blocked);
         document.removeEventListener("close", refresh, true);
         window.removeEventListener("valid:config-refreshed", refresh);
         document.removeEventListener("visibilitychange", refresh);

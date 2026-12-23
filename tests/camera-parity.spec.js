@@ -800,9 +800,9 @@ test.describe("caption mentions, accounts and retries", () => {
         const dialog = await openChatCamera(page);
         await page.evaluate(async () => {
             const { DemoAPI } = await import("/app/demo-api.js");
-            const original = DemoAPI.prototype.getClassmates;
+            const original = DemoAPI.prototype.getClassmatesWithMetadata;
             window.classmateCalls = 0;
-            DemoAPI.prototype.getClassmates = async function (...args) { window.classmateCalls += 1; if (window.classmateCalls === 1) throw new Error("offline"); return original.apply(this, args); };
+            DemoAPI.prototype.getClassmatesWithMetadata = async function (...args) { window.classmateCalls += 1; if (window.classmateCalls === 1) throw new Error("offline"); return original.apply(this, args); };
         });
         await libraryPhoto(page, dialog);
         await dialog.getByRole("button", { name: "Add or edit caption" }).click();
@@ -820,12 +820,12 @@ test.describe("caption mentions, accounts and retries", () => {
         const dialog = await openChatCamera(page);
         await page.evaluate(async () => {
             const { DemoAPI } = await import("/app/demo-api.js");
-            const original = DemoAPI.prototype.getClassmates;
-            DemoAPI.prototype.getClassmates = async function (...args) {
+            const original = DemoAPI.prototype.getClassmatesWithMetadata;
+            DemoAPI.prototype.getClassmatesWithMetadata = async function (...args) {
                 window.demoAPI = this;
                 if (String(this.user?.id) !== "account-b") return original.apply(this, args);
                 await new Promise((resolve) => { window.releaseB = resolve; });
-                return [{ user_id: "b-1", first_name: "Mara", last_name: "Bee" }];
+                return { classmates: [{ user_id: "b-1", first_name: "Mara", last_name: "Bee" }] };
             };
         });
         await libraryPhoto(page, dialog);
@@ -845,4 +845,27 @@ test.describe("caption mentions, accounts and retries", () => {
         await expect(strip.getByRole("option", { name: "Mention Mara Bee" })).toBeVisible();
         await expect(strip.getByRole("option", { name: "Mention Maya Chen" })).toHaveCount(0);
     });
+});
+
+test("caption mentions search past 500 without offering blocked classmates", async ({ page }) => {
+    await syntheticCamera(page);
+    const dialog = await openChatCamera(page);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const read = DemoAPI.prototype.getClassmatesWithMetadata;
+        DemoAPI.prototype.getClassmatesWithMetadata = async function (...args) {
+            if (args[2] !== null) return read.apply(this, args);
+            const classmates = Array.from({ length: 602 }, (_, i) => ({
+                user_id: "student-" + i, first_name: i < 600 ? "Alex" : "Zoe", last_name: "Hill",
+            }));
+            return { classmates, headers: new Headers({ "X-Classmates-Unlocked": "true" }) };
+        };
+        DemoAPI.prototype.getBlockedUsers = async () => [{ user_id: "student-600" }];
+    });
+    await libraryPhoto(page, dialog);
+    await dialog.getByRole("button", { name: "Add or edit caption" }).click();
+    await dialog.getByRole("textbox", { name: "Caption" }).pressSequentially("@zoe");
+    const option = dialog.getByRole("option", { name: "Mention Zoe Hill" });
+    await expect(option).toHaveCount(1, { timeout: 2500 });
+    await expect(option).toHaveAttribute("data-mention-person", "student-601");
 });

@@ -178,5 +178,9 @@ export async function openFriendsClassmatesSheet({
     }
     $("#friendsClassmatesList").innerHTML = parts.join("");
     $("#friendsClassmatesContinue").classList.remove("hidden");
-    return closed;
+    await closed;
+    // Play may already have counted an earlier list, before the upload was processed.
+    if (current() && (Array.isArray(contacts) || Array.isArray(classmatesResult?.classmates))) {
+        return { contacts, classmates: classmatesResult?.classmates };
+    }
 }

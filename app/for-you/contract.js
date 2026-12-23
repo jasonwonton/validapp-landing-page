@@ -76,6 +76,16 @@ export function pickVideo(media, hint = connectionHint()) {
     return { url: media.url, rendition: "720p" };
 }
 
+// Firefox can send a cross-origin video range directly to the edge in
+// no-cors mode. Viewer-bound renditions need the worker's keyed fetch.
+// Pooled players must drop the attribute again for ordinary media.
+export function setVideoSource(video, url, media) {
+    if (hasHeaders(media?.request_headers)) {
+        if (video.crossOrigin !== "anonymous") video.crossOrigin = "anonymous";
+    } else if (video.hasAttribute("crossorigin")) video.removeAttribute("crossorigin");
+    if (video.getAttribute("src") !== url) video.src = url;
+}
+
 /** The expiry (`e=` unix seconds) of a viewer-bound link, or null. */
 export function linkExpiry(url) {
     try {
@@ -99,7 +109,7 @@ function hasHeaders(headers) {
  */
 export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceWorker } = {}) {
     const sent = new Map();
-    function handHeaders(url, headers) {
+    function handHeaders(url, headers, recover = false) {
         if (!hasHeaders(headers) || !url) return true;
         let origin;
         try { origin = new URL(url).origin; } catch (_) { return true; }
@@ -107,7 +117,7 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
         if (!controller) return false;
         const value = JSON.stringify(headers);
         const prior = sent.get(origin);
-        if (prior?.controller === controller && prior.value === value) return true;
+        if (!recover && prior?.controller === controller && prior.value === value) return true;
         // A media fetch can overtake postMessage on a cold worker. Wait once
         // per key and controller, with a bound for older workers that never reply.
         const { port1, port2 } = new MessageChannel();

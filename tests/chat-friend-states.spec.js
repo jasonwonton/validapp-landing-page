@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // Friends v2 room states as iOS 1.6072 draws them (ChatRoomComposerMode,
 // ChatRoomFriendshipLine, ChatRoomHeldComposer, ChatRoomEndedComposer,
@@ -9,6 +10,14 @@ async function openNoah(page, fields, { failSend = null } = {}) {
         const { DemoAPI } = await import("/app/demo-api.js");
         const { APIError } = await import("/app/api.js");
         window.friendCalls = [];
+        window.roomFields = fields;
+        const notPosted = fields.people_request === "requested";
+        const getDaily = DemoAPI.prototype.getChatDailyRow;
+        DemoAPI.prototype.getChatDailyRow = async function (...args) {
+            const row = await getDaily.apply(this,args);
+            if (row && args[1] === "chat-noah" && notPosted) row.viewer_has_shared = false;
+            return row;
+        };
         const getConfig = DemoAPI.prototype.getConfig;
         DemoAPI.prototype.getConfig = async function (...a) { return { ...(await getConfig.apply(this, a)), friends_enabled: true }; };
         const patch = (chat) => (chat?.id === "chat-noah" ? Object.assign(chat, fields) : chat);
@@ -88,4 +97,42 @@ test("a failed Follow back says it as the iPhone's room does", async ({ page }) 
     const alert = page.getByRole("dialog", { name: "Couldn't update chat" });
     await expect(alert).toBeVisible();
     await expect(page.locator(".chat-ended-composer")).toBeVisible();
+});
+
+for (const [theme,left] of [["light",2],["dark",1]]) test("pending text-only request restricts capture and restores after acceptance, "+theme, async ({page},info)=>{
+    await page.emulateMedia({colorScheme:theme});
+    await page.setViewportSize({width:theme==="light"?320:390,height:810});
+    await page.addInitScript(() => {
+        window.deviceRequests = 0;
+        Object.defineProperty(navigator,"mediaDevices",{configurable:true,value:{
+            getUserMedia:async()=>{window.deviceRequests++; throw new Error("Unexpected recording");},
+        }});
+        Object.defineProperty(window,"MediaRecorder",{configurable:true,value:class {static isTypeSupported(type){return type.startsWith("audio/mp4");}}});
+    });
+    await openNoah(page,{accepted_count:1,pending_count:1,people_request:"requested",people_request_messages_left:left});
+    const input = page.locator(".chat-composer textarea");
+    const camera = page.locator("[data-open-chat-media]");
+    const voice = page.locator("[data-record-voice]");
+    const memento = page.locator(".chat-memento-capture");
+    await expect(input).toBeVisible();
+    await expect(camera).toBeHidden({timeout:750});
+    await expect(voice).toBeHidden();
+    await expect(memento).toBeHidden();
+    await expect(page.locator(".chat-composer [data-open-stickers]")).toBeVisible();
+    await input.fill("Hi");
+    expect((await input.boundingBox()).width).toBeGreaterThan(140);
+    await expect(page.getByRole("button",{name:"Send message",exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath("request-"+theme+".png"),scale:"css",animations:"disabled"});
+    await input.fill("");
+    await input.blur();
+    for (const button of [camera,voice,memento.locator("button")]) await button.evaluate(el=>el.click());
+    await expect(page.locator("[data-chat-media-dialog],[data-memento-dialog]").filter({visible:true})).toHaveCount(0);
+    expect(await page.evaluate(()=>window.deviceRequests)).toBe(0);
+    await page.evaluate(async path=>{
+        Object.assign(window.roomFields,{accepted_count:2,pending_count:0,people_request:null,people_request_messages_left:null});
+        await (await import(path)).refresh();
+    },modulePath("routes/chats.js"));
+    await expect(camera).toBeVisible();
+    await expect(voice).toBeVisible();
+    await expect(memento).toBeVisible();
 });

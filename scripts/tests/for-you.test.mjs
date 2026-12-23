@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    COPY, FeedList, REPORT_REASONS, canFollow, commentsTitle, compactTime, followBadge, formatShort, formatStat, likedByLine,
+    COPY, FeedList, REPORT_REASONS, canFollow, commentsTitle, compactTime, followBadge, formatShort, formatStat, friendsLiked, likedByLine,
     profileFollowButton, profileStats, refusalText, repliesToggle, watchOnlyLine,
 } from "../../app/for-you/model.js";
 import { ProfileDwell, VideoMeasure, Visits, WatchSession, isQuickSkip } from "../../app/for-you/measure.js";
@@ -67,6 +67,22 @@ test("comment titles, times and reply toggles", () => {
     assert.equal(repliesToggle(1), "View 1 reply");
     assert.equal(repliesToggle(5), "View 5 replies");
     assert.equal(repliesToggle(5, 2), "View 3 more");
+});
+
+test("friends liked never joins an alt, viewer, owner, duplicate or blocked person", () => {
+    const row = post("p", { liked_by_friends: [{ user_id: "friend", username: " leo " }] });
+    const likes = () => friendsLiked(row, "me", id => id === "blocked");
+    assert.equal(likes(), null);
+    row.owner.identity_kind = "main";
+    for (const user_id of ["me", "owner-p", "friend", "blocked", ""]) {
+        row.liked_by_friends[1] = { user_id, first_name: "Hidden" };
+        row.liked_by_friends_count = 2;
+        const { friends, total } = likes();
+        assert.equal(likedByLine(friends, total), "Liked by leo");
+        assert.deepEqual(friends.map(item => item.user_id), ["friend"]);
+    }
+    row.liked_by_friends = [{ user_id: "blocked" }];
+    assert.equal(likes(), null);
 });
 
 test("liked-by, refusal and watch-only lines are the iPhone's", () => {
@@ -636,3 +652,30 @@ for (const reset of [false, true])
         assert.deepEqual(h.calls, reset ? ["PUT", "refresh"] : ["PUT", "refresh", "DELETE"]);
         assert.deepEqual(h.metrics(), [0, 0]);
     });
+
+test("carousel sound lookup asks only for audio and can be cancelled without changing the sound page", async () => {
+    const { createForYouAPI } = await import("../../app/for-you/api.js");
+    const requests = [];
+    const client = { request(path, options) { requests.push([path, options.signal]); } };
+    const api = createForYouAPI({ getUserId: () => "viewer", getAPI: () => client });
+    const { signal } = new AbortController();
+    await api.sound("track", { audioOnly: true, signal });
+    await api.sound("track");
+    assert.deepEqual(requests, [["/users/viewer/sounds/track?fields=audio", signal], ["/users/viewer/sounds/track", undefined]]);
+});
+
+test("carousel sound reissues its own worker grant on recovery, not every loop", async () => {
+    let count = 0;
+    const keys = createMediaKeys({ serviceWorker: { controller: {
+        postMessage(_, [port]) { count++; port.postMessage(true); port.close(); },
+    } } });
+    const url = "https://stories.validappcdn.com/example.m4a?v=1";
+    const headers = { "x-valid-media-key": "fixture" };
+    keys.handHeaders(url, headers);
+    keys.handHeaders(url, headers);
+    await keys.ready();
+    assert.equal(count, 1);
+    keys.handHeaders(url, headers, true);
+    await keys.ready();
+    assert.equal(count, 2);
+});

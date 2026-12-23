@@ -203,12 +203,13 @@ test("only the profile the link opened sends Add labelled; a later Add elsewhere
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.locator("[data-open-friends]").click();
     const screen = page.locator("#friendsScreen");
-    await screen.locator("[data-friends-segment=suggested]").click();
-    await screen.locator("[data-friends-row='person-priya'] [data-friends-act=follow]").click();
+    const suggestions = screen.locator(".friends-suggestions");
+    await expect(suggestions.locator(".friends-suggestion")).toHaveCount(3);
+    await suggestions.getByRole("button", { name: "Add Priya Nair", exact: true }).click();
     await expect.poll(() => sentAdd(page)).toMatchObject({ user_id: "person-priya" });
     expect((await sentAdd(page)).source).toBeUndefined();
-    // Lena's own profile, reached again from Suggested, is no longer the link's.
-    await screen.locator("[data-friends-row='person-lena'] [data-friends-person]").click();
+    // Lena's own profile, reached again from Find friends, is no longer the link's.
+    await suggestions.locator("[data-friends-row='person-lena'] [data-friends-person]").click();
     await profile(page).locator("[data-friend-profile-act=add]").click();
     await expect.poll(() => sentAdd(page)).toMatchObject({ user_id: "person-lena" });
     expect((await sentAdd(page)).source).toBeUndefined();

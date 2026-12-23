@@ -1,3 +1,4 @@
+import { scrollToFeedPost } from "./fixtures/for-you-pager.js";
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
@@ -23,7 +24,7 @@ const currentId = async (page) => (await debug(page)).current;
 const pageOf = (page, id) => page.locator(`[data-fy-page="${id}"]`);
 
 async function swipeTo(page, index) {
-    await page.locator("[data-fy-pager]").evaluate((pager, at) => pager.scrollTo({ top: pager.clientHeight * at, behavior: "instant" }), index);
+    await scrollToFeedPost(page, index);
     await expect.poll(async () => (await debug(page)).posts.indexOf(await currentId(page))).toBe(index);
 }
 
@@ -301,7 +302,7 @@ test("a tab left open when the switch goes off stops cleanly: no error, no retri
     // The next page (a swipe near the end) is answered 404 for_you_web_off.
     await openForYou(page);
     await page.evaluate(() => window.__validForYou.switchOff());
-    await page.locator("[data-fy-pager]").evaluate((pager) => pager.scrollTo({ top: pager.clientHeight * 3, behavior: "instant" }));
+    await scrollToFeedPost(page, 3);
     await expect(page.locator(".fy-layer")).toBeHidden();
     await expect(page.locator(".fy-switch-host")).toHaveCount(0);
     await expect(page.locator("#feedList")).toBeVisible();
@@ -334,7 +335,7 @@ test("a failing next page is asked for once, then not again until Try again (no 
     // The end of the list is reached again and again: no new request (Retry-After is 30 s).
     await page.waitForTimeout(2000);
     for (const at of [2, 3, 2, 3]) {
-        await page.locator("[data-fy-pager]").evaluate((pager, index) => pager.scrollTo({ top: pager.clientHeight * index, behavior: "instant" }), at);
+        await scrollToFeedPost(page, at);
         await page.waitForTimeout(300);
     }
     expect(await nextPages()).toBe(1);
@@ -373,7 +374,7 @@ test("after a sign-out, a page read for the account that left never reaches the 
     await openForYou(page, "foryou=1&foryoudelay=1200");
     await expect.poll(async () => (await debug(page)).posts.length).toBe(6);
     // The next page is on its way when the session expires.
-    await page.locator("[data-fy-pager]").evaluate((pager) => pager.scrollTo({ top: pager.clientHeight * 3, behavior: "instant" }));
+    await scrollToFeedPost(page, 3);
     await expect.poll(async () => (await debug(page)).requests.filter((request) => request.path.includes("cursor=6")).length).toBe(1);
     await switchAccount(page, async () => {
         // Signed out, A's page answer lands: none of it is kept.

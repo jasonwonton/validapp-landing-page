@@ -61,6 +61,16 @@ function webClientVersion() {
     return cachedWebClientVersion;
 }
 
+function reactorParams(offset, limit, cursor) {
+    const params = new URLSearchParams();
+    if (cursor?.reacted_at && cursor.user_id) {
+        params.set("before_reacted_at", cursor.reacted_at);
+        params.set("before_user_id", cursor.user_id);
+    } else if (offset != null) params.set("offset", offset);
+    if (limit != null) params.set("limit", limit);
+    return params;
+}
+
 export class ValidAPI {
     constructor() {
         this.baseURL = apiBaseURL();
@@ -101,6 +111,7 @@ export class ValidAPI {
         const silentAuthFailure = options.silentAuthFailure === true;
         const fetchOptions = { ...options };
         delete fetchOptions.includeResponseHeaders;
+        delete fetchOptions.retryAfterOnUnavailable;
         delete fetchOptions.silentAuthFailure;
         delete fetchOptions.validationOnly;
         // An early challenge (fetched before the tap) is not the person's
@@ -182,7 +193,7 @@ export class ValidAPI {
                 }
             }
             const detail = payload?.detail ?? payload;
-            const waitSeconds = response.status === 429
+            const waitSeconds = response.status === 429 || (response.status === 503 && options.retryAfterOnUnavailable)
                 ? retryAfterSeconds(response.headers.get("retry-after"))
                 : null;
             const detailIsHTML = typeof detail === "string" && /<!doctype|<html|<body|<head/i.test(detail);
@@ -407,13 +418,16 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed?${params}`);
     }
 
-    getSchoolFeed(userId, cursor = null, search = "", sort = "recent", limit = 20) {
+    getSchoolFeed(userId, cursor = null, search = "", sort = "recent", limit = 20, moved = null) {
         const params = new URLSearchParams({ limit: String(limit) });
         if (cursor?.timestamp) params.set("before_ts", cursor.timestamp);
         if (cursor?.id) params.set("before_id", String(cursor.id));
         if (search.trim()) params.set("search", search.trim());
         if (sort !== "recent") params.set("sort", sort);
-        return this.request(`/users/${userId}/feed/school?${params}`);
+        if (moved) params.set("include_memento_posts", "true");
+        return this.request(`/users/${userId}/feed/school?${params}`, moved ? {
+            headers: { "X-School-Moved-Hangouts": moved.join(",") || "none" },
+        } : undefined);
     }
 
     getUserVotes(userId, cursor = null) {
@@ -438,8 +452,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}`, { method: "DELETE" });
     }
 
-    getFeedReactors(userId, questionAnswerId, reactionType = "") {
-        const params = new URLSearchParams();
+    getFeedReactors(userId, questionAnswerId, reactionType = "", offset, limit, cursor) {
+        const params = reactorParams(offset, limit, cursor);
         if (reactionType) params.set("reaction_type", reactionType);
         const query = params.size ? `?${params}` : "";
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}${query}`);
@@ -568,8 +582,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments/${commentId}/reaction`, { method: "DELETE" });
     }
 
-    getPollCommentReactors(userId, questionAnswerId, commentId, offset = 0, limit = 50) {
-        const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    getPollCommentReactors(userId, questionAnswerId, commentId, offset = 0, limit = 50, cursor) {
+        const params = reactorParams(offset, limit, cursor);
         return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments/${commentId}/reactors?${params}`);
     }
 
@@ -595,8 +609,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/activities/${activityId}/reaction`, { method: "DELETE" });
     }
 
-    getFeedActivityReactors(userId, activityId, reactionType = "") {
-        const params = new URLSearchParams();
+    getFeedActivityReactors(userId, activityId, reactionType = "", offset, limit, cursor) {
+        const params = reactorParams(offset, limit, cursor);
         if (reactionType) params.set("reaction_type", reactionType);
         const query = params.size ? `?${params}` : "";
         return this.request(`/users/${userId}/feed/activities/${activityId}/reactions${query}`);
@@ -635,8 +649,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/activities/${activityId}/comments/${commentId}/reaction`, { method: "DELETE" });
     }
 
-    getFeedActivityCommentReactors(userId, activityId, commentId, offset = 0, limit = 50) {
-        const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    getFeedActivityCommentReactors(userId, activityId, commentId, offset = 0, limit = 50, cursor) {
+        const params = reactorParams(offset, limit, cursor);
         return this.request(`/users/${userId}/feed/activities/${activityId}/comments/${commentId}/reactors?${params}`);
     }
 
@@ -820,14 +834,18 @@ export class ValidAPI {
         return this.request(`/users/${userId}/classmates?${params}`);
     }
 
-    async getClassmatesWithMetadata(userId, search = "", limit = 500) {
-        const params = new URLSearchParams({ limit: String(limit) });
+    async getClassmatesWithMetadata(userId, search = "", limit = 500, { signal } = {}) {
+        // The school picker explicitly requests the full roster. Profile previews stay bounded.
+        const params = new URLSearchParams();
+        if (limit !== null) params.set("limit", String(limit));
         if (search.trim()) params.set("search", search.trim());
-        const response = await this.request(`/users/${userId}/classmates?${params}`, { includeResponseHeaders: true });
+        const path = `/users/${userId}/classmates` + (params.size ? `?${params}` : "");
+        const response = await this.request(path, { includeResponseHeaders: true, signal });
         const activeHeader = response.headers.get("x-active-classmates-this-week");
         const activeThisWeekCount = activeHeader === null ? null : Number(activeHeader);
         return {
             classmates: response.data,
+            headers: response.headers,
             activeThisWeekCount: Number.isFinite(activeThisWeekCount) ? activeThisWeekCount : null,
         };
     }
@@ -1087,11 +1105,12 @@ export class ValidAPI {
         return this.request(`/users/${userId}/anonymous-inbox?${params}`);
     }
 
-    getTbhRequestTargets(userId, search = "") {
+    getTbhRequestTargets(userId, search = "", cursor = null, { signal } = {}) {
         const params = new URLSearchParams();
         if (search.trim()) params.set("search", search.trim());
+        if (cursor) params.set("cursor", cursor);
         const query = params.size ? `?${params}` : "";
-        return this.request(`/users/${userId}/tbh-request-targets${query}`);
+        return this.request(`/users/${userId}/tbh-request-targets${query}`, { signal });
     }
 
     createTbhRequest(userId, recipientUserId, promptKey, idempotencyKey) {
@@ -1105,8 +1124,9 @@ export class ValidAPI {
         });
     }
 
-    getPendingTbhRequests(userId) {
-        return this.request(`/users/${userId}/tbh-requests/pending`);
+    getPendingTbhRequests(userId, cursor = null) {
+        const query = cursor ? "?" + new URLSearchParams({ limit: 20, cursor }) : "";
+        return this.request(`/users/${userId}/tbh-requests/pending${query}`);
     }
 
     openTbhRequest(userId, requestId) {
@@ -1128,12 +1148,14 @@ export class ValidAPI {
         });
     }
 
-    getTbhInbox(userId) {
-        return this.request(`/users/${userId}/tbh-inbox`);
+    getTbhInbox(userId, page = null) {
+        const query = page ? "?" + new URLSearchParams(page) : "";
+        return this.request(`/users/${userId}/tbh-inbox${query}`);
     }
 
-    getSentTbhs(userId) {
-        return this.request(`/users/${userId}/tbh-sent`);
+    getSentTbhs(userId, page = null) {
+        const query = page ? "?" + new URLSearchParams(page) : "";
+        return this.request(`/users/${userId}/tbh-sent${query}`);
     }
 
     getTbhSchoolFeed(userId, sort = "recent") {
@@ -1283,8 +1305,9 @@ export class ValidAPI {
         return this.request(`/users/${userId}/calls/${callId}/acknowledge-missed`, { method: "POST" });
     }
 
-    getChat(userId, chatId) {
+    getChat(userId, chatId, { activeCall = false } = {}) {
         const params = new URLSearchParams({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" });
+        if (activeCall) params.set("include", "active_call");
         return this.request(`/users/${userId}/chats/${chatId}?${params}`);
     }
 
@@ -1476,7 +1499,7 @@ export class ValidAPI {
 
     setChatMessageReaction(userId, chatId, messageId, reactionType) {
         return this.request(`/users/${userId}/chats/${chatId}/messages/${messageId}/reaction`, {
-            method: "PUT",
+            method: "PUT", retryAfterOnUnavailable: true,
             body: JSON.stringify({
                 reaction_type: reactionType || null,
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
@@ -1524,12 +1547,23 @@ export class ValidAPI {
         });
     }
 
+    getActiveChatCall(userId, chatId) {
+        return this.request(`/users/${userId}/chats/${chatId}/calls/active`);
+    }
+
     getCall(userId, callId) {
         return this.request(`/users/${userId}/calls/${callId}`);
     }
 
-    acceptCall(userId, callId) {
-        return this.request(`/users/${userId}/calls/${callId}/accept`, { method: "POST" });
+    removeCallParticipant(userId, callId, participantUserId) {
+        return this.request(`/users/${userId}/calls/${callId}/participants/${participantUserId}`, { method: "DELETE" });
+    }
+
+    acceptCall(userId, callId, clientJoinRequestId) {
+        return this.request(`/users/${userId}/calls/${callId}/accept`, {
+            method: "POST",
+            ...(clientJoinRequestId ? { body: JSON.stringify({ client_join_request_id: clientJoinRequestId }) } : {}),
+        });
     }
 
     declineCall(userId, callId, { keepalive = false } = {}) {

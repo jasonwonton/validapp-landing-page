@@ -22,9 +22,12 @@ function row(key,id,icon,title,detail,badge = "") {
         ${badge ? `<span class="pl-tag">${esc(badge)}</span>` : uiIcon("next")}</button>`;
 }
 
-export function frame(title, body, back, footer = "") {
+export function frame(title, body, back, footer = "", safety = false) {
+    const trailing = safety
+        ? `<button type="button" aria-label="More" data-plan="safety" aria-haspopup="dialog">${uiIcon("more")}</button>`
+        : back ? `<button type="button" aria-label="Close" data-plan="exit">${uiIcon("close")}</button>` : "";
     return `<header class="pl-top"><button type="button" aria-label="${back ? "Back" : "Close"}" data-plan="back">${uiIcon(back ? "back" : "close")}</button>
-        <h2 tabindex="-1">${esc(title)}</h2>${back ? `<button type="button" aria-label="Close" data-plan="exit">${uiIcon("close")}</button>` : ""}</header>
+        <h2 tabindex="-1">${esc(title)}</h2>${trailing}</header>
         <main class="pl-main">${body}</main><div class="pl-dock"><p role="status" hidden></p>${footer}</div>`;
 }
 export function linkMessage(message,retry = false) {
@@ -150,7 +153,7 @@ export function editor(d) {
     const sport = month <= 2 || month === 12 ? "basketball_game" : month <= 5 ? "baseball_game"
         : month >= 8 ? "football_game" : "sports_game";
     const choices = Object.fromEntries(Object.entries(activities)
-        .filter(([key]) => !key.endsWith("_game") || key === sport)
+        .filter(([key]) => !key.endsWith("_game") || key === sport || key === d.activity)
         .map(([key,value]) => [key,value.join(" ")]));
     const invited = names(d.people.filter(p => d.picked.includes(p.user_id)));
     const cover = d.open ? `<section class="pl-shot">
@@ -172,7 +175,7 @@ export function changeView(d) {
     return d.type === "where" ? place(d) : (d.another ? tip(d.name + " sees you're in for another time.") : "") + chooseWhen(d);
 }
 
-const shortName = person => person.first_name?.trim() || person.username || "Someone";
+export const shortName = person => person.first_name?.trim() || person.username || "Someone";
 function inviteGroup(plan,viewer) {
     if (plan.kind !== "group") return "";
     const others = (plan.invitees || []).filter(person => person.user_id !== viewer && person.user_id !== plan.organizer.user_id);
@@ -254,9 +257,6 @@ export function detail(p,history,api,viewer) {
         }
         body += cancel ? action("cancel","Cancel plan","pl-danger") : action("leave","I can't make it","pl-danger");
     }
-    const muted = p.asker_muted;
-    if (!cancel && typeof muted === "boolean") body += action("mute",(muted ? "Unmute" : "Mute") + " plans from " + who);
-    if (answer) body += action("safety","Report or block");
     return body;
 }
 

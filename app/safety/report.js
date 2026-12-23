@@ -40,16 +40,22 @@ export async function prepareReportPhoto(file) {
  * Opens the report sheet.
  * @param {object} options
  * @param {{ title: string, message: string, categories: string[], submitTitle: string, allowsPhoto?: boolean }} options.configuration
+ * @param {object} [options.api] session owner when supplied by the caller
  * @param {boolean} [options.photosEnabled] the server's enable_report_photos
- * @param {(submission: { category: string, details: string|null, photo: Blob|null }) => Promise<unknown>} options.send
+ * @param {(submission: { category: string, details: string|null, photo: Blob|null }, current: () => boolean) => Promise<unknown>} options.send
  *   throws to keep the sheet open with the error under the button
  * @param {(error: unknown) => string} [options.errorMessage]
  * @returns {Promise<boolean>} true once a send went through (the sheet has closed)
  */
-export async function openReportFlow({ configuration, photosEnabled = false, send, errorMessage = (error) => error?.message || "Please try again." }) {
+export async function openReportFlow({ api, signal, configuration, photosEnabled = false, send, errorMessage = (error) => error?.message || "Please try again." }) {
+    // Sign-out closes mounted sheets. Check the session also while loading
+    // the sheet and between an attachment upload and the report itself.
+    const revision = api?.sessionRevision;
     await ensureSafetyStylesheet();
+    if (signal?.aborted || revision !== api?.sessionRevision) return false;
     const previousFocus = document.activeElement;
     const dialog = document.createElement("dialog");
+    const current = () => !signal?.aborted && dialog.open && revision === api?.sessionRevision;
     dialog.className = "ui-sheet report-flow";
     dialog.setAttribute("aria-labelledby", "reportFlowTitle");
     const state = { category: null, details: "", photo: null, sending: false, error: "", preparing: false };
@@ -138,11 +144,14 @@ export async function openReportFlow({ configuration, photosEnabled = false, sen
                 button.setAttribute("aria-busy", "true");
                 dialog.querySelectorAll("[data-report-back], [data-report-cancel], [data-report-photo-remove], [data-report-photo-input]").forEach((control) => { control.disabled = true; });
                 try {
-                    await send(submission);
+                    if (!current()) return dialog.close();
+                    await send(submission, current);
+                    if (!current()) return dialog.close();
                     sent = true;
                     state.sending = false;
                     dialog.close();
                 } catch (error) {
+                    if (!current()) return dialog.close();
                     state.sending = false;
                     button.disabled = false;
                     button.removeAttribute("aria-busy");
@@ -160,6 +169,10 @@ export async function openReportFlow({ configuration, photosEnabled = false, sen
             state.preparing = true;
             refreshPhotoRow();
             const prepared = await prepareReportPhoto(file);
+            if (!current()) {
+                if (prepared?.url) URL.revokeObjectURL(prepared.url);
+                return;
+            }
             state.preparing = false;
             if (!prepared) {
                 refreshPhotoRow();
@@ -176,7 +189,10 @@ export async function openReportFlow({ configuration, photosEnabled = false, sen
         });
         // Escape: closes, unless a send is running.
         dialog.addEventListener("cancel", (event) => { if (state.sending) event.preventDefault(); });
+        const dismiss = () => dialog.close();
+        signal?.addEventListener("abort", dismiss, { once: true });
         dialog.addEventListener("close", () => {
+            signal?.removeEventListener("abort", dismiss);
             dropPhoto();
             dialog.remove();
             if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });

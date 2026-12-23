@@ -35,7 +35,11 @@ export function postMissing(error) {
 
 export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hooks, playable, openScreen, closeScreen, getUserId }) {
     const live = new Set();
-    async function open(postId, { onShown = () => {} } = {}) {
+    const replyChecks = new Set();
+    function recheckReplies() {
+        for (const check of replyChecks) check();
+    }
+    async function open(postId, { reply, onShown = () => {} } = {}) {
         const screen = screenElement("fy-list-screen fy-post-route", POST_ROUTE_COPY.loading);
         screen.innerHTML = `<div class="fy-pager" data-fy-pager role="feed" aria-label="${COPY.forYou}" tabindex="-1"></div>
             <div class="fy-post-route-state" data-fy-route-state></div>
@@ -53,25 +57,49 @@ export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hook
         live.add(player);
         const owner = getUserId();
         const read = new AbortController();
+        // A comment chip names only an ID. Recheck the actual owner and the
+        // originating profile while the request is in flight and during playback.
+        let card, expiryTimer;
+        function current() {
+            if (!live.has(player) || screen.classList.contains("hidden")) return false;
+            if (!reply) return getUserId() === owner;
+            const until = Math.min(reply.expires || Infinity,
+                card?.reply_access_expires_at == null ? Infinity : card.reply_access_expires_at * 1000);
+            if (getUserId() !== owner || !reply.current() || !(until > Date.now())
+                || (card !== undefined && (card?.id !== postId || hooks.denies(card)))) {
+                closeScreen(screen);
+                return false;
+            }
+            clearTimeout(expiryTimer);
+            if (Number.isFinite(until)) expiryTimer = setTimeout(current, Math.min(Math.max(0, until - Date.now()), 2147483647));
+            return true;
+        }
+        if (reply) {
+            replyChecks.add(current);
+            document.addEventListener("visibilitychange", current, { signal: read.signal });
+            window.addEventListener("valid:config-refreshed", current, { signal: read.signal });
+        }
         async function load() {
+            if (!current()) return;
             state.innerHTML = `<span class="fy-spinner" role="status" aria-label="${POST_ROUTE_COPY.loading}"></span>`;
             try {
                 const post = await api.post(postId, { signal: read.signal });
-                if (!live.has(player) || getUserId() !== owner) return;
+                card = post ?? null;
+                if (!current()) return;
                 const keep = await playable({ posts: [post] }, read.signal);
-                if (!live.has(player) || getUserId() !== owner) return;
+                if (!current()) return;
                 state.innerHTML = "";
                 // A post whose video has no web file yet stays as its poster; a tap retries (the page's own label).
                 if (!keep(post) && !(post?.media?.length)) throw Object.assign(new Error("gone"), { status: 404 });
                 player.setPosts([post], { end: null });
                 requestAnimationFrame(() => {
-                    if (!live.has(player)) return;
+                    if (!current()) return;
                     player.show();
                     root.focus({ preventScroll: true });
                     onShown(post);
                 });
             } catch (error) {
-                if (!live.has(player) || error?.staleAccount || getUserId() !== owner) return;
+                if (!current() || error?.staleAccount) return;
                 if (isWebOff(error)) { hooks.turnOff(); closeScreen(screen); return; }
                 const missing = postMissing(error);
                 state.innerHTML = `<div class="fy-post-route-message" role="status">
@@ -87,13 +115,16 @@ export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hook
             if (event.target.closest("[data-fy-route-retry]")) void load();
         });
         openScreen(screen);
+        const closed = whenHidden(screen);
         void load();
-        await whenHidden(screen);
+        await closed;
+        replyChecks.delete(current);
+        clearTimeout(expiryTimer);
         live.delete(player);
         read.abort();
         player.destroy();
         screen.remove();
     }
     // The open route's player: index.js counts it with the others (sound, leaving the app, blocks, a push's comments).
-    return { open, players: () => [...live] };
+    return { open, recheckReplies, players: () => [...live] };
 }

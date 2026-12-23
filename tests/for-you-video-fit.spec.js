@@ -1,3 +1,4 @@
+import { scrollToFeedPost } from "./fixtures/for-you-pager.js";
 import { expect, test } from "@playwright/test";
 
 // The same pooled video can move from a tall clip to a wider one. Change the
@@ -35,8 +36,8 @@ for (const colorScheme of ["light", "dark"]) test(`For You keeps wide videos who
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
     const pager = page.locator(".fy-layer [data-fy-pager]");
     async function check(index, fit) {
-        await pager.evaluate((node, at) => node.scrollTo({ top: at * node.clientHeight, behavior: "instant" }), index);
-        const card = pager.locator(".fy-page").nth(index);
+        await scrollToFeedPost(page, index);
+        const card = pager.locator("[data-fy-page]").nth(index);
         await expect(card).toBeInViewport({ ratio: 0.9 });
         await expect(card.locator(".fy-poster")).toHaveCSS("object-fit", fit);
         await expect(card.locator(".fy-video")).toHaveCSS("object-fit", fit);

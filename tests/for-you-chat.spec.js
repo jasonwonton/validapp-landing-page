@@ -237,3 +237,70 @@ for (const left of [0, 2]) test("request quota is visible with " + left + " left
     await expect(button(page, "Reply")).toBeVisible({ visible: !!left });
     await expect(dm.locator("[data-do=react]")).toHaveCount(0, { timeout: 1500 });
 });
+
+async function emptyRoom(page, overrides, origin = "profile") {
+    await start(page);
+    await page.evaluate(async ({ path, overrides }) => {
+        const { api } = (await import(path)).forYouScreens();
+        const request = api.request;
+        api.request = async (url, options) => {
+            const result = await request(url, options);
+            if (result?.identity_id && result?.state) return { ...result, ...overrides };
+            if (Array.isArray(result?.messages)) return { messages: [], next_before: null };
+            return result;
+        };
+    }, { path: modulePath("for-you/profile-gate.js"), overrides });
+    if (origin !== "profile") {
+        await page.evaluate(async ({ path, origin }) => {
+            await (await import(path)).openForYouChat({ peerId: "a1000000-0000-4000-8000-000000000002",
+                opensAsRequest: origin === "mutual" ? false : undefined });
+        }, { path: modulePath("for-you-chat/index.js"), origin });
+    } else await page.locator("[data-fy-message]").click();
+    const intro = page.locator(".fy-dm .dm-intro");
+    await expect(intro).toBeVisible({ timeout: 2000 });
+    return intro;
+}
+
+for (const theme of ["light", "dark"]) test("empty For You room explains a new request and opens its peer in " + theme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    const intro = await emptyRoom(page, { state: "open" });
+    await expect(intro.locator("p")).toHaveText("Send a message request. They’ll see it in Requests, and you can send 3 messages until they reply.");
+    const handle = await page.locator(".fy-dm [data-title]").textContent();
+    const peer = intro.getByRole("button", { name: "View " + handle + "’s profile" });
+    await expect(peer).toHaveText(handle);
+    await expect(peer.locator(".fy-avatar")).toHaveCSS("width", "80px");
+    await page.screenshot({ path: info.outputPath("fy-intro-" + theme + ".png"), scale: "css", animations: "disabled" });
+    await peer.click();
+    const profile = page.locator(".fy-profile-screen:not(.hidden)").last();
+    await expect(profile.locator(".fy-profile-handle")).toHaveText(handle);
+    await profile.locator("[data-fy-close]").click();
+    await expect(peer).toBeFocused();
+    expect(await sends(page)).toHaveLength(0);
+});
+
+test("empty For You room uses the server quota and singular wording", async ({ page }) => {
+    const intro = await emptyRoom(page, { state: "request_sent", requests_left: 1 });
+    await expect(intro.locator("p")).toHaveText("Send a message request. They’ll see it in Requests, and you can send 1 message until they reply.");
+});
+
+test("empty For You room greets a mutual and drops the intro on send", async ({ page }) => {
+    const intro = await emptyRoom(page, { state: "open" }, "mutual");
+    await expect(intro.locator("p")).toHaveText("You’re mutuals. Say hi!");
+    await page.locator(".fy-dm textarea").fill("Great art!");
+    await button(page, "Send").click();
+    await expect(intro).toHaveCount(0);
+});
+
+for (const state of ["request_received", "request_sent", "open"]) test("empty For You room skips a sending prompt for " + state, async ({ page }) => {
+    const intro = await emptyRoom(page, { state, can_send: state !== "open", requests_left: 0 });
+    await expect(intro.locator("p")).toHaveCount(0);
+    await expect(page.locator(".fy-dm textarea")).toBeHidden();
+    await expect(page.locator(".fy-dm [data-controls]")).not.toBeEmpty();
+});
+
+test("empty For You room with no relationship data stays neutral", async ({ page }) => {
+    const intro = await emptyRoom(page, { state: "open" }, "unknown");
+    await expect(intro.locator("p")).toHaveCount(0);
+    await expect(intro.getByRole("button")).toBeVisible();
+    await expect(page.locator(".fy-dm textarea")).toBeVisible();
+});

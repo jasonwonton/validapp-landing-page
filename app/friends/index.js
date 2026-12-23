@@ -16,6 +16,7 @@ import {
     quickAddPlacement, rowPill, sameId, badgeText,
 } from "./model.js";
 import { headerButtonMarkup, profileActionMarkup, quickAddMarkup } from "./view.js";
+import { scheduleIntro } from "./intro.js";
 import { createWave, sentRequest } from "./wave.js";
 
 /** Loaded with this module, on demand, so neither joins the startup shell. */
@@ -42,7 +43,6 @@ const QUICK_ADD_ERROR_MS = 3_000;
  * @param {boolean} options.demoMode
  * @param {() => string|null} options.getUserId
  * @param {() => object|null} options.getConfig the /config answer
- * @param {() => Promise<object[]>|object[]} options.getClassmates the app's classmates (for search)
  * @param {(screen: HTMLElement) => void} options.openScreen
  * @param {(screen: HTMLElement, options?: { leaving?: boolean }) => void} options.closeScreen
  * @param {(chatId: string) => void} options.openChat opens a room from outside Chats
@@ -51,8 +51,8 @@ const QUICK_ADD_ERROR_MS = 3_000;
  * @param {(personId: string) => void} [options.onBlocked] a block or report from a row's "…": app.js's own lists
  */
 export function createFriends({
-    getAPI, demoMode = false, getUserId, getConfig, getClassmates, openScreen, closeScreen, openChat, openProfile, safety,
-    onBlocked = null, storage = globalThis.localStorage,
+    getAPI, demoMode = false, getUserId, getConfig, openScreen, closeScreen, openChat, openProfile, safety,
+    reviewOutsideChats, onBlocked = null, storage = globalThis.localStorage,
 }) {
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
     const store = createFriendsStore({ request, getUserId, userMessage });
@@ -105,8 +105,10 @@ export function createFriends({
 
     let reviewRequest;
     const pages = createFriendsPages({
+        chatsOn: () => enabled() && chatsOn(),
         openRequest: card => enabled() && reviewRequest?.(card),
-        store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat, offerWave, postingIdentities,
+        reviewOutsideChats: (card, current) => enabled() && reviewOutsideChats?.(card, () => enabled() && current()),
+        store, flows, faceURL, getUserId, getAPI, openScreen, closeScreen, openProfile, leaveForChat, offerWave, postingIdentities,
     });
 
     let started = false;
@@ -135,14 +137,20 @@ export function createFriends({
     }
 
     /** Right after sign-in: the request count. */
-    async function start() {
+    let stopIntro;
+    async function start(launch) {
         if (!getUserId() || !enabled()) return;
         if (!started) {
             started = true;
             document.addEventListener("visibilitychange", onVisibilityChange);
         }
         await ensureStylesheet();
-        void store.loadRequests({ force: true });
+        const requests = store.loadRequests({ force: true });
+        if (!launch?.current()) return;
+        stopIntro?.();
+        stopIntro = scheduleIntro({
+            ...launch, requests, request, store, flows, wave, storage, faceURL, openPage, viewer: getUserId(),
+        });
     }
 
     // MARK: - Chats header (ChatsTopBar "Add friends")
@@ -202,10 +210,10 @@ export function createFriends({
         headerObserver.observe(root, { childList: true, subtree: true });
     }
 
-    async function openPage({ segment = "friends" } = {}) {
+    async function openPage({ opensAllSuggestions = false } = {}) {
         if (!enabled() || !getUserId()) return;
         await ensureStylesheet();
-        pages.open({ segment });
+        pages.open({ opensAllSuggestions });
     }
 
     // MARK: - Quick Add (QuickAddStrip, ChatListView placement)
@@ -297,7 +305,7 @@ export function createFriends({
             hideQuickAdd(storage, getUserId());
             return renderQuickAdd();
         }
-        if (act === "see-all") return openPage({ segment: "suggested" });
+        if (act === "see-all") return openPage({ opensAllSuggestions: true });
         const person = (store.state.quickAddPool || []).find((item) => sameId(item.user_id, button.dataset.personId));
         if (!person) return;
         if (act === "open") return openProfile(person);
@@ -496,6 +504,8 @@ export function createFriends({
     // MARK: - Sign-out
 
     function reset() {
+        stopIntro?.();
+        stopIntro = null;
         headerObserver?.disconnect();
         headerObserver = null;
         store.reset();
@@ -516,7 +526,7 @@ export function createFriends({
             if (!enabled() || !getUserId()) return null;
             return (store.state.friends || await store.loadFriends())?.total;
         },
-        start, mountChats, open: openPage, renderProfileAction, reset, enabled,
+        start, mountChats, open: openPage, renderProfileAction, reset, enabled, offerWave,
         setRequestReviewer(review) { reviewRequest = review; },
         /** Someone blocked or reported elsewhere (the safety pack): off every list. */
         forget: (personId) => store.forget(personId),
@@ -535,5 +545,6 @@ export function createFriends({
             openProfile(person);
         },
         get store() { return store; },
+        get flows() { return flows; },
     };
 }

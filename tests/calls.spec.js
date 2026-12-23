@@ -100,7 +100,11 @@ async function installCallHarness(page, { chatUI = false } = {}) {
                 this.localParticipant = {
                     name: "You",
                     trackPublications: new Map(),
-                    setMicrophoneEnabled: async (enabled) => { log.push(["microphone", enabled]); },
+                    setMicrophoneEnabled: async (enabled) => {
+                        log.push(["microphone", enabled]);
+                        const mic = this.localParticipant.trackPublications.get("mic");
+                        if (mic) mic.isMuted = !enabled;
+                    },
                     setCameraEnabled: async (enabled) => {
                         log.push(["camera", enabled]);
                         if (enabled) this.localParticipant.trackPublications.set("camera", { track: new FakeTrack("video") });
@@ -1472,4 +1476,800 @@ test('answering, declining or ending in the page closes the call\'s system notif
     await page.evaluate(() => __calls.handleRealtimeEvent({ type: 'call_started', call_id: 'incoming-2', actor_user_id: 'user-2' }));
     await page.locator('[data-call-decline]').click();
     await expect.poll(closes).toEqual(['incoming-2']);
+});
+
+// Active calls have a separate server deadline from the invitation's ring.
+// Keep the Playwright clock still for the exact warning and cutoff edges.
+async function startTimedCall(page, { left = 305_000, ahead = 47_000, media = "audio" } = {}) {
+    await installCallHarness(page);
+    const now = new Date("2026-12-23T17:00:00Z");
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(new Date(+now + 10_000));
+    await measureClock(page, ahead);
+    await page.evaluate(async ({ left, ahead, media }) => {
+        const join = __callAPI.joinCall;
+        __callAPI.joinCall = async (...args) => {
+            const answer = await join(...args);
+            answer.call.state = "active";
+            answer.call.max_ends_at = new Date(Date.now() - ahead + left).toISOString();
+            window.__timedCall = { ...answer.call };
+            return answer;
+        };
+        await __calls.start(media, { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+        __fakeRoom.remoteParticipants.set("user-2", { name:"Maya", identity:"user-2", trackPublications:new Map() });
+        __fakeRoom.handlers.get("participantConnected")();
+    }, { left, ahead, media });
+}
+
+for (const theme of ["light","dark"]) test("active deadline warns once on server time and ends through a stalled read, " + theme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width: theme === "light" ? 320 : 390, height: 780 });
+    await startTimedCall(page, { ahead: theme === "light" ? 47_000 : -60_000 });
+    const notice = page.locator("[data-call-deadline]");
+    await page.clock.fastForward(4_999);
+    await expect(notice).toBeHidden();
+    await page.clock.runFor(1);
+    await expect(notice).toContainText("Call ending soon", { timeout: 1200 });
+    await expect(notice).toContainText("5:00");
+    await page.screenshot({ path: info.outputPath("call-deadline-" + theme + ".png"), animations: "disabled", scale: "css" });
+    await page.evaluate(() => {
+        __callAPI.getCall = () => new Promise(resolve => { window.__resumeRead = resolve; });
+        void __calls.handleRealtimeEvent({ type: "call_updated", call_id: "call-1" });
+        document.querySelector("[data-call-minimize]").click();
+    });
+    await page.clock.fastForward(299_000);
+    await expect(page.locator("[data-call-compact-status]")).toHaveText("Ends in 0:01");
+    expect(await page.evaluate(() => __calls.isActive())).toBe(true);
+    await page.clock.runFor(1_000);
+    await expect(page.locator(".call-compact-bar")).toBeHidden();
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+    await page.evaluate(() => __resumeRead(__timedCall));
+    await page.clock.fastForward(20_000);
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["disconnect", "leave", "end"].includes(op)))).toEqual([["disconnect"]]);
+    await expect(notice).toBeHidden();
+});
+
+test("active deadline uses the remaining time for a late join and clears on hangup", async ({ page }) => {
+    await startTimedCall(page, { left: 46_000 });
+    const notice = page.locator("[data-call-deadline]");
+    await expect(notice).toContainText("0:46");
+    await page.evaluate(() => document.querySelector("[data-call-hangup]").click());
+    await expect(notice).toBeHidden();
+    await page.evaluate(async () => {
+        __callAPI.joinCall = async () => ({ call: { ...__timedCall, id:"next", max_ends_at:null } });
+        await __calls.start("audio", { id:"chat-2", accepted_count:2 });
+    });
+    await page.clock.fastForward(65_000);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(true);
+    await expect(notice).toBeHidden();
+    expect(await page.evaluate(() => __callLog.filter(([op]) => op === "disconnect"))).toHaveLength(1);
+    await page.evaluate(() => __calls.beforeSessionEnd());
+});
+
+test("active deadline replaces the prior limit after a refresh and closes a pending leave prompt", async ({ page }) => {
+    await startTimedCall(page, { left: 2_000 });
+    await page.evaluate(async () => {
+        __callAPI.getCall = async () => ({ ...__timedCall, max_ends_at:new Date(__serverNow() + 302_000).toISOString() });
+        await __calls.handleRealtimeEvent({ type:"call_updated", call_id:"call-1" });
+    });
+    const notice = page.locator("[data-call-deadline]");
+    await expect(notice).toBeHidden();
+    await page.clock.fastForward(2_000);
+    await expect(notice).toContainText("5:00");
+    await page.evaluate(() => {
+        document.querySelector(".call-overlay").dispatchEvent(new Event("cancel", { cancelable:true }));
+    });
+    const leave = page.getByRole("dialog", { name:"Leave call?" });
+    await expect(leave).toBeVisible();
+    await page.clock.fastForward(300_000);
+    await expect(leave).toBeHidden();
+    await expect(page.locator("[data-call-status]")).toHaveText("Call ended");
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["disconnect", "leave", "end"].includes(op)))).toEqual([["disconnect"]]);
+});
+
+test("active deadline expires before a suspended camera can resume", async ({ page }) => {
+    await startTimedCall(page, { left: 40_000, ahead:0, media:"video" });
+    await page.evaluate(async () => {
+        const visibility = hidden => {
+            Object.defineProperty(document, "hidden", { configurable:true, get:() => hidden });
+            document.dispatchEvent(new Event("visibilitychange"));
+        };
+        visibility(true);
+        // The host resumed after the server cutoff, before a timer ran.
+        const clock = await __appServerClock();
+        clock.reset();
+        clock.record({ serverTime:Date.now() + 50_000, sentAt:performance.now(), receivedAt:performance.now() });
+        visibility(false);
+    });
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["camera","disconnect"].includes(op))))
+        .toEqual([["camera",true],["camera",false],["disconnect"]]);
+    await expect(page.locator("[data-call-deadline]")).toBeHidden();
+});
+
+test("active deadline belongs to a joined call and still cuts off stalled join credentials", async ({ page }) => {
+    await installCallHarness(page);
+    await page.clock.install({ time: new Date("2026-12-23T17:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-12-23T17:00:10Z"));
+    await measureClock(page, 0);
+    await page.evaluate(async () => {
+        const call = { id:"group", chat_id:"chat-1", initiated_by_user_id:"user-2", media_type:"audio",
+            state:"active", caller_name:"Maya", viewer_invitation_state:"invited", max_ends_at:new Date(__serverNow() + 20_000).toISOString() };
+        __callAPI.getCall = async () => call;
+        __callAPI.acceptCall = async () => ({ ...call, viewer_invitation_state:"accepted" });
+        __callAPI.joinCall = async () => new Promise(resolve => { window.__completeJoin = () => resolve({ call }); });
+        await __calls.open(call.id);
+    });
+    const notice = page.locator("[data-call-deadline]");
+    await expect(notice).toBeHidden();
+    await page.evaluate(() => document.querySelector("[data-call-accept]").click());
+    await expect(notice).toContainText("0:20");
+    await page.clock.fastForward(20_000);
+    await page.evaluate(() => __completeJoin());
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["connect","microphone","leave","end"].includes(op)))).toEqual([]);
+});
+
+test("active deadline survives a delayed ringing snapshot after a realtime answer", async ({ page }) => {
+    await installCallHarness(page);
+    await page.clock.install();
+    await measureClock(page, 0);
+    await page.evaluate(() => {
+        const join = __callAPI.joinCall;
+        __callAPI.joinCall = async (...args) => {
+            const ringing = await join(...args);
+            return new Promise(resolve => { window.__releaseRingingJoin = () => resolve(ringing); });
+        };
+        window.__starting = __calls.start("audio", { id:"chat-1", accepted_count:2 });
+    });
+    await page.waitForFunction(() => typeof __releaseRingingJoin === "function");
+    await page.evaluate(async () => {
+        const call = await __callAPI.getCall("user-1", "call-1");
+        __callAPI.getCall = async () => ({ ...call, state:"active", max_ends_at:new Date(__serverNow() + 15_000).toISOString() });
+        await __calls.handleRealtimeEvent({type:"call_updated",call_id:call.id});
+        __releaseRingingJoin();
+        await __starting;
+    });
+    await expect(page.locator("[data-call-deadline]")).toBeVisible();
+    await page.clock.fastForward(15_001);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+});
+
+for (const source of ["realtime", "join"]) test("active deadline rejects pre-accept group state from " + source, async ({ page }) => {
+    await installCallHarness(page);
+    const now = new Date("2026-12-23T17:00:00Z");
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(new Date(+now + 10_000));
+    await measureClock(page, 0);
+    await page.evaluate(async source => {
+        // Another person has already answered, so both snapshots are active.
+        const invited = { id:"group", chat_id:"chat-1", initiated_by_user_id:"user-2", media_type:"audio",
+            state:"active", caller_name:"Maya", viewer_invitation_state:"invited", max_ends_at:new Date(Date.now() + 15_000).toISOString() };
+        const accepted = { ...invited, viewer_invitation_state:"accepted" };
+        __callAPI.getCall = async () => invited;
+        __callAPI.acceptCall = async () => accepted;
+        __callAPI.joinCall = async () => ({ call:source === "join" ? invited : accepted });
+        await __calls.open(invited.id);
+        let release;
+        __callAPI.getCall = () => new Promise(resolve => { release = () => resolve(invited); });
+        const refresh = source === "realtime" && __calls.handleRealtimeEvent({ type:"call_updated", call_id:invited.id });
+        await __calls.open(invited.id, {answer:true});
+        release?.();
+        await refresh;
+    }, source);
+    await page.clock.fastForward(15_000);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["microphone","disconnect","decline","leave","end"].includes(op))))
+        .toEqual([["microphone",true],["disconnect"]]);
+});
+
+for (const ahead of [3000, -4000]) test("active deadline honors a small measured offset of " + ahead, async ({ page }) => {
+    await startTimedCall(page, { left:10_000, ahead });
+    await page.clock.fastForward(9_999);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(true);
+    await page.clock.runFor(1);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+});
+
+for (const jump of [-60_000, 60_000]) test("active deadline keeps monotonic time through a wall clock jump of " + jump, async ({ page }) => {
+    await startTimedCall(page, { left:12_000 });
+    await page.clock.fastForward(2_000);
+    await page.evaluate(async jump => {
+        const wall = Date.now;
+        Date.now = () => wall() + jump;
+        // The response has no server timestamp and must keep the same cutoff.
+        __callAPI.getCall = async () => ({ ...__timedCall });
+        await __calls.handleRealtimeEvent({type:"call_updated",call_id:"call-1"});
+    }, jump);
+    await page.clock.fastForward(9_999);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(true);
+    await page.clock.runFor(1);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+});
+
+test("active deadline accepts a new server measurement after a clock jump", async ({ page }) => {
+    await startTimedCall(page, { left:10_000, ahead:0 });
+    await page.evaluate(() => {
+        const wall = Date.now;
+        Date.now = () => wall() - 60_000;
+    });
+    await page.clock.fastForward(2_000);
+    // The new sample says the actual server time is three seconds earlier.
+    await measureClock(page, -57_000);
+    await page.clock.fastForward(10_999);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(true);
+    await page.clock.runFor(1);
+    expect(await page.evaluate(() => __calls.isActive())).toBe(false);
+});
+
+const micChanges = page => page.evaluate(() => __callLog.filter(([name]) => name === "microphone").map(([, enabled]) => enabled));
+
+for (const colorScheme of ["light", "dark"]) test("mute safety during delayed camera setup from full and compact controls in " + colorScheme, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await installCallHarness(page, { chatUI: true });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.locator("#signInDialog")).toBeHidden();
+    await page.evaluate(() => {
+        const enable = __callAPI.enableCallCamera;
+        __callAPI.enableCallCamera = (...args) => new Promise(resolve => { window.finishCamera = () => resolve(enable(...args)); });
+        window.starting = __calls.start("video", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+    });
+    await expect.poll(() => page.evaluate(() => typeof window.finishCamera)).toBe("function");
+    const mute = page.locator("[data-call-audio]:visible");
+    const compact = page.locator("[data-call-compact-mute]:visible");
+    await expect(mute).toBeEnabled({ timeout: 1200 });
+    await mute.click();
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
+    expect(await micChanges(page)).toEqual([true, false]);
+    await page.screenshot({ path: test.info().outputPath("call-mute-full-" + colorScheme + ".png"), animations: "disabled", scale: "css" });
+    await page.locator("[data-call-minimize]:visible").click();
+    await expect(compact).toHaveAttribute("aria-label", "Unmute");
+    await compact.click({ timeout: 2000 });
+    await expect(compact).toHaveAttribute("aria-label", "Mute");
+    await compact.click({ timeout: 2000 });
+    await expect(compact).toHaveAttribute("aria-label", "Unmute");
+    await page.evaluate(async () => { finishCamera(); await starting; });
+    await page.screenshot({ path: test.info().outputPath("call-mute-compact-" + colorScheme + ".png"), animations: "disabled", scale: "css" });
+    await page.locator("[data-call-restore]:visible").click();
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
+    expect(await micChanges(page)).toEqual([true, false, true, false]);
+});
+
+for (const incoming of [true, false]) test("mute safety before publish on " + (incoming ? "answer" : "start"), async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async incoming => {
+        window.__delayConnect = true;
+        if (incoming) await __calls.open("incoming-1");
+        else window.starting = __calls.start("audio", { id: "chat-1", accepted_count: 2 });
+    }, incoming);
+    if (incoming) await page.locator("[data-call-accept]").click();
+    await expect.poll(() => page.evaluate(() => typeof window.__resolveConnect)).toBe("function");
+    const mute = page.locator("[data-call-audio]");
+    await expect(mute).toBeEnabled({ timeout: 1200 });
+    await mute.click();
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
+    await page.evaluate(() => __resolveConnect());
+    await expect(page.locator("[data-call-video]")).toBeEnabled();
+    expect(await micChanges(page)).not.toContain(true);
+    await mute.click();
+    await expect(mute).toHaveAttribute("aria-label", "Mute");
+    expect(await micChanges(page)).toEqual([true]);
+});
+
+test("mute safety while unmute is pending honors the latest choice and recovers from failure", async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        await __calls.start("audio", { id: "chat-1", accepted_count: 2 });
+        const local = __fakeRoom.localParticipant;
+        const apply = local.setMicrophoneEnabled;
+        local.setMicrophoneEnabled = async enabled => {
+            await apply(enabled);
+            if (enabled) await new Promise(resolve => { window.completeUnmute = resolve; });
+        };
+    });
+    const mute = page.locator("[data-call-audio]");
+    await mute.click();
+    await mute.click();
+    await expect.poll(() => page.evaluate(() => typeof window.completeUnmute)).toBe("function");
+    await expect(mute).toBeEnabled({ timeout: 1200 });
+    await mute.click();
+    await page.evaluate(() => completeUnmute());
+    await expect.poll(() => micChanges(page)).toEqual([true, false, true, false]);
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
+    await page.evaluate(() => {
+        __fakeRoom.localParticipant.setMicrophoneEnabled = async () => { throw new Error("offline"); };
+    });
+    await mute.click();
+    await expect.poll(() => page.evaluate(() => __callLog.some(([name]) => name === "toast"))).toBe(true);
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
+});
+
+for (const leave of [false, true]) test("mute safety never reopens a fallback restart after " + (leave ? "leave" : "mute"), async ({ page }) => {
+    await installCallHarness(page);
+    await page.clock.install();
+    await page.evaluate(() => __calls.start("audio", { id: "chat-1", accepted_count: 2 }));
+    await installFakeMicrophone(page, { silent: true });
+    await page.evaluate(() => {
+        const local = __fakeRoom.localParticipant;
+        delete local.trackPublications.get("mic").track.restartTrack;
+        const apply = local.setMicrophoneEnabled;
+        local.setMicrophoneEnabled = async enabled => {
+            await apply(enabled);
+            if (!enabled) await new Promise(resolve => { window.closedMic = resolve; });
+        };
+    });
+    await page.clock.runFor(10_000);
+    await expect.poll(() => page.evaluate(() => typeof window.closedMic)).toBe("function");
+    if (leave) {
+        await page.locator("[data-call-hangup]").click();
+        await expect(page.locator(".call-overlay")).toBeHidden();
+        await page.evaluate(() => __calls.start("audio", { id: "chat-2", accepted_count: 2 }));
+    }
+    const mute = page.locator("[data-call-audio]");
+    await mute.click();
+    await page.evaluate(() => closedMic());
+    await expect(mute).toHaveAttribute("aria-label", "Unmute", { timeout: 1200 });
+    expect(await micChanges(page)).toEqual(leave ? [true, false, true, false] : [true, false]);
+});
+
+test("mute safety retires a late unmute against its original participant only", async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        await __calls.start("audio", { id: "chat-1", accepted_count: 2 });
+        const first = __fakeRoom.localParticipant;
+        window.firstChanges = [];
+        first.setMicrophoneEnabled = async enabled => {
+            if (enabled) await new Promise(resolve => { window.lateMic = resolve; });
+            firstChanges.push(enabled);
+        };
+    });
+    const mute = page.locator("[data-call-audio]");
+    await mute.click();
+    await mute.click();
+    await expect.poll(() => page.evaluate(() => typeof window.lateMic)).toBe("function");
+    await page.locator("[data-call-hangup]").click();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    await page.evaluate(() => __calls.start("audio", { id: "chat-2", accepted_count: 2 }));
+    await page.evaluate(() => lateMic());
+    await expect.poll(() => page.evaluate(() => firstChanges)).toEqual([false, true, false]);
+    expect(await micChanges(page)).toEqual([true, true]);
+    await expect(mute).toHaveAttribute("aria-label", "Mute");
+});
+
+test("mute safety reports a rejected mute and keeps both repeat taps from queuing an unmute", async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        await __calls.start("audio", { id: "chat-1", accepted_count: 2 });
+        const local = __fakeRoom.localParticipant;
+        const apply = local.setMicrophoneEnabled;
+        local.setMicrophoneEnabled = async enabled => {
+            await apply(enabled);
+            await new Promise((_, reject) => { window.failMute = () => reject(new Error("offline")); });
+        };
+    });
+    const mute = page.locator("[data-call-audio]");
+    await mute.click();
+    await expect(mute).toHaveAttribute("aria-busy", "true");
+    await mute.click();
+    await page.evaluate(() => failMute());
+    await expect(mute).toHaveAttribute("aria-busy", "false");
+    await expect(mute).toHaveAttribute("aria-label", "Mute");
+    expect(await micChanges(page)).toEqual([true, false]);
+    expect(await page.evaluate(() => __callLog.some(([name]) => name === "toast"))).toBe(true);
+});
+
+// LiveKit emits LocalTrackPublished before setMicrophoneEnabled resolves.
+// A remote may already be present when the local camera prompt appears.
+async function publishLocalMicrophone(page, { video = false } = {}) {
+    await page.evaluate(video => {
+        window.__delayConnect = true;
+        if (video) {
+            const enable = __callAPI.enableCallCamera;
+            __callAPI.enableCallCamera = (...args) => new Promise(resolve => { window.finishVideo = () => resolve(enable(...args)); });
+        }
+        window.starting = __calls.start(video ? "video" : "audio", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+    }, video);
+    await page.waitForFunction(() => typeof window.__resolveConnect === "function");
+    await page.evaluate(() => {
+        const room = __fakeRoom, local = room.localParticipant;
+        room.remoteParticipants.set("maya", { name: "Maya", trackPublications: new Map() });
+        const mic = window.localMic = { source: "microphone", kind: "audio", isMuted: false, track: new __FakeTrack("audio") };
+        mic.track.mediaStreamTrack = { readyState: "live" };
+        const apply = local.setMicrophoneEnabled;
+        local.setMicrophoneEnabled = async enabled => {
+            await apply(enabled);
+            const published = local.trackPublications.has("mic");
+            local.trackPublications.set("mic", mic);
+            mic.isMuted = !enabled;
+            mic.track.mediaStreamTrack.readyState = "live";
+            room.handlers.get(!published ? "localTrackPublished" : enabled ? "trackUnmuted" : "trackMuted")(mic, local);
+        };
+        __resolveConnect();
+    });
+    if (video) await page.waitForFunction(() => typeof window.finishVideo === "function");
+    else await page.evaluate(() => starting);
+}
+
+const ownTile = page => page.locator(".call-participant.is-local");
+for (const theme of ["light", "dark"]) test("mic tile reflects live publication before camera permission in " + theme, async ({page}, info) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await installCallHarness(page, { chatUI: true });
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.locator("#signInDialog")).toBeHidden();
+    await publishLocalMicrophone(page, { video: true });
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Mic on/, { timeout: 1100 });
+    await expect(ownTile(page)).not.toHaveClass(/is-muted/);
+    await expect(page.locator("[data-call-status]:visible")).toHaveText("Connected");
+    await page.screenshot({ path: info.outputPath("mic-tile-" + theme + ".png"), scale: "css", animations: "disabled" });
+    await page.locator("[data-call-audio]:visible").click();
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Muted/);
+    await page.evaluate(async () => { finishVideo(); await starting; });
+    await expect(ownTile(page)).toHaveClass(/is-muted/);
+    expect(await micChanges(page)).toEqual([true, false]);
+});
+
+test("mic tile and both controls reflect a provider interruption until explicit retry", async ({page}) => {
+    await installCallHarness(page);
+    await publishLocalMicrophone(page);
+    await page.evaluate(() => {
+        localMic.track.mediaStreamTrack.readyState = "ended";
+        localMic.isMuted = true;
+        __fakeRoom.handlers.get("trackMuted")(localMic, __fakeRoom.localParticipant);
+        __fakeRoom.handlers.get("reconnecting")();
+        __fakeRoom.handlers.get("reconnected")();
+    });
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Muted/);
+    const mute = page.locator("[data-call-audio]");
+    await expect(mute).toHaveAttribute("aria-label", "Unmute", { timeout: 1100 });
+    await expect(page.locator("[data-call-compact-mute]")).toHaveAttribute("aria-label", "Unmute");
+    expect(await micChanges(page)).toEqual([true]);
+    await mute.click();
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Mic on/);
+    expect(await micChanges(page)).toEqual([true, true]);
+});
+
+test("mic tile re-applies explicit mute when a provider reconnect republishes a live mic", async ({page}) => {
+    await installCallHarness(page);
+    await publishLocalMicrophone(page);
+    await page.locator("[data-call-audio]").click();
+    await page.evaluate(() => {
+        __fakeRoom.handlers.get("reconnecting")();
+        localMic.isMuted = false;
+        __fakeRoom.handlers.get("reconnected")();
+    });
+    await expect.poll(() => micChanges(page), { timeout: 1100 }).toEqual([true, false, false]);
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Muted/);
+});
+
+for (const enabled of [false, true]) test("mic tile fallback flip retires the old camera after delayed " + (enabled ? "enable" : "disable"), async ({page}) => {
+    await installCallHarness(page);
+    await page.evaluate(async hold => {
+        await __calls.start("video", { id: "chat-1", accepted_count: 2 });
+        const local = __fakeRoom.localParticipant, apply = local.setCameraEnabled;
+        window.oldCamera = local;
+        local.setCameraEnabled = async next => {
+            if (hold === next) await new Promise(resolve => { window.finishFlip = resolve; });
+            await apply(next);
+        };
+    }, enabled);
+    await page.locator("[data-call-flip]").click();
+    await page.waitForFunction(() => typeof window.finishFlip === "function");
+    await page.locator("[data-call-hangup]").click();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    await page.evaluate(() => __calls.start("audio", { id: "chat-2", accepted_count: 2 }));
+    await page.evaluate(() => finishFlip());
+    const cameras = await page.evaluate(() => [oldCamera, __fakeRoom.localParticipant].map(person => person.trackPublications.has("camera")));
+    expect(cameras).toEqual([false, false]);
+});
+
+test("mic tile honors a newer mute when the live unmute later rejects", async ({ page }) => {
+    await installCallHarness(page);
+    await publishLocalMicrophone(page);
+    const mute = page.locator("[data-call-audio]");
+    await mute.click();
+    await page.evaluate(() => {
+        const local = __fakeRoom.localParticipant;
+        const apply = local.setMicrophoneEnabled;
+        local.setMicrophoneEnabled = async enabled => {
+            await apply(enabled);
+            if (enabled) await new Promise((_, reject) => { window.rejectUnmute = () => reject(new Error("offline")); });
+        };
+    });
+    await mute.click();
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Mic on/);
+    await mute.click();
+    await page.evaluate(() => rejectUnmute());
+    await expect.poll(() => micChanges(page), { timeout: 1100 }).toEqual([true, false, true, false]);
+    await expect(ownTile(page)).toHaveAttribute("aria-label", /You, Muted/);
+    await expect(mute).toHaveAttribute("aria-label", "Unmute");
+});
+
+async function activeGroupCall(page) {
+    await installCallHarness(page);
+    await page.evaluate(() => {
+        window.__chat = { id: "chat-1", status: "active", membership_status: "accepted", accepted_count: 4, display_name: "Group" };
+        window.__existing = {
+            id: "call-group", chat_id: __chat.id, media_type: "video", state: "active", initiated_by_user_id: "user-2",
+            viewer_invitation_state: "left", viewer_can_join: true, max_ends_at: new Date(Date.now() + 600_000).toISOString(),
+        };
+        window.__stillHere = true;
+        window.__joinExisting = () => __calls.joinActive(__existing, __chat, () => __stillHere);
+        window.__actions = () => __callLog.map(([key]) => key);
+        const credentials = __callAPI.joinCall;
+        __callAPI.sessionRevision = 1;
+        __callAPI.getActiveChatCall = async (uid, id) => {
+            __callLog.push(["active", uid, id]);
+            return { ...__existing, ...window.__lookup };
+        };
+        __callAPI.acceptCall = async (uid, id, request) => {
+            __callLog.push(["accept", uid, id, request]);
+            return { ...__existing, viewer_invitation_state: "accepted", ...window.__admission };
+        };
+        __callAPI.joinCall = async (...args) => args[1] !== __existing.id ? credentials(...args) : ({
+            ...await credentials(...args),
+            call: { ...__existing, viewer_invitation_state: "accepted", ...window.__credentialCall },
+            camera_slot_reserved: true, camera_slot_reservation_id: "reserved",
+        });
+    });
+}
+
+test("active rejoin API uses an explicit chat join ID and preserves ordinary answers", async ({ page }) => {
+    await page.goto("/app/?demo=1");
+    const calls = await page.evaluate(async () => {
+        const { ValidAPI } = await import("/app/api.js");
+        const api = Object.create(ValidAPI.prototype);
+        const requests = [];
+        api.request = (path, options) => requests.push([path, options?.method || "GET", options?.body || null]);
+        await api.getActiveChatCall("user", "group");
+        await api.acceptCall("user", "call", "join-1");
+        await api.acceptCall("user", "call");
+        return requests;
+    });
+    expect(calls).toEqual([
+        ["/users/user/chats/group/calls/active", "GET", null],
+        ["/users/user/calls/call/accept", "POST", JSON.stringify({ client_join_request_id: "join-1" })],
+        ["/users/user/calls/call/accept", "POST", null],
+    ]);
+});
+
+test("active rejoin restores a minimized call and leaves without redialing or turning on video", async ({ page }) => {
+    await activeGroupCall(page);
+    expect(await page.evaluate(() => __joinExisting())).toBe(true);
+    expect(await page.evaluate(() => __calls.current()?.id)).toBe("call-group");
+    await page.locator("[data-call-minimize]").click();
+    expect(await page.evaluate(() => __joinExisting())).toBe(true);
+    await expect(page.locator(".call-overlay")).toBeVisible();
+    await expect(page.locator("[data-call-video]")).toHaveAttribute("aria-label", "Turn camera on");
+    await page.locator("[data-call-hangup]").click();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    const log = await page.evaluate(() => __callLog);
+    expect(log.filter(([key]) => key === "accept")).toEqual([["accept", "user-1", "call-group", expect.stringMatching(/^[0-9a-f-]{36}$/)]]);
+    expect(log.filter(([key]) => key === "active")).toEqual([["active", "user-1", "chat-1"]]);
+    expect(log.filter(([key]) => key === "history")).toHaveLength(2);
+    expect(log).toContainEqual(["disableCamera", "call-group", "reserved"]);
+    expect(log).toContainEqual(["leave", "call-group"]);
+    expect(log.filter(([key]) => ["start", "camera", "enableCamera", "end", "decline"].includes(key))).toEqual([]);
+    expect(await page.evaluate(() => __calls.current())).toBeNull();
+});
+
+test("active rejoin rejects unavailable, expired, replaced and unauthorized rooms before admission", async ({ page }) => {
+    await activeGroupCall(page);
+    await page.evaluate(async () => {
+        for (const change of [
+            { id: "swapped" }, { chat_id: "wrong" }, { state: "ended" }, { viewer_can_join: false },
+            { setup_pending: true }, { max_ends_at: new Date(Date.now() - 1000).toISOString() },
+            { state: "ringing", ringing_expires_at: new Date(Date.now() - 1000).toISOString() },
+        ]) {
+            window.__lookup = change;
+            if (await __joinExisting()) throw new Error("Unexpected admission");
+        }
+        window.__lookup = {};
+        __chat.membership_status = "invited";
+        await __joinExisting();
+        Object.assign(__chat, { membership_status: "accepted", accepted_count: 2, has_viewer_blocked_member: true });
+        await __joinExisting();
+    });
+    expect(await page.evaluate(() => __actions().filter(name => ["start", "accept", "join", "camera", "connect"].includes(name)))).toEqual([]);
+});
+
+for (const during of ["permission", "accept", "end", "session", "credentials"]) test("active rejoin aborts stale " + during, async ({ page }) => {
+    await activeGroupCall(page);
+    const log = await page.evaluate(async during => {
+        const [target, method] = during === "permission" ? [navigator.mediaDevices, "getUserMedia"]
+            : [__callAPI, during === "credentials" ? "joinCall" : "acceptCall"];
+        const original = target[method];
+        let resume;
+        const held = new Promise(resolve => {
+            target[method] = (...args) => new Promise(release => {
+                resume = () => release(original(...args));
+                resolve();
+            });
+        });
+        const pending = __joinExisting();
+        await held;
+        if (await __joinExisting()) throw new Error("Double admission");
+        if (during === "session") __callAPI.sessionRevision++;
+        else if (during === "end") await __calls.handleRealtimeEvent({ type: "call_ended", call_id: __existing.id });
+        else window.__stillHere = false;
+        resume();
+        if (await pending) throw new Error("Stale admission");
+        return __actions();
+    }, during);
+    expect(log).not.toContain("connect");
+    expect(log).not.toContain("microphone");
+    expect(log).not.toContain("end");
+    if (during === "permission") expect(log).not.toContain("accept");
+    if (["accept", "credentials"].includes(during)) expect(log.filter(name => name === "leave")).toHaveLength(1);
+    if (during === "session") expect(log).not.toContain("leave");
+});
+
+test("active rejoin rechecks returned IDs and eligibility after acceptance and after credentials", async ({ page }) => {
+    await activeGroupCall(page);
+    await page.evaluate(async () => {
+        for (const change of [{ id: "other" }, { viewer_invitation_state: "left" }, { state: "ended" }]) {
+            window.__admission = change;
+            if (await __joinExisting()) throw new Error("Unexpected admission");
+        }
+        window.__admission = {};
+        window.__credentialCall = { chat_id: "wrong" };
+        if (await __joinExisting()) throw new Error("Wrong room credentials");
+    });
+    const actions = await page.evaluate(() => __actions());
+    expect(actions.filter(key => key === "join")).toHaveLength(1);
+    expect(actions).not.toContain("connect");
+    expect(actions).not.toContain("start");
+});
+
+test("active rejoin leaves an already accepted ringing group with no second acceptance or end", async ({ page }) => {
+    await activeGroupCall(page);
+    expect(await page.evaluate(async () => {
+        Object.assign(__existing, { state: "ringing", viewer_invitation_state: "accepted", ringing_expires_at: new Date(Date.now() + 30_000).toISOString() });
+        return __joinExisting();
+    })).toBe(true);
+    await page.locator("[data-call-hangup]").click();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    expect(await page.evaluate(() => __actions().filter(key => ["start","accept","leave","end"].includes(key)))).toEqual(["leave"]);
+});
+
+test("active rejoin service restores an incoming invitation on audio and waits out a held leave", async ({ page }) => {
+    await activeGroupCall(page);
+    const result = await page.evaluate(async () => {
+        const { callService } = await import("/app/calls/service.js");
+        const service = callService({
+            api: __callAPI, getUser: () => ({ id: "user-1" }),
+            getConfig: () => ({ enable_calls: true, enable_web_calls: true }),
+        });
+        const changes = [];
+        service.onCallChanged(call => changes.push(call.chat_id));
+        const { calls } = service;
+        const before = calls.current();
+        Object.assign(__existing, { id: "incoming-1", viewer_invitation_state: "invited" });
+        await calls.open(__existing.id);
+        const ring = calls.current()?.id;
+        const join = () => calls.joinActive(__existing, __chat, () => true);
+        const joined = await join();
+        const leave = __callAPI.leaveCall;
+        let release;
+        const held = new Promise(resolve => {
+            __callAPI.leaveCall = (...args) => new Promise(done => { release = () => done(leave(...args)); resolve(); });
+        });
+        const changed = new Promise(resolve => service.onCallChanged(resolve));
+        document.querySelector(".call-overlay[open] [data-call-hangup]").click();
+        await held;
+        const overlap = await join();
+        release();
+        await changed;
+        return { before, ring, joined, overlap, after: calls.current(), actions: __actions(), changes };
+    });
+    expect(result).toMatchObject({ before: null, ring: "incoming-1", joined: true, overlap: false, after: null });
+    expect(result.actions).not.toContain("camera");
+    expect(result.actions.filter(key => ["start", "active", "accept", "leave", "decline", "end"].includes(key))).toEqual(["active", "accept", "leave"]);
+    expect(result.changes.at(-1)).toBe("chat-1");
+});
+
+test("active rejoin skips acceptance on a different live call and never takes over its room", async ({ page }) => {
+    await activeGroupCall(page);
+    await page.evaluate(() => __calls.start("audio", { id: "other", accepted_count: 2 }));
+    expect(await page.evaluate(() => __joinExisting())).toBe(false);
+    expect(await page.evaluate(() => __calls.current().id)).toBe("call-1");
+    expect(await page.evaluate(() => __actions().filter(name => ["accept", "active", "leave", "end"].includes(name)))).toEqual([]);
+});
+
+test("active rejoin disconnects a removed member even when the group continues", async ({ page }) => {
+    await activeGroupCall(page);
+    const result = await page.evaluate(async () => {
+        await __joinExisting();
+        __callAPI.getCall = async () => ({ ...__existing, viewer_can_join: false, viewer_invitation_state: "left" });
+        await __calls.handleRealtimeEvent({ type: "call_updated", call_id: __existing.id });
+        return { current: __calls.current(), actions: __actions() };
+    });
+    expect(result.current).toBeNull();
+    expect(result.actions).toContain("disconnect");
+    expect(result.actions).not.toContain("end");
+    expect(result.actions).not.toContain("leave");
+});
+
+test("the real chat banner rejoins and restores without calling the group again", async ({ page }) => {
+    await installCallHarness(page, { chatUI: true });
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const proto = DemoAPI.prototype;
+        const original = proto.getChat;
+        const record = { id: "ongoing", state: "active", media_type: "video", chat_id: "chat-friends",
+            viewer_invitation_state: "left", viewer_can_join: true, initiated_by_user_id: "classmate-1",
+            max_ends_at: new Date(Date.now() + 90000).toISOString(), accepted_count: 2 };
+        proto.getChat = async function (...args) {
+            const detail = await original.apply(this, args);
+            if (args[1] === "chat-friends" && args[2]?.activeCall) {
+                detail.included = ["active_call"];
+                detail.active_call = structuredClone(record);
+            }
+            return detail;
+        };
+        proto.getActiveChatCall = async () => { __callLog.push(["recheck"]); return structuredClone(record); };
+        proto.getCall = async () => structuredClone(record);
+        proto.startCall = __callAPI.startCall;
+        proto.acceptCall = async (viewer, id, key) => {
+            __callLog.push(["accept", viewer, id, key]);
+            record.viewer_invitation_state = "accepted";
+            return structuredClone(record);
+        };
+        proto.joinCall = async () => {
+            __callLog.push(["join"]);
+            return { call: structuredClone(record), server_url: "wss://demo.invalid", access_token: "demo", room_name: "demo" };
+        };
+        proto.leaveCall = async () => {
+            __callLog.push(["leave"]);
+            record.viewer_invitation_state = "left";
+            return structuredClone(record);
+        };
+        history.replaceState(null, "", "/app/?demo=1&signin=1&calls=1&tab=chats&chat=chat-friends");
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    const button = page.locator("[data-active-chat-call] button");
+    await expect(button).toBeVisible();
+    await button.click();
+    await expect(page.locator(".call-overlay[open] [data-call-active-actions]")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => __callLog.some(([name, on]) => name === "microphone" && on))).toBe(true);
+    await page.locator("[data-call-minimize]:visible").click();
+    await expect(button).toHaveText("Return to call");
+    await button.click();
+    await expect(page.locator(".call-overlay[open]")).toBeVisible();
+    await page.locator("[data-call-hangup]:visible").click();
+    await expect(button).toHaveText("Join call");
+    const logs = await page.evaluate(() => __callLog);
+    expect(logs.filter(([name]) => ["start", "accept", "join", "camera", "leave"].includes(name))).toEqual([
+        ["accept", "demo-user", "ongoing", expect.stringMatching(/^[0-9a-f-]{36}$/)], ["join"], ["leave"],
+    ]);
+    expect(logs.findIndex(([name]) => name === "recheck")).toBeLessThan(logs.findIndex(([name]) => name === "accept"));
+});
+
+for (const result of ["removed", "denied", "transient", "superseded"]) test("active rejoin ringing deadline handles " + result + " access", async ({ page }) => {
+    await activeGroupCall(page);
+    await page.clock.install();
+    expect(await page.evaluate(async result => {
+        Object.assign(__existing, { state: "ringing", viewer_invitation_state: "accepted", ringing_expires_at: new Date(Date.now() + 30_000).toISOString() });
+        __callAPI.getCall = async () => {
+            __callLog.push(["deadline"]);
+            if (result === "removed") return { ...__existing, state: "active", viewer_invitation_state: "left" };
+            if (result === "superseded") await new Promise(resolve => { window.__resumeDenial = resolve; });
+            throw Object.assign(new Error(), { status: result === "transient" ? 503 : 403 });
+        };
+        return __joinExisting();
+    }, result)).toBe(true);
+    await page.clock.fastForward(30_500);
+    expect(await page.evaluate(() => __actions().includes("deadline"))).toBe(true);
+    if (result === "superseded") await page.evaluate(async () => {
+        __callAPI.getCall = async () => ({ ...__existing, state: "active" });
+        await __calls.handleRealtimeEvent({ type: "call_answered", call_id: __existing.id });
+        __resumeDenial();
+    });
+    const revoked = result === "removed" || result === "denied";
+    await page.clock.fastForward(16_000);
+    const { current, actions } = await page.evaluate(() => ({ current: __calls.current(), actions: __actions() }));
+    if (revoked) expect(current).toBeNull();
+    else expect(current?.viewer_invitation_state).toBe("accepted");
+    expect(actions.filter(name => name === "disconnect")).toHaveLength(revoked ? 1 : 0);
+    expect(actions.filter(name => name === "deadline")).toHaveLength(result === "transient" ? 2 : 1);
+    expect(actions).not.toContain("end");
+    expect(actions).not.toContain("leave");
 });

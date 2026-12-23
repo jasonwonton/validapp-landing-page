@@ -23,9 +23,10 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         return version ? { "X-Client-Version": version } : {};
     };
 
-    async function call(path, { method = "GET", body, keepalive = false, signal } = {}) {
+    async function call(path, { method = "GET", body, keepalive = false, signal, cache } = {}) {
         const options = { method, headers: headers() };
         if (signal) options.signal = signal;
+        if (cache) options.cache = cache;
         // A FormData body (a comment's photo) goes as it is: the browser writes its multipart boundary.
         if (body !== undefined) options.body = body instanceof FormData ? body : JSON.stringify(body);
         if (keepalive && !demo) return beacon(path, options);
@@ -151,14 +152,18 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             if (cursor) params.set("cursor", cursor);
             return call(`/users/${u()}/hashtags/${enc(tag)}/posts?${params}`);
         },
-        sound(soundId) { return call(`/users/${u()}/sounds/${enc(soundId)}`); },
-        soundPosts(soundId, { cursor = null } = {}) { return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
+        sound(soundId, { audioOnly = false, signal } = {}) {
+            return call(`/users/${u()}/sounds/${enc(soundId)}${audioOnly ? "?fields=audio" : ""}`, { signal });
+        },
+        soundPosts(soundId, { cursor = null, signal } = {}) {
+            return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`, { signal });
+        },
         saveSound(soundId, saved) { return call(`/users/${u()}/saved-sounds/${enc(soundId)}`, { method: saved ? "PUT" : "DELETE" }); },
         /** Watch history (watch-history.js): the server's copy, newest first, and Clear. */
         watchedPosts(cursor = null) { return call(`/users/${u()}/watched-posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
         clearWatchedPosts() { return call(`/users/${u()}/watched-posts`, { method: "DELETE" }); },
         /** One post on its own (a link, a notification): GET /users/{u}/posts/{p}. */
-        post(postId, { signal } = {}) { return call(`/users/${u()}/posts/${enc(postId)}`, { signal }); },
+        post(postId, { signal, cache } = {}) { return call(`/users/${u()}/posts/${enc(postId)}`, { signal, cache }); },
         /** Settings (settings.js): the For You feed switch and Refresh your For You. */
         feedSettings() { return call(`/users/${u()}/for-you-feed`); },
         setFeedSettings(enabled) { return call(`/users/${u()}/for-you-feed`, { method: "PUT", body: { enabled } }); },

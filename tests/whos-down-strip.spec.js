@@ -36,7 +36,7 @@ async function start(page, mode = "") {
                 window.stripDone = true;
                 return {plans:structuredClone(cards),open_plans_left:mode==="own"?0:2};
             }
-            if (route.endsWith("/hide")) window.cards = cards.filter(c=>c.plan_id!==route.split("/").at(-2));
+            if (route.endsWith("/hide") || (route.endsWith("/join/accept") && mode !== "gone")) window.cards = cards.filter(c=>c.plan_id!==route.split("/").at(-2));
             if (route.endsWith("/join/accept") && mode === "gone") throw Object.assign(new Error(),{status:409});
             return request.call(this,route,options);
         };
@@ -188,14 +188,17 @@ test("A horizontal swipe pages through only this friend, without sending a respo
     expect(await writes(page)).toEqual([]);
 });
 
-test("Plans overflow back navigation never offers an accepted card again",async ({page})=>{
+test("Plans overflow opens the accepted chat and returning never offers the card again",async ({page})=>{
     await start(page);
     await page.locator("[data-plans]").click();
     await tap(page,"all");
     await screen(page).locator("[data-id=join]").click();
     await tap(page,"accept");
-    await expect(screen(page).locator("[data-plan=chat]")).toBeVisible();
-    await tap(page,"back");
+    await expect(page).toHaveURL(/chat=chat-friends/);
+    await expect(screen(page)).toHaveCount(0);
+    await page.getByRole("button",{name:"Back to chats"}).click();
+    await page.locator("[data-plans]").click();
+    await tap(page,"all");
     await expect(screen(page).locator("[data-id=older]")).toBeVisible();
     await expect(screen(page).locator("[data-id=join]")).toHaveCount(0);
     expect(await writes(page)).toEqual([["/users/demo-user/plans/join/accept","POST"]]);

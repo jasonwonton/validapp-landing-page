@@ -1,8 +1,8 @@
-// The Chats tab's Requests screen, as iOS 1.6072 draws it
+// The Chats tab's Requests screen, as iOS draws it
 // (Views/Chats/ChatList/ChatRequestsView.swift, ViewModels/Chats/
 // ChatRequestsModel.swift): every incoming request in one list, add requests
 // (the Friends store's incoming cards) and chat invitations joined so each
-// request shows once, with Remove / Follow back (Decline / Join for a group),
+// request shows once, with Remove / Add back (Decline / Join for a group),
 // the warning when the viewer has no connection with the sender, and "…"
 // (Report, Block). Loaded when Requests opens; it needs the network.
 import { reconcileKeyedElements } from "../keyed-list.js";
@@ -10,13 +10,12 @@ import { createFlows } from "../friends/flows.js";
 import { requestRowMarkup, faceMarkup, escapeHTML } from "../friends/view.js";
 import { COPY as FRIENDS_COPY } from "../friends/model.js";
 import { userMessage } from "../user-message.js";
-import { requestEntries } from "./models.js";
+import { isGroupChatSummary, requestEntries } from "./models.js";
 
 export const REQUESTS_EXPLAINER = "Accept to add each other and start chatting.";
 export const REQUESTS_EMPTY = "No requests right now";
 
 const sameId = (a, b) => a != null && b != null && String(a).toLowerCase() === String(b).toLowerCase();
-const isGroup = (chat) => chat?.name != null || Number(chat?.accepted_count || 0) + Number(chat?.pending_count || 0) >= 3;
 
 // SF Symbol tray, for the empty card.
 const TRAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6Z"/></svg>';
@@ -64,7 +63,7 @@ export function createChatRequests({
         const keys = [entry.key];
         if (entry.chat) keys.push(`chat:${entry.chat.id}`);
         if (entry.card?.chat_id) keys.push(`chat:${entry.card.chat_id}`);
-        if (entry.chat && !isGroup(entry.chat)) keys.push(`person:${entry.chat.owner_user_id}`);
+        if (entry.chat && !isGroupChatSummary(entry.chat)) keys.push(`person:${entry.chat.owner_user_id}`);
         return keys;
     }
 
@@ -76,17 +75,17 @@ export function createChatRequests({
     }
 
     // ChatRequestRow for a chat invitation that is no add request: a group
-    // (Decline / Join), or a plain 1:1 invite (Remove / Follow back, "…").
+    // (Decline / Join), or a plain 1:1 invite (Remove / Add back, "…").
     function chatRowMarkup(entry) {
         const chat = entry.chat;
-        const group = isGroup(chat);
+        const group = isGroupChatSummary(chat);
         const title = group ? chat.display_name : inviterName(chat);
         const details = group
             ? [`${inviterName(chat)} invited you · ${Number(chat.accepted_count || 0) + Number(chat.pending_count || 0)} people`]
             : chat.invited_by_username ? [`@${chat.invited_by_username}`] : [];
         const preview = String(chat.invitation_preview || "").trim();
         const decline = group ? "Decline" : FRIENDS_COPY.remove;
-        const accept = group ? "Join" : FRIENDS_COPY.followBack;
+        const accept = group ? "Join" : FRIENDS_COPY.addBack;
         const working = busy.has(entry.key);
         const face = faceURL(group ? chat.chat_photo_url : chat.pair_profile_picture_url);
         return `<article class="friends-card friends-request chat-request-row" data-request-key="${escapeHTML(entry.key)}">
@@ -170,7 +169,7 @@ export function createChatRequests({
         busy.add(entry.key);
         render();
         try {
-            const result = await flows.followBack(entry.card);
+            const result = await flows.followBack(entry.card, { confirmLabel: FRIENDS_COPY.addBack, current });
             if (!current()) return;
             if (result?.ok) {
                 answer(entry);

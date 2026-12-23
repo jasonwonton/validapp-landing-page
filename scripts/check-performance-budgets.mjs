@@ -55,7 +55,7 @@ for (const match of `${appJS}\n${feedRoute}\n${storiesRoute}`.matchAll(/<img\b[^
 }
 assert.doesNotMatch(`${indexHTML}\n${appJS}\n${feedRoute}\n${storiesRoute}\n${serviceWorker}`, /assets\/app\/[^"')]+\.png/, "App artwork must use optimized formats");
 assert.match(appJS, /function initializeParkedUI\(\)/, "Inactive dialogs must remain on-demand");
-assert.match(feedRoute, /reconcileKeyedElements\(list, [^;]*sortedRows/, "Feed rows must retain keyed DOM identity");
+assert.match(feedRoute, /reconcileKeyedElements\(list, entries\)/, "Feed rows must retain keyed DOM identity");
 assert.match(feedRoute, /export function createFeedView\(context\)/, "Feed rendering must remain in its route chunk");
 assert.doesNotMatch(appJS, /function pendingTbhRows\(/, "Feed row construction must not return to the main module");
 assert.doesNotMatch(appJS, /list\.innerHTML = rows\s*\n?\s*\.sort/, "The feed must not rebuild every row with innerHTML");
@@ -65,7 +65,7 @@ assert.match(appJS, /feedItemsStore\.replace\(items, \{ flush: "sync" \}\)/, "Fe
 assert.match(appJS, /refreshFeedIfStale\(FEED_FOREGROUND_REFRESH_MS\)/, "The Feed must refresh itself in place when it returns to the foreground");
 assert.match(commentsRoute, /const MAX_ROOTS = 100;/, "Comment root DOM state must remain bounded");
 assert.match(commentsRoute, /const MAX_REPLIES_PER_ROOT = 100;/, "Comment reply DOM state must remain bounded");
-assert.match(commentsRoute, /const MAX_REACTORS = 100;/, "Comment reactor DOM state must remain bounded");
+assert.match(await read("app/reaction-ledger.js"), /const PAGE = 50;/, "Reactor lists must load a page at a time");
 
 // ---- The built release (scripts/bundle-app.mjs) ---------------------------
 // Measured on a fresh bundle of this checkout (or VALID_DIST=<built dist>).
@@ -141,11 +141,14 @@ try {
     // precache 537 KB in 55 files (icons and font included), largest lazy chunk
     // 62 KB (the chat room), LiveKit 145 KB. About 10% headroom; raise a budget
     // only with the measurement that justifies it.
+    // 2026-12-23, after the parity batch: first-load JS 158 KB / 510 KB in 19
+    // files, CSS 76 KB / 407 KB, precache 619 KB, the chat room 82 KB. The
+    // owner put parity ahead of size for this batch; about 5% headroom.
     const BUDGETS = {
-        firstLoadJS: { brotli: 155_000, raw: 510_000, files: 20 },
-        firstLoadCSS: { brotli: 72_000, raw: 390_000 },
-        precache: { brotli: 590_000 },
-        lazyChunk: { brotli: 70_000 },
+        firstLoadJS: { brotli: 165_000, raw: 535_000, files: 20 },
+        firstLoadCSS: { brotli: 80_000, raw: 430_000 },
+        precache: { brotli: 650_000 },
+        lazyChunk: { brotli: 86_000 },
         livekit: { brotli: 160_000 },
     };
     const within = (label, value, budget) => assert.ok(value <= budget, `${label} is ${value}, over its budget of ${budget}`);

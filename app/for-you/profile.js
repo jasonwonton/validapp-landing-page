@@ -450,41 +450,43 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<div class="fy-private-card">${ICONS.lock}<strong>${COPY.privateTitle}</strong><span>${COPY.privateMessage}</span></div>`;
     }
 
-    // Grids outlive their players. Clear the previous profile's heart and
-    // let the player recheck the visible cards in its usual batches.
-    function invalidateHearts(posts) {
-        for (const post of posts) {
-            post.liked_by_me = false;
-            hooks.hearts.stale.add(post);
-        }
-    }
-
     async function loadPosts(visit, first = false) {
         if (visit.loadingPosts || (!first && !visit.cursor)) return;
-        const request = Symbol("grid");
+        // A GET can snapshot the grid before a write and arrive after its queue
+        // has settled. Keep only changes overlapping this page, never the queue.
+        const request = { likes: new Map(), reposts: new Map() };
+        const sameSession = api.shareSession(api.account());
+        const current = () => visit.loadingPosts === request && sameSession();
         visit.loadingPosts = request;
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         try {
             const tab = visit.tab;
             const actor = selection();
             const page = await fetchTab(visit, tab, first ? null : visit.cursor);
-            if (visit.loadingPosts !== request) return;
+            if (!current()) return;
             for (const id of page?.private_repost_ids || []) visit.privateRepostIds.add(id);
             const keep = await playable(page);
-            if (visit.loadingPosts !== request) return;
+            if (!current()) return;
             const fresh = (page?.posts || []).filter(keep).filter((post) => visible(visit, post)).filter((post) => !visit.posts.some((item) => item.id === post.id));
             if (canImport(visit) && tab === "posts" && !visit.posts.length && !fresh.length) {
                 await import("./setup.js").then(({ ensureSetupStyles }) => ensureSetupStyles()).catch(() => {});
             }
-            if (visit.loadingPosts !== request) return;
+            if (!current()) return;
             visit.loaded = true;
-            if (actor !== selection()) invalidateHearts(fresh);
+            const switched = actor !== selection();
+            if (switched) fresh.forEach(hooks.hearts.invalidate);
+            for (const post of fresh) {
+                const heart = request.likes.get(post.id);
+                if (heart && !switched) hooks.hearts.apply(post, heart);
+                const repost = request.reposts.get(post.id);
+                if (repost) hooks.reposts.apply(post, { saved: repost.saved_by_me, count: repost.counts.saves });
+            }
             visit.posts.push(...fresh);
             visit.cursor = page?.next_cursor || null;
             renderGrid(visit);
             for (const player of listPlayers) if (player.visit === visit) player.setPosts(visit.posts.slice(), { end: null });
         } catch (error) {
-            if (visit.loadingPosts !== request) return;
+            if (!current()) return;
             const code = error?.detail?.code || error?.detail?.detail?.code;
             if (isWebOff(error)) hooks.turnOff();
             else if (code === "for_you_profile_private") renderPrivate(visit);
@@ -670,6 +672,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 message.disabled = true;
                 try {
                     await forYouScreens()?.openChat({ identityId: message.dataset.fyMessage, peerId: visit.identityId,
+                        opensAsRequest: !(visit.profile.is_mutual_follow && visit.profile.accepts_messages),
                         peerHandle: visit.profile.username, requestId: visit.messageId ||= crypto.randomUUID() });
                 } catch (_) {
                     if (message.isConnected) await alertSheet({ title: "Couldn't open this chat." });
@@ -917,8 +920,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         open: openProfile,
         selectionChanged() {
             for (const visit of open) {
-                invalidateHearts(visit.posts);
-                for (const grid of Object.values(visit.byTab)) invalidateHearts(grid.posts);
+                visit.posts.forEach(hooks.hearts.invalidate);
+                for (const grid of Object.values(visit.byTab)) grid.posts.forEach(hooks.hearts.invalidate);
             }
         },
         ownerChanged(post, change) {
@@ -933,6 +936,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         },
         likeChanged(id, state, actor) {
             for (const visit of open) {
+                visit.loadingPosts?.likes.set(id, { liked: state.liked, likes: state.likes });
                 for (const grid of [visit, ...Object.values(visit.byTab)]) {
                     const copy = grid.posts.find(item => item.id === id);
                     if (copy) hooks.hearts.apply(copy, state);
@@ -942,6 +946,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         },
         repostsChanged(id, state) {
             for (const visit of open) {
+                if (visit.loadingPosts) {
+                    // A PUT may publish a queued Undo as its preview. Let the
+                    // queue correct this tiny copy too if that Undo is refused.
+                    const copy = { id };
+                    hooks.reposts.apply(copy, state);
+                    visit.loadingPosts.reposts.set(id, copy);
+                }
                 for (const grid of [visit, ...Object.values(visit.byTab)]) {
                     const post = grid.posts.find((item) => item.id === id);
                     if (post) hooks.reposts.apply(post, state);

@@ -244,6 +244,9 @@ test("group owners can rename a chat and invite another classmate", async ({ pag
     await settings.getByRole("button", { name: "Add people" }).click();
     await page.locator("[data-pick-person]").first().click();
     await page.getByRole("button", { name: "Add 1" }).click();
+    // No verified contacts in the default demo. ChatAddPeopleView reviews strangers before inviting.
+    const warning = page.getByRole("dialog", { name: "Do you know everyone here?" });
+    await warning.getByRole("button", { name: "Send anyway" }).click();
     // ChatRoomView+Chrome.pendingHeaderText: one invitee reads "Waiting on …".
     await expect(page.locator(".chat-room-title")).toContainText("Waiting on");
 });

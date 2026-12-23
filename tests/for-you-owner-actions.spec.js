@@ -23,6 +23,32 @@ test("another creator has reporting, never owner actions", async ({ page }) => {
 for (const [width, colorScheme] of [[320, "dark"], [390, "light"]]) {
     test.describe(`${width} ${colorScheme}`, () => {
         test.use({ viewport: { width, height: width === 320 ? 568 : 844 }, colorScheme });
+        test("owner rail separates share count from options and never counts a self-share", async ({ page }, info) => {
+            await signIn(page, "mine");
+            const { current } = await debug(page);
+            const post = page.locator(`[data-fy-page="${current}"]`);
+            const share = post.getByRole("button", { name: "Share", exact: true });
+            await expect(share).toHaveText("1");
+            await expect(share).toHaveAccessibleDescription("1 share");
+            await expect(post.locator(".fy-relation")).toHaveCount(0, { timeout: 750 });
+            await expect(options(page)).toBeInViewport({ ratio: 1 });
+            await expect(share).toBeInViewport({ ratio: 1 });
+            await page.screenshot({ path: info.outputPath(`share-count-${colorScheme}.png`), animations: "disabled", scale: "css" });
+            await page.evaluate(() => { navigator.clipboard.writeText = async url => { window.copiedLink = url; }; });
+            await share.click();
+            const sheet = page.locator("dialog.fy-share-sheet[open]");
+            await expect(sheet).toBeVisible();
+            await expect(sheet.getByText("Report")).toHaveCount(0);
+            await expect(sheet.getByText("Delete")).toHaveCount(0);
+            await sheet.locator("[data-fy-copy]").click();
+            expect(await page.evaluate(() => window.copiedLink)).toContain(current);
+            await sheet.locator('[data-fy-choice=""]').click();
+            await expect(share).toHaveText("1");
+            await options(page).click();
+            await expect(menu(page).getByText("Delete")).toBeVisible();
+            expect(await writes(page)).toEqual([]);
+        });
+
         test("private post choices, pin and Only me update without sharing or changing profile privacy", async ({ page }, info) => {
             await signIn(page, "private");
             const sheet = menu(page);
@@ -94,6 +120,7 @@ test("pin limit rolls back, a retry only writes once and the profile grid reorde
     await grid.nth(1).click();
     const player = page.locator(".fy-list-screen:not(.hidden)");
     const open = player.locator('[data-fy-page="p-0001-1"]').getByRole("button", { name: "Post options" });
+    await expect(player.locator('[data-fy-page="p-0001-1"] [data-fy-action="share"]')).toHaveText("Share");
     await open.click();
     const sheet = menu(page);
     await sheet.getByText("Pin to profile").click();
@@ -175,6 +202,7 @@ test("a native share finishing after sign-out cannot report as the next account"
 
 test("a legacy main post uses the viewer ID and offers no unsupported audience widening", async ({ page }) => {
     await signIn(page, "mainowner");
+    await expect(page.locator(".fy-page").first().getByRole("button", { name: "Share", exact: true })).toHaveText("1");
     await expect(options(page)).toBeVisible({ timeout: 2500 });
     await options(page).click();
     const sheet = menu(page);

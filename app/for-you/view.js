@@ -29,7 +29,7 @@ export const ICONS = {
     grid: svg('<path d="M3 3h5v5H3zM9.5 3h5v5h-5zM16 3h5v5h-5zM3 9.5h5v5H3zM9.5 9.5h5v5h-5zM16 9.5h5v5h-5zM3 16h5v5H3zM9.5 16h5v5h-5zM16 16h5v5h-5z" fill="currentColor"/>'),
     stack: svg('<rect x="7" y="7" width="13" height="13" rx="2.5" fill="currentColor"/><path d="M4 16V6.5A2.5 2.5 0 0 1 6.5 4H16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>'),
     // SF Symbol music.note (ForYouCarouselParts.swift).
-    music: svg('<path d="M15 3v11.3a3.3 3.3 0 1 1-2-3V6.8L9 7.9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
+    music: svg('<path d="M11 17.2a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM11 17.2V3.5c.5 3.4 6 3.9 6 8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
     // CreatorBadge.swift: SF Symbol checkmark.seal.fill.
     seal: svg('<path d="M12 2.2l2.3 1.7 2.8-.3 1.1 2.6 2.6 1.1-.3 2.8 1.7 2.3-1.7 2.3.3 2.8-2.6 1.1-1.1 2.6-2.8-.3L12 21.8l-2.3-1.7-2.8.3-1.1-2.6-2.6-1.1.3-2.8L1.8 12l1.7-2.3-.3-2.8 2.6-1.1 1.1-2.6 2.8.3L12 2.2Z" fill="currentColor"/><path d="m8 12.2 2.7 2.7L16.2 9.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
     // SF Symbols bell / bell.fill (ForYouPostBellButton).
@@ -127,15 +127,22 @@ function mediaMarkup(post) {
     </div>`;
 }
 
+export function friendsLikedMarkup(likes) {
+    if (!likes) return "";
+    const { friends, total } = likes;
+    return `<button class="fy-liked-by" type="button" data-fy-action="friends-liked" data-haptic="light" aria-haspopup="dialog"
+        aria-label="${esc(likedByLine(friends, total, true))}" aria-description="Shows the friends who liked it"><span class="fy-liker-faces">${friends.map(friend => avatarMarkup(friend, { size: "liker" })).join("")}</span>${ICONS.heart}<span>${esc(likedByLine(friends, total))}</span></button>`;
+}
+
 /** One post page. `watchOnlyLine`: the iOS watch-only line, when the viewer can't interact. */
-export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true } = {}) {
+export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true, likes = null } = {}) {
     const owner = post.owner || {};
     const handle = ownerLine(owner);
-    const tag = relationTag(post.feed_source);
-    const likedBy = likedByLine(post.liked_by_friends || [], post.liked_by_friends_count);
+    const tag = owner.is_mine ? null : relationTag(post.feed_source);
     const photos = post.kind === "carousel" ? (post.media || []).length : 0;
     const dots = photos > 1 && photos <= 10
         ? `<span class="fy-dots" data-fy-dots aria-hidden="true">${post.media.map((_, index) => `<i${index === 0 ? ' class="is-current"' : ""}></i>`).join("")}</span>` : "";
+    const opensProfile = owner.user_id && (owner.identity_kind === "alt" || (owner.identity_kind === "main" && !owner.is_mine));
     const profileLabel = owner.identity_kind === "alt" ? `Open @${owner.username || "For You"} profile${owner.creator_badge ? ", Verified" : ""}` : handle;
     return `<article class="fy-page" data-fy-page="${esc(post.id)}" aria-roledescription="post" aria-label="${esc(handle ? `Post by ${handle}` : "Post")}">
         ${mediaMarkup(post)}
@@ -147,9 +154,9 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
         <div class="fy-info">
             <button class="fy-repost-retry" type="button" data-fy-action="retry-repost" hidden><span role="alert"></span> <strong>${COPY.retryRepost}</strong></button>
             ${dots}
-            ${likedBy ? `<p class="fy-liked-by">${ICONS.heart}<span>${esc(likedBy)}</span></p>` : ""}
+            ${friendsLikedMarkup(likes)}
             <div class="fy-owner-row">
-                <button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>
+                ${opensProfile ? `<button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>` : `<span class="fy-owner">${esc(handle)}</span>`}
                 ${owner.identity_kind === "alt" && owner.creator_badge ? CREATOR_MARK : ""}
                 ${tag ? `<span class="fy-relation">${esc(tag)}</span>` : ""}
             </div>
@@ -159,14 +166,14 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
         </div>
         <div class="fy-rail">
             <div class="fy-rail-avatar">
-                <button class="fy-avatar-button" type="button" data-fy-action="profile" aria-label="${esc(profileLabel)}">${avatarMarkup(owner)}</button>
+                ${opensProfile ? `<button class="fy-avatar-button" type="button" data-fy-action="profile" aria-label="${esc(profileLabel)}">${avatarMarkup(owner)}</button>` : avatarMarkup(owner)}
                 <span data-fy-follow-slot>${canFollow ? followBadgeMarkup(post) : ""}</span>
             </div>
             ${railLikeMarkup(post, { watchOnly: Boolean(watchOnlyLine) })}
             <button class="fy-rail-button" type="button" data-fy-action="comments" aria-label="${COPY.comments}" aria-description="${esc(spokenCount(post.counts?.comments, "comment"))}">${ICONS.comment}<span class="fy-rail-count">${formatShort(post.counts?.comments)}</span></button>
             <button class="fy-rail-button fy-repost" type="button" data-fy-action="repost" hidden>${ICONS.repost}<span class="fy-rail-count"></span></button>
-            ${owner.is_mine ? `<button class="fy-rail-button" type="button" data-fy-action="share" aria-label="Post options">${ICONS.more}</button>`
-                : `<button class="fy-rail-button fy-share" type="button" data-fy-action="share" aria-label="${COPY.share}">${ICONS.share}<span class="fy-rail-count">${Number(post.counts?.shares) > 0 ? formatShort(post.counts.shares) : COPY.share}</span></button>`}
+            <button class="fy-rail-button fy-share" type="button" data-fy-action="share" aria-label="${COPY.share}" aria-description="${esc(spokenCount(post.counts?.shares, "share"))}">${ICONS.share}<span class="fy-rail-count">${Number(post.counts?.shares) > 0 ? formatShort(post.counts.shares) : COPY.share}</span></button>
+            ${owner.is_mine ? `<button class="fy-rail-button" type="button" data-fy-action="options" aria-label="Post options">${ICONS.more}</button>` : ""}
             ${discover && post.sound?.id ? `<button class="fy-sound-disc" type="button" data-fy-action="sound" aria-label="${esc(`Sound: ${soundRowText(post.sound)}`)}"><span class="fy-sound-disc-art">${post.sound.artwork_url ? `<img src="${esc(post.sound.artwork_url)}" alt="" decoding="async" loading="lazy">` : ICONS.music}</span></button>` : ""}
         </div>
         ${isVideoPost(post) ? `
@@ -195,6 +202,19 @@ export function stateMarkup(state, { watchOnly = false } = {}) {
             <button class="fy-state-button" type="button" data-fy-action="reload">${esc(button)}</button>
         </div>
     </div>`;
+}
+
+export function feedCardMarkup(kind) {
+    const caughtUp = kind === "caught-up";
+    const star = svg('<path fill="currentColor" d="m12 1.7 3.16 6.42 7.08 1.02-5.12 5 1.2 7.04L12 17.85l-6.33 3.33 1.21-7.04-5.12-5 7.08-1.02Z"/>');
+    return `<section class="fy-page fy-feed-card" data-fy-card="${kind}">
+        <div class="fy-feed-message">
+            ${caughtUp ? ICONS.seal : star}
+            <h2>${caughtUp ? "You're all caught up 🎉" : "You've seen everything new"}</h2>
+            <p>${caughtUp ? "You've seen what's new from your school and friends. Here's what's popular on Valid." : "Here are some favorites while you wait."}</p>
+        </div>
+        <button type="button" data-fy-continue>Keep watching</button>
+    </section>`;
 }
 
 export function endPageMarkup({ failed = false, hasMore = false, loading = false } = {}) {

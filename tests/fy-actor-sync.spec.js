@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
+import { scrollToFeedPost } from "./fixtures/for-you-pager.js";
 
 const activate = locator => test.info().project.use.hasTouch ? locator.tap() : locator.click();
 const state = page => page.evaluate(() => window.__validForYou.debug());
@@ -489,12 +490,9 @@ test("a failed repost retry survives a return swipe to a recycled card for the s
     await open(page, "&fysave=fail");
     await activate(repostButton(page));
     await expect(retryButton(page)).toBeVisible();
-    const scroll = at => page.locator(".fy-layer [data-fy-pager]").evaluate((root, index) => {
-        root.scrollTo({ top: root.clientHeight * index, behavior: "instant" });
-    }, at);
-    await scroll(3);
+    await scrollToFeedPost(page, 3);
     await expect(repostButton(page)).toHaveCount(0);
-    await scroll(0);
+    await scrollToFeedPost(page, 0);
     await expect(retryButton(page)).toBeVisible({ timeout: 1500 });
     await activate(retryButton(page));
     await expect.poll(async () => (await writes(page)).length).toBe(2);
@@ -589,5 +587,97 @@ for (const overlap of [false, true]) test("a different server profile supersedes
         expect((await state(page)).selection.identity_id).toBe(other);
     }
     await pressed(feedHeart(page), false);
+    expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
+});
+
+for (const action of ["like", "repost"]) test("a held " + action + " cannot land on the profile selected between touch and release", async ({ page, context }, info) => {
+    test.skip(info.project.name !== "android", "Touch injection requires mobile Chromium");
+    await open(page);
+    const first = page.locator(".fy-layer [data-fy-page]").first();
+    const button = first.locator(`[data-fy-action=${action}]`);
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    // Keep a deliberate hold from becoming 2× playback.
+    await first.locator("video").evaluate(video => video.pause());
+    const { x, y, width, height } = await button.boundingBox();
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
+    const other = await switchOnServer(page, true);
+    await expect.poll(async () => (await state(page)).selection.identity_id).toBe(other);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    // The new actor refreshes the visible cards before accepting taps.
+    await expect.poll(async () => (await state(page)).requests.some(r => r.path.endsWith("/for-you-profile-posts/refresh"))).toBe(true);
+    await page.waitForTimeout(200); // Covers the demo's 60 ms read and any deferred write.
+    expect(await writes(page)).toEqual([]);
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await activate(button);
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(async () => (await writes(page)).map(r => r.method)).toEqual(["PUT"]);
+});
+
+for (const surface of ["tag", "sound", "watch"]) for (const timing of ["retained", "late"]) {
+    test(`a ${timing} ${surface} tile cannot use the previous profile's like`, async ({ page }) => {
+        await open(page, "&foryouwatch=1&foryoudiscover=on");
+        await page.evaluate(async ({path, surface, timing}) => {
+            const { api } = (await import(path)).forYouScreens();
+            const like = api.like;
+            api.like = post => window.liked = like(post);
+            if (timing !== "late") return;
+            const key = { tag: "tagPosts", sound: "soundPosts", watch: "watchedPosts" }[surface];
+            const read = api[key];
+            api[key] = async (...args) => {
+                const data = await read(...args);
+                await new Promise(resolve => window.releaseTiles = resolve);
+                return data;
+            };
+        }, {path: modulePath("for-you/profile-gate.js"), surface, timing});
+        await activate(feedHeart(page));
+        await page.evaluate(() => window.liked);
+        await page.evaluate(surface => {
+            if (surface === "tag") void window.__validForYou.openTag("piano");
+            if (surface === "sound") void window.__validForYou.openSound("e1000000-0000-4000-8000-000000000001");
+            if (surface === "watch") void window.__validForYou.openWatchHistory();
+        }, surface);
+        const tile = page.locator(`.fy-${surface}-screen .fy-tile`).first();
+        if (timing === "late") await page.waitForFunction(() => Boolean(window.releaseTiles));
+        else await expect(tile).toBeVisible();
+        const next = await switchOnServer(page, true);
+        await expect.poll(async () => (await state(page)).selection.identity_id).toBe(next);
+        if (timing === "late") await page.evaluate(() => window.releaseTiles());
+        await tile.click();
+        await pressed(gridHeart(page), false);
+        await activate(gridHeart(page));
+        await expect.poll(async () => (await writes(page)).map(r => r.method)).toEqual(["PUT", "PUT"]);
+        await pressed(gridHeart(page), true);
+    });
+}
+
+test("a pre-like feed read cannot consume recovery for a lost creator like", async ({ page }) => {
+    await open(page);
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const refresh = api.refreshPosts, put = api.like;
+        api.refreshPosts = async (...args) => {
+            const page = await refresh(...args);
+            api.refreshPosts = refresh;
+            await new Promise(resolve => { window.releaseOldFeed = resolve; });
+            return page;
+        };
+        api.like = async post => {
+            await put(post);
+            api.refreshPosts = async () => { api.refreshPosts = refresh; throw { status: 503 }; };
+            throw { status: 408 };
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    await switchOnServer(page, true);
+    await page.waitForFunction(() => !!window.releaseOldFeed);
+    await page.locator(".fy-layer .fy-avatar-button").first().click();
+    await reopen(page);
+    await pressed(gridHeart(page), false);
+    await activate(gridHeart(page));
+    await expect(page.locator("#toast.visible")).toHaveText("Couldn't update your like. Try again.");
+    await page.evaluate(() => window.releaseOldFeed());
+    await backToGrid(page);
+    await page.locator(".fy-profile-screen [data-fy-close]").click();
+    await pressed(feedHeart(page), true);
     expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
 });

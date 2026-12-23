@@ -24,12 +24,13 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
      * Follow / Add, asking "Do you know {name}?" first when the card says so.
      * `source`: "link" | "qr" only on the profile an add link opened.
      */
-    async function follow(person, { confirmLabel = COPY.follow, source = null } = {}) {
+    async function follow(person, { confirmLabel = COPY.follow, source = null, signal, current = () => true } = {}) {
         if (store.asksBefore(person)) {
             const first = firstName(person);
-            const yes = await confirmSheet({ title: checkTitle(first), message: addCheckMessage(first), confirmLabel, cancelLabel: COPY.cancel });
+            const yes = await confirmSheet({ signal, title: checkTitle(first), message: addCheckMessage(first), confirmLabel, cancelLabel: COPY.cancel });
             if (!yes) return { ok: false, cancelled: true };
         }
+        if (!current()) return { ok: false, cancelled: true };
         return store.add(person, { source });
     }
 
@@ -48,13 +49,14 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
     }
 
     /** Follow back / Add back, asking first when their request carries a warning. */
-    async function followBack(person, { confirmLabel = COPY.followBack } = {}) {
+    async function followBack(person, { confirmLabel = COPY.addBack, signal, current = () => true } = {}) {
         const card = requestCard(person);
         const lines = warningLines(card);
         if (lines.length) {
-            const yes = await confirmSheet({ title: checkTitle(firstName(card)), message: acceptCheckMessage(lines), confirmLabel, cancelLabel: COPY.cancel });
+            const yes = await confirmSheet({ signal, title: checkTitle(firstName(card)), message: acceptCheckMessage(lines), confirmLabel, cancelLabel: COPY.cancel });
             if (!yes) return { ok: false, cancelled: true };
         }
+        if (!current()) return { ok: false, cancelled: true };
         return store.accept(card);
     }
 
@@ -105,9 +107,12 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
     async function personMenu(person) {
         const userId = getUserId();
         if (!userId) return { ok: false };
+        const api = getAPI(), revision = api.sessionRevision;
+        const current = () => userId === getUserId() && api === getAPI() && revision === api.sessionRevision;
+        const cancelled = { ok: false, cancelled: true };
         // app.js's safetyFlows(): null (after its offline toast) when the module can't load.
         const safetyModule = await safety();
-        if (!safetyModule) return { ok: false, cancelled: true };
+        if (!safetyModule || !current()) return cancelled;
         const { actionSheet, reportPerson } = safetyModule;
         const isFriend = store.relation(person.user_id) === "added";
         const choice = await actionSheet({
@@ -118,28 +123,32 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
                 { value: "block", label: PERSON_SAFETY_COPY.block, icon: "block", destructive: true },
             ],
         });
+        if (!current()) return cancelled;
         if (choice === "unfriend") return unfriend(person);
         if (choice === "report") {
             // Report {first}: the server blocks them too, so they leave every list.
             const sent = await reportPerson({
-                api: getAPI(), viewerId: userId, reportedUserId: person.user_id, firstName: firstName(person),
+                api, viewerId: userId, reportedUserId: person.user_id, firstName: firstName(person),
                 photosEnabled: getConfig?.()?.enable_report_photos === true, userMessage,
             });
+            if (!current()) return cancelled;
             if (sent) { store.forget(person.user_id); onBlocked?.(person.user_id); }
             return { ok: Boolean(sent) };
         }
         if (choice === "block") {
-            if (!await confirmBlock(firstName(person))) return { ok: false, cancelled: true };
+            if (!await confirmBlock(firstName(person)) || !current()) return cancelled;
             try {
-                await getAPI().blockUser(userId, person.user_id);
+                await api.blockUser(userId, person.user_id);
+                if (!current()) return cancelled;
                 store.forget(person.user_id);
                 onBlocked?.(person.user_id);
                 return { ok: true };
             } catch (error) {
+                if (!current()) return cancelled;
                 return { ok: false, message: userMessage(error, "Could not block this profile.") };
             }
         }
-        return { ok: false, cancelled: true };
+        return cancelled;
     }
 
     /** A friend's Chat: their room from the card, else the 1:1 opened now (created_from "friends"). */

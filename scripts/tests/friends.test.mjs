@@ -5,7 +5,7 @@ import {
     dailyLimitMessage, failureMessage, headerLabel, isSearching, looksLikeUsername, matchesQuery, mutualFriends,
     profileAction, profileLabel, profileTitle, quickAddCards, quickAddHidden, hideQuickAdd, quickAddLines,
     quickAddPlacement, reasonText, requestDetails, requestPreview, requestsLayout, rowPill, sourceContext,
-    warningLines, friendsCount, listFailureMessage,
+    warningLines, friendsTitle, listFailureMessage,
 } from "../../app/friends/model.js";
 import * as API from "../../app/friends/api.js";
 import { createFriendsStore } from "../../app/friends/store.js";
@@ -13,15 +13,15 @@ import { createFlows } from "../../app/friends/flows.js";
 
 const apiError = (status, detail, extra = {}) => Object.assign(new Error(typeof detail === "string" ? detail : detail?.message || "x"), { name: "APIError", status, detail, ...extra });
 
-// MARK: - Wording: lists say Follow (reference tree), the profile says Add (release/1.6072-2)
+// MARK: - Wording: one-page Friends, with Follow kept for public profiles
 
-test("row pills follow FriendAddButton: Follow, Requested / Following, Follow back, Friends, Unavailable", () => {
-    assert.deepEqual(rowPill({ relation: "none", name: "Maya Chen" }), { kind: "follow", label: "Follow", ariaLabel: "Follow Maya Chen", disabled: false, ariaValue: null });
+test("row pills follow FriendAddButton: Add, Requested / Following, Add back, Friends, Unavailable", () => {
+    assert.deepEqual(rowPill({ relation: "none", name: "Maya Chen" }), { kind: "follow", label: "Add", ariaLabel: "Add Maya Chen", disabled: false, ariaValue: null });
     assert.equal(rowPill({ relation: "none", addPaused: true, name: "M" }).disabled, true);
     assert.equal(rowPill({ relation: "none", addPaused: true, name: "M" }).ariaValue, "Daily limit reached");
     assert.equal(rowPill({ relation: "requested" }).label, "Requested");
     assert.equal(rowPill({ relation: "requested", isPublic: true }).label, "Following");
-    assert.deepEqual(rowPill({ relation: "added_you", name: "Ava" }), { kind: "follow_back", label: "Follow back", ariaLabel: "Follow back Ava" });
+    assert.deepEqual(rowPill({ relation: "added_you", name: "Ava" }), { kind: "follow_back", label: "Add back", ariaLabel: "Add back Ava" });
     assert.equal(rowPill({ relation: "added" }).kind, "none");
     assert.equal(rowPill({ relation: "added", showsFriendsLabel: true }).label, "Friends");
     assert.equal(rowPill({ relation: "none", canAdd: false }).label, "Unavailable");
@@ -129,8 +129,8 @@ test("suggestion reasons, mutual friends and Quick Add's two lines", () => {
     assert.equal(mutualFriends(0), null);
     assert.equal(mutualFriends(1), "1 mutual friend");
     assert.equal(mutualFriends(4), "4 mutual friends");
-    assert.equal(friendsCount(1), "1 friend");
-    assert.equal(friendsCount(23), "23 friends");
+    assert.equal(friendsTitle(1), "Friends · 1");
+    assert.equal(friendsTitle(23), "Friends · 23");
     assert.deepEqual(quickAddLines({ reason: "mutual", label: "3 mutual friends", reason_label: null, mutual_count: 3 }), ["3 mutual friends", " "]);
     assert.deepEqual(quickAddLines({ reason_label: "Your year", mutual_count: 2 }), ["Your year", "2 mutual friends"]);
     assert.deepEqual(quickAddLines({ reason_label: "Classmate", mutual_count: 0 }), ["Classmate", " "]);
@@ -142,7 +142,7 @@ test("every people refusal becomes iOS's words, never a code", () => {
     const say = (error, action = "add", options = {}) => failureMessage(error, { action, fallbackMessage: (e, fallback) => fallback, ...options });
     // A 404 on Add (AddPeopleModel.swift:717-724): silent for 13+, "Couldn't follow…" under 13 / can_add_people false.
     assert.equal(say(apiError(404, { code: "people_not_found", message: "We couldn't find that person." })), null);
-    assert.equal(say(apiError(404, { code: "people_not_found" }), "add", { canAddPeople: false }), "Couldn't follow them right now.");
+    assert.equal(say(apiError(404, { code: "people_not_found" }), "add", { canAddPeople: false }), "Couldn't add them right now.");
     assert.equal(say(apiError(404, { code: "people_not_found" }), "lookup"), "No one with that username");
     assert.equal(say(apiError(403, { code: "people_adding_unavailable" })), "Adding people isn't available on your account");
     assert.equal(say(apiError(403, { code: "people_parent_session_read_only" })), "Adding people isn't available on your account");
@@ -392,8 +392,8 @@ test("the request count coalesces to one read a minute unless forced; a new acco
 
 // MARK: - Review fixes (web PR #64)
 
-test("Suggested and Quick Add say Couldn't follow them right now. when an Add didn't go; a cancelled check says nothing", () => {
-    assert.equal(listFailureMessage({ ok: false, message: null }), "Couldn't follow them right now.");
+test("Suggested and Quick Add say Couldn't add them right now. when an Add didn't go; a cancelled check says nothing", () => {
+    assert.equal(listFailureMessage({ ok: false, message: null }), "Couldn't add them right now.");
     assert.equal(listFailureMessage({ ok: false, message: "Too many tries. Wait a moment and try again." }), "Too many tries. Wait a moment and try again.");
     assert.equal(listFailureMessage({ ok: false, cancelled: true }), null);
     assert.equal(listFailureMessage({ ok: true }), null);
@@ -448,4 +448,108 @@ test("a person blocked here stays out of search for the session", async () => {
     store.forget("Noah-1");
     assert.equal(store.isForgotten("noah-1"), true);
     assert.equal(store.isForgotten("other"), false);
+});
+
+test("a late Friends continuation never restores a blocked person or loops a cursor", async () => {
+    let finish;
+    const { store } = storeWith({
+        "GET /users/u1/friends": path => path.includes("cursor=")
+            ? new Promise(resolve => { finish = resolve; })
+            : { friends: [{ user_id: "one" }], total: 3, next_cursor: "next" },
+    });
+    await store.loadFriends();
+    const loading = store.loadMoreFriends();
+    store.forget("Two");
+    finish({ friends: [{ user_id: "two" }, { user_id: "three" }, { user_id: "THREE" }], total: 3, next_cursor: "next" });
+    await loading;
+    assert.deepEqual(store.friendItems().map(p => p.user_id), ["one", "three"]);
+    assert.equal(store.state.friends.nextCursor, null);
+});
+
+test("a failed unfriend restores just that friend, keeping later pages, blocks and removals", async () => {
+    const removal = Promise.withResolvers();
+    const { store } = storeWith({
+        "GET /users/u1/friends": path => path.includes("cursor=")
+            ? { friends: [{ user_id: "later" }], total: 5, next_cursor: null }
+            : { friends: ["before", "target", "blocked", "removed"].map(user_id => ({ user_id })), total: 5, next_cursor: "next" },
+        "DELETE /users/u1/friends/target": () => removal.promise,
+    });
+    await store.loadFriends();
+    const pending = store.unfriend({ user_id: "target" });
+    await store.loadMoreFriends();
+    store.forget("BLOCKED");
+    assert.equal((await store.unfriend({ user_id: "removed" })).ok, true);
+    removal.reject(apiError(503, "offline"));
+    assert.equal((await pending).ok, false);
+    assert.deepEqual(store.friendItems().map(p => p.user_id), ["before", "target", "later"]);
+    assert.equal(store.state.friends.total, 3);
+    assert.equal(store.state.friends.nextCursor, null);
+});
+
+test("a failed dismissal leaves later hides and blocks intact in suggestions and Quick Add", async () => {
+    const dismissal = Promise.withResolvers();
+    const { store } = storeWith({
+        "GET /users/u1/friends/suggestions": { enabled: true, suggestions: ["blocked", "target", "hidden", "last"].map(user_id => ({ user_id })) },
+        "POST /users/u1/friends/suggestions/target/dismiss": () => dismissal.promise,
+    });
+    await store.loadQuickAdd();
+    const pending = store.dismiss({ user_id: "target" });
+    store.forget("BLOCKED");
+    assert.equal((await store.dismiss({ user_id: "hidden" })).ok, true);
+    dismissal.reject(apiError(503, "offline"));
+    assert.equal((await pending).ok, false);
+    for (const items of [store.state.suggestions.items, store.state.quickAddPool]) {
+        assert.deepEqual(items.map(p => p.user_id), ["target", "last"]);
+    }
+});
+
+test("failed actions never restore a target blocked while the write was pending", async () => {
+    const failure = Promise.withResolvers();
+    const { store } = storeWith({
+        "GET /users/u1/friends": { friends: [{ user_id: "friend" }], total: 1 },
+        "GET /users/u1/friends/suggestions": { enabled: true, suggestions: [{ user_id: "suggestion" }] },
+        "DELETE /users/u1/friends/friend": () => failure.promise,
+        "POST /users/u1/friends/suggestions/suggestion/dismiss": () => failure.promise,
+    });
+    await store.loadFriends();
+    await store.loadQuickAdd();
+    const pending = [store.unfriend({ user_id: "friend" }), store.dismiss({ user_id: "suggestion" })];
+    store.forget("FRIEND");
+    store.forget("SUGGESTION");
+    failure.reject(apiError(503, "offline"));
+    await Promise.all(pending);
+    assert.deepEqual(store.friendItems(), []);
+    assert.equal(store.state.friends.total, 0);
+    assert.deepEqual(store.state.suggestions.items, []);
+    assert.deepEqual(store.state.quickAddPool, []);
+});
+
+test("filtering malformed outgoing rows does not mark the group add graph complete", async () => {
+    const { store } = storeWith({
+        "GET /users/u1/people/requests": { outgoing: [{}], incoming: [] },
+        "GET /users/u1/friends": { friends: [], total: 0 },
+    });
+    assert.equal(await store.groupKnown(), null);
+});
+
+test("new first pages take precedence over failed actions on the previous lists", async () => {
+    const failure = Promise.withResolvers();
+    let refreshed = false;
+    const { store } = storeWith({
+        "GET /users/u1/friends": () => ({ friends: [{ user_id: refreshed ? "new" : "old" }], total: 1 }),
+        "GET /users/u1/friends/suggestions": () => ({ enabled: true, suggestions: [{ user_id: refreshed ? "next" : "prior" }] }),
+        "DELETE /users/u1/friends/old": () => failure.promise,
+        "POST /users/u1/friends/suggestions/prior/dismiss": () => failure.promise,
+    });
+    await store.loadFriends();
+    await store.loadQuickAdd();
+    const pending = [store.unfriend({ user_id: "old" }), store.dismiss({ user_id: "prior" })];
+    refreshed = true;
+    await store.loadFriends();
+    await store.loadQuickAdd({ force: true });
+    failure.reject(apiError(503, "offline"));
+    await Promise.all(pending);
+    assert.deepEqual(store.friendItems(), [{ user_id: "new" }]);
+    assert.deepEqual(store.state.suggestions.items, [{ user_id: "next" }]);
+    assert.deepEqual(store.state.quickAddPool, [{ user_id: "next" }]);
 });

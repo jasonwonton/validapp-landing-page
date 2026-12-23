@@ -327,7 +327,7 @@ export function messageDateTime(value, now = new Date()) {
     return day && time ? `${day} at ${time}` : time;
 }
 
-const LINK_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+const LINK_PATTERN = /\b(?:https?:\/\/|www\.|validapp\.lol(?=\/quiz(?:[\/?#]|\s|$)))[^\s<>"'`]+/gi;
 
 function trimLinkTail(text) {
     let value = text;
@@ -339,23 +339,32 @@ function trimLinkTail(text) {
 }
 
 // Escaped message text with http(s) links made tappable. Nothing else becomes markup.
-export function linkifyChatText(text) {
+export function linkifyChatText(text, renderCard) {
+    let card = "";
     const value = String(text ?? "");
     let html = "";
     let last = 0;
     for (const match of value.matchAll(LINK_PATTERN)) {
         const raw = trimLinkTail(match[0]);
+        const bareQuiz = /^validapp\.lol\/quiz/i.test(raw);
+        if (bareQuiz && match.index && /[.@/-]/.test(value[match.index - 1])) continue;
         if (!raw || /^www\.$/i.test(raw)) continue;
         let href;
         try {
-            const url = new URL(/^www\./i.test(raw) ? `https://${raw}` : raw);
+            const url = new URL(bareQuiz || /^www\./i.test(raw) ? `https://${raw}` : raw);
             if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
             href = url.href;
         } catch (_) { continue; }
-        html += `${escapeChatHTML(value.slice(last, match.index))}<a href="${escapeChatHTML(href)}" target="_blank" rel="noopener noreferrer">${escapeChatHTML(raw)}</a>`;
+        const preview = (!card || bareQuiz) && renderCard?.(href);
+        if (bareQuiz && !preview) continue;
+        html += escapeChatHTML(value.slice(last, match.index));
+        const anchor = `href="${escapeChatHTML(href)}" target="_blank" rel="noopener noreferrer"`;
+        if (!card && preview) card = `<a class="chat-valid-card" ${anchor}>${preview}</a>`;
+        else html += `<a ${anchor}>${escapeChatHTML(raw)}</a>`;
         last = match.index + raw.length;
     }
-    return html + escapeChatHTML(value.slice(last));
+    const remainder = html + escapeChatHTML(value.slice(last));
+    return card ? remainder.trim() + card : remainder;
 }
 
 export const KNOWN_MESSAGE_KINDS = new Set(["text", "system", "tombstone", "memento", "photo", "video", "audio", "story", "sticker"]);

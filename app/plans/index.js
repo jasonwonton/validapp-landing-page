@@ -8,8 +8,8 @@ import { confirmSheet } from "../ui-dialogs.js";
 import { isPlanToken } from "../routes/plan-link.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
-import { activities, actions, appendUnique, canShowHangout, createPayload, mergePage, reviewTitle, schoolChoice, selectionLimit, sentNotice, whenPayload } from "./model.js";
-import { action, album, canAdd, changeView, detail, editor, frame, friendView, historyView, home, inviteButton, isMember, linkMessage, media, peopleView, photoView } from "./view.js";
+import { acceptedRoom, safetyPeople, activities, actions, appendUnique, canShowHangout, createPayload, mergePage, reviewTitle, schoolChoice, selectionLimit, sentNotice, whenPayload } from "./model.js";
+import { action, album, shortName, canAdd, changeView, detail, editor, frame, friendView, historyView, home, inviteButton, isMember, linkMessage, media, peopleView, photoView } from "./view.js";
 
 const encode = encodeURIComponent;
 const cursor = value => value ? "?cursor=" + encode(value) : "";
@@ -54,19 +54,23 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     function sync() { if (session && !valid(session)) reset(); }
     const request = (s,path,method = "GET",body) => {
         if (!valid(s)) throw new DOMException("Closed","AbortError");
+        if (s.cardReview && s.busy) {
+            const base = planPath(s.cardReview.planId);
+            s.busy.reviewingPlan = path === base || path.startsWith(base+"/time") || path.startsWith(base+"/where");
+        }
         return s.api.request("/users/"+encode(s.user)+"/"+path,{
             method, signal:s.busy?.page?.signal ?? s.abort.signal, ...(body ? {body:JSON.stringify(body)} : {}),
         });
     };
     const planPath = (id,sub = "") => "plans/"+encode(id)+sub;
 
-    function paint(s,title,body,back,footer,keepScroll = false) {
+    function paint(s,title,body,back,footer,keepScroll = false,safety = false) {
         if (!valid(s)) return;
         releaseViewer();
         const scroll = screen.scrollTop;
         s.back = back;
         screen.setAttribute("aria-label",title);
-        screen.innerHTML = frame(title,body,!!back,footer);
+        screen.innerHTML = frame(title,body,!!back,footer,safety);
         screen.scrollTop = keepScroll ? scroll : 0;
         if (!keepScroll) screen.querySelector("h2").focus({preventScroll:true});
     }
@@ -87,6 +91,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             await task();
         } catch (error) {
             if (!valid(s) || s.busy !== taskState) return;
+            if (s.cardReview && taskState.reviewingPlan &&
+                ([403,404,410].includes(error?.status) || error?.detail?.code === "plan_unavailable")) return s.cardReview.unavailable();
             const message = userMessage(error,"Couldn't load. Try again.");
             if (s.loading || [403,404,409,410].includes(error?.status)) {
                 if (s.fromStrip || s.down) {
@@ -186,6 +192,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             : "activityPlanId" in options ? openLink(s,undefined,options.activityPlanId)
             : "inviteToken" in options ? openLink(s,options.inviteToken)
             : options.hangoutId ? showAlbum(s,options.hangoutId)
+            : options.chatCard ? openChatCard(s,options)
             : options.planId ? showPlan(s,options.planId)
             : options.history ? history(s)
             : options.compose || options.chatId || options.userId ? compose(s,options)
@@ -205,6 +212,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         catch (error) { if (error.status === 404) return null; throw error; }
     }
     async function list(s) {
+        s.cardReview = null;
         stopCamera(s);
         clearShot(s.draft);
         s.linkPlanId = s.down = s.all = s.fromStrip = null;
@@ -300,8 +308,65 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (next) return showPlan(s,next.plan_id,next);
         return s.down ? reset(false) : list(s);
     }
+    // Only a deliberate tap fetches details. The message may be out of date,
+    // so recheck membership, the room and the exact suggestion before acting.
+    async function openChatCard(s,{planId,chatCard,isCurrent}) {
+        const {action,card,blocked,reconcile} = chatCard;
+        const unavailable = () => {
+            reconcile(null);
+            paint(s,"Plans",linkMessage("This plan isn't available"),null);
+        };
+        let version = Date.parse(card.plan.updated_at);
+        const allowed = p => isCurrent() && p?.id === planId && p.chat_id === card.plan.chat_id && p.status === "active" &&
+            p.organizer?.user_id === card.plan.organizer_user_id && actions(p).manage &&
+            (p.viewer_role === "organizer") === card.owner && Array.isArray(p.participants) &&
+            p.participants.some(person => person?.user_id === s.user) &&
+            p.participants.every(person => person?.user_id && !blocked(person.user_id)) &&
+            Date.parse(p.updated_at) >= version;
+        s.cardReview = {planId,allowed,unavailable,reconcile(result) {
+            if (result) version = Date.parse(result.updated_at);
+            reconcile(result);
+        }};
+        // Retry only reads, even if the first attempt failed during a write.
+        if (!card.moved) s.loading = () => showPlan(s,planId);
+        const p = await request(s,planPath(planId));
+        if (!valid(s)) return;
+        if (!allowed(p)) return unavailable();
+        version = Date.parse(p.updated_at);
+        if (card.moved) {
+            if (action !== "moved") return unavailable();
+            const room = await s.api.getChat(s.user,p.chat_id);
+            if (!valid(s)) return;
+            if (!isCurrent() || room?.chat?.id !== p.chat_id || room.chat.status !== "active" ||
+                room.chat.membership_status !== "accepted" || room.chat.has_viewer_blocked_member ||
+                room.members?.some(member => member.is_blocked_by_viewer || blocked(member.user_id))) return unavailable();
+            reset();
+            return openChat(p.chat_id);
+        }
+        s.plan = p;
+        s.planId = p.id;
+        s.room = p.chat_id;
+        if (action === "invite" && actions(p).invite) return compose(s,{planId});
+        if (action === "time") return change(s,"time");
+        const suggestion = card.proposal;
+        // Detail includes historical suggestions in creation order. Only the
+        // newest different time on the same plan version is still actionable.
+        const latest = p.time_suggestions?.findLast(item => item.when?.kind !== p.when?.kind || item.when?.at !== p.when?.at);
+        if (action === "confirm" && card.owner && suggestion && !blocked(suggestion.user_id) &&
+            card.plan.updated_at === p.updated_at && latest?.id === suggestion.id && latest.user_id === suggestion.user_id &&
+            latest.when?.kind === suggestion.when.kind && latest.when.at === suggestion.when.at &&
+            latest.when.timezone === suggestion.when.timezone) {
+            return update(s,"time","PUT",{suggestion_id:suggestion.id});
+        }
+        return showPlanResult(s,p);
+    }
     async function showPlan(s,id,card) {
-        if (!card) return showPlanResult(s,await request(s,planPath(id)));
+        if (!card) {
+            const plan = await request(s,planPath(id));
+            if (!valid(s)) return;
+            if (plan?.id !== id && !s.cardReview) return paint(s,"Plans",linkMessage("This plan isn't available"),null);
+            return showPlanResult(s,plan);
+        }
         const cards = friendCards(s.strip.plans,card.organizer.user_id);
         if (!cards.includes(card)) return s.down ? reset(false) : list(s);
         s.plan = card;
@@ -443,13 +508,15 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
 
     // Read at most one eligibility batch per page. Chat shortcuts start with
     // that room alone and can then page through the viewer's other friends.
-    async function compose(s,{chatId,userId,planId,open = false} = {}) {
+    async function compose(s,{chatId,userId,planId,schoolActivity,open = false} = {}) {
         if (open) {
             const allowed = getConfig().plans_whos_down_enabled === true && await capacity(s) > 0;
             if (!valid(s)) return;
             if (!allowed) return list(s);
         }
-        const d = s.draft = {chatId,userId,planId,open,camera:open && cameraEnabled(),activity:"hang_out",kind:open ? "later_today" : "after_school",people:[],picked:[],unavailable:[]};
+        // A School post can suggest a known activity, never its audience or private details.
+        const activity = typeof schoolActivity === "string" && Object.hasOwn(activities,schoolActivity) ? schoolActivity : "hang_out";
+        const d = s.draft = {chatId,userId,planId,open,camera:open && cameraEnabled(),activity,kind:open ? "later_today" : "after_school",people:[],picked:[],unavailable:[]};
         if (open && getConfig().plans_school_post_enabled === true) {
             d.schoolChoice = {enabled:false,detail:"Checking School access…"};
             void checkSchool(s,d);
@@ -620,13 +687,17 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         return showPlanResult(s,plan);
     }
     function showPlanResult(s,p) {
+        if (s.cardReview) {
+            if (!s.cardReview.allowed(p)) return s.cardReview.unavailable();
+            s.cardReview.reconcile(p);
+        }
         clearShot(s.draft);
         s.plan = p;
         s.room = p.chat_id;
         s.planId = p.id;
         s.fromStrip = false;
         s.draft = s.change = null;
-        paint(s,"Plan",detail(p,s.history,s.api,s.user),s.linkPlanId === p.id ? null : parent(s));
+        paint(s,"Plan",detail(p,s.history,s.api,s.user),s.linkPlanId === p.id ? null : parent(s),"",false,safetyPeople(p,s.user).length > 0);
     }
     async function write(s,path,method = "POST",body) {
         s.writing = true;
@@ -644,7 +715,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
                 }
                 getDiscovery()?.invalidate();
             }
-            haptic();
+            if (!path.endsWith("/accept")) haptic();
             return result;
         } finally { s.writing = false; }
     }
@@ -727,11 +798,12 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (s.fromStrip && !live(s.plan)) return afterRemoval(s,0);
         if (!s.fromStrip && !actions(s.plan).answer) return returnToPlan(s);
         const result = await write(s,planPath(s.planId,"/accept"),"POST",{timezone:timeZone(),suggested_when});
-        if ((s.linkPlanId === s.planId || s.down) && result.chat_id) {
-            reset();
-            return openChat(result.chat_id);
-        }
-        showPlanResult(s,result.plan);
+        if (!valid(s)) return;
+        const room = acceptedRoom(result,s.planId,s.user);
+        if (!room) return paint(s,"Plans",linkMessage("This plan isn't available"),null,action("exit","Done","pl-primary"));
+        haptic();
+        reset();
+        return openChat(room);
     }
     async function end(s,key) {
         const p = s.plan;
@@ -755,6 +827,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             return afterRemoval(s,index);
         }
         await write(s,planPath(s.planId,"/"+key));
+        s.cardReview?.reconcile(null);
         if (s.linkPlanId === s.planId) return reset(false);
         return list(s);
     }
@@ -770,21 +843,49 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         s.loading = () => showAlbum(s,a.plan_id);
         return s.loading();
     }
-    async function safetyMenu(s,who) {
+    async function safetyMenu(s,photoOwner) {
         const safety = await import("../safety/index.js");
-        if (!valid(s) || !who?.user_id || who.user_id === s.user) return;
-        const choice = await safety.actionSheet({title:who.first_name,actions:[
-            ...(s.fromStrip ? [{value:"mute",label:(s.plan.organizer_muted ? "Unmute" : "Mute")+" plans from "+who.first_name}] : []),
-            {value:"report",label:PERSON_SAFETY_COPY.report,icon:"flag"},
-            {value:"block",label:PERSON_SAFETY_COPY.block,icon:"block",destructive:true},
-        ]});
         if (!valid(s)) return;
-        if (choice === "mute") return click(s,"mute");
-        if (choice === "report") {
-            if (!await safety.reportPerson({api:s.api,viewerId:s.user,reportedUserId:who.user_id,firstName:who.first_name,
+        const p = s.plan;
+        const people = photoOwner ? [photoOwner] : s.fromStrip ? [p.organizer] : safetyPeople(p,s.user);
+        if (!people.length || people.some(person=>!person?.user_id || person.user_id === s.user)) return;
+        const signal = s.abort.signal;
+        const rows = [];
+        const names = people.map(shortName);
+        if (names.length === 2 && names[0].toLowerCase() === names[1].toLowerCase()) {
+            names[0] += " (organizer)";
+            names[1] += " (inviter)";
+        }
+        // On a pending invite the server identifies a different asker.
+        // After acceptance it can omit the asker but still return that
+        // person's mute state. Never assign it to the organizer by default.
+        const inviter = photoOwner ? null : s.fromStrip ? p.organizer :
+            p.invited_by || (actions(p).answer ? p.organizer : null);
+        const inviterIndex = people.findIndex(person=>person.user_id === inviter?.user_id);
+        const muted = s.fromStrip ? p?.organizer_muted : p?.asker_muted;
+        const canMute = inviterIndex >= 0 && typeof muted === "boolean";
+        if (canMute) rows.push({value:"mute",label:(muted ? "Unmute" : "Mute")+" plans from "+names[inviterIndex]});
+        for (const [i,name] of names.entries()) {
+            const suffix = people.length === 1 ? "" : " "+name;
+            rows.push({value:i ? "report-inviter" : "report",label:PERSON_SAFETY_COPY.report+suffix,icon:"flag"},
+                {value:i ? "block-inviter" : "block",label:PERSON_SAFETY_COPY.block+suffix,icon:"block",destructive:true});
+        }
+        const choice = await safety.actionSheet({signal,title:names.length === 1 ? names[0] : "More",actions:rows});
+        if (!valid(s) || !choice) return;
+        if (choice === "mute") {
+            if (!canMute || p !== s.plan) return;
+            await write(s,"plan-mutes/"+encode(inviter.user_id),muted ? "DELETE" : "PUT");
+            if (!s.fromStrip) return list(s);
+            for (const card of s.strip.plans) if (card.organizer.user_id === inviter.user_id) card.organizer_muted = !muted;
+            return returnToPlan(s);
+        }
+        const index = choice.endsWith("-inviter") ? 1 : 0;
+        const who = people[index], firstName = names[index];
+        if (choice.startsWith("report")) {
+            if (!await safety.reportPerson({api:s.api,signal,viewerId:s.user,reportedUserId:who.user_id,firstName,
                 photosEnabled:getConfig()?.enable_report_photos === true,userMessage})) return;
-        } else if (choice === "block") {
-            if (!await confirmBlock(who.first_name) || !valid(s)) return;
+        } else if (choice.startsWith("block")) {
+            if (!await confirmBlock(firstName,{signal}) || !valid(s)) return;
             await s.api.blockUser(s.user,who.user_id);
         } else return;
         if (valid(s)) reset(false);
@@ -848,8 +949,11 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             return;
         case "school": case "remove": return school(s,key === "remove");
         case "compose": case "open-plan": return compose(s,{open:key === "open-plan"});
-        case "safety": return safetyMenu(s,s.plan.invited_by || s.plan.organizer);
-        case "photo-safety": return safetyMenu(s,media(s.album)[s.index]);
+        case "safety": return safetyMenu(s);
+        case "photo-safety": {
+            const photo = media(s.album)[s.index];
+            return photo && !photo.mine ? safetyMenu(s,photo) : undefined;
+        }
         case "link": case "revoke": return link(s,key === "revoke");
         case "copy": await navigator.clipboard.writeText(s.link.url); return notice(s,"Link copied");
         case "share":
@@ -868,16 +972,6 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         case "time": case "where": return change(s,key);
         case "save": return save(s);
         case "use-time": case "use-where": return update(s,key.slice(4),"PUT",{suggestion_id:id});
-        case "mute": {
-            const p = s.plan;
-            const muted = s.fromStrip ? p.organizer_muted : p.asker_muted;
-            await write(s,"plan-mutes/"+encode((p.invited_by || p.organizer).user_id),muted ? "DELETE" : "PUT");
-            if (s.fromStrip) {
-                for (const card of s.strip.plans) if (card.organizer.user_id === p.organizer.user_id) card.organizer_muted = !muted;
-                return returnToPlan(s);
-            }
-            return list(s);
-        }
         case "chat": {
             const room = s.room;
             if (!room) return;

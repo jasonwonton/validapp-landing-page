@@ -177,14 +177,39 @@ export function relationTag(feedSource) {
     return { friends: "Friend", following: "Following" }[feedSource] || null;
 }
 
+// Only the viewer-specific list can associate friends with a post. Never
+// infer names from the total, or connect a main identity to an alt post.
+export function friendsLiked(post, viewer, blocked) {
+    const source = post.liked_by_friends;
+    if (!viewer || post.owner?.identity_kind !== "main" || !Array.isArray(source) || !source.length) return null;
+    const friends = [];
+    const shown = source.slice(0, 3);
+    for (const friend of shown) {
+        const id = friend?.user_id;
+        if (typeof id !== "string" || !id || id === viewer || id === post.owner.user_id || blocked(id)
+            || friends.some(person => person.user_id === id)) continue;
+        friends.push({
+            user_id: id,
+            first_name: typeof friend.first_name === "string" ? friend.first_name.trim() : "",
+            username: typeof friend.username === "string" ? friend.username.trim() : "",
+            profile_picture_url: typeof friend.profile_picture_url === "string" ? friend.profile_picture_url : null,
+        });
+    }
+    if (!friends.length) return null;
+    const count = post.liked_by_friends_count;
+    const total = Number.isSafeInteger(count) ? Math.max(count - (shown.length - friends.length), friends.length) : friends.length;
+    return { friends, total };
+}
+
 /** ForYouFriendsLiked: "Liked by Maya", "… and Leo", "… and 3 others". */
-export function likedByLine(friends = [], total = friends.length) {
+export function likedByLine(friends = [], total = friends.length, spoken = false) {
     if (!friends.length) return null;
     const name = (friend) => friend.first_name || friend.username || "A friend";
     const count = Math.max(total || 0, friends.length);
     if (count === 1) return `Liked by ${name(friends[0])}`;
     if (count === 2 && friends.length >= 2) return `Liked by ${name(friends[0])} and ${name(friends[1])}`;
     const others = count - 1;
+    if (spoken) return `Liked by ${name(friends[0])} and ${others} other ${others === 1 ? "friend" : "friends"}`;
     return `Liked by ${name(friends[0])} and ${others} ${others === 1 ? "other" : "others"}`;
 }
 
@@ -259,9 +284,7 @@ export function watchOnlyLine(selection) {
  */
 export class FeedList {
     constructor() {
-        this.posts = [];
-        this.cursor = null;
-        this.loadedOnce = false;
+        this.reset();
         this.removedPosts = new Set();
         this.blockedProfiles = new Set();
         this.blockedAccounts = new Set();
@@ -282,6 +305,21 @@ export class FeedList {
             seen.add(post.id);
             added.push(post);
         }
+        // ForYouFeedPages.placeCards runs on the accepted posts only. These
+        // boundaries are per feed visit, independent of how pages are split.
+        let popular = false;
+        for (const post of added) {
+            const source = post.feed_source;
+            if (["school", "friends", "following", "contacts"].includes(source)) this.sawLocal = true;
+            const beyond = source === "global" || source === "nearby";
+            if (beyond) popular = true;
+            const kind = beyond && this.sawLocal ? "caught-up" : source === "replay" ? "replay" : null;
+            if (kind && !this.shownCards.has(kind)) {
+                this.shownCards.add(kind);
+                this.cards.set(kind, post.id);
+            }
+        }
+        if (!this.loadedOnce) this.popularPill = popular && !this.sawLocal;
         this.posts.push(...added);
         // ForYouFeedPages.receive treats a repeated cursor as the end,
         // even when this page added a post.
@@ -293,9 +331,22 @@ export class FeedList {
 
     get hasMore() { return Boolean(this.cursor); }
 
+    // Removing a card's anchor moves it before the next remaining post.
+    // No successor means retire it without another interruption later.
+    moveCards() {
+        for (const [kind, id] of this.cards) {
+            const at = this.posts.findIndex(post => post.id === id);
+            if (at < 0 || !this.denies(this.posts[at])) continue;
+            const next = this.posts.slice(at + 1).find(post => !this.denies(post));
+            if (next) this.cards.set(kind, next.id);
+            else this.cards.delete(kind);
+        }
+    }
+
     /** Removes one post; returns its former index or -1. */
     removePost(id) {
         this.removedPosts.add(id);
+        this.moveCards();
         const index = this.posts.findIndex((post) => post.id === id);
         if (index >= 0) this.posts.splice(index, 1);
         return index;
@@ -304,6 +355,7 @@ export class FeedList {
     /** A blocked For You profile (`alt` identity id) or main account: every post goes. */
     blockOwner(ownerId, { alt = true } = {}) {
         (alt ? this.blockedProfiles : this.blockedAccounts).add(ownerId);
+        this.moveCards();
         const removed = this.posts.filter((post) => this.denies(post)).map((post) => post.id);
         this.posts = this.posts.filter((post) => !this.denies(post));
         return removed;
@@ -319,5 +371,9 @@ export class FeedList {
         this.posts = [];
         this.cursor = null;
         this.loadedOnce = false;
+        this.sawLocal = false;
+        this.popularPill = false;
+        this.shownCards = new Set();
+        this.cards = new Map();
     }
 }

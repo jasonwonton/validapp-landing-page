@@ -3,7 +3,7 @@
 // Each is a <dialog class="ui-sheet"> so the app's Back handling closes it.
 
 import { COPY, REPORT_DETAILS_MAX, REPORT_REASONS } from "./model.js";
-import { ICONS, esc } from "./view.js";
+import { ICONS, avatarMarkup, esc, onAvatarError } from "./view.js";
 
 export function openSheet({ className = "", label, html, onReady = () => {} }) {
     const dialog = document.createElement("dialog");
@@ -158,4 +158,35 @@ export function followersOnlySheet(showing) {
             });
         },
     }).finally(() => { showing.followersSheet = null; });
+}
+
+// The post already contains the only friends this viewer may see. A
+// larger total is a count, never a reason to fetch a general likes list.
+export function friendsLikedSheet(showing, { friends, total }) {
+    const more = total - friends.length;
+    const title = "Liked by your friends";
+    return openSheet({
+        className: "fy-friends-liked", label: title,
+        html: `<div class="fy-sheet-body">
+            <div class="fy-report-heading"><div><h2>${title}</h2>
+                ${more ? `<small>and ${more} more ${more === 1 ? "friend" : "friends"}</small>` : ""}</div>
+                <button type="button" class="fy-icon-button" aria-label="Close" data-close>${ICONS.close}</button>
+            </div>
+            ${friends.map((friend, index) => `<button type="button" class="fy-sheet-row" data-friend="${index}" data-haptic="selection">
+                ${avatarMarkup(friend, { size: "liker" })}
+                <span>${esc(friend.first_name || friend.username || "A friend")}
+                ${friend.first_name && friend.username ? `<small>@${esc(friend.username)}</small>` : ""}</span>
+                ${ICONS.heart}
+            </button>`).join("")}
+        </div>`,
+        onReady({ dialog, done }) {
+            showing.friendsSheet = dialog;
+            dialog.addEventListener("error", onAvatarError, true);
+            dialog.querySelector("[data-close]").onclick = () => done(null);
+            dialog.addEventListener("click", event => {
+                const row = event.target.closest("[data-friend]");
+                if (row) done(friends[Number(row.dataset.friend)]);
+            });
+        },
+    });
 }

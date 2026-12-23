@@ -100,22 +100,31 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
             // too, before any refusal can prompt for a different profile.
             for (const copy of entry.copies) apply(copy, entry);
             onChange(post.id, entry, entry.changed);
+            // Rollback is only a display fallback after an ambiguous write.
+            // Reconcile retained copies on return without repeating the write.
+            if (entry.uncertain) for (const copy of entry.copies) stale.add(copy);
             if (failure) await refused(failure);
         });
         return entry.tail;
+    }
+
+    // A grid can outlive its player. Forget the former profile's hearts
+    // now, then let the player recheck only the visible window on open.
+    function invalidate(post) {
+        post.liked_by_me = false;
+        stale.add(post);
     }
 
     function reset() {
         for (const entry of pending.values()) {
             entry.read?.abort();
             for (const copy of entry.copies) {
-                copy.liked_by_me = false;
+                invalidate(copy);
                 copy.counts.likes = entry.likes;
-                stale.add(copy);
             }
         }
         pending.clear();
     }
 
-    return { apply, toggle, stale, reset };
+    return { apply, toggle, stale, invalidate, reset };
 }

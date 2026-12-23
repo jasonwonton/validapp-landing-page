@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { scrollToFeedPost } from "./fixtures/for-you-pager.js";
 
 const pager = ".fy-layer [data-fy-pager]";
 const active = page => page.locator(pager + " .fy-page").first();
@@ -20,7 +21,7 @@ async function hide(page, hidden) {
 
 async function swipe(page, at) {
     await page.waitForFunction(index => window.__validForYou.debug().posts.length > index, at);
-    await page.locator(pager).evaluate((root,index) => root.scrollTo({top: index * root.clientHeight, behavior: "instant"}), at);
+    await scrollToFeedPost(page, at);
     await page.waitForFunction(index => {
         const { current, posts } = window.__validForYou.debug();
         return current === posts[index];
@@ -126,7 +127,7 @@ test("a late carousel settle ignores artwork retired by a vertical swipe", async
     await open(page);
     await swipe(page, 3);
     await swipe(page, 6);
-    const photo = page.locator(pager + " .fy-page").nth(6).locator("[data-fy-carousel]");
+    const photo = page.locator(pager + " [data-fy-page]").nth(6).locator("[data-fy-carousel]");
     await photo.evaluate(carousel => {
         // The previous photo was the second. After removal the browser reports
         // zero width and scroll position, even on a scroll back to the first.

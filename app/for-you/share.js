@@ -9,9 +9,9 @@
 //
 // Not here, and why (parity-list 2.4, 2.5): Save video brands the video with
 // the creator's handle on the iPhone (ForYouBrandedVideoExport), which a
-// browser can't re-encode; Reply with video needs posting.
+// browser can't re-encode.
 
-import { showToast } from "../toast.js";
+import { uiIcon } from "../ui-icons.js";
 import { COPY } from "./model.js";
 import { ICONS, esc } from "./view.js";
 import { openSheet } from "./sheets.js";
@@ -111,15 +111,10 @@ const ICON_GROUP = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" 
  * @param {object} options.api the For You API (chats, sendToChat, reportShares, linkStyle)
  * @param {boolean} options.chatsEnabled the web has chats for this account
  * @param {boolean} options.canNotInterested
- * @param {(change: object) => void} [options.onOwnerChange] confirmed changes to your post
  * @param {(shares: object[]) => void} [options.onShared] a finished share (report sent through `api`)
  */
-export function shareSheet({ post = null, profile = null, api, chatsEnabled, canNotInterested = false, onShared = () => {}, onOwnerChange }) {
+export function shareSheet({ post = null, profile = null, api, chatsEnabled, canNotInterested = false, checkReply = null, onShared = () => {} }) {
     const owner = api.account();
-    if (post?.owner?.is_mine && onOwnerChange) {
-        return import("./owner-actions.js").then(({ ownerActions }) => ownerActions({ api, owner, post, onOwnerChange }),
-            () => { if (owner === api.account()) showToast("Couldn't open post options. Try again."); });
-    }
     const sameSession = api.shareSession(owner);
     const style = api.linkStyle();
     // A profile's link carries no token and its shares are not reported (ForYouShareSheet.shared).
@@ -153,11 +148,12 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 ${app("more", ICONS.more, "More")}
             </div>
             <p class="fy-share-line" data-fy-link-failed hidden>${SHARE_COPY.linkFailed}</p>
-            ${post && !post.owner?.is_mine ? `<hr class="fy-share-divider">
+            ${post ? `<section data-fy-post-actions ${post.owner?.is_mine ? "hidden" : ""}>
+            <hr class="fy-share-divider">
             <div class="fy-share-row">
                 ${canNotInterested ? action("not_interested", ICONS.heartSlash, COPY.notInterested) : ""}
-                ${action("report", ICONS.flag, COPY.report, true)}
-            </div>` : ""}
+                ${post.owner?.is_mine ? "" : action("report", ICONS.flag, COPY.report, true)}
+            </div></section>` : ""}
             <div class="fy-share-send" data-fy-send-bar hidden>
                 <p class="fy-share-send-error" data-fy-send-error role="alert" hidden></p>
                 <button class="primary-button fy-share-send-button" type="button" data-haptic="manual" data-fy-send></button>
@@ -166,6 +162,13 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
         onReady: ({ dialog, done }) => {
             const $ = (selector) => dialog.querySelector(selector);
             const current = () => dialog.open && sameSession();
+            // A stale feed card cannot authorize a camera entry. Sharing itself never waits.
+            if (post && checkReply) void checkReply().then(allowed => {
+                if (!allowed || !current() || closing || sends.sending.size) return;
+                const actions = $("[data-fy-post-actions]");
+                actions.querySelector(".fy-share-row").insertAdjacentHTML("afterbegin", action("video_reply", uiIcon("video"), "Reply with video"));
+                actions.hidden = false;
+            }).catch(() => {});
             let chats = [];
             let query = "";
             let loadState = "loading";

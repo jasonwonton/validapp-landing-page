@@ -665,6 +665,10 @@ export class DemoAPI {
     }
 
     async getProfile(userId = "demo-user") {
+        // The main author in the For You demo is outside the classmate list.
+        if (userId === "b2000000-0000-4000-8000-000000000001") {
+            return { user_id: userId, first_name: "Jordan", last_name: "Lee", username: "jordan" };
+        }
         if (userId !== "demo-user") {
             const classmate = this.classmates.find((candidate) => candidate.user_id === userId);
             if (classmate) return { ...classmate };
@@ -753,7 +757,10 @@ export class DemoAPI {
 
     async setFeedReaction(_userId, answerId, reactionType) { return this.mutateReaction(answerId, reactionType, false); }
     async removeFeedReaction(_userId, answerId) { return this.mutateReaction(answerId, null, false); }
-    async getFeedReactors(_userId, answerId) { return structuredClone(this.reactors[String(answerId)] || []); }
+    async getFeedReactors(_userId, answerId, type, offset = 0, limit = 50) {
+        const people = this.reactors[String(answerId)] || [];
+        return structuredClone(people.filter(p => !type || p.reaction_type === type).slice(offset, offset + limit));
+    }
     // Shared links (/app/?poll= / ?tbh=): "demo-poll-<id>" and "demo-tbh-<id>" resolve; anything else is not found.
     async resolveSharedPoll(token) {
         const match = /^demo-poll-(\d+)$/.exec(String(token));
@@ -798,7 +805,10 @@ export class DemoAPI {
     }
     async setFeedActivityReaction(_userId, activityId, reactionType) { return this.mutateReaction(activityId, reactionType, true); }
     async removeFeedActivityReaction(_userId, activityId) { return this.mutateReaction(activityId, null, true); }
-    async getFeedActivityReactors(_userId, activityId) { return structuredClone(this.reactors[String(activityId)] || []); }
+    async getFeedActivityReactors(_userId, activityId, type, offset = 0, limit = 50) {
+        const people = this.reactors[String(activityId)] || [];
+        return structuredClone(people.filter(p => !type || p.reaction_type === type).slice(offset, offset + limit));
+    }
 
     commentThread(type, targetId) {
         const key = `${type}:${targetId}`;
@@ -1245,7 +1255,7 @@ export class DemoAPI {
         return { enabled, locked_by_parent: false };
     }
 
-    async getChats() { return { items: structuredClone(this.chats) }; }
+    async getChats(_userId, limit = 50, offset = 0) { return { items: structuredClone(this.chats.slice(offset, offset + limit)) }; }
     async getChatUnreadCount() { return { unread_count: this.chats.reduce((sum, chat) => sum + Number(chat.unread_count || 0), 0) }; }
     async getChat(_userId, chatId) {
         const chat = this.chats.find((item) => item.id === chatId);
@@ -1280,6 +1290,10 @@ export class DemoAPI {
     async uploadChatPhoto(_userId, chatId) { const chat = this.chats.find((item) => item.id === chatId); chat.chat_photo_url = "../assets/AppIconV2.png"; chat.updated_at = new Date().toISOString(); return structuredClone(chat); }
     async removeChatMember(_userId, chatId, memberId) { const chat = this.chats.find((item) => item.id === chatId); const member = this.chatMembers[chatId].find((item) => item.user_id === memberId); this.chatMembers[chatId] = this.chatMembers[chatId].filter((item) => item.user_id !== memberId); if (member?.status === "invited") chat.pending_count = Math.max(0, chat.pending_count - 1); else chat.accepted_count = Math.max(1, chat.accepted_count - 1); }
     async startCall(_userId, chatId, mediaType, clientRequestId) { const prior = [...this.demoCalls.values()].find((call) => call.client_request_id === clientRequestId); if (prior) return structuredClone(prior); const chat = this.chats.find((item) => item.id === chatId); const now = new Date(); const call = { id: `call-${Date.now()}`, client_request_id: clientRequestId, chat_id: chatId, initiated_by_user_id: "demo-user", media_type: mediaType, state: "ringing", provider: "livekit", caller_name: "Jules", participant_user_ids: (this.chatMembers[chatId] || []).filter((member) => member.status === "accepted").map((member) => member.user_id), viewer_invitation_state: "accepted", participant_limit: 8, camera_publisher_limit: 8, admitted_participant_count: 1, camera_publisher_count: 0, viewer_has_camera_slot: false, ringing_expires_at: new Date(now.getTime() + 45_000).toISOString(), answered_at: null, max_ends_at: null, ended_at: null, end_reason: null, created_at: now.toISOString(), updated_at: now.toISOString(), display_name: chat?.display_name }; this.demoCalls.set(call.id, call); return structuredClone(call); }
+    async getActiveChatCall(_userId, chatId) {
+        const call = [...this.demoCalls.values()].find(item => item.chat_id === chatId && ["active", "ringing"].includes(item.state));
+        return call ? structuredClone(call) : null;
+    }
     async getCall(_userId, callId) { const call = this.demoCalls.get(callId); if (!call) throw new Error("Call not found"); return structuredClone(call); }
     async acceptCall(_userId, callId) { const call = this.demoCalls.get(callId); Object.assign(call, { state: "active", viewer_invitation_state: "accepted", answered_at: new Date().toISOString() }); return structuredClone(call); }
     async declineCall(_userId, callId) { const call = this.demoCalls.get(callId); Object.assign(call, { state: "declined", viewer_invitation_state: "declined", ended_at: new Date().toISOString() }); return structuredClone(call); }

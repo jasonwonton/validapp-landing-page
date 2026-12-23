@@ -10,9 +10,8 @@ export const COPY = Object.freeze({
     // ViewModels/People/FriendsModel.swift (FriendsCopy)
     unfriendMessage: "Your chat stays. If either of you sends a message, it asks the other to be friends again.",
     noFriends: "No friends yet",
-    noFriendsDetail: "Friends can message you without a request. Find people you know in Suggested.",
-    noSuggestions: "No suggestions right now",
-    requestNotSent: "Couldn't follow them right now.",
+    noFriendsDetail: "Friends can message you without a request.",
+    requestNotSent: "Couldn't add them right now.",
     noMatches: "No matches",
     sentRequestsTitle: "Sent requests",
     loadMoreFailed: "Couldn't load more friends.",
@@ -23,9 +22,8 @@ export const COPY = Object.freeze({
     follow: "Follow",
     following: "Following",
     requested: "Requested",
-    friendsSegment: "Friends",
-    requestsTitle: "Requests",
-    suggestedSegment: "Suggested",
+    requestsTitle: "Added you",
+    findFriends: "Find friends",
     loadFailed: "Couldn't load your friends.",
     unfriendFailed: "Couldn't unfriend. Try again.",
     hideFailed: "Couldn't hide that. Try again.",
@@ -40,11 +38,9 @@ export const COPY = Object.freeze({
     searchPrompt: "Search people by name or @username",
     friendsSection: "Friends",
     peopleSection: "People",
-    requestsLabel: (count) => `Requests, ${count}`,
+    requestsLabel: (count) => `Added you, ${count}`,
     seeAll: (count) => `See all ${count}`,
     openProfile: "Open profile",
-    yourFriends: "Your friends",
-    yourFriendsLabel: (countText) => `Your friends, ${countText}`,
     opensFriendsList: "Opens your friends list",
     moreFor: (name) => `More for ${name}`,
     hideSuggestion: (name) => `Hide ${name}`,
@@ -158,7 +154,7 @@ export function rowPill({ relation, canAdd = true, isPublic = false, showsFriend
     switch (relation) {
     case "none":
         return {
-            kind: "follow", label: COPY.follow, ariaLabel: COPY.followLabel(name),
+            kind: "follow", label: COPY.add, ariaLabel: COPY.addLabel(name),
             disabled: addPaused, ariaValue: addPaused ? COPY.dailyLimitValue : null,
         };
     case "requested":
@@ -166,7 +162,7 @@ export function rowPill({ relation, canAdd = true, isPublic = false, showsFriend
             ? { kind: "following", label: COPY.following, disabled: true }
             : { kind: "requested", label: COPY.requested, disabled: true };
     case "added_you":
-        return { kind: "follow_back", label: COPY.followBack, ariaLabel: COPY.followBackLabel(name) };
+        return { kind: "follow_back", label: COPY.addBack, ariaLabel: COPY.addBackLabel(name) };
     case "added":
         return showsFriendsLabel ? { kind: "friends", label: COPY.friendsPill, disabled: true } : { kind: "none" };
     default:
@@ -286,9 +282,9 @@ export function mutualFriends(count) {
     return value === 1 ? "1 mutual friend" : `${value} mutual friends`;
 }
 
-export function friendsCount(total) {
+export function friendsTitle(total) {
     const value = Math.max(0, Number(total) || 0);
-    return value === 1 ? "1 friend" : `${value} friends`;
+    return `Friends · ${value}`;
 }
 
 // MARK: - Request cards (Six7Core PeopleRequestCard.swift)
@@ -492,7 +488,7 @@ export function failureMessage(error, { action = "add", canAddPeople = true, now
 
 /**
  * Suggested and Quick Add after an Add that didn't go: the model's words, or
- * "Couldn't follow them right now." (FriendsModel.add, QuickAddStrip's send).
+ * "Couldn't add them right now." (FriendsModel.add, QuickAddStrip's send).
  */
 export function listFailureMessage(result) {
     if (!result || result.ok || result.cancelled) return null;

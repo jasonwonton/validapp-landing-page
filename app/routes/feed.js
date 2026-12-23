@@ -1,3 +1,4 @@
+import { createSayHi, dismissSayHiButton } from "../chat/say-hi.js";
 import { uiIcon } from "../ui-icons.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { createStoriesView } from "../stories/index.js";
@@ -18,6 +19,44 @@ export function createFeedView(context) {
     // Created when /config allows Stories, which may only be known after a
     // later config refresh (the Feed view itself is built once).
     let storiesView = null;
+    let schoolPosts;
+    // The previous Inbox rows can remain mounted while School is loading.
+    const schoolActive = () => state.activePanel === "feed" && state.feedType === "school" && !state.feedSearch.trim()
+        && state.schoolPageGeneration === state.feedGeneration
+        && !context.isLocked?.() && !document.hidden && !document.body.classList.contains("fy-showing");
+    const sayHi = createSayHi({
+        api, userId: () => api.user?.id, getConfig: () => state.config, isBlocked: context.isBlocked,
+        feed: true, active: schoolActive, render: () => renderFeed({ stories: false }),
+        deliver: context.deliverWave, feedback: context.softHaptic,
+    });
+    // Wait for the higher-priority suggestion before making the fallback
+    // tappable. Never replace one action under a finger with the other.
+    let inviteAction;
+    $("#feedList").addEventListener("click", event => {
+        if (event.target.closest("[data-school-invite]")) {
+            if (!schoolActive() || !inviteAction || sayHi.pending() || sayHi.visible().length) return;
+            inviteAction();
+            renderFeed({ stories: false });
+            return;
+        }
+        const button = event.target.closest(".feed-say-hi button");
+        if (button?.dataset.sayHi) void sayHi.send(button.dataset.sayHi);
+        else if (button?.matches("[data-dismiss-say-hi]")) sayHi.dismiss();
+    });
+
+    async function schoolPage({ reset, generation, search, schoolSort }) {
+        const recent = schoolSort === "recent";
+        const viewer = api.user?.id;
+        if (state.config?.plans_school_post_enabled === true && recent && !state.feedSearch.trim() && state.schoolFeedContent === "all") {
+            try {
+                const { createSchoolFeed } = await import("../memento/school-feed.js");
+                schoolPosts ||= createSchoolFeed(context, () => renderFeed({ stories: false }));
+            } catch { /* The poll feed also works without the optional module. */ }
+        }
+        if (!viewer || generation !== state.feedGeneration || viewer !== api.user?.id) return [];
+        const args = [viewer, recent ? state.feedCursor : null, search, schoolSort, recent ? 20 : 100];
+        return schoolPosts ? schoolPosts.read(args, reset, generation) : api.getSchoolFeed(...args);
+    }
     const ensureStoriesView = () => {
         if (!storiesView && state.config?.enable_stories === true && state.config?.enable_web_stories === true) {
             storiesView = createStoriesView({ root: $("#storiesRoot"), api, getUser: () => api.user, getProfile: () => state.profile, getConfig: () => state.config, escapeHTML, showToast, onCreate: context.openStoryCamera, openProfile: context.openPersonProfile });
@@ -178,13 +217,14 @@ export function createFeedView(context) {
         const anonymousRows = showAskMe ? anonymousInboxRows() : [];
         const personalTbhRows = state.feedType === "personal" && !query && showTbhs ? [...pendingTbhRows(), ...tbhFeedRows(state.tbhInboxItems, "received"), ...tbhFeedRows(state.tbhSentItems, "sent")] : [];
         const schoolTbhRows = state.feedType === "school" && !query && state.schoolFeedContent !== "my_votes" ? tbhFeedRows(state.schoolTbhItems, "school") : [];
+        const posts = schoolPosts?.rows() || [];
         const filteredVotes = (state.feedType === "school" && state.schoolFeedContent === "tbhs") || !showPolls ? [] : visible;
         // Inbox search (FeedSearchState): what Enter found in all history, for this query and scope.
         // search/model.js arrives with the search module, loaded at the first keystroke (not precached).
         const searchModel = query ? context.searchModel?.() : null;
         const search = searchModel ? currentInboxSearch(searchModel) : null;
         const searchRows = search ? searchResultRows(searchModel, search, filteredVotes) : [];
-        if (!filteredVotes.length && !anonymousRows.length && !personalTbhRows.length && !schoolTbhRows.length && !searchRows.length) {
+        if (!posts.length && !filteredVotes.length && !anonymousRows.length && !personalTbhRows.length && !schoolTbhRows.length && !searchRows.length) {
             // A search that matched classmates is not empty: their section above is the result.
             // Nor is one still loading: "No results" waits for the answer to this query.
             const searchPending = query && !search?.submitted && !search?.error && state.feedSearch.trim() !== (state.feedAppliedSearch || "");
@@ -219,9 +259,38 @@ export function createFeedView(context) {
             const detail = context.formatVoterHint(item);
             return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row" data-answer-id="${item.question_answer_id}" data-feed-detail="${item.question_answer_id}">${cardOpenButton(`Open poll details: ${item.question_text}`)}${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${title}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${detail ? `<span class="feed-answer">${escapeHTML(detail)}</span>` : "<span></span>"}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div>${reactionControlMarkup(item, "poll", item.question_answer_id)}</article>` };
         });
-        const rows = [...anonymousRows, ...personalTbhRows, ...schoolTbhRows, ...voteRows, ...searchRows];
+        const rows = [...anonymousRows, ...personalTbhRows, ...schoolTbhRows, ...posts, ...voteRows, ...searchRows];
         const sortedRows = rows.sort((left, right) => state.feedType === "school" && state.schoolFeedSort === "hottest" ? schoolHotScore(right) - schoolHotScore(left) : (Date.parse(right.timestamp) || 0) - (Date.parse(left.timestamp) || 0));
-        reconcileKeyedElements(list, appliesPersonalFilter ? personalInboxSections(sortedRows) : search ? [...sortedRows, ...searchFooterRows(searchModel, search)] : sortedRows);
+        const entries = appliesPersonalFilter ? personalInboxSections(sortedRows) : search ? [...sortedRows, ...searchFooterRows(searchModel, search)] : sortedRows;
+        const preview = !query && (appliesPersonalFilter ? state.personalInboxFilter : state.schoolFeedContent) === "all"
+            && (state.config?.for_you_feed_row_enabled === true || (api.user?.id && state.config?.for_you_feed_row_enabled_for === api.user.id));
+        if (preview) {
+            const surface = appliesPersonalFilter ? "inbox" : "school";
+            for (let slot = 2; slot >= 0; slot--) {
+                const after = sortedRows[3 + 15 * slot];
+                if (!after) continue;
+                entries.splice(entries.indexOf(after) + 1, 0, {
+                    key: `fy-strip:${surface}:${slot}`,
+                    html: `<section hidden data-fy-strip="${slot}" data-surface="${surface}"></section>`,
+                });
+            }
+        }
+        // Above the first School entry, outside sorting and preview positions.
+        inviteAction = null;
+        if (schoolActive()) {
+            void sayHi.load();
+            const [friend] = sayHi.visible();
+            if (friend) entries.unshift({ key: "school-say-hi", html: `<article class="feed-say-hi">${sayHi.row(friend)}${dismissSayHiButton}</article>` });
+            else if (!sayHi.pending()) {
+                inviteAction = context.schoolInvite?.(schoolActive);
+                if (inviteAction) entries.unshift({
+                    key: "school-invite",
+                    html: `<button type="button" data-school-invite><img src="../assets/app/invite-letter.webp" width="36" height="36" alt="" decoding="async"><span><strong>Invite friends to Valid!</strong><small>More classmates = more votes for you</small></span>${uiIcon("next")}</button>`,
+                });
+            }
+        }
+        reconcileKeyedElements(list, entries);
+        if (preview) void context.getForYou?.()?.then(view => view?.renderFeedRows()).catch(() => {});
         context.observeSearchPager?.(list.querySelector(".inbox-search-more"));
         renderTabBadges();
     }
@@ -277,5 +346,14 @@ export function createFeedView(context) {
         return `<div class="feed-empty-state search-empty" role="status"><span class="feed-search-empty-art" aria-hidden="true">${state.art}</span><strong>${escapeHTML(state.title)}</strong><p>${escapeHTML(state.message)}</p></div>`;
     }
 
-    return { reactionControlMarkup, renderFeed, renderFeedClassmateResults, refreshStories: () => ensureStoriesView()?.refresh(), resetStories: () => storiesView?.resetForAccount() };
+    return {
+        schoolPage, reactionControlMarkup, renderFeed, renderFeedClassmateResults,
+        refreshStories: () => ensureStoriesView()?.refresh(),
+        resetStories() {
+            storiesView?.resetForAccount();
+            schoolPosts?.reset();
+            sayHi.reset();
+            inviteAction = null;
+        },
+    };
 }

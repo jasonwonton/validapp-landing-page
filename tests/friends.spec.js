@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // Friends and Add (app/friends/) on the demo, as the iPhone app does it:
 // the Chats header count, the Friends page, the friends list, Quick Add and
@@ -33,11 +34,10 @@ test("the header shows the request count and opens the Friends page", async ({ p
     const screen = page.locator("#friendsScreen");
     await expect(screen.getByRole("heading", { name: "Friends" })).toBeVisible();
     await expect(screen.getByPlaceholder("Search people by name or @username")).toBeVisible();
-    await expect(screen.locator("[data-friends-segment]")).toHaveText(["Friends", "Suggested"]);
-    await expect(screen.locator(".friends-requests h2")).toHaveAttribute("aria-label", "Requests, 2");
+    await expect(screen.locator("[data-friends-segment]")).toHaveCount(0);
+    await expect(screen.locator(".friends-requests h2")).toHaveAttribute("aria-label", "Added you, 2");
     await expect(screen.locator("[data-friends-request]")).toHaveCount(2);
-    await expect(screen.locator("[data-friends-action=open-list]")).toContainText("Your friends");
-    await expect(screen.locator("[data-friends-action=open-list]")).toContainText("4 friends");
+    await expect(screen.locator("[data-friends-action=open-list]")).toContainText("Friends · 4");
     await expect(screen.locator(".friends-sent")).toContainText("Sent requests");
     await expect(screen.locator(".friends-sent .friends-row")).toHaveCount(2);
     await expect(screen.locator(".friends-sent")).toContainText("Requested");
@@ -67,7 +67,7 @@ test("Follow back: the check for a warned request, then the count drops and the 
     // Ava has no warning: Follow back goes at once.
     await screen.locator("[data-friends-request='classmate-3'] [data-friends-act=follow-back]").click();
     await expect(screen.locator("[data-friends-request]")).toHaveCount(1);
-    await expect(screen.locator("[data-friends-action=open-list]")).toContainText("5 friends");
+    await expect(screen.locator("[data-friends-action=open-list]")).toContainText("Friends · 5");
     await expect(page.locator("[data-open-friends]")).toHaveAttribute("aria-label", "Add friends, 1 requests");
     await screen.locator("[data-friends-action=open-list]").click();
     const list = page.locator("#friendsListScreen");
@@ -88,28 +88,27 @@ test("Remove on a request asks first, then the row leaves", async ({ page }) => 
 
 test("Suggested: reasons, Follow with and without the Do you know check, and the X", async ({ page }) => {
     const screen = await openFriends(page);
-    await screen.locator("[data-friends-segment=suggested]").click();
+    await screen.locator("[data-friends-action=see-suggestions]").click();
     const rows = screen.locator(".friends-suggestion");
     await expect(rows).toHaveCount(8);
     await expect(screen.locator("[data-friends-row='person-lena']")).toContainText("In your contacts");
-    await expect(screen.locator("[data-friends-row='person-priya']")).toContainText("Your grade");
+    await expect(screen.locator("[data-friends-row='person-priya']")).not.toContainText("Your grade");
     await expect(screen.locator("[data-friends-row='person-priya']")).toContainText("2 mutual friends");
     await expect(screen.locator("[data-friends-row='person-zoe']")).toContainText("3 mutual friends");
     // No check: the row leaves at once.
     await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").click();
-    await expect(screen.locator("[data-friends-row='person-lena']")).toHaveCount(0);
+    await expect(screen.locator(".friends-suggestions [data-friends-row='person-lena']")).toHaveCount(0);
     // asks_before_adding: the check first.
     await screen.locator("[data-friends-row='person-ben'] [data-friends-act=follow]").click();
     await expect(sheet(page).locator("h2")).toHaveText("Do you know Ben?");
     await expect(sheet(page)).toContainText("Valid can't check your contacts, and you and Ben don't have friends in common. Only follow people you know in real life.");
     await sheet(page).getByRole("button", { name: "Follow" }).click();
-    await expect(screen.locator("[data-friends-row='person-ben']")).toHaveCount(0);
+    await expect(screen.locator(".friends-suggestions [data-friends-row='person-ben']")).toHaveCount(0);
     // The X hides one.
     await screen.locator("[data-friends-row='person-omar'] [data-friends-act=dismiss]").click();
     await expect(screen.locator("[data-friends-row='person-omar']")).toHaveCount(0);
     await expect(rows).toHaveCount(5);
     // Both follows show in Sent requests.
-    await screen.locator("[data-friends-segment=friends]").click();
     await expect(screen.locator(".friends-sent .friends-row")).toHaveCount(4);
 });
 
@@ -154,7 +153,7 @@ test("the profile cancels a sent request: Requested, then Add", async ({ page })
 
 test("Add and Add back from a profile", async ({ page }) => {
     const screen = await openFriends(page);
-    await screen.locator("[data-friends-segment=suggested]").click();
+    await screen.locator("[data-friends-action=see-suggestions]").click();
     await screen.locator("[data-friends-row='person-iris'] [data-friends-person]").click();
     const add = profile(page).locator("[data-friend-profile-act=add]");
     await expect(add).toHaveText("Add");
@@ -162,8 +161,7 @@ test("Add and Add back from a profile", async ({ page }) => {
     await add.click();
     await expect(profile(page).locator("[data-friend-profile-act=cancel]")).toHaveText("Requested");
     await page.locator("#backToClassmatesButton").click();
-    await expect(screen.locator("[data-friends-row='person-iris']")).toHaveCount(0);
-    await screen.locator("[data-friends-segment=friends]").click();
+    await expect(screen.locator(".friends-suggestions [data-friends-row='person-iris']")).toHaveCount(0);
     await screen.locator("[data-friends-request='person-chris'] [data-friends-person]").click();
     await expect(profile(page).locator("[data-friend-profile-act=remove]")).toHaveText("Remove");
     await profile(page).locator("[data-friend-profile-act=accept]").click();
@@ -175,7 +173,7 @@ test("Add and Add back from a profile", async ({ page }) => {
 
 test("Add from a profile asks first when the card says so", async ({ page }) => {
     const screen = await openFriends(page);
-    await screen.locator("[data-friends-segment=suggested]").click();
+    await screen.locator("[data-friends-action=see-suggestions]").click();
     await screen.locator("[data-friends-row='person-ben'] [data-friends-person]").click();
     await profile(page).locator("[data-friend-profile-act=add]").click();
     await expect(sheet(page).locator("h2")).toHaveText("Do you know Ben?");
@@ -220,7 +218,7 @@ test("Quick Add: Follow, Hide for a week, and See all opens Suggested", async ({
     await expect(strip.locator("[data-quick-add-card='person-lena']")).toHaveCount(0);
     await strip.locator("[data-quick-add-act=see-all]").click();
     const screen = page.locator("#friendsScreen");
-    await expect(screen.locator("[data-friends-segment=suggested]")).toHaveAttribute("aria-selected", "true");
+    await expect(screen.locator(".friends-suggestion")).toHaveCount(7);
     await screen.locator("[data-friends-action=close]").click();
     await strip.locator("[data-quick-add-act=hide]").click();
     await expect(strip).toBeHidden();
@@ -235,13 +233,13 @@ test("Quick Add: Follow, Hide for a week, and See all opens Suggested", async ({
 test("the daily limit: the notice with its reset time, Follow greyed", async ({ page }) => {
     const screen = await openFriends(page, "&friends=limit");
     await expect(screen.locator("[data-friends-limit]")).toContainText(/^Daily add limit reached — resets (tomorrow )?at /);
-    await screen.locator("[data-friends-segment=suggested]").click();
+    await screen.locator("[data-friends-action=see-suggestions]").click();
     await expect(screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]")).toBeDisabled();
 });
 
 test("rate limited: Follow comes back with iOS's words", async ({ page }) => {
     const screen = await openFriends(page, "&friends=ratelimited");
-    await screen.locator("[data-friends-segment=suggested]").click();
+    await screen.locator("[data-friends-action=see-suggestions]").click();
     await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").click();
     await expect(screen.locator("[data-friends-action=dismiss-error]")).toContainText("Too many tries. Wait a moment and try again.");
     await expect(screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]")).toBeVisible();
@@ -257,9 +255,9 @@ test("can_add_people false: no username lookup or quota, Add still offered, a re
     // No lookup: never the username line.
     await expect(screen.locator(".friends-empty-card")).not.toContainText("No one found");
     await screen.locator("[data-friends-search]").fill("");
-    await screen.locator("[data-friends-segment=suggested]").click();
+    await screen.locator("[data-friends-action=see-suggestions]").click();
     await screen.locator("[data-friends-row='person-lena'] [data-friends-act=follow]").click();
-    await expect(screen.locator("[data-friends-action=dismiss-error]")).toContainText("Couldn't follow them right now.");
+    await expect(screen.locator("[data-friends-action=dismiss-error]")).toContainText("Couldn't add them right now.");
     // A classmate inside their reach: Follow still goes.
     await screen.locator("[data-friends-row='person-priya'] [data-friends-act=follow]").click();
     await expect(screen.locator("[data-friends-row='person-priya']")).toHaveCount(0);
@@ -277,11 +275,10 @@ test("empty and suggestions off", async ({ page }) => {
     await expect(page.locator("[data-friends-badge]")).toBeHidden();
     await expect(page.locator("[data-open-friends]")).toHaveAttribute("aria-label", "Add friends");
     await expect(screen.locator(".friends-empty-card")).toContainText("No friends yet");
-    await expect(screen.locator(".friends-empty-card")).toContainText("Friends can message you without a request. Find people you know in Suggested.");
-    await screen.locator("[data-friends-segment=suggested]").click();
-    await expect(screen.locator(".friends-empty-card")).toContainText("No suggestions right now");
+    await expect(screen.locator(".friends-empty-card")).toContainText("Friends can message you without a request.");
+    await expect(screen.locator(".friends-suggestions")).toHaveCount(0);
     screen = await openFriends(page, "&friends=nosuggest");
-    await expect(screen.locator("[data-friends-segment]")).toHaveText(["Friends"]);
+    await expect(screen.locator("[data-friends-segment]")).toHaveCount(0);
     await expect(page.locator("[data-quick-add]")).toBeHidden();
 });
 
@@ -289,12 +286,21 @@ test("a failing first load says so and Try again recovers", async ({ page }) => 
     const screen = await openFriends(page, "&friends=fail");
     await expect(screen.locator(".friends-empty-card")).toContainText("Couldn't load your friends.");
     await screen.locator("[data-friends-action=retry]").click();
-    await expect(screen.locator("[data-friends-action=open-list]")).toContainText("4 friends");
+    await expect(screen.locator("[data-friends-action=open-list]")).toContainText("Friends · 4");
+});
+
+test("inline friends load older rows before sent requests", async ({ page }) => {
+    const screen = await openFriends(page, "&friends=paged");
+    await expect.poll(async () => {
+        await screen.evaluate(e => e.scrollTo(0, e.scrollHeight));
+        return screen.locator(".friends-inline [data-friends-act=chat]").count();
+    }).toBe(12);
+    await expect(screen.locator(".friends-inline + .friends-sent")).toBeVisible();
 });
 
 test("the friends list pages in more friends", async ({ page }) => {
     const screen = await openFriends(page, "&friends=paged");
-    await expect(screen.locator("[data-friends-action=open-list]")).toContainText("12 friends");
+    await expect(screen.locator("[data-friends-action=open-list]")).toContainText("Friends · 12");
     await screen.locator("[data-friends-action=open-list]").click();
     const list = page.locator("#friendsListScreen");
     await expect(list.locator(".friends-row")).toHaveCount(5);
@@ -349,7 +355,7 @@ test("Add back always warns: a college student's request missing from the list",
 
 test("a 404 username lookup: Add asks first, a refused Add is silent on the profile, no borrowed school", async ({ page }) => {
     const screen = await openFriends(page);
-    await screen.locator("[data-friends-segment=suggested]").click();
+    await screen.locator("[data-friends-action=see-suggestions]").click();
     await screen.locator("[data-friends-row='person-kai'] [data-friends-person]").click();
     // A stranger with no school on their card: no school line (never the viewer's own).
     await expect(profile(page).locator(".full-profile-card h3")).toHaveText("Kai Turner");
@@ -364,7 +370,7 @@ test("a 404 username lookup: Add asks first, a refused Add is silent on the prof
     await page.locator("#backToClassmatesButton").click();
     // Suggested says nothing was sent (FriendsModel.add).
     await screen.locator("[data-friends-row='person-kai'] [data-friends-act=follow]").click();
-    await expect(screen.locator("[data-friends-action=dismiss-error]")).toContainText("Couldn't follow them right now.");
+    await expect(screen.locator("[data-friends-action=dismiss-error]")).toContainText("Couldn't add them right now.");
 });
 
 test("a classmate's profile keeps the school line", async ({ page }) => {
@@ -395,4 +401,106 @@ test("coming back to Chats never stacks a second Add friends button", async ({ p
         await page.getByRole("button", { name: "Chats", exact: true }).click();
     }
     await expect(page.locator("[data-open-friends]")).toHaveCount(1);
+});
+
+for (const colorScheme of ["light", "dark"]) test("Friends searches the whole eligible school with bounded results and retry in " + colorScheme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 320, height: 684 });
+    const screen = await openFriends(page);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        window.directoryReads = 0;
+        DemoAPI.prototype.getBlockedUsers = async () => [{ user_id: "person-628" }];
+        const read = DemoAPI.prototype.getClassmatesWithMetadata;
+        DemoAPI.prototype.getClassmatesWithMetadata = async function (viewer, query, limit, options) {
+            if (limit !== null) return read.call(this, viewer, query, limit, options);
+            if (++window.directoryReads === 1) throw new TypeError("offline");
+            const classmates = Array.from({ length: 630 }, (_, i) => ({
+                user_id: "person-" + i, first_name: "Riley", last_name: i >= 628 ? "Northwood" : "Jordan",
+            }));
+            return { classmates, headers: new Headers({ "X-Classmates-Unlocked": "true" }) };
+        };
+    });
+    const input = screen.locator("[data-friends-search]");
+    await input.fill("Riley Jordan");
+    await screen.getByRole("button", { name: "Try again" }).click({ timeout: 4000 });
+    const rows = screen.locator(".friends-search-results [data-friends-row]");
+    await expect(rows).toHaveCount(50);
+    await screen.getByRole("button", { name: "Load more" }).click();
+    await expect(rows).toHaveCount(100);
+    await input.fill("Riley Northwood");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveAttribute("data-friends-row", "person-629");
+    expect(await rows.locator(".friends-name").evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    expect(await page.evaluate(() => window.directoryReads)).toBe(2);
+    await page.screenshot({ path: info.outputPath("friends-directory-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+});
+
+test("Friends search does not read a locked school directory", async ({ page }) => {
+    const screen = await openFriends(page, "&locked=1");
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        window.directoryReads = 0;
+        DemoAPI.prototype.getClassmatesWithMetadata = async () => { window.directoryReads++; return { classmates: [] }; };
+    });
+    await screen.locator("[data-friends-search]").fill("Nobody Here");
+    await expect(screen.locator(".friends-empty-card")).toContainText("No matches");
+    expect(await page.evaluate(() => window.directoryReads)).toBe(0);
+});
+
+for (const theme of ["light","dark"]) test("Friends one page with inline actions in " + theme, async ({ page }, info) => {
+    await page.setViewportSize({ width: theme === "light" ? 390 : 320, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    const screen = await openFriends(page);
+    await expect(screen.locator("[data-friends-request]")).toHaveCount(2);
+    await expect(screen.getByRole("tablist")).toHaveCount(0);
+    const adds = screen.locator(".friends-suggestions");
+    await expect(adds.locator(".friends-suggestion")).toHaveCount(3);
+    await expect(screen.locator("h2")).toHaveText(["Added you2", "Find friends", "Friends · 4", "Sent requests2"]);
+    await expect(screen.getByRole("button", { name: /^Add back / })).toHaveCount(2);
+    await expect(adds.getByRole("button", { name: /^Add / })).toHaveCount(3);
+    await expect(screen.locator("[data-friends-act=chat]")).toHaveCount(4);
+    expect(await screen.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath("one-page-" + theme + ".png"), scale: "css", animations:"disabled" });
+    await adds.locator("[data-friends-act=follow]").first().click();
+    await expect(adds.getByRole("button", { name: "See all 7" })).toBeVisible();
+    await expect(adds.locator(".friends-suggestion")).toHaveCount(3);
+    await adds.getByRole("button", { name: "See all 7" }).click();
+    await expect(adds.locator(".friends-suggestion")).toHaveCount(7);
+    await screen.locator("[data-friends-search]").fill("noah");
+    await expect(adds).toHaveCount(0);
+    await screen.locator("[data-friends-search]").clear();
+    await expect(adds.locator(".friends-suggestion")).toHaveCount(7);
+    await screen.locator("[data-friends-act=chat]").first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("one-page-list-" + theme + ".png"), scale: "css", animations:"disabled" });
+});
+
+for (const leave of ["Back", "session change", "another profile"]) test("inline Chat respects " + leave + " during room creation", async ({ page }) => {
+    const screen = await openFriends(page);
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        DemoAPI.prototype.createChat = function () {
+            return new Promise(resolve => {
+                window.finishRoom = replaced => {
+                    if (replaced) this.sessionRevision = (this.sessionRevision || 0) + 1;
+                    resolve({ chat: { id: "chat-noah" } });
+                };
+            });
+        };
+    }, modulePath("demo-api.js"));
+    await screen.locator("[data-friends-row='classmate-1'] [data-friends-act=chat]").click();
+    await page.waitForFunction(() => window.finishRoom != null);
+    if (leave === "Back") {
+        await screen.locator("[data-friends-action=close]").click();
+        await expect(screen).toBeHidden();
+    } else if (leave === "another profile") {
+        await screen.locator(".friends-inline [data-friends-person='classmate-2']").click();
+        await expect(profile(page)).toBeVisible();
+    }
+    await page.evaluate(async replaced => {
+        window.finishRoom(replaced);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, leave === "session change");
+    expect(new URL(page.url()).searchParams.has("chat")).toBe(false);
+    if (leave === "another profile") await expect(profile(page)).toBeVisible();
 });

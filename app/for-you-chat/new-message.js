@@ -14,7 +14,7 @@ function refusal(error, handle) {
     return "Couldn't open this chat.";
 }
 
-export function newMessage({ actor, screen, host, valid, base, request, write, show }, state, username) {
+export function newMessage({ actor, screen, host, valid, base, request, write, show, drafts }, state, username) {
     const pane = screen.querySelector(".dm-pane");
     const user = base.replace(/\/for-you-chats$/, "");
     pane.innerHTML = `<label class="dm-find">${ICONS.search}
@@ -50,6 +50,7 @@ export function newMessage({ actor, screen, host, valid, base, request, write, s
             show({ chatId: room.id, peerId: person.id, peerHandle: person.username }, room);
         } catch (error) {
             if (!valid() || signal.aborted) return;
+            if (error.status === 403 || error.status === 404) drafts.forgetPeer(person.id);
             status.textContent = refusal(error, person.username);
             for (const row of rows.children) row.disabled = false;
             button.removeAttribute("aria-busy");

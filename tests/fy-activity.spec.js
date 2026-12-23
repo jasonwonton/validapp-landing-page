@@ -34,7 +34,10 @@ async function setup(page, mode = "", theme = "light") {
             const actor = searchParams.get("identity_id");
             const item = (id, group, recipient = actor) => ({
                 id, kind: kinds[group], profile: { id: recipient, username: "school" },
-                actors: [{ identity_kind: "alt", username: "river" + id }], actor_count: 1, unread: id !== 5,
+                actors: mode === "people" ? [
+                    { identity_kind:"alt", user_id:"a1000000-0000-4000-8000-000000000001", username:"maya.makes" },
+                    { identity_kind:"alt", user_id:"a1000000-0000-4000-8000-000000000002", username:"leo_on_keys" },
+                ] : [{ identity_kind: "alt", username: "river" + id }], actor_count: mode === "people" ? 4 : 1, unread: id !== 5,
                 post_kind: "video", text: "river" + id + " liked your video.", latest_at: new Date().toISOString(),
                 destination: group === "follows" ? { route: "for_you_follow_requests", identity_id: recipient }
                     : mode === "routes" ? { route: "post", post_id: "c3000000-0000-4000-8000-000000000004",
@@ -210,4 +213,23 @@ test("a live call can retain the stream while background Activity waits for fore
     });
     await expect.poll(() => page.evaluate(() => fixture.summary.length), { timeout: 1600 }).toBe(2);
     expect(await page.evaluate(() => fixture.writes)).toEqual([]);
+});
+
+test("grouped people in the profile inbox return to their own page and close on a profile switch", async ({ page }) => {
+    const dm = await setup(page, "people");
+    await dm.locator('[data-group="likes"]').click();
+    const faces = dm.getByRole("button", { name:"See who" }).first();
+    await faces.click();
+    const panel = page.locator("#activityPeople");
+    await expect(panel).toContainText("and 2 others");
+    await panel.getByRole("button", { name:"leo_on_keys" }).click();
+    await expect.poll(() => page.evaluate(() => fixture.opened)).toEqual([
+        { route:"for_you_profile", identity_id:"a1000000-0000-4000-8000-000000000002" },
+    ]);
+    await page.goBack();
+    await expect(panel).toHaveCount(0);
+    await faces.click();
+    await expect(panel).toBeVisible();
+    await page.evaluate(() => dispatchEvent(new Event("valid:for-you-profiles")));
+    await expect(panel).toHaveCount(0);
 });

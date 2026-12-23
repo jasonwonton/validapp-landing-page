@@ -47,8 +47,13 @@ for (const [width, colorScheme] of [[320, "dark"], [390, "light"], [390, "dark"]
         await expect(friends.locator("[data-friends-action=open-list]")).toBeVisible();
         await expect(friends.locator("h1")).toHaveCSS("font-size", "20px");
         await capture("friends");
-        await friends.locator("[data-friends-segment]").last().click();
-        const suggestion = friends.locator(".friends-suggestion").first();
+        await expect(friends.locator("[data-friends-segment]")).toHaveCount(0);
+        const cards = friends.locator(".friends-suggestions .friends-suggestion");
+        await expect(cards).toHaveCount(3);
+        await friends.locator("[data-friends-action=see-suggestions]").click();
+        await expect.poll(() => cards.count()).toBeGreaterThan(3);
+        const suggestion = cards.first();
+        await suggestion.scrollIntoViewIfNeeded();
         await expect(suggestion).toBeVisible();
         expect.soft(await suggestion.locator(".friends-dismiss").evaluate(el => Math.min(el.clientHeight, el.clientWidth))).toBeGreaterThanOrEqual(44);
         expect.soft(await friends.locator(".friends-suggestion .friends-school").evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
@@ -84,3 +89,17 @@ for (const [width, colorScheme] of [[320, "dark"], [390, "light"], [390, "dark"]
         await capture("link-actions");
     });
 }
+
+test("See all from Quick Add expands suggestions for this visit only", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=chats");
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    await page.locator("[data-quick-add-act=see-all]").click();
+    const friends = page.locator("#friendsScreen");
+    const cards = friends.locator(".friends-suggestions .friends-suggestion");
+    await expect.poll(() => cards.count(), { timeout: 1800 }).toBeGreaterThan(3);
+    await expect(friends.locator("[data-friends-action=see-suggestions]")).toBeHidden();
+    await friends.locator("[data-friends-action=close]").click();
+    await page.locator("[data-open-friends]").click();
+    await expect(cards).toHaveCount(3);
+    await expect(friends.locator("[data-friends-action=see-suggestions]")).toBeVisible();
+});

@@ -1,4 +1,6 @@
+import { times } from "./when.js";
 import { timeZone } from "../friends/model.js";
+export { times, whenText } from "./when.js";
 
 // six7 app/config/plans_rules.py. The server still screens text and rechecks
 // every invitation and join against the whole group.
@@ -8,16 +10,6 @@ export const activities = {
     football_game: ["🏈", "Football game"], basketball_game: ["🏀", "Basketball game"],
     baseball_game: ["⚾", "Baseball game"], sports_game: ["🏟️", "Sports game"], other: ["✨", "Other"],
 };
-export const times = {
-    after_school: "After school", this_weekend: "This weekend", next_week: "Next week",
-    exact: "Pick a time", decide_later: "Decide later", later_today: "Later today", now: "Now",
-};
-export function whenText(when) {
-    if (when?.kind !== "exact") return times[when?.kind] || "";
-    const at = new Date(when.at);
-    return Number.isFinite(at.valueOf()) ? at.toLocaleString(undefined, { weekday:"short", month:"short", day:"numeric", hour:"numeric", minute:"2-digit" }) : "";
-}
-
 export function whenPayload(kind, exact) {
     if (!Object.hasOwn(times, kind)) return null;
     const result = { kind, timezone:timeZone() };
@@ -113,4 +105,24 @@ export function reviewTitle({activity,custom}) {
         other:"for " + (custom?.trim() || "something"),
     };
     return "Who's down " + (phrase[activity] || "for the game") + "?";
+}
+
+// PlanInviteView offers the organizer for safety. An invitation forwarded by
+// another member also keeps that member available, including for mute.
+export function safetyPeople(plan,viewer) {
+    const {answer,leave} = actions(plan);
+    if (!answer && !leave) return [];
+    const {organizer,invited_by:inviter} = plan;
+    const people = [organizer];
+    if (inviter && inviter.user_id !== organizer?.user_id) people.push(inviter);
+    return people.filter(person=>person?.user_id && person.user_id !== viewer);
+}
+
+// Only the server's confirmed acceptance can move this person into a chat.
+// A late answer to a withdrawn invite must not expose a stale room.
+export function acceptedRoom(result,planId,viewer) {
+    const plan = result?.plan, room = result?.chat_id;
+    if (typeof room !== "string" || !room.trim() || plan?.id !== planId || plan.chat_id !== room) return null;
+    if (!actions(plan).leave || !Array.isArray(plan.participants) || !plan.participants.some(p=>p?.user_id === viewer)) return null;
+    return room;
 }

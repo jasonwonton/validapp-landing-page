@@ -7,13 +7,14 @@ import { confirmSheet, alertSheet } from "../ui-dialogs.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
-import { COPY, canFollow, followBadge, formatShort, isAltOwner, isVideoPost, likeCount, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
+import { COPY, canFollow, followBadge, formatShort, friendsLiked, isAltOwner, isVideoPost, likeCount, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
+import { carouselSound } from "./carousel-sound.js";
 import { playbackControls } from "./playback-controls.js";
 import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
-import { followersOnlySheet } from "./sheets.js";
+import { followersOnlySheet, friendsLikedSheet } from "./sheets.js";
 import { reactionNotice } from "./reposts.js";
-import { endPageMarkup, followBadgeMarkup, onAvatarError } from "./view.js";
+import { endPageMarkup, followBadgeMarkup, friendsLikedMarkup, onAvatarError } from "./view.js";
 import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { showToast } from "../toast.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
@@ -30,33 +31,38 @@ const REFRESH_BEFORE_MS = 60_000;
  * @param {() => object|null} options.outbox the events outbox
  * @param {() => object|null} options.selection the viewer's For You profile selection
  * @param {object|null} options.visits the feed's visits (null in a list player)
+ * @param {() => void} [options.openFeed] only on the For You tab, never a pushed player
  * @param {object} options.hooks { removePost, blockOwner, openProfile, follow, report, turnOff, nearEnd, retryEnd }
  */
-export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visits = null, hooks, sound }) {
+export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visits = null, hooks, sound, feedCards = null, openFeed = null }) {
     const now = () => performance.now();
     let posts = [];
     let shown = false;
     let current = null;
     let sessions = new Map();
     const measures = new Map();
+    const pauses = new WeakSet();
     let lastTap = null;
     let tickTimer = null;
     let lastTick = 0;
     const refreshing = new Set();
     const staleHearts = hooks.hearts.stale;
     let readingHearts = new WeakMap();
+    let heartNotice;
     const retried = new Set();
     let sheetsOpen = 0;
+    let covered = false;
     const lifetime = new AbortController();
     const { signal } = lifetime;
     let reads = new AbortController();
 
     root.addEventListener("error", onAvatarError, { capture: true, signal });
+    const likers = post => friendsLiked(post, api.userId(), hooks.friendBlocked);
     const pager = createPager({
-        root,
+        root, feedCards,
         soundOn: () => sound.on,
-        isShown: () => shown && !document.hidden,
-        pageOptions: () => ({ watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true }),
+        isShown: () => shown && !covered && !document.hidden,
+        pageOptions: post => ({ likes: likers(post), watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true }),
         onActive: ({ post, previous }) => {
             if (!shown) return;
             if (previous && previous.id !== post?.id) endShowing({ pagedAway: true });
@@ -74,6 +80,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (caption) clampObserver.unobserve(caption);
         },
         onFilled: (page, post) => {
+            if (post === current?.post) current.music?.paint();
             paintRepost(post, hooks.reposts.preview(post.id), page);
             const caption = page.querySelector("[data-fy-caption]");
             if (caption) clampObserver.observe(caption);
@@ -84,6 +91,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         root, pager, signal, sample,
         active: id => shown && !sheetsOpen && current?.post.id === id,
         interrupt() { clearTimeout(lastTap?.commit); cancelTapPair(); },
+        zoomed() { current.session?.zoomed(); },
         scrubbed() {
             current.seeking = true;
             current.session?.stallEnded(now());
@@ -111,6 +119,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!shown || document.hidden) return;
         current = { post, session: measured(post) ? sessionFor(post) : null, commentsOpen: false };
         current.session?.shown(now());
+        if (post.kind === "carousel" && post.sound?.id) {
+            current.music = carouselSound({
+                post, page: () => pager.page(post.id), api, mediaKeys, sound, turnOff: hooks.turnOff,
+                pauses, covered: () => covered,
+            });
+        }
         void refreshFollow(post);
         void refreshHearts(post);
         measures.get(post.id)?.discontinuity();
@@ -123,7 +137,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         playback.cancel();
         const { session } = current;
         current.followersSheet?.close();
+        current.friendsSheet?.close();
         sample();
+        current.music?.stop();
         current = null;
         if (!session) return;
         session.end(now(), { pagedAway, leftApp });
@@ -175,7 +191,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             const page = pager.page(post.id);
             const index = carouselIndex(page);
             const photo = page?.querySelector(`[data-fy-photo="${index}"]`);
-            if (photo?.complete && photo.naturalWidth > 0) session.dwell(Math.min(1000, elapsed), index, at);
+            if (!current.music?.paused && photo?.complete && photo.naturalWidth > 0) session.dwell(Math.min(1000, elapsed), index, at);
         }
         if (session.checkpointDue) record(session.event("playback", at));
     }
@@ -302,18 +318,76 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         return carousel ? Number(carousel.dataset.index || 0) : 0;
     }
 
+    // Observe the native pan without taking it over. A swipe *to* the last
+    // photo stays there. Only a new drag past its edge can open Feed.
+    if (openFeed) {
+        const passive = { passive: true, signal };
+        function onLastPhoto(strip) {
+            if (!shown || !current || document.hidden || sheetsOpen || !root.contains(strip)) return false;
+            const page = strip.closest("[data-fy-page]");
+            return page?.dataset.fyPage === current.post.id && carouselIndex(page) === strip.childElementCount - 1
+                && strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1
+                && !document.querySelector("dialog[open], .detail-screen:not(.hidden)");
+        }
+        // Even a second finger outside the carousel turns this into a pinch.
+        document.addEventListener("touchstart", event => {
+            if (!shown || !current) return;
+            current.photoSwipe = null;
+            if (event.touches?.length !== 1) return;
+            const strip = event.target.closest?.("[data-fy-carousel]");
+            if (!strip || !onLastPhoto(strip)) return;
+            const { identifier, clientX, clientY } = event.touches[0];
+            current.photoSwipe = { strip, identifier, clientX, clientY };
+        }, { ...passive, capture: true });
+        root.addEventListener("touchmove", event => {
+            const drag = current?.photoSwipe;
+            if (!drag || drag.horizontal) return;
+            const dx = drag.clientX - event.touches[0].clientX;
+            const dy = Math.abs(drag.clientY - event.touches[0].clientY);
+            if (Math.max(Math.abs(dx), dy) < 8) return;
+            if (dx > dy * 1.5) drag.horizontal = true;
+            else current.photoSwipe = null;
+        }, passive);
+        root.addEventListener("touchcancel", () => { if (current) current.photoSwipe = null; }, passive);
+        root.addEventListener("touchend", event => {
+            const drag = current?.photoSwipe;
+            if (!drag) return;
+            current.photoSwipe = null;
+            const finger = event.changedTouches[0];
+            if (event.touches.length || drag.identifier !== finger?.identifier) return;
+            const dx = drag.clientX - finger.clientX;
+            if (dx <= 60 || dx <= Math.abs(drag.clientY - finger.clientY) * 1.5 || !onLastPhoto(drag.strip)) return;
+            cancelTapPair();
+            openFeed();
+        }, passive);
+    }
+
     // Photos leave the overlay transparent to touches for native swiping.
     // A drag, cancelled pointer or scroll separates taps, even on one post.
     let photoDown = null;
+    let reactionPress;
+    const isReaction = action => action === "like" || action === "repost" || action === "retry-repost";
     function cancelTapPair() {
         photoDown = null;
         lastTap = null;
     }
     root.addEventListener("pointerdown", event => {
+        // A delayed receipt or rollback can turn Like into Unlike or Undo into
+        // a public repost while the same button stays under the finger.
+        const control = event.target.closest("[data-fy-action]");
+        const action = control?.dataset.fyAction;
+        reactionPress = event.isPrimary && isReaction(action) ? {
+            action, postId: control.closest("[data-fy-page]")?.dataset.fyPage,
+            pressed: control.getAttribute("aria-pressed"), retry: control.repostRequest,
+            sameSession: api.shareSession(api.account()),
+        } : null;
         photoDown = event.isPrimary && event.target.closest("[data-fy-carousel]")
             ? { x: event.clientX, y: event.clientY } : null;
     }, { passive: true, signal });
-    root.addEventListener("pointercancel", cancelTapPair, { passive: true, signal });
+    root.addEventListener("pointercancel", () => {
+        reactionPress = null;
+        cancelTapPair();
+    }, { passive: true, signal });
 
     let carouselTimer = null;
     root.addEventListener("scroll", (event) => {
@@ -327,11 +401,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     function settleCarousel(carousel) {
         // A vertical swipe can retire the photo strip during the settle delay.
         if (!root.contains(carousel)) return;
-        const index = Math.round(carousel.scrollLeft / (carousel.clientWidth || 1));
+        const total = carousel.childElementCount;
+        if (!total || !carousel.clientWidth) return;
+        // Safari can report offsets outside the strip while bouncing.
+        const index = Math.max(0, Math.min(total - 1, Math.round(carousel.scrollLeft / carousel.clientWidth)));
         if (Number(carousel.dataset.index || 0) === index) return;
         carousel.dataset.index = String(index);
         const page = carousel.closest("[data-fy-page]");
-        const total = carousel.childElementCount;
         const counter = page.querySelector("[data-fy-counter]");
         if (counter) {
             counter.textContent = `${index + 1}/${total}`;
@@ -346,8 +422,11 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (lastTap && lastTap.postId === post.id && at - lastTap.at < DOUBLE_TAP_MS) {
             clearTimeout(lastTap.commit);
             if (lastTap.action === "paused" || lastTap.action === "playing") {
-                pager.togglePlay();
-                page.querySelector("[data-fy-paused]")?.setAttribute("hidden", "");
+                if (current?.music) current.music.toggle();
+                else {
+                    pager.togglePlay();
+                    page.querySelector("[data-fy-paused]")?.setAttribute("hidden", "");
+                }
             }
             lastTap = null;
             if (watchOnlyLine(selection())) return;
@@ -371,7 +450,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 action = pager.togglePlay();
                 page.querySelector("[data-fy-paused]")?.toggleAttribute("hidden", action !== "paused");
             }
-        }
+        } else if (current?.post === post) action = current.music?.toggle();
         // The screen answers at once; the pause is counted once the
         // double-tap window has passed (iOS waits the same 0.35 s).
         const session = current?.post.id === post.id ? current.session : null;
@@ -434,20 +513,25 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
 
     // A heart belongs to the acting profile. On a switch, recheck only
     // cards as they become visible, batching the next few profile cards.
-    function refreshHearts(post) {
+    function refreshHearts(post, reconnect = false) {
         if (!staleHearts.has(post)) return;
         if (readingHearts.has(post)) return readingHearts.get(post);
         const items = isAltOwner(post) ? posts.slice(posts.indexOf(post), posts.indexOf(post) + 6)
             .filter(item => isAltOwner(item) && staleHearts.has(item) && !readingHearts.has(item)) : [post];
         const pending = readingHearts;
-        const viewer = api.userId();
-        const valid = () => pending === readingHearts && viewer === api.userId();
-        const read = readCards(items).then(cards => {
+        const sameSession = api.shareSession(api.account());
+        const valid = () => pending === readingHearts && sameSession();
+        // A foreground or reconnect read may still be checking which
+        // profile owns this heart. Never paint another profile's receipt.
+        const read = (async () => {
+            const check = hooks.actorCheck(reconnect);
+            if ((check && !await check) || !valid()) return;
+            const cards = await readCards(items);
             if (!valid()) return;
             // A successful batch omits unavailable profile posts. Retire the
             // neighbours first so advancing cannot play another denied card.
             for (const item of items.reverse()) {
-                if (!posts.includes(item) || !staleHearts.has(item)) continue;
+                if (pending.get(item) !== read || !posts.includes(item) || !staleHearts.has(item)) continue;
                 const card = cards.get(item.id);
                 if (!card) {
                     if (isAltOwner(item)) hooks.removePost(item.id);
@@ -458,12 +542,18 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 staleHearts.delete(item);
                 paintLike(item);
             }
-        }).catch(error => {
+        })().catch(error => {
             if (valid() && isWebOff(error)) hooks.turnOff();
-        }).finally(() => items.forEach(item => pending.delete(item)));
+        }).finally(() => {
+            for (const item of items) if (pending.get(item) === read) pending.delete(item);
+        });
         for (const item of items) pending.set(item, read);
         return read;
     }
+
+    window.addEventListener("online", () => {
+        if (shown && current && !document.hidden) void refreshHearts(current.post, true);
+    }, { signal });
 
     /** Optimistic, serialised; a failure goes back to the last state the server agreed. */
     function toggleLike(post, like = !post.liked_by_me) {
@@ -491,7 +581,16 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (restriction === "for_you_profile_age" || restriction === "for_you_profile_parent_off") {
                 showToast(restriction === "for_you_profile_age" ? COPY.watchOnlyAge : COPY.watchOnlyParent);
                 hooks.refreshActor();
-            } else if (!followersOnly) showToast(reactionNotice(error) || "Couldn't update your like. Try again.");
+            } else if (!followersOnly) {
+                const notice = reactionNotice(error);
+                const message = notice || "Couldn't update your like. Try again.";
+                // Retire a generic retry prompt when a fresh tap restores the
+                // heart, but leave explicit restriction notices on screen.
+                if (!notice || staleHearts.has(post)) {
+                    heartNotice = { id: post.id, like, controller: new AbortController() };
+                    showToast(message, { signal: heartNotice.controller.signal });
+                } else showToast(message);
+            }
             // Undo the optimistic heart before clearing the stale selection.
             // A new profile needs a new tap, never replay another profile's like.
             if (missingProfile) await profileRequired("like").catch(() => false);
@@ -529,6 +628,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     function paintLike(post) {
+        // A write from another player supersedes any older read, even if
+        // that write later loses its reply and needs a new read of its own.
+        readingHearts.delete(post);
+        if (heartNotice?.id === post.id && heartNotice.like === post.liked_by_me) {
+            heartNotice.controller.abort();
+            heartNotice = null;
+        }
         const button = pager.page(post.id)?.querySelector("[data-fy-action=like]");
         if (!button) return;
         // A reply can arrive between pointerdown and pointerup on Undo.
@@ -589,6 +695,75 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         try { return await open(); } finally { sheetsOpen--; }
     }
 
+    // Only a full screen interrupts a photo's music. Resuming on dismissal
+    // of the friends sheet would re-arm the timeout on an audible track.
+    async function withCover(open, active) {
+        covered = true;
+        current.music?.sync();
+        try { await withSheet(open); }
+        finally {
+            covered = false;
+            if (active()) current.music?.sync();
+        }
+    }
+
+    function resumePage() {
+        pager.resume();
+        const post = pager.activePost();
+        if (post && current?.post.id !== post.id) beginShowing(post);
+    }
+
+    // Any grid can open a Sound page. Let only the originating player
+    // resume on Back, preserving a viewer's manual pause.
+    async function openSound(post) {
+        if (!shown || covered || sheetsOpen || current?.post !== post || document.hidden) return;
+        const sameSession = api.shareSession(api.account());
+        const active = () => shown && !document.hidden && !signal.aborted && sameSession() && current?.post === post;
+        const playing = pager.activeVideo()?.paused === false;
+        if (playing) pager.pause();
+        try { await withCover(() => hooks.openSound?.(post, active), active); }
+        finally {
+            // While covered the pager may have replaced a deleted original
+            // without starting its successor. Leave a paused survivor alone.
+            if (playing && active()) pager.resume();
+            else if (shown && !document.hidden && !signal.aborted && sameSession()
+                && !current && !posts.includes(post)) resumePage();
+        }
+    }
+
+    // The main-author shortcut and the friends list use the same classmate
+    // screen. Leave the originating player in charge of its pause and return.
+    async function openPerson(post, authorButton = null) {
+        const showing = current, viewer = api.userId();
+        // Returning from the background starts a new showing of the same post.
+        const active = () => shown && !document.hidden && current?.post.id === post.id
+            && viewer === api.userId() && posts.includes(post);
+        if (!viewer || !active() || sheetsOpen || post.owner?.identity_kind !== "main") return;
+        const likes = authorButton ? null : likers(post);
+        const { user_id, first_name, last_name, username, profile_picture_url, is_mine } = post.owner;
+        if (authorButton ? !user_id || is_mine || user_id === viewer || hooks.friendBlocked(user_id) : !likes) return;
+        const playing = pager.activeVideo()?.paused === false;
+        if (playing) pager.pause();
+        try {
+            let person;
+            if (authorButton) {
+                person = { user_id, first_name, last_name, username, profile_picture_url };
+                intent(post, "profile_open");
+            } else {
+                person = await withSheet(() => friendsLikedSheet(showing, likes));
+                if (!person || current !== showing || !active()
+                    || !likers(post)?.friends.some(item => item.user_id === person.user_id)) return;
+            }
+            await withCover(() => hooks.openFriend(person.user_id, person), active);
+        } finally {
+            showing.friendsSheet = null;
+            if (active()) {
+                if (authorButton?.isConnected) authorButton.focus({ preventScroll: true });
+                if (playing) pager.resume();
+            }
+        }
+    }
+
     // The comments (comments.js, its own lazy chunk), as on the iPhone. Sign-out
     // closes them with every For You sheet (index.js reset).
     function openComments(post, focus = null) {
@@ -646,8 +821,48 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         button.setAttribute("aria-description", spokenCount(post.counts.comments, "comment"));
     }
 
+    function openPostOptions(post) {
+        if (!post.owner?.is_mine) return;
+        const owner = api.account();
+        const sameSession = api.shareSession(owner);
+        const stillOpen = () => !signal.aborted && sameSession() && current?.post.id === post.id;
+        return withSheet(() => import("./owner-actions.js").then(
+            ({ ownerActions }) => stillOpen() && ownerActions({ api, owner, post, onOwnerChange: change => hooks.ownerChanged(post, change) }),
+            () => { if (stillOpen()) showToast("Couldn't open post options. Try again."); },
+        ));
+    }
+
     async function openShare(post) {
-        const choice = await withSheet(() => shareSheet({ post, api, onOwnerChange: change => hooks.ownerChanged(post, change), chatsEnabled: api.chatsEnabled(), canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine }));
+        const context = { api, mediaKeys, selection, hooks };
+        const actor = selection()?.identity_id;
+        const sameSession = api.shareSession(api.account());
+        const active = () => !signal.aborted && sameSession() && current?.post.id === post.id && actor === selection()?.identity_id;
+        const allowed = () => active() && actor && hooks.config?.()?.for_you_video_replies_enabled === true;
+        let reply;
+        async function checkReply() {
+            if (!allowed()) return false;
+            const video = await import("./video-replies.js");
+            if (!video.videoRepliesEnabled({ post, selection, config: hooks.config })) return false;
+            const flow = await hooks.loadPostFlow();
+            if (!await flow.canReplyWithVideo(context) || !allowed()) return false;
+            const fresh = await api.post(post.id, { signal, cache: "no-store" });
+            if (!allowed() || fresh?.id !== post.id || fresh.can_reply_with_video !== true) return false;
+            reply = { video, flow };
+            return true;
+        }
+        const choice = await withSheet(() => shareSheet({
+            post, api, chatsEnabled: api.chatsEnabled(), checkReply,
+            canNotInterested: Boolean(post.recommendation) && !post.owner?.is_mine,
+        }));
+        if (choice === "video_reply" && reply && allowed()) {
+            try {
+                if (await hooks.actorCheck(true) === false || !allowed()) return;
+                const entry = await reply.video.readVideoReplyEntry({ api, post, signal });
+                if (allowed()) await withSheet(() => reply.flow.openPostFlow(context, { entry }));
+            } catch (error) {
+                if (active()) showToast(reply.video.videoReplyError(error));
+            }
+        }
         if (choice === "not_interested" && post.recommendation && !post.owner?.is_mine) {
             intent(post, "not_interested");
             hooks.removePost(post.id);
@@ -682,7 +897,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }, { root, rootMargin: "100% 0px" });
 
     root.addEventListener("click", (event) => {
-        const action = event.target.closest("[data-fy-action]")?.dataset.fyAction;
+        const control = event.target.closest("[data-fy-action]");
+        const action = control?.dataset.fyAction;
         if (action === "reload" || action === "more-posts") return hooks.retryEnd?.(action);
         const id = event.target.closest("[data-fy-page]")?.dataset.fyPage;
         const post = posts.find((item) => item.id === id);
@@ -701,6 +917,14 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         // success feedback in index.js, never on a pending request.
         const selectionTap = event.target.closest("[data-fy-action=follow], [data-fy-action=retry-repost], [data-fy-tag], [data-fy-caption-mention]");
         if (selectionTap) selectionTap.dataset.haptic = "selection";
+        // Keyboard and assistive clicks have no pointer. A confirmation that
+        // left the action unchanged still allows an immediate Undo.
+        if (event.detail && isReaction(action)) {
+            const press = reactionPress;
+            reactionPress = null;
+            if (!press || press.action !== action || press.postId !== id || !press.sameSession()
+                || press.pressed !== control.getAttribute("aria-pressed") || press.retry !== control.repostRequest) return;
+        }
         if (action === "like") return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
         if (action === "repost" || action === "retry-repost") {
             const retry = action === "retry-repost" ? event.target.closest("button").repostRequest : undefined;
@@ -714,10 +938,15 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             return void toggleRepost(post, retry, event.isTrusted);
         }
         if (action === "follow") return void followFromPost(post);
+        if (action === "friends-liked") return void openPerson(post);
         if (action === "comments") return void openComments(post);
         if (action === "share") return void openShare(post);
-        if (action === "sound" && post.sound?.id) return void hooks.openSound?.(post.sound.id);
-        if (action === "profile") return void hooks.openProfile(post);
+        if (action === "options") return void openPostOptions(post);
+        if (action === "sound" && post.sound?.id) return void openSound(post);
+        if (action === "profile") {
+            if (isAltOwner(post)) return void hooks.openProfile(post);
+            return void openPerson(post, event.target.closest("[data-fy-action=profile]"));
+        }
         const tag = event.target.closest("[data-fy-tag]");
         if (tag) {
             if (current?.post.id === post.id) current.session?.tagTapped();
@@ -753,7 +982,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         renderEnd: (end) => pager.renderEnd(end),
         isShown: () => shown,
+        covered: () => covered,
         current: () => current?.post || null,
+        hasMeasured: id => sessions.has(id),
         /** Starts (or resumes) playing and measuring. */
         show() {
             // A profile can close before its nested animation frame runs.
@@ -761,12 +992,11 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (document.hidden) { this.wasShown = true; return; }
             shown = true;
             startTicks();
-            pager.resume();
-            const post = pager.activePost();
-            if (post && current?.post.id !== post.id) beginShowing(post);
+            resumePage();
         },
         /** Stops; the current showing sends its final checkpoint. */
         hide({ leftApp = false } = {}) {
+            reactionPress = null;
             clearTimeout(carouselTimer);
             clearTimeout(lastTap?.commit);
             cancelTapPair();
@@ -782,8 +1012,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         openComments,
         paintLike,
         selectionChanged(previous) {
+            heartNotice?.controller.abort();
+            heartNotice = null;
+            reactionPress = null;
             playback.cancel({ resume: true });
             current?.followersSheet?.close();
+            current?.friendsSheet?.close();
             cancelTapPair();
             readingHearts = new WeakMap();
             // Leaving watch-only or choosing a profile can restore an old
@@ -805,6 +1039,16 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 if (slot) slot.innerHTML = canFollow(selection()) ? followBadgeMarkup(current.post) : "";
             } else if (current) void refreshFollow(current.post);
         },
+        filterFriends() {
+            // Only hydrated pages have names or portraits in the DOM.
+            for (const row of root.querySelectorAll("[data-fy-action=friends-liked]")) {
+                const id = row.closest("[data-fy-page]").dataset.fyPage;
+                const post = posts.find(item => item.id === id);
+                if (!post?.liked_by_friends?.some(person => person && hooks.friendBlocked(person.user_id))) continue;
+                if (current?.post.id === id) current.friendsSheet?.close();
+                row.outerHTML = friendsLikedMarkup(likers(post));
+            }
+        },
         /** A follow changed for this profile: redraw the rail badges. */
         followChanged(identityId, state) {
             for (const post of posts) {
@@ -825,6 +1069,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         reset() {
             this.hide();
             this.wasShown = false;
+            heartNotice?.controller.abort();
+            heartNotice = null;
             reads.abort();
             reads = new AbortController();
             refreshing.clear();

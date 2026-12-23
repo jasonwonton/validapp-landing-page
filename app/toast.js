@@ -12,9 +12,9 @@ let visibleTimer = null;
 let hideTimer = null;
 
 //   showToast("Thanks for reporting", { detail: "We'll review it." }); // title over a detail line
-export function showToast(message, { duration = VISIBLE_MS, detail = "" } = {}) {
+export function showToast(message, { duration = VISIBLE_MS, detail = "", signal } = {}) {
     const toast = document.getElementById("toast");
-    if (!toast) return;
+    if (!toast || signal?.aborted) return;
     const popover = toast.hasAttribute("popover") && typeof toast.showPopover === "function";
     clearTimeout(visibleTimer);
     clearTimeout(hideTimer);
@@ -35,11 +35,18 @@ export function showToast(message, { duration = VISIBLE_MS, detail = "" } = {}) 
     } else toast.textContent = message;
     toast.classList.toggle("has-detail", Boolean(detail));
     toast.classList.add("visible");
-    visibleTimer = setTimeout(() => {
+    const hide = () => {
+        // A delayed confirmation belongs only to the notice it started.
+        if (timer !== visibleTimer) return;
+        clearTimeout(timer);
+        visibleTimer = null;
         toast.classList.remove("visible");
         if (!popover) return;
         hideTimer = setTimeout(() => {
             try { if (!toast.classList.contains("visible") && toast.matches(":popover-open")) toast.hidePopover(); } catch (_) { /* Already hidden. */ }
         }, EXIT_MS);
-    }, duration);
+    };
+    const timer = setTimeout(hide, duration);
+    visibleTimer = timer;
+    signal?.addEventListener("abort", hide, { once: true });
 }

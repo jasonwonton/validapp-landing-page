@@ -22,10 +22,8 @@ async function safetyFlows(showToast) {
     }
 }
 const REPLY_PAGE_SIZE = 50;
-const REACTOR_PAGE_SIZE = 50;
 const MAX_ROOTS = 100;
 const MAX_REPLIES_PER_ROOT = 100;
-const MAX_REACTORS = 100;
 const FOCUS_MAX_ROOT_PAGES = 5;
 const FOCUS_MAX_REPLY_THREADS = 10;
 
@@ -89,19 +87,13 @@ export function createCommentsView(context) {
                     <div class="comment-composer-meta"><span id="commentRestriction"></span></div>
                 </form>
             </div>
-        </section>
-        <dialog id="commentReactorsDialog" class="modal comment-reactors-dialog" aria-labelledby="commentReactorsTitle">
-            <div class="sheet-heading"><button class="sheet-heading-control" type="button" data-close-comment-reactors>Done</button><h2 id="commentReactorsTitle">Reactions</h2><span></span></div>
-            <div id="commentReactorsList" class="comment-reactors-list"></div>
-            <button id="loadMoreCommentReactors" class="secondary-button hidden" type="button">Load more</button>
-        </dialog>`;
+        </section>`;
 
     const $ = (selector) => root.querySelector(selector);
     const dialog = $("#commentsDialog");
     const list = $("#commentsList");
     const draft = $("#commentDraft");
     const sendButton = $("#sendComment");
-    const reactorsDialog = $("#commentReactorsDialog");
     let target = null;
     let roots = [];
     let replies = new Map();
@@ -116,7 +108,6 @@ export function createCommentsView(context) {
     let loading = false;
     const reactionBusy = new Set();
     let moderation = { notice: null, restriction: { is_restricted: false, expires_at: null } };
-    let reactorState = { commentId: null, rows: [], hasMore: false, loading: false };
 
     function installSheetDrag() {
         const sheet = $(".comments-sheet");
@@ -627,35 +618,13 @@ export function createCommentsView(context) {
         }
     }
 
-    function renderReactors() {
-        $("#commentReactorsList").innerHTML = reactorState.rows.length
-            ? reactorState.rows.map((reactor) => `<div class="comment-reactor-row">${avatarMarkup(reactor, "row-avatar")}<strong>${escapeHTML([reactor.first_name, reactor.last_name].filter(Boolean).join(" ") || "Valid user")}</strong><span aria-label="${escapeHTML(REACTION_BY_TYPE.get(reactor.reaction_type)?.label || "Reaction")}">${REACTION_BY_TYPE.get(reactor.reaction_type)?.emoji || "—"}</span></div>`).join("")
-            : `<div class="comments-empty"><strong>No reactions yet</strong></div>`;
-        $("#loadMoreCommentReactors").classList.toggle("hidden", !reactorState.hasMore || reactorState.rows.length >= MAX_REACTORS);
-    }
-
-    async function loadReactors(commentId, { append = false } = {}) {
-        if (reactorState.loading) return;
-        if (!append) reactorState = { commentId, rows: [], hasMore: false, loading: true };
-        else reactorState.loading = true;
-        renderReactors();
-        try {
-            const page = await call("reactors", commentId, reactorState.rows.length, REACTOR_PAGE_SIZE);
-            reactorState.rows = uniqueById([...reactorState.rows, ...page]).slice(0, MAX_REACTORS);
-            reactorState.hasMore = page.length === REACTOR_PAGE_SIZE && reactorState.rows.length < MAX_REACTORS;
-        } catch (error) {
-            showToast(readMessage(error, "Could not load reactions."));
-        } finally {
-            reactorState.loading = false;
-            renderReactors();
-        }
-    }
-
-    async function openReactors(commentId) {
-        reactorState = { commentId, rows: [], hasMore: false, loading: false };
-        renderReactors();
-        reactorsDialog.showModal();
-        await loadReactors(commentId);
+    function openReactors(commentId) {
+        const thread = target;
+        if (!thread) return;
+        context.openReactorList(thread.type + ":" + thread.id, {
+            current: () => thread === target && !dialog.classList.contains("hidden") && !!commentById(commentId),
+            read: (offset, limit, cursor) => call("reactors", commentId, offset, limit, cursor),
+        });
     }
 
     async function acknowledgeNotice() {
@@ -695,11 +664,10 @@ export function createCommentsView(context) {
         if (reportButton) return void hideComment(reportButton.dataset.reportComment, true);
         const moreButton = event.target.closest("[data-comment-actions]");
         if (moreButton) return void openCommentActions(moreButton.dataset.commentActions);
-        if (event.target.closest("[data-close-comment-reactors]")) return reactorsDialog.close();
     });
     // A modal screen keeps focus inside it; Escape closes the picker, then the screen.
     document.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || dialog.classList.contains("hidden") || document.querySelector("dialog[open]")) return;
+        if (event.key !== "Escape" || dialog.inert || dialog.classList.contains("hidden") || document.querySelector("dialog[open]")) return;
         event.preventDefault();
         if (openReactionPickerId !== null) { openReactionPickerId = null; render(); return; }
         closeDetailScreen(dialog);
@@ -715,10 +683,8 @@ export function createCommentsView(context) {
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
     $("#loadMoreComments").addEventListener("click", () => void loadRoots({ append: true }));
-    $("#loadMoreCommentReactors").addEventListener("click", () => void loadReactors(reactorState.commentId, { append: true }));
     $("#commentComposer").addEventListener("submit", submit);
     draft.addEventListener("input", updateComposer);
-    reactorsDialog.addEventListener("cancel", () => reactorsDialog.close());
 
     async function open(nextTarget, { commentId = null, rootCommentId = null } = {}) {
         target = nextTarget;
@@ -757,14 +723,12 @@ export function createCommentsView(context) {
         loading = false;
         reactionBusy.clear();
         moderation = { notice: null, restriction: { is_restricted: false, expires_at: null } };
-        reactorState = { commentId: null, rows: [], hasMore: false, loading: false };
         draft.value = "";
         list.replaceChildren();
         $("#commentsContext").replaceChildren();
         $("#commentsStatus").textContent = "";
         $("#commentModerationNotice").replaceChildren();
         dialog.classList.add("hidden");
-        if (reactorsDialog.open) reactorsDialog.close();
         if (!document.querySelector(".detail-screen:not(.hidden)")) document.body.classList.remove("detail-screen-open");
     }
 

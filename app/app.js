@@ -1,3 +1,6 @@
+import { createTbhPages } from "./tbh-pages.js";
+import { bindReactionLedger } from "./reaction-ledger.js";
+import { optimisticReactionState } from "./reaction-state.js";
 import { isPlanToken } from "./routes/plan-link.js";
 import { authAttempt, endWebSession, onOtherSignOut, signOutPending, withSessionLock, withSignOutLock } from "./auth-guard.js";
 import { BLOCK_CHANGE_EVENT, ValidAPI } from "./api.js";
@@ -115,6 +118,8 @@ function syncForYou() {
         getUserId: () => api?.user?.id || null,
         getConfig: () => state.config,
         getSchoolName: () => state.profile?.school_name || null,
+        openFriend: (userId, friend) => classmateOnTop(() => openFeedRowProfile(userId, friend)),
+        friendBlocked: id => state.blockedPeopleAccount === api?.user?.id && state.playBlockedUserIds.includes(id),
         switchHost: $("#feedPanel"),
         feedTabActive: () => state.activePanel === "feed" && document.body.classList.contains("authenticated"),
         openScreen: (screen) => openDetailScreen(screen),
@@ -146,17 +151,18 @@ let presenceLifecycle = null;
 let callListenerStarted = false;
 let quizDialog = null;
 let quizSignupClaim = null;
-async function showSchoolQuiz(destination = 'home') {
+async function showSchoolQuiz(destination = 'home', challenge = null, stillHere = () => true) {
     if (quizDialog?.open || !api.user?.id) return;
-    const current = accountScope();
+    const sameAccount = accountScope();
+    const current = () => sameAccount() && stillHere();
     try {
         const { openQuiz, claimGuestElo } = await import('./school-quiz.js');
         if (quizSignupClaim) await quizSignupClaim;
         if (current()) await claimGuestElo(api);
         if (current() && !quizDialog?.open) {
-            quizDialog = openQuiz({api, destination, profile:openFeedRowProfile});
+            quizDialog = openQuiz({api, destination, challenge, profile:openFeedRowProfile});
         }
-    } catch { showToast('Could not open Smartest School.'); }
+    } catch { if (current()) showToast('Could not open Smartest School.'); }
 }
 let weeklyGame = null;
 let weeklyGameOpening = false;
@@ -454,8 +460,11 @@ const state = {
     feedOffset: 0,
     feedCursor: null,
     feedGeneration: 0,
+    schoolPageGeneration: null,
     selectedFeedItemId: null,
     tbhPendingRequests: [],
+    tbhSending: new Map(),
+    tbhRemoving: new Set(),
     tbhInboxItems: [],
     tbhSentItems: [],
     schoolTbhItems: [],
@@ -526,11 +535,10 @@ const state = {
     selectedClassmateAskTarget: null,
     selectedClassmateTopQuestionsWeekly: null,
     selectedClassmateTopQuestionsAllTime: null,
-    classmateProfileReturnToDirectory: false,
+    directorySelection: null,
     classmateProfileGeneration: 0,
     passkeyStatus: null,
     pendingAuraPurchase: null,
-    targetedBoostClassmates: null,
     stripeCheckout: null,
     stripeCheckoutPollTimer: null,
     godModeCancellation: null,
@@ -610,14 +618,15 @@ const state = {
 // account starts from nothing of it. Generation counters are bumped instead,
 // so a late answer for the old account is dropped.
 const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedClassmateResults", "inboxSearch", "feedOffset", "feedCursor",
+    "tbhSending", "tbhRemoving", "tbhResponseIdempotencyKey", "selectedTbhStarter",
     "selectedFeedItemId", "tbhPendingRequests", "tbhInboxItems", "tbhSentItems", "schoolTbhItems", "selectedTbhRequestId",
     "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
     "activeClassmatesThisWeek", "classmatesStatus", "questionIndex", "choicesByQuestion", "playContacts", "playPool",
     "playChoiceHistory", "playBlockedUserIds", "playNeedsFriends", "playLocked", "playComplete", "playAuraEarned",
     "skipsUsedInSet", "inviteStatus", "questionSubmissions", "highlightedQuestionSubmissionId", "askLink", "askAccess", "askSafetyRefresh", "askSafetyRefreshedAt",
     "askSafetyNotices", "askSafetyNoticeHistory", "topQuestionsWeekly", "topQuestionsAllTime", "classmateDirectory",
-    "selectedClassmateProfile", "selectedClassmateAskTarget", "selectedClassmateTopQuestionsWeekly",
-    "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "targetedBoostClassmates", "godModeCancellation",
+    "selectedClassmateProfile", "directorySelection", "selectedClassmateAskTarget", "selectedClassmateTopQuestionsWeekly",
+    "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "godModeCancellation",
     "godModeBilling", "godModeCheckoutBusy", "godModePlan", "stripeCheckout", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
     "profilePanelLoadedAt", "feedbackHistory", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
     "personalFeedLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
@@ -671,7 +680,7 @@ async function refreshConfig({ force = false } = {}) {
                 if (state.activePanel === "profile") renderProfilePanel();
                 if (state.askLink) renderAskLink();
             }
-            const changed = ["enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
+            const changed = ["enable_invite_friends_banner", "enable_chats", "enable_web_chats", "enable_web_comments", "enable_stories", "enable_web_stories", "enable_tbh_requests", "enable_web_media_ingest"]
                 .some((key) => before[key] !== state.config[key]);
             if (previousLayout !== profileRedesign() || before.enable_web_for_you !== state.config.enable_web_for_you || before.for_you_enabled !== state.config.for_you_enabled
                 || before.for_you_chat_enabled !== state.config.for_you_chat_enabled
@@ -909,6 +918,7 @@ function hidePendingSessionFrame({ signedIn = false } = {}) {
 // Everything of the account that was on screen leaves with its session: the
 // cached profile, feed and classmates and what the app drew from them.
 function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserId()) {
+    tbhPages.clear();
     renderProfileHighlights(false);
     $("#askLinkCard").replaceChildren();
     $("#askLinkCard").inert = false;
@@ -918,7 +928,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     if (state.signedInUserId) forgetSharedLink();
     void creatorProgramPromise?.then((program) => program.reset()).catch(() => null);
     clearCachedAppState(userId);
-    observeSearchPager(null);
+    inboxSearchModule?.observeSearchPager(null);
     forgetForYouOutboxes();
     if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.forgetAccount()).catch(() => null);
     dismissVoteFailure();
@@ -926,6 +936,13 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     state.firstFeedPage = null;
     commitFeedItems([], { reset: true });
     $("#feedList").replaceChildren();
+    // Shared detail screens live above the tab panels, including Chats.
+    for (const screen of $$("#feedDetailDialog,#tbhDetailDialog,#tbhComposerDialog")) {
+        if (!screen.classList.contains("hidden")) closeDetailScreen(screen, { fromHistory: true });
+    }
+    for (const el of $$("#feedDetailBody,#feedDetailRevealedSender,#feedDetailEngagement,#tbhDetailBody")) el.replaceChildren();
+    $("#tbhResponseText").value = "";
+    for (const el of $$("#tbhComposerHeading,#tbhStarterOptions,#tbhComposerHelper,#tbhComposerStatus,#tbhCharacterCount")) el.replaceChildren();
     state.profile = null;
     godModeMemify?.forgetMemifyAvailability();
     fineNotifications?.forget();
@@ -935,6 +952,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     profileSchoolDetailsFor = null;
     schoolEmail?.reset();
     state.classmates = [];
+    rosterVisit?.abort();
     state.classmateDirectory = null;
     state.classmatesStatus = null;
     state.contactClassmateIds = new Set();
@@ -1019,7 +1037,8 @@ function initializeAppNavigation() {
     if (!chatsOn() || state.config?.plans_enabled !== true) pendingPlanInvite = null;
     const requested = pendingPlanInvite ? "chats" : new URLSearchParams(location.search).get("tab");
     // A new account or a fresh sign-in starts on Play, as on iOS.
-    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : (state.postAuthLanding || "feed");
+    const resumeSignup = api.user?.id && history.state?.signupPlayFor === api.user.id;
+    const panel = ["feed", "play", "chats", "profile"].includes(requested) ? requested : (resumeSignup ? "play" : state.postAuthLanding || "feed");
     switchPanel(panel, { historyMode: "replace", restoreScroll: false });
 }
 
@@ -1061,7 +1080,11 @@ function handleAppPopState(event) {
         // with the URL, e.g. Chats returns to its list, without touching scroll.
         else if (!event.state?.sheet) void activatePanelRoute(panel);
         const detail = event.state?.detail ? document.getElementById(event.state.detail) : null;
-        if (detail?.classList.contains("detail-screen") && detail.classList.contains("hidden")) openDetailScreen(detail, { historyMode: "none" });
+        if (detail?.classList.contains("detail-screen") && detail.classList.contains("hidden")) {
+            if (detail.id === "tbhRequestDialog") void openTbhRequestPurchase(null, "none");
+            else if (detail.id === "tbhComposerDialog" && (!tbhRequestsEnabled() || !selectedTbhRequest())) historyBack();
+            else openDetailScreen(detail, { historyMode: "none" });
+        }
         state.handlingPopState = false;
     }
     deferredSheets.filter((dialog) => dialog.open).forEach(trackSheetHistory);
@@ -1334,6 +1357,11 @@ function openDetailScreen(screen, { historyMode = "push" } = {}) {
     closeDetailActionMenus();
     state.detailReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!$(".detail-screen:not(.hidden)")) state.detailUnderlyingScroll = { panel: state.activePanel, y: window.scrollY };
+    // Keep the comment draft and scroll position mounted behind a profile.
+    if (screen.id === "classmateProfileDialog") {
+        const thread = $("#commentsDialog:not(.hidden)");
+        if (thread) thread.inert = true;
+    }
     screen.classList.remove("hidden");
     screen.classList.remove("detail-screen-closing");
     screen.classList.add("detail-screen-opening");
@@ -1348,6 +1376,8 @@ function openDetailScreen(screen, { historyMode = "push" } = {}) {
 }
 
 function closeDetailScreen(screen, { fromHistory = false } = {}) {
+    if (screen.id === "classmateProfileDialog" && $("#commentsDialog")?.inert) $("#commentsDialog").inert = false;
+    if (screen.id === "tbhRequestDialog") closeTbhPicker();
     closeDetailActionMenus();
     screen.classList.add("hidden");
     if (!$(".detail-screen:not(.hidden)")) {
@@ -1388,6 +1418,7 @@ function toggleDetailActionMenu(button) {
 }
 
 function showSignedOut(message = "") {
+    if (tbhPicker) closeDetailScreen($("#tbhRequestDialog"), { fromHistory: true });
     window.dispatchEvent(new Event("valid:signed-out"));
     syncAppearance(null);
     const settings = $("#profileSettingsScreen");
@@ -1635,7 +1666,16 @@ async function showSignedIn() {
             offerAskMePrompt();
         });
         // Friends' request count (the Chats header), read now and on each return to the app.
-        if (chatsEnabled && friendsMayShow()) void friends().then((people) => people.start()).catch(() => null);
+        if (chatsEnabled && friendsMayShow()) void friends().then(people => {
+            if (!current()) return;
+            const viewer = api.user.id;
+            return people.start({
+                current: () => current() && chatsOn() && state.config?.friends_enabled === true && !api.user?.deletion_requested_at,
+                busy: () => votesAreInWouldCover() || state.postAuthLanding === "play" || history.state?.signupPlayFor === viewer,
+                birth: () => state.profile?.user_id === viewer ? state.profile.date_of_birth : null,
+                ensureBlocks: loadBlockedPeople, blocked: repeatPartnerBlocked,
+            });
+        }).catch(() => null);
         // Every sign-in: a waiting add link opens (or, add links off, becomes this account's to drop).
         if (addLinksPromise || addLinkWaiting()) void addLinks().then((links) => links.openPending()).catch(() => null);
         // Not yet seen on this browser: load the recap after the open settles.
@@ -1805,9 +1845,14 @@ async function handleNotificationRoute() {
         if (params.get("open") === "ask_me_prompt") await askMePrompt().then((prompt) => prompt.openPushed()).catch(() => null);
     } else if (notification === "tbh_request") {
         switchPanel("feed");
-        await loadTbhContent();
-        const requestId = params.get("tbh_request_id");
-        if (state.tbhPendingRequests.some((item) => String(item.id) === String(requestId))) openTbhComposer(requestId);
+        const requestId = params.get("tbh_request_id"), current = accountScope();
+        const route = location.href;
+        const valid = () => current() && state.activePanel === "feed" && location.href === route
+            && !document.querySelector("dialog[open], .detail-screen:not(.hidden)");
+        if (!await loadTbhContent() || !valid()) return;
+        const found = await tbhPages.findRequest(requestId, valid);
+        if (!valid()) return;
+        if (found) openTbhComposer(requestId);
     } else if (notification === "tbh_response") {
         switchPanel("feed");
         await loadTbhContent();
@@ -2693,8 +2738,16 @@ function activityInbox() {
         openChat: openChatFromElsewhere,
         openInboxFilter: openFeedInboxFilter,
         openPokes: () => void pokes().then((module) => module.open()).catch(() => null),
+        showChats: () => { if (state.activePanel !== "chats") switchPanel("chats"); },
+        notificationReach: () => ({
+            permission: notificationPermissionState() === "allowed" && Notification.permission === "granted" ? "allowed" : "off",
+            categories: notificationCategoryStoreFor(api.user.id).values,
+        }),
+        bannerAllowed: destination => !state.webPushSigningOut && chatsOn() && !api.user?.deletion_requested_at
+            && (!["post", "for_you_profile", "for_you_follow_requests"].includes(destination?.route) || forYouMayShow()),
         // A For You row (a like, a comment, a follow): its post or profile, as the iPhone opens them.
-        openForYou: (destination, valid) => void forYouPromise?.then(fy => valid() && fy.openDestination(destination, valid)).catch(() => null),
+        getForYou: () => forYouMayShow() ? forYouPromise : null,
+        openForYou: (destination, valid) => forYouPromise?.then(fy => valid() && fy.openDestination(destination, valid)).catch(() => null),
     })).catch((error) => {
         activityInboxPromise = null;
         throw error;
@@ -2712,19 +2765,7 @@ function pokes() {
         getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
-        // Over the list: the profile screen draws last while it is open, then goes back to its place.
-        openProfile: (person) => {
-            const dialog = $("#classmateProfileDialog");
-            const [parent, next] = [dialog.parentNode, dialog.nextSibling];
-            document.body.append(dialog);
-            const back = new MutationObserver(() => {
-                if (!dialog.classList.contains("hidden")) return;
-                back.disconnect();
-                parent.insertBefore(dialog, next?.parentNode === parent ? next : null);
-            });
-            back.observe(dialog, { attributes: true, attributeFilter: ["class"] });
-            void openClassmateProfile(person.user_id, person);
-        },
+        openProfile: person => void classmateOnTop(() => openClassmateProfile(person.user_id, person)),
     })).catch((error) => {
         pokesPromise = null;
         throw error;
@@ -3552,16 +3593,6 @@ function newIdempotencyKey() {
     return crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function tbhTargetStatus(target) {
-    if (target.state === "active") return "Requested";
-    if (target.state !== "cooldown" || !target.next_allowed_at) return "Unavailable";
-    const remaining = Date.parse(target.next_allowed_at) - Date.now();
-    if (remaining <= 0) return "Available";
-    if (remaining < 3_600_000) return "Again soon";
-    if (remaining < 86_400_000) return `Again in ${Math.max(1, Math.ceil(remaining / 3_600_000))}h`;
-    return "Again tomorrow";
-}
-
 function classmatePickerRowMarkup(classmate, { dataAttribute, trailingMarkup = "", disabled = false, extraClass = "" } = {}) {
     const grade = formatGrade(classmate.grade || "");
     return `<button class="classmate-picker-row ${extraClass}" type="button" ${dataAttribute} ${disabled ? "disabled" : ""} aria-label="${escapeHTML([displayName(classmate), grade].filter(Boolean).join(", "))}">
@@ -3575,47 +3606,13 @@ function classmateSearchMarkup(inputId) {
     return `<label class="feed-search classmate-picker-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span><input id="${inputId}" type="search" placeholder="Search classmates" autocomplete="off"></label>`;
 }
 
-function classmatePickerMatches(classmate, query) {
-    if (!query) return true;
-    return `${displayName(classmate)} ${classmate.username || ""} ${classmate.grade || ""}`.toLowerCase().includes(query);
-}
-
-function renderClassmatePickerList(list, items, { query = "", rowOptions, emptyMessage = "No classmates match your search." } = {}) {
-    const visibleItems = items.filter((classmate) => classmatePickerMatches(classmate, query));
-    list.innerHTML = visibleItems.length
-        ? visibleItems.map((classmate) => classmatePickerRowMarkup(classmate, rowOptions(classmate))).join("")
-        : `<div class="classmate-picker-empty">${escapeHTML(emptyMessage)}</div>`;
-}
-
-function renderTbhTargetList() {
-    const query = $("#tbhTargetSearch")?.value.trim().toLowerCase() || "";
-    const targets = [...state.tbhTargets]
-        .sort((left, right) => Number(right.state === "eligible") - Number(left.state === "eligible") || left.first_name.localeCompare(right.first_name));
-    const list = $("#tbhTargetList");
-    if (!list) return;
-    renderClassmatePickerList(list, targets, {
-        query,
-        rowOptions: (target) => ({
-            dataAttribute: `data-tbh-target="${escapeHTML(target.user_id)}"`,
-            disabled: target.state !== "eligible",
-            trailingMarkup: target.state === "eligible" ? '<span class="classmate-picker-chevron" aria-hidden="true">›</span>' : `<small>${escapeHTML(tbhTargetStatus(target))}</small>`,
-        }),
-    });
-}
-
-function mergeTbhTargetsWithClassmates(targets, classmates) {
-    const classmatesById = new Map((classmates || []).map((classmate) => [String(classmate.user_id), classmate]));
-    return (targets || []).map((target) => {
-        const classmate = classmatesById.get(String(target.user_id));
-        if (!classmate) return target;
-        return {
-            ...classmate,
-            ...target,
-            profile_picture_url: classmate.profile_picture_url || target.profile_picture_url || null,
-            profile_picture_url_thumb: classmate.profile_picture_url_thumb || target.profile_picture_url || null,
-            profile_picture_url_medium: classmate.profile_picture_url_medium || classmate.profile_picture_url || target.profile_picture_url || null,
-        };
-    });
+let tbhPicker;
+function closeTbhPicker() {
+    tbhPicker?.lifetime.abort();
+    tbhPicker = null;
+    $("#tbhRequestBody").replaceChildren();
+    state.tbhTargets = [];
+    state.selectedTbhTargetId = null;
 }
 
 function renderTbhRequestFlow() {
@@ -3626,9 +3623,10 @@ function renderTbhRequestFlow() {
         $("#tbhRequestTitle").textContent = "Request a TBH";
         $("#tbhRequestDialog [data-close-tbh-request] span").textContent = "Close";
         body.innerHTML = `<p class="classmate-picker-note">Who do you want an honest take from?</p>${classmateSearchMarkup("tbhTargetSearch")}<div id="tbhTargetList" class="classmate-picker-list"></div>`;
-        renderTbhTargetList();
+        tbhPicker?.mount?.($("#tbhTargetSearch"), $("#tbhTargetList"));
         return;
     }
+    tbhPicker?.pause?.();
     body.classList.remove("classmate-picker-page");
     $("#tbhRequestTitle").textContent = "Choose an angle";
     $("#tbhRequestDialog [data-close-tbh-request] span").textContent = "Back";
@@ -3638,38 +3636,42 @@ function renderTbhRequestFlow() {
         <button class="primary-button" type="button" data-send-tbh-request>Continue · ${tbhAuraCost().toLocaleString()} aura</button><p id="tbhRequestStatus" class="status-message" role="status"></p>`;
 }
 
-async function openTbhRequestPurchase(targetId = null) {
-    const current = accountScope();
+async function openTbhRequestPurchase(profile = null, historyMode = "push") {
     if (!tbhRequestsEnabled()) return;
-    state.selectedTbhTargetId = null;
+    closeTbhPicker();
+    const picker = tbhPicker = { lifetime: new AbortController() };
+    const sameAccount = accountScope();
+    const dialog = $("#tbhRequestDialog");
+    const current = () => !picker.lifetime.signal.aborted && sameAccount() && !dialog.classList.contains("hidden") && tbhRequestsEnabled();
     state.selectedTbhPrompt = "anything";
     state.tbhRequestIdempotencyKey = newIdempotencyKey();
     $("#tbhRequestTitle").textContent = "Request a TBH";
+    $("#tbhRequestDialog [data-close-tbh-request] span").textContent = "Close";
     $("#tbhRequestBody").classList.add("classmate-picker-page");
     $("#tbhRequestBody").innerHTML = '<div class="empty-card">Loading classmates…</div>';
-    openDetailScreen($("#tbhRequestDialog"));
+    if (dialog.classList.contains("hidden")) openDetailScreen(dialog, { historyMode });
     try {
-        const [targetResponse, classmateResponse] = await Promise.all([
-            api.getTbhRequestTargets(api.user.id),
-            api.getClassmatesWithMetadata(api.user.id, "", 500),
-        ]);
+        const { createTargetPicker } = await import("./tbh-targets.js");
         if (!current()) return;
-        state.classmateDirectory = classmateResponse.classmates;
-        state.classmates = classmateResponse.classmates;
-        if (classmateResponse.activeThisWeekCount !== null) state.activeClassmatesThisWeek = classmateResponse.activeThisWeekCount;
-        state.tbhTargets = mergeTbhTargetsWithClassmates(targetResponse.items, classmateResponse.classmates);
-        if (targetId && state.tbhTargets.some(item => item.user_id === targetId && item.state === "eligible")) {
-            state.selectedTbhTargetId = targetId;
-        }
+        Object.assign(picker, createTargetPicker({
+            api, profile, current, signal: picker.lifetime.signal, classmatePickerRowMarkup, escapeHTML,
+            onTargets: targets => { state.tbhTargets = targets; },
+            onProfile: id => {
+                state.selectedTbhTargetId = id;
+                renderTbhRequestFlow();
+            },
+        }));
         renderTbhRequestFlow();
-    } catch (error) {
-        $("#tbhRequestBody").innerHTML = `<div class="empty-card"><strong>Couldn't load classmates</strong><p>${escapeHTML(userMessage(error, "Please try again."))}</p></div>`;
+    } catch {
+        if (!current()) return;
+        $("#tbhRequestBody").innerHTML = '<div class="empty-card">Couldn\'t load classmates</div><button type="button" class="secondary-button">Try again</button>';
+        $("#tbhRequestBody button").onclick = () => openTbhRequestPurchase(profile);
     }
 }
 
 async function submitTbhRequest(button) {
     const target = state.tbhTargets.find((item) => String(item.user_id) === String(state.selectedTbhTargetId));
-    if (!target) return;
+    if (target?.state !== "eligible" || !tbhRequestsEnabled()) return;
     openAuraSpend("tbh", target);
 }
 
@@ -3685,26 +3687,67 @@ function updateTbhComposer() {
     const valid = value.length >= 10 && value.length <= 300 && !starterOnly;
     $("#tbhCharacterCount").textContent = `${value.length}/300`;
     $("#tbhComposerHelper").textContent = starterOnly ? "Add your own words before sending" : value.length < 10 ? "At least 10 characters" : `${request.requester_first_name} sees your name; School sees the TBH anonymously`;
-    $("#sendTbhResponse").disabled = !valid;
+    $("#sendTbhResponse").disabled = !valid || state.tbhSending.has(request.id);
+}
+
+function setTbhSending(sending) {
+    setButtonLoading($("#sendTbhResponse"), sending, "Sending…");
+    $("#tbhResponseText").readOnly = sending;
+    for (const button of $$("#tbhStarterOptions button")) button.disabled = sending;
+    updateTbhComposer();
 }
 
 function openTbhComposer(requestId) {
     const request = state.tbhPendingRequests.find((item) => String(item.id) === String(requestId));
     if (!request) return;
     state.selectedTbhRequestId = request.id;
-    state.tbhResponseIdempotencyKey = newIdempotencyKey();
+    // Back and reopening the same request must not start a second reply.
+    const pending = state.tbhSending.get(request.id);
+    state.tbhResponseIdempotencyKey = pending?.key || newIdempotencyKey();
     state.selectedTbhStarter = null;
     $("#tbhComposerHeading").innerHTML = `<h2>TBH for ${escapeHTML(request.requester_first_name)}</h2><p>${escapeHTML(promptForKey(request.prompt_key).title)}</p>`;
     $("#tbhStarterOptions").innerHTML = promptForKey(request.prompt_key).starters.map((starter) => `<button type="button" data-tbh-starter="${escapeHTML(starter)}">${escapeHTML(starter)}</button>`).join("");
-    $("#tbhResponseText").value = "";
+    $("#tbhResponseText").value = pending?.body || "";
     $("#tbhComposerStatus").textContent = "";
-    updateTbhComposer();
+    setTbhSending(Boolean(pending));
     openDetailScreen($("#tbhComposerDialog"));
     if (!request.opened_at) {
         request.opened_at = new Date().toISOString();
         renderFeed();
-        api.openTbhRequest(api.user.id, request.id).catch(() => { request.opened_at = null; renderFeed(); });
+        const current = accountScope();
+        api.openTbhRequest(api.user.id, request.id).catch(error => {
+            if (!current() || !tbhRequestsEnabled()) return;
+            if (tbhUnavailable(error)) retireTbhRequest(request, error);
+            else request.opened_at = null;
+            renderFeed();
+        });
     }
+}
+
+const tbhUnavailable = error => error?.status === 404 && error.detail?.code === "tbh_request_unavailable";
+
+function retireTbhRequest(request, error = null) {
+    const index = state.tbhPendingRequests.findIndex(item => item.id === request.id);
+    if (index < 0 && error) return;
+    ++state.tbhGeneration;
+    const removed = index < 0 ? [] : state.tbhPendingRequests.splice(index, 1);
+    if (!tbhPages.removed(removed)) void loadTbhContent();
+    else if (!error && state.feedType === "school") void refreshSchoolAfterTbhReply();
+    if (error && state.selectedTbhRequestId === request.id && !$("#tbhComposerDialog").classList.contains("hidden")) {
+        closeDetailScreen($("#tbhComposerDialog"));
+        showToast(userMessage(error, "This TBH request is no longer available."));
+    }
+}
+
+// Entering School already reloads its feed. A send completing after that
+// switch needs only the public rows for the current viewer and sort.
+async function refreshSchoolAfterTbhReply() {
+    const current = accountScope(), generation = state.tbhGeneration, sort = state.schoolFeedSort;
+    const result = await api.getTbhSchoolFeed(api.user.id, sort).catch(() => null);
+    if (!current() || !tbhRequestsEnabled() || generation !== state.tbhGeneration
+        || state.feedType !== "school" || state.schoolFeedSort !== sort || !Array.isArray(result?.items)) return;
+    state.schoolTbhItems = result.items;
+    renderFeed();
 }
 
 async function submitTbhResponse(event) {
@@ -3712,60 +3755,124 @@ async function submitTbhResponse(event) {
     const request = selectedTbhRequest();
     const body = $("#tbhResponseText").value.trim();
     if (!request || body.length < 10 || body.length > 300 || body === state.selectedTbhStarter) return;
-    const button = $("#sendTbhResponse");
-    setButtonLoading(button, true, "Sending…");
+    const dialog = $("#tbhComposerDialog");
+    const current = accountScope(), sending = state.tbhSending, key = state.tbhResponseIdempotencyKey;
+    const sameSession = () => current() && state.tbhSending === sending && tbhRequestsEnabled();
+    const sameComposer = () => sameSession() && state.tbhResponseIdempotencyKey === key;
+    if (!sameComposer() || dialog.classList.contains("hidden") || sending.has(request.id)) return;
+    sending.set(request.id, { key, body });
+    $("#tbhComposerStatus").textContent = "";
+    setTbhSending(true);
+    let response;
     try {
-        const response = await api.respondToTbhRequest(api.user.id, request.id, body, state.tbhResponseIdempotencyKey);
-        state.tbhPendingRequests = state.tbhPendingRequests.filter((item) => String(item.id) !== String(request.id));
-        state.tbhSentItems.unshift({ ...response,
+        response = await api.respondToTbhRequest(api.user.id, request.id, body, key);
+    } catch (error) {
+        if (sameSession() && tbhUnavailable(error)) {
+            retireTbhRequest(request, error);
+            renderFeed();
+        } else if (sameComposer()) $("#tbhComposerStatus").textContent = userMessage(error, "Couldn't send TBH.");
+        return;
+    } finally {
+        sending.delete(request.id);
+        if (sameComposer()) setTbhSending(false);
+    }
+    if (!sameSession()) return;
+    retireTbhRequest(request);
+    if (!state.tbhSentItems.some(item => item.id === response.id)) {
+        const sent = { ...response,
             subject_user_id: request.requester_user_id,
             subject_first_name: request.requester_first_name,
             subject_last_name: request.requester_last_name,
             subject_profile_picture_url: request.requester_profile_picture_url,
-        });
-        closeDetailScreen($("#tbhComposerDialog"));
-        renderFeed();
+        };
+        state.tbhSentItems.unshift(sent);
+        if (!sent.activity_id) void loadSentTbhActivity(sent);
+    }
+    if (sameComposer() && !dialog.classList.contains("hidden")) {
+        closeDetailScreen(dialog);
         successHaptic();
         showToast("TBH sent ✓");
-        loadTbhContent();
-    } catch (error) {
-        $("#tbhComposerStatus").textContent = userMessage(error, "Couldn't send TBH.");
-        setButtonLoading(button, false);
     }
+    renderFeed();
 }
 
-async function dismissTbhRequest(requestId) {
-    const previous = [...state.tbhPendingRequests];
-    state.tbhPendingRequests = state.tbhPendingRequests.filter((item) => String(item.id) !== String(requestId));
+async function removeTbhRequests(id, suppress = false) {
+    const current = accountScope(), removing = state.tbhRemoving;
+    const removed = state.tbhPendingRequests.filter(item => String(suppress ? item.requester_user_id : item.id) === String(id));
+    if (!current() || !tbhRequestsEnabled() || !removed.length) return;
+    if (removed.some(request => state.tbhSending.has(request.id))) return showToast("Sending…");
+    for (const request of removed) removing.add(request.id);
+    ++state.tbhGeneration;
+    state.tbhPendingRequests = state.tbhPendingRequests.filter(item => !removing.has(item.id));
     renderFeed();
-    try { await api.dismissTbhRequest(api.user.id, requestId); }
-    catch (error) { state.tbhPendingRequests = previous; renderFeed(); showToast(userMessage(error, "Couldn't dismiss request.")); }
+    let reconcile = false;
+    try {
+        if (suppress) await api.suppressTbhRequester(api.user.id, id);
+        else await api.dismissTbhRequest(api.user.id, id);
+    } catch (error) {
+        if (!current() || removing !== state.tbhRemoving || !tbhRequestsEnabled()) return;
+        if (!tbhUnavailable(error)) {
+            // A lost acknowledgement is ambiguous. Reconcile with the server.
+            state.tbhPendingRequests.push(...removed);
+            renderFeed();
+            showToast(userMessage(error, suppress ? "Couldn't update requests." : "Couldn't dismiss request."));
+            reconcile = true;
+        }
+    } finally {
+        for (const request of removed) removing.delete(request.id);
+        if (current()) tbhPages.sync();
+    }
+    if (!current() || removing !== state.tbhRemoving || !tbhRequestsEnabled()) return;
+    if (reconcile || !tbhPages.removed(removed, suppress)) void loadTbhContent();
 }
 
-async function suppressTbhRequester(requesterId) {
-    const previous = [...state.tbhPendingRequests];
-    state.tbhPendingRequests = state.tbhPendingRequests.filter((item) => String(item.requester_user_id) !== String(requesterId));
+// The create response predates the activity join. Read just this sender's
+// row, never the anonymous School projection or another visit's copy.
+async function loadSentTbhActivity(item) {
+    if (!item.id || !item.request_id || !item.subject_user_id) return;
+    const current = accountScope();
+    const result = await api.getSharedTbhDetail(api.user.id, item.id).catch(() => null);
+    const sent = result?.sent;
+    if (!current() || !tbhRequestsEnabled() || !state.tbhSentItems.includes(item) || item.activity_id
+        || result?.viewer_context !== "sent" || !sent?.activity_id || sent.id !== item.id
+        || sent.request_id !== item.request_id || sent.subject_user_id !== item.subject_user_id) return;
+    Object.assign(item, {
+        activity_id: sent.activity_id, can_react: sent.can_react === true,
+        reaction_count: sent.reaction_count, reaction_summary: sent.reaction_summary,
+        current_user_reaction: sent.current_user_reaction, comment_count: sent.comment_count,
+    });
+    const selected = state.selectedTbhItem;
+    if (selected?.kind === "sent" && selected.id === item.id && !$("#tbhDetailDialog").classList.contains("hidden")) {
+        $("#tbhDetailBody .detail-engagement-row").innerHTML = tbhEngagementMarkup(item);
+    }
     renderFeed();
-    try { await api.suppressTbhRequester(api.user.id, requesterId); }
-    catch (error) { state.tbhPendingRequests = previous; renderFeed(); showToast(userMessage(error, "Couldn't update requests.")); }
+}
+
+function tbhEngagementMarkup(item) {
+    return feedView.reactionControlMarkup(item, "activity", item.activity_id)
+        + commentDetailButtonMarkup(item, "activity", item.activity_id, "tbh-detail-comment-button")
+        + detailSendButton("activity", item.activity_id);
 }
 
 async function openTbhDetail(value) {
+    const current = accountScope();
     const [kind, id] = String(value).split(":");
     let item = (kind === "received" ? state.tbhInboxItems : kind === "sent" ? state.tbhSentItems : state.schoolTbhItems).find((candidate) => String(candidate.id) === String(id));
     if (!item) return;
     await prepareFeedView();
+    if (!current()) return;
     state.selectedTbhItem = { kind, id };
     const received = kind === 'received';
     const profile = { first_name: received ? item.author_first_name : item.subject_first_name, last_name: received ? item.author_last_name : item.subject_last_name, profile_picture_url: received ? item.author_profile_picture_url : item.subject_profile_picture_url };
     const name = displayName(profile);
     const title = received ? `${name} sent you a TBH` : kind === 'sent' ? `You sent ${name} a TBH` : `${name} got a TBH`;
     const footer = kind === 'school' ? tbhAuthorLine(item) : kind === 'sent' ? `${profile.first_name} sees your name. School sees your TBH without your name.` : '';
-    $("#tbhDetailBody").innerHTML = `<article class="tbh-detail-card"><div class="tbh-detail-hero">${avatarMarkup(profile, "row-avatar tbh-detail-avatar")}<div><div class="tbh-detail-title-row"><h2 id="tbhDetailTitle">${escapeHTML(title)}</h2><time>${escapeHTML(shortRelativeTime(item.created_at))}</time></div><p>${escapeHTML(promptForKey(item.prompt_key).title)}</p></div></div><blockquote>${escapeHTML(item.body)}</blockquote>${footer ? `<small>${escapeHTML(footer)}</small>` : ''}</article><div class="detail-engagement-row">${feedView.reactionControlMarkup(item, "activity", item.activity_id)}${commentDetailButtonMarkup(item, "activity", item.activity_id, "tbh-detail-comment-button")}${detailSendButton("activity", item.activity_id)}</div><div class="share-platform-row detail-share-row tbh-share-row">${['snapchat','instagram','tiktok'].map(platform => `<button class="share-platform-button ${platform} ${platform === 'snapchat' ? 'expanded' : ''}" type="button" data-share-tbh="${platform}" aria-label="Share TBH to ${platform === 'tiktok' ? 'TikTok' : platform[0].toUpperCase()+platform.slice(1)}">${shareIconMarkup(platform)}${platform === 'snapchat' ? '<span>Share on Snapchat</span>' : ''}</button>`).join('')}</div><p id="tbhShareStatus" class="status-message" role="status"></p>`;
+    $("#tbhDetailBody").innerHTML = `<article class="tbh-detail-card"><div class="tbh-detail-hero">${avatarMarkup(profile, "row-avatar tbh-detail-avatar")}<div><div class="tbh-detail-title-row"><h2 id="tbhDetailTitle">${escapeHTML(title)}</h2><time>${escapeHTML(shortRelativeTime(item.created_at))}</time></div><p>${escapeHTML(promptForKey(item.prompt_key).title)}</p></div></div><blockquote>${escapeHTML(item.body)}</blockquote>${footer ? `<small>${escapeHTML(footer)}</small>` : ''}</article><div class="detail-engagement-row">${tbhEngagementMarkup(item)}</div><div class="share-platform-row detail-share-row tbh-share-row">${['snapchat','instagram','tiktok'].map(platform => `<button class="share-platform-button ${platform} ${platform === 'snapchat' ? 'expanded' : ''}" type="button" data-share-tbh="${platform}" aria-label="Share TBH to ${platform === 'tiktok' ? 'TikTok' : platform[0].toUpperCase()+platform.slice(1)}">${shareIconMarkup(platform)}${platform === 'snapchat' ? '<span>Share on Snapchat</span>' : ''}</button>`).join('')}</div><p id="tbhShareStatus" class="status-message" role="status"></p>`;
     openDetailScreen($("#tbhDetailDialog"));
     if (kind === "received" && !item.opened_at) {
         try {
             const opened = await api.getTbhResponse(api.user.id, item.id);
+            if (!current()) return;
             const index = state.tbhInboxItems.findIndex((candidate) => String(candidate.id) === String(item.id));
             if (index >= 0) state.tbhInboxItems[index] = { ...state.tbhInboxItems[index], ...opened };
             renderFeed();
@@ -3925,22 +4032,6 @@ async function confirmAuraSpend() {
     }
 }
 
-function renderTargetedBoostList() {
-    const query = $("#targetedBoostSearch").value.trim().toLowerCase();
-    const cost = auraCost("targeted");
-    renderClassmatePickerList($("#targetedBoostList"), state.targetedBoostClassmates || [], {
-        query,
-        rowOptions: (classmate) => {
-            const active = activeBoost("targeted", classmate.user_id);
-            return {
-                dataAttribute: `data-targeted-boost="${escapeHTML(classmate.user_id)}"`,
-                disabled: active,
-                trailingMarkup: `<span class="nomination-cost ${active ? "active" : ""}">${active ? "Active" : `<span>${cost.toLocaleString()}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</span>`,
-            };
-        },
-    });
-}
-
 // TargetBackSheet (ActivityHost .targetBack): enough aura opens the targeted
 // boost picker as "Target someone back 💘"; short of it, NeedsMoreAuraCard.
 async function openTargetBack() {
@@ -3951,63 +4042,63 @@ async function openTargetBack() {
     if (await needsMoreAuraSheet(offer) === "play") switchPanel("play");
 }
 
-async function openTargetedBoostPicker({ targetBack = false } = {}) {
-    state.targetBackPicker = targetBack;
-    $("#targetedBoostSearch").value = "";
-    $("#targetedBoostStatus").textContent = "Loading classmates...";
-    $("#targetedBoostDialog").showModal();
-    $("#targetedBoostDialog").querySelector("h2").textContent = targetBack ? "Target someone back 💘" : "Choose your crush";
-    requestAnimationFrame(() => {
-        if (document.activeElement?.closest?.("#targetedBoostDialog")) document.activeElement.blur();
-    });
-    try {
-        state.targetedBoostClassmates ||= await api.getClassmates(api.user.id, "", 500);
-        $("#targetedBoostStatus").textContent = "";
-        renderTargetedBoostList();
-    } catch (error) {
-        $("#targetedBoostStatus").textContent = userMessage(error, "Could not load classmates.");
-    }
+let rosterVisit;
+function openTargetedBoostPicker({ targetBack = false } = {}) {
+    openSchoolRoster({ targeted: true, targetBack });
 }
 
-function renderClassmateDirectory() {
-    const query = $("#classmateDirectorySearch").value.trim().toLowerCase();
-    renderClassmatePickerList($("#classmateDirectoryList"), sortClassmatesLikeIOS(state.classmateDirectory), {
-        query,
-        emptyMessage: query ? "No matching classmates." : "No classmates are visible yet.",
-        rowOptions: (classmate) => ({
-            dataAttribute: `data-directory-classmate="${escapeHTML(classmate.user_id)}"`,
-            extraClass: "classmate-directory-row",
-            trailingMarkup: `${classmate.ask_link_active ? `<span class="classmate-ask-indicator" aria-label="Ask Me is on">${appSymbolMarkup("ask", "ask-me-symbol")}</span>` : ""}<span class="classmate-row-meta"><strong><span aria-hidden="true">${uiIcon("heart")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString()}</strong><small>this week</small></span>`,
-        }),
-    });
+function openClassmateDirectory() {
+    openSchoolRoster({});
 }
 
-function updateClassmateDirectoryHeading(count = null) {
-    $("#classmateDirectoryTitle").textContent = Number.isFinite(count) ? `Classmates (${count})` : "Classmates";
-}
-
-async function openClassmateDirectory() {
-    const dialog = $("#classmateDirectoryDialog");
-    $("#classmateDirectorySearch").value = "";
-    updateClassmateDirectoryHeading(state.classmateDirectory?.length ?? null);
-    $("#classmateDirectoryStatus").textContent = state.classmateDirectory ? "" : "Loading classmates...";
-    renderClassmateDirectory();
+async function openSchoolRoster({ targeted = false, targetBack = false, restore = false }) {
+    rosterVisit?.abort();
+    rosterVisit = new AbortController();
+    const { signal } = rosterVisit;
+    const account = accountScope();
+    const school = state.profile?.school_id;
+    const base = targeted ? "#targetedBoost" : "#classmateDirectory";
+    const dialog = $(base + "Dialog"), list = $(base + "List"), search = $(base + "Search"), status = $(base + "Status");
+    const current = () => !signal.aborted && dialog.open && account() && school === state.profile?.school_id;
+    // The sheet contents are parked outside the dialog until it opens.
     dialog.showModal();
+    const title = dialog.querySelector("h2");
+    title.textContent = targeted ? (targetBack ? "Target someone back 💘" : "Choose your crush") : "Classmates";
+    if (!restore) search.value = "";
+    search.parentElement.classList.remove("hidden");
+    signal.addEventListener("abort", () => list.replaceChildren(), { once: true });
+    dialog.addEventListener("close", () => { if (!dialog.open) rosterVisit.abort(); }, { signal });
+    status.textContent = "Loading classmates...";
     requestAnimationFrame(() => {
-        if (document.activeElement?.closest?.("#classmateDirectoryDialog")) document.activeElement.blur();
+        if (current() && dialog.contains(document.activeElement)) document.activeElement.blur();
     });
-    if (state.classmateDirectory) return;
-    const current = accountScope();
     try {
-        const directory = await api.getClassmates(api.user.id, "", 500);
+        const { mountRoster } = await import("./classmate-roster.js");
         if (!current()) return;
-        state.classmateDirectory = directory;
-        writeAppCache("classmates", state.classmateDirectory);
-        updateClassmateDirectoryHeading(state.classmateDirectory.length);
-        $("#classmateDirectoryStatus").textContent = "";
-        renderClassmateDirectory();
-    } catch (error) {
-        $("#classmateDirectoryStatus").textContent = userMessage(error, "Could not load classmates.");
+        await mountRoster({
+            api, current, signal, list, title, search, status, targeted, loadBlockedPeople,
+            blocked: () => state.blockedPeopleRead?.ready ? state.playBlockedUserIds : null,
+            sortClassmatesLikeIOS, classmatePickerRowMarkup, displayName, escapeHTML, appSymbolMarkup, uiIcon,
+            activeBoost, cost: () => auraCost("targeted"), normalizedProfileGender, gender: state.profile?.gender,
+            onAccess(access) {
+                state.classmatesStatus = access;
+                renderSchoolCard();
+                renderFeedGate();
+            },
+            vote: () => { dialog.close(); switchPanel("play"); },
+            invite: button => shareProfileInvite(button, "imessage"),
+            select(person) {
+                if (!targeted) return openClassmateProfile(person.user_id, person, { fromDirectory: true, unavailableToast: true });
+                dialog.close();
+                openAuraSpend("targeted", person);
+                if (targetBack && state.pendingAuraPurchase?.kind === "targeted") state.pendingAuraPurchase.targetBack = true;
+            },
+        });
+    } catch {
+        if (!current()) return;
+        status.textContent = "Could not load classmates.";
+        list.innerHTML = '<button type="button" class="secondary-button">Try again</button>';
+        list.firstElementChild.addEventListener("click", () => openSchoolRoster({ targeted, targetBack, restore: true }), { signal });
     }
 }
 
@@ -4019,10 +4110,23 @@ const friendsMayShow = () => Boolean(api?.user?.id) && (state.config?.friends_en
 function friends() {
     friendsPromise ||= import("./friends/index.js").then(({ createFriends }) => createFriends({
         getAPI: () => api, demoMode, getUserId: () => api?.user?.id || null, getConfig: () => state.config,
-        getClassmates: async () => (state.classmateDirectory ||= await api.getClassmates(api.user.id, "", 500)),
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }),
         openChat: openChatFromElsewhere, openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
+        async reviewOutsideChats(card, current) {
+            if (state.activePanel === "chats" || !chatsOn()) return false;
+            const account = accountScope();
+            try {
+                const route = await preloadCameraRoute();
+                if (!current() || !account() || !chatsOn()) return false;
+                const review = await route.ensureView(chatsRouteContext()).prepareFriendReview(card);
+                if (!review || !current() || !account() || !chatsOn() || state.activePanel === "chats") return false;
+                // Keep the Friends entry underneath. Never deep-link to a room
+                // that may already have become an accepted conversation.
+                switchPanel("chats", { historyMode: "none", restoreScroll: false, requestReview: { ...review, account } });
+                return true;
+            } catch { return false; }
+        },
         // A block or report from a Friends row's "…": off the lists a profile block clears, and out of Play.
         onBlocked: (personId) => {
             state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(personId));
@@ -4123,7 +4227,8 @@ function renderClassmateProfile() {
     $("#classmateAllTimePollsHeading").textContent = redesigned ? "Known for" : "Top Polls All Time";
     $("#classmateAllTimePolls").classList.toggle("known-tiles", redesigned && !!state.selectedClassmateTopQuestionsAllTime?.length);
     const offerTbh = redesigned && tbhRequestsEnabled() && !profile.rowPreview && profile.user_id && profile.user_id !== api.user.id
-        && state.classmatesStatus?.is_unlocked === true && state.classmateDirectory?.some(person => person.user_id === profile.user_id);
+        && state.classmatesStatus?.is_unlocked === true && (state.directorySelection === profile.user_id
+            || state.classmateDirectory?.some(person => person.user_id === profile.user_id));
     // Only the school the server sent, as on the iPhone: one withheld (School and grade set to No one) shows none.
     const schoolLine = profile.school_name || null;
     // A feed row's name and photo until the profile answers: no stand-in handle or counts.
@@ -4190,13 +4295,31 @@ async function getProfileRetryingBusy(userId, isCurrent) {
     }
 }
 
-async function openClassmateProfile(userId, fallbackPreview = null, { unavailableToast = false } = {}) {
-    const preview = [...(state.classmateDirectory || []), ...(state.classmates || [])]
+// Pokes and For You lists are appended after the profile. Draw it last
+// while open and release the underlying screen on dismissal, not data load.
+function classmateOnTop(open) {
+    const dialog = $("#classmateProfileDialog");
+    const [parent, next] = [dialog.parentNode, dialog.nextSibling];
+    document.body.append(dialog);
+    return new Promise(resolve => {
+        const back = new MutationObserver(() => {
+            if (!dialog.classList.contains("hidden")) return;
+            back.disconnect();
+            parent.insertBefore(dialog, next?.parentNode === parent ? next : null);
+            resolve();
+        });
+        back.observe(dialog, { attributes: true, attributeFilter: ["class"] });
+        void open();
+    });
+}
+
+async function openClassmateProfile(userId, fallbackPreview = null, { unavailableToast = false, fromDirectory = false } = {}) {
+    const preview = fromDirectory ? fallbackPreview : [...(state.classmateDirectory || []), ...(state.classmates || [])]
         .find((classmate) => String(classmate.user_id) === String(userId)) || fallbackPreview;
     if (!preview) return;
     const generation = ++state.classmateProfileGeneration;
-    state.classmateProfileReturnToDirectory = $("#classmateDirectoryDialog").open;
-    if (state.classmateProfileReturnToDirectory) $("#classmateDirectoryDialog").close();
+    state.directorySelection = fromDirectory ? userId : null;
+    if ($("#classmateDirectoryDialog").open) $("#classmateDirectoryDialog").close();
     state.selectedClassmateProfile = preview;
     state.selectedClassmateAskTarget = null;
     state.selectedClassmateTopQuestionsWeekly = null;
@@ -4241,12 +4364,10 @@ async function openClassmateProfile(userId, fallbackPreview = null, { unavailabl
 
 function backToClassmates() {
     closeDetailScreen($("#classmateProfileDialog"));
-    if (state.classmateProfileReturnToDirectory) {
-        renderClassmateDirectory();
-        $("#classmateDirectoryDialog").showModal();
-        requestAnimationFrame(() => document.activeElement?.closest?.("#classmateDirectoryDialog") && document.activeElement.blur());
+    if (state.directorySelection) {
+        openSchoolRoster({ restore: true });
     }
-    state.classmateProfileReturnToDirectory = false;
+    state.directorySelection = null;
 }
 
 async function moderateSelectedClassmate(action) {
@@ -6009,6 +6130,10 @@ async function createAccount(event) {
             }
         }
         state.signupAccountCreated = true;
+        // A phone can discard this tab between passkey success and Let's Go.
+        // Only this entry resumes Play. Navigation replaces it and no signup draft survives.
+        try { history.replaceState({ ...history.state, signupPlayFor: api.user.id }, ""); }
+        catch { /* The welcome button still opens Play without history access. */ }
         clearSignupDraft();
         if (new URL(location.href).searchParams.get('quiz') === 'rankings') {
             // Keep the signup confirmation immediate. Only the quiz waits for its rating.
@@ -6206,11 +6331,13 @@ async function runPostAuthSheets({ reason }) {
         const { openFriendsClassmatesSheet } = await import("./signup/post-auth.js");
         if (!current()) return;
         await waitForNoOpenDialog();
-        await openFriendsClassmatesSheet({
+        const roster = await openFriendsClassmatesSheet({
             api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName,
             formatSignupPhone, signupPhoneDigits, createTrackedInvite, setButtonLoading, showToast, userMessage,
             apple:isAppleTouchDevice(), android:isAndroidDevice(),
         });
+        if (!current()) return;
+        if (roster) void resumeFirstPlay(roster, current);
         // Day1MementoFlow: once per account, right after sign-up's sheets.
         if (reason !== "signup" || !mementosOn() || state.config?.day1_memento_step_enabled !== true) return;
         await waitForNoOpenDialog();
@@ -6285,7 +6412,7 @@ function prepareFeedView() {
             feedView = route.createFeedView({
                 $, $$, state, api,
                 searchModel: () => inboxSearchModule?.model || null,
-                observeSearchPager,
+                observeSearchPager: el => inboxSearchModule?.observeSearchPager(el),
                 personalInboxFilters: PERSONAL_INBOX_FILTERS,
                 reactionByType: REACTION_BY_TYPE,
                 avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: shortRelativeTime,
@@ -6295,7 +6422,13 @@ function prepareFeedView() {
                 askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
                 openPersonProfile: (person) => openClassmateProfile(person.user_id, person),
-                hidesBlockedFeedRow,
+                isBlocked: repeatPartnerBlocked, isLocked: isFeedVoteLocked, schoolInvite,
+                deliverWave: async entry => {
+                    const route = await preloadCameraRoute();
+                    return entry.current() && route.ensureView(chatsRouteContext()).deliverWave(entry);
+                },
+                hidesBlockedFeedRow, softHaptic, demoMode, reloadSchool: () => loadFeed(true), getForYou: () => forYouPromise,
+                openChat: openChatFromElsewhere, openScreen: openDetailScreen, closeScreen: closeDetailScreen,
             });
             return feedView;
         }).catch((error) => {
@@ -6335,7 +6468,7 @@ function updateCommentCount(type, targetId, delta) {
 function prepareCommentsView() {
     if (!commentsViewPromise) {
         commentsViewPromise = import("./comments/index.js").then(({ createCommentsView }) => createCommentsView({
-            root: $("#commentsRoot"), api, getUser: () => api.user, getProfile: () => state.profile || api.user,
+            root: $("#commentsRoot"), api, openReactorList, getUser: () => api.user, getProfile: () => state.profile || api.user,
             escapeHTML, avatarMarkup, relativeTime: shortRelativeTime, openDetailScreen, closeDetailScreen, showToast,
         })).catch((error) => {
             commentsViewPromise = null;
@@ -6369,12 +6502,16 @@ function openCommentsFromValue(value, options = {}) {
 }
 
 function renderFeed() {
-    if (feedView) return feedView.renderFeed();
+    if (feedView) {
+        feedView.renderFeed();
+        return tbhPages.sync();
+    }
     if (pendingFeedRender) return;
     pendingFeedRender = true;
     void prepareFeedView().then((view) => {
         pendingFeedRender = false;
         view.renderFeed();
+        tbhPages.sync();
     }, () => {
         // The route failed to load; the next render (a retry) tries again.
         pendingFeedRender = false;
@@ -6490,21 +6627,6 @@ function applyReactionState(targetType, targetId, next) {
     if (items[0]) patchReactionControls(targetType, targetId, items[0]);
 }
 
-function optimisticReactionState(original, reactionType) {
-    const summary = { ...original.reaction_summary };
-    if (original.current_user_reaction) {
-        const remaining = Math.max(0, Number(summary[original.current_user_reaction] || 0) - 1);
-        if (remaining) summary[original.current_user_reaction] = remaining;
-        else delete summary[original.current_user_reaction];
-    }
-    let count = Number(original.reaction_count || 0);
-    if (reactionType) {
-        summary[reactionType] = Number(summary[reactionType] || 0) + 1;
-        if (!original.current_user_reaction) count += 1;
-    } else if (original.current_user_reaction) count -= 1;
-    return { reaction_count: Math.max(0, count), reaction_summary: summary, current_user_reaction: reactionType };
-}
-
 async function setReactionForTarget(target, reactionType) {
     const [targetType, targetId] = String(target).split(":");
     const item = reactionItems(targetType, targetId)[0];
@@ -6556,25 +6678,22 @@ function openReactionPicker(target, anchor) {
     softHaptic();
 }
 
-async function openReactorList(target) {
-    const [targetType, targetId] = String(target).split(":");
-    state.reactorTarget = target;
-    const dialog = $("#reactorListDialog");
-    $("#reactorList").innerHTML = '<div class="empty-card">Loading reactions…</div>';
-    dialog.showModal();
-    try {
-        const reactors = targetType === "poll"
-            ? await api.getFeedReactors(api.user.id, targetId)
-            : await api.getFeedActivityReactors(api.user.id, targetId);
-        $("#reactorList").innerHTML = reactors.length ? reactors.map((reactor) => `<div class="reactor-row">${avatarMarkup({ first_name: reactor.first_name, last_name: reactor.last_name, profile_picture_url: reactor.profile_picture_url }, "row-avatar")}<strong>${escapeHTML(`${reactor.first_name} ${reactor.last_name}`)}</strong><span aria-label="${escapeHTML(REACTION_BY_TYPE.get(reactor.reaction_type)?.label || "Reaction")}">${REACTION_BY_TYPE.get(reactor.reaction_type)?.emoji || uiIcon("smile")}</span></div>`).join("") : '<div class="empty-card"><strong>No reactions yet</strong><p>Be the first to react.</p></div>';
-    } catch (error) {
-        if (state.reactorTarget !== target || !dialog.open) return;
-        // A refusal (not visible to this account, or gone) never shows the server's sentence.
-        const refused = isContentRefusal(error);
-        const items = reactionItems(targetType, targetId);
-        if (refused && items.length && items.every(hidesBlockedFeedRow)) return void dialog.close();
-        $("#reactorList").innerHTML = `<div class="empty-card"><strong>Couldn't load reactions</strong><p>${escapeHTML(refused ? "Please try again." : userMessage(error, "Please try again."))}</p></div>`;
-    }
+let showReactions;
+function openReactorList(target, comment = null) {
+    const [type, id] = String(target).split(":");
+    const viewer = api.user?.id, current = accountScope();
+    const valid = () => {
+        if (!current() || (comment && !comment.current())) return false;
+        const items = reactionItems(type, id);
+        return !items.length || !items.every(hidesBlockedFeedRow);
+    };
+    showReactions ||= bindReactionLedger({
+        dialog: $("#reactorListDialog"), list: $("#reactorList"), ensureBlocks: loadBlockedPeople, blocked: repeatPartnerBlocked,
+        openProfile: openFeedRowProfile, reactions: REACTION_BY_TYPE, avatar: avatarMarkup, time: shortRelativeTime, esc: escapeHTML,
+    });
+    showReactions({ viewer, valid, read: comment?.read || ((offset, limit, cursor) => type === "poll"
+        ? api.getFeedReactors(viewer, id, "", offset, limit, cursor)
+        : api.getFeedActivityReactors(viewer, id, "", offset, limit, cursor)) });
 }
 
 function detailSendButton(type, id) {
@@ -6702,7 +6821,9 @@ function renderFeedDetailShareRow() {
 }
 
 async function openFeedDetail(answerId) {
+    const current = accountScope();
     await prepareFeedView();
+    if (!current()) return;
     state.selectedFeedItemId = answerId;
     renderFeedDetail();
     openDetailScreen($("#feedDetailDialog"));
@@ -7194,8 +7315,14 @@ async function loadAnonymousInbox() {
     }
 }
 
+const tbhPages = createTbhPages({
+    $, state, api: () => api, enabled: tbhRequestsEnabled, locked: isFeedVoteLocked,
+    render: renderFeed, renderGive: renderGiveTbhList,
+});
+
 async function loadTbhContent() {
     if (!tbhRequestsEnabled() || !api.user?.id) {
+        tbhPages.clear();
         state.tbhPendingRequests = [];
         state.tbhInboxItems = [];
         state.tbhSentItems = [];
@@ -7203,10 +7330,14 @@ async function loadTbhContent() {
         renderFeed();
         return;
     }
-    const generation = ++state.tbhGeneration;
+    tbhPages.reset();
+    const generation = ++state.tbhGeneration, current = accountScope();
+    const fresh = () => current() && generation === state.tbhGeneration && tbhRequestsEnabled();
+    const removing = new Set(state.tbhRemoving);
     // FeedCoordinator.loadTbhResponses: one /tbh-overview read; the four surfaces
     // one by one only when it fails (an older server, a rolling deploy).
     const overview = await api.getTbhOverview(api.user.id, state.schoolFeedSort).catch(() => null);
+    if (!fresh()) return;
     const results = overview
         ? [overview.pending, overview.inbox, overview.sent, overview.school_feed].map((value) => (value ? { status: "fulfilled", value } : { status: "rejected" }))
         : await Promise.allSettled([
@@ -7215,7 +7346,7 @@ async function loadTbhContent() {
             api.getSentTbhs(api.user.id),
             api.getTbhSchoolFeed(api.user.id, state.schoolFeedSort),
         ]);
-    if (generation !== state.tbhGeneration) return;
+    if (!fresh()) return;
     const [pending, inbox, sent, school] = results;
     if (school.status === "fulfilled") state.schoolTbhItems = school.value.items || [];
     const publicById = new Map(state.schoolTbhItems.map((item) => [String(item.id), item]));
@@ -7232,11 +7363,14 @@ async function loadTbhContent() {
     };
     if (pending.status === "fulfilled") {
         const now = Date.now();
-        state.tbhPendingRequests = (pending.value.items || []).filter((item) => !item.snoozed_until || Date.parse(item.snoozed_until) <= now);
+        state.tbhPendingRequests = (pending.value.items || []).filter((item) => !removing.has(item.id)
+            && (!item.snoozed_until || Date.parse(item.snoozed_until) <= now));
     }
     if (inbox.status === "fulfilled") state.tbhInboxItems = (inbox.value.items || []).map(mergePublicReaction);
     if (sent.status === "fulfilled") state.tbhSentItems = (sent.value.items || []).map(mergePublicReaction);
+    tbhPages.start({ pending: pending.value, inbox: inbox.value, sent: sent.value }, mergePublicReaction, current);
     renderFeed();
+    return true;
 }
 
 function selectedAnonymousQuestion() {
@@ -7433,11 +7567,12 @@ async function loadFeed(reset = false) {
         const firstPage = reset && feedType === "personal" && !search ? takeFirstFeedPage() : (state.firstFeedPage = null);
         if (feedType === "personal") items = await (firstPage || api.getPersonalFeed(api.user.id, state.feedOffset, search));
         else if (myVotesOnly) items = await api.getUserVotes(api.user.id, state.feedCursor);
-        else items = await api.getSchoolFeed(api.user.id, schoolSort === "hottest" ? null : state.feedCursor, search, schoolSort, schoolSort === "hottest" ? 100 : 20);
+        else items = await (await prepareFeedView()).schoolPage({ reset, generation, search, schoolSort });
         const currentRawSearch = state.feedSearch.trim();
         const currentSearch = currentRawSearch.length >= 2 ? currentRawSearch : "";
         if (generation !== state.feedGeneration || feedType !== state.feedType || myVotesOnly !== state.myVotesOnly || schoolSort !== state.schoolFeedSort || schoolContent !== state.schoolFeedContent || search !== currentSearch) return;
         commitFeedItems(items, { reset });
+        if (feedType === "school") state.schoolPageGeneration = generation;
         if (reset) state.feedLoadedAt = Date.now();
         if (feedType === "personal") state.feedOffset += items.length;
         else if (items.length) {
@@ -7495,47 +7630,12 @@ let inboxSearchPromise = null;
 let inboxSearchModule = null;
 function inboxSearch() {
     inboxSearchPromise ||= import("./search/index.js").then(({ createInboxSearch }) => (inboxSearchModule = createInboxSearch({
-        api, state, render: () => renderFeed(), route: routeToAppURL, alert: alertSheet, openAsk: openSearchAsk,
+        api, state, render: () => renderFeed(), route: routeToAppURL, alert: alertSheet, loadAnonymousInbox,
     }))).catch((error) => {
         inboxSearchPromise = null;
         throw error;
     });
     return inboxSearchPromise;
-}
-
-// A submitted search's next pages: its own pager row, one request per category each time it comes into view.
-let searchPagerObserver = null;
-let observedSearchPager = null;
-// UnifiedSearchResultsView's pager task re-runs when the rows change: a new page
-// that leaves the pager in view asks for the next one.
-function observeSearchPager(element) {
-    const signature = element ? `${element.dataset.searchMore}|${element.parentElement?.childElementCount}|${element.textContent}` : "";
-    if (element === observedSearchPager?.element && signature === observedSearchPager?.signature) return;
-    searchPagerObserver?.disconnect();
-    searchPagerObserver = null;
-    observedSearchPager = element ? { element, signature } : null;
-    if (!element || !("IntersectionObserver" in window)) return;
-    searchPagerObserver = new IntersectionObserver((entries) => {
-        if (!entries.some((entry) => entry.isIntersecting) || state.activePanel !== "feed") return;
-        const categories = String(element.dataset.searchMore || "").split(",").filter(Boolean);
-        void inboxSearch().then((search) => categories.forEach((category) => search.loadMore(category))).catch(() => null);
-    }, { rootMargin: "0px 0px 600px 0px" });
-    searchPagerObserver.observe(element);
-}
-
-// An Ask Me search result: from the loaded inbox, else read by id (opening it); false when it's gone.
-async function openSearchAsk(questionId) {
-    const userId = api.user?.id;
-    if (!userId) return false;
-    if (!state.anonymousInbox) await loadAnonymousInbox();
-    const loaded = () => state.anonymousInbox?.questions?.some((question) => String(question.id) === String(questionId));
-    if (!loaded()) {
-        const question = await api.openAnonymousQuestion(userId, questionId).catch(() => null);
-        if (!question?.id || api.user?.id !== userId || !state.anonymousInbox) return false;
-        state.anonymousInbox.questions = [question, ...(state.anonymousInbox.questions || [])];
-    }
-    await routeToAppURL(`/app/?${new URLSearchParams({ tab: "feed", notification: "inbox", anonymous_question_id: questionId })}`);
-    return true;
 }
 
 function maybeLoadMoreFeed() {
@@ -7547,8 +7647,13 @@ function maybeLoadMoreFeed() {
 }
 
 // TbhGiveInboxCard → TbhGiveInboxSheet.
-function openGiveTbhSheet() {
+function renderGiveTbhList() {
     $("#giveTbhList").innerHTML = state.tbhPendingRequests.map((request) => `<button class="give-tbh-row" type="button" data-give-tbh-request="${escapeHTML(request.id)}">${avatarMarkup({ first_name: request.requester_first_name, last_name: request.requester_last_name, profile_picture_url: request.requester_profile_picture_url }, "row-avatar")}<span><strong>TBH for ${escapeHTML(request.requester_first_name)}</strong><small>${escapeHTML(promptForKey(request.prompt_key).title)}</small></span><span class="give-tbh-write">Write</span></button>`).join("");
+    tbhPages.addGiveButton($("#giveTbhList"));
+}
+
+function openGiveTbhSheet() {
+    renderGiveTbhList();
     $("#giveTbhDialog").showModal();
 }
 
@@ -7870,10 +7975,9 @@ function rememberContactAccounts(contacts) {
     writeAppCache("contact-classmates", [...state.contactClassmateIds]);
 }
 
-function rebuildPlayPool() {
+function rebuildPlayPool({ contacts = state.playContacts, classmates = state.classmates } = {}) {
     state.playPool = buildChoicePool({
-        contacts: state.playContacts,
-        classmates: state.classmates,
+        contacts, classmates,
         selfUserId: api.user?.id,
         blockedUserIds: state.playBlockedUserIds || [],
         filterRules: state.config?.contact_filter_rules,
@@ -7884,13 +7988,13 @@ function rebuildPlayPool() {
 
 // Uploaded contacts (GET /contacts, as iOS loads them), classmates and blocks.
 // A user without a school still plays with contacts, like iOS.
-async function loadPlayRoster() {
+async function loadPlayRoster(roster) {
     const userId = api.user.id;
     const current = accountScope();
     const friendsReady = refreshPlayFriends(userId);
     const [contacts, classmates] = await Promise.all([
-        api.getAllContacts(userId).catch(() => state.playContacts || []),
-        api.getClassmates(userId).catch((error) => {
+        roster?.contacts ?? api.getAllContacts(userId).catch(() => state.playContacts || []),
+        roster?.classmates ?? api.getClassmates(userId).catch((error) => {
             if (error?.status === 400) return [];
             throw error;
         }),
@@ -8173,26 +8277,52 @@ function recheckPlayInviteOnReturn() {
     else state.playInviteCheckPending = 0;
 }
 
+// InviteFriendsBanner. The browser grants one contact selection at a time.
+// Use only this account's already-loaded contacts, otherwise share directly.
+let schoolInviteTap;
+function schoolInvite(active) {
+    const owner = api.user?.id;
+    const due = () => {
+        const tap = schoolInviteTap?.owner === owner ? schoolInviteTap.at : 0;
+        const last = Math.max(tap, Number(readAppCache("school-invite-tap")) || 0);
+        return !last || Date.now() - last > 86_400_000;
+    };
+    const current = accountScope();
+    const available = () => current() && active() && state.config?.enable_invite_friends_banner === true;
+    if (!available() || !due()) return null;
+    return () => {
+        if (!available() || !due()) return;
+        schoolInviteTap = { owner, at: Date.now() };
+        writeAppCache("school-invite-tap", schoolInviteTap.at);
+        if (invitablePlayContacts().length) void openPlayInviteDialog({ mode: "feed", available });
+        else void sharePlayInvite({ surface: null, available });
+    };
+}
+
 // One invite, shared the web way: the system share sheet, or a copied link
 // (iOS SnapchatInviteModal's fallback copies the link, then opens Snapchat).
-async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null } = {}) {
+async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null, available = () => true } = {}) {
+    if (!available()) return false;
     if (button) setButtonLoading(button, true, "Opening…");
     try {
         const invite = await createTrackedInvite(channel, { surface });
+        if (!available()) return false;
         if (navigator.share) {
-            await navigator.share({ title: "Join me on Valid", text: "Join Valid and unlock my next polls", url: invite.share_url });
+            const text = surface === "feed" || surface === null ? "Join my school on Valid so we can play" : "Join Valid and unlock my next polls";
+            await navigator.share({ title: "Join me on Valid", text, url: invite.share_url });
             void invite.sent();
             return true;
         }
         await navigator.clipboard.writeText(invite.share_url);
         void invite.sent();
+        if (!available()) return false;
         if (channel === "snapchat" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
             showToast("Invite link copied. Paste it in Snapchat.");
-            setTimeout(() => { location.href = "snapchat://"; }, 220);
+            setTimeout(() => { if (available()) location.href = "snapchat://"; }, 220);
         } else showToast("Invite link copied");
         return true;
     } catch (error) {
-        if (error?.name !== "AbortError") showToast(userMessage(error, "Couldn't create your invite link. Please try again."));
+        if (available() && error?.name !== "AbortError") showToast(userMessage(error, "Couldn't create your invite link. Please try again."));
         return false;
     } finally {
         if (button?.isConnected) setButtonLoading(button, false);
@@ -8213,12 +8343,14 @@ function playInviteRowMarkup(contact) {
 
 // InviteFriendsView: "Unlock More Polls" from the lock screen, "Invite
 // Friends" after a set. Resolves when the sheet closes.
-function openPlayInviteDialog({ mode = "unlock" } = {}) {
+function openPlayInviteDialog({ mode = "unlock", available = () => true } = {}) {
     document.querySelector("#playInviteDialog")?.close();
     const unlock = mode === "unlock";
-    const surface = unlock ? "play_lock" : "play_congrats";
+    const surface = unlock ? "play_lock" : mode === "feed" ? "feed" : "play_congrats";
     const contacts = invitablePlayContacts();
     const dialog = document.createElement("dialog");
+    const share = (channel, button) => sharePlayInvite({ channel, surface, button,
+        available: mode === "feed" ? () => dialog.open && available() : available });
     dialog.id = "playInviteDialog";
     dialog.className = "ui-sheet play-invite-dialog";
     dialog.setAttribute("aria-labelledby", "playInviteTitle");
@@ -8233,6 +8365,7 @@ function openPlayInviteDialog({ mode = "unlock" } = {}) {
     return new Promise((resolve) => {
         let succeeded = false;
         const success = (contact = null) => {
+            if (!available()) return;
             if (contact?.invite_suggested) recordPlayInvited(contact);
             if (!unlock) return;
             succeeded = true;
@@ -8246,13 +8379,13 @@ function openPlayInviteDialog({ mode = "unlock" } = {}) {
             }
             if (event.target.closest("[data-play-invite-done]")) return dialog.close();
             const snap = event.target.closest("[data-play-invite-snapchat]");
-            if (snap && await sharePlayInvite({ channel: "snapchat", surface, button: snap })) return success();
+            if (snap && await share("snapchat", snap)) return success();
             const messages = event.target.closest("[data-play-invite-messages]");
-            if (messages && await sharePlayInvite({ channel: "imessage", surface, button: messages })) return success();
+            if (messages && await share("imessage", messages)) return success();
             const invite = event.target.closest("[data-play-invite-contact]");
             if (!invite) return;
             const contact = contacts.find((item) => playContactKey(item) === invite.dataset.playInviteContact);
-            if (!await sharePlayInvite({ channel: "web", surface, button: invite })) return;
+            if (!await share("web", invite)) return;
             invite.replaceWith(Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" }));
             success(contact);
         });
@@ -8441,7 +8574,17 @@ function renderPollsOff() {
     })).catch(() => { delete card.dataset.pollsOff; });
 }
 
-async function loadPlay() {
+// The initial read may finish after the welcome sheet. Only reconsider a
+// short roster. Never replace the choices or spend a second round on return.
+async function resumeFirstPlay(roster, current) {
+    await state.playLoading;
+    if (!current() || state.activePanel !== "play" || !state.playNeedsFriends || state.playLocked || state.questions.length) return;
+    // Use the same filters, blocks and friend weighting as an ordinary round.
+    if (roster.contacts && roster.classmates && !canStartPlay(rebuildPlayPool(roster))) return;
+    await loadPlay(roster);
+}
+
+async function loadPlay(roster) {
     if (pollsOff(api.user?.id)) return renderPollsOff();
     if (state.questions.length || state.playLocked) return renderPlay();
     // One request chain at a time: a timer, an invite and a return to the
@@ -8449,7 +8592,7 @@ async function loadPlay() {
     if (!state.playLoading) {
         // Only this load clears its own marker: a late one for an account that
         // left must not clear the next account's load in flight.
-        const loading = loadPlaySet().finally(() => { if (state.playLoading === loading) state.playLoading = null; });
+        const loading = loadPlaySet(roster).finally(() => { if (state.playLoading === loading) state.playLoading = null; });
         state.playLoading = loading;
     }
     return state.playLoading;
@@ -8475,7 +8618,7 @@ function accountScope() {
     return () => Boolean(userId) && api.user?.id === userId && api.sessionRevision === revision;
 }
 
-async function loadPlaySet() {
+async function loadPlaySet(roster) {
     const current = accountScope();
     renderPlayLoading();
     try {
@@ -8487,7 +8630,7 @@ async function loadPlaySet() {
         state.config = config;
         if (updated) state.playInviteStatusAt = Date.now();
         state.playInviteStatusLoaded = true;
-        await loadPlayRoster();
+        await loadPlayRoster(roster);
         if (!current()) return;
         state.choicesByQuestion.clear();
         if (!canStartPlay(state.playPool)) {
@@ -10077,7 +10220,7 @@ async function saveProfile(event) {
             state.classmateDirectory = null;
             state.classmates = [];
             state.activeClassmatesThisWeek = null;
-            state.targetedBoostClassmates = null;
+            rosterVisit?.abort();
         }
         state.pendingProfileInformation = null;
         state.profileDraft = null;
@@ -11208,7 +11351,7 @@ async function stopCallListener() {
     await import("./calls/service.js").then(({ stopCallListener: stop }) => stop(api)).catch(() => null);
 }
 
-function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap = false } = {}) {
+function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap = false, requestReview } = {}) {
     if (!["feed", "play", "chats", "profile"].includes(panel)) return;
     if (panel === "chats" && !(state.config?.enable_chats === true && state.config?.enable_web_chats === true)) return;
     const previousPanel = state.activePanel;
@@ -11235,7 +11378,7 @@ function switchPanel(panel, { historyMode = "push", restoreScroll = true, tabTap
     syncForYou();
     // A return to the Inbox starts a new visit; redraw its chip counts.
     if (panel === "feed" && previousPanel !== panel && state.feedItems.length) renderFeed();
-    void activatePanelRoute(panel, tabTap);
+    void activatePanelRoute(panel, tabTap, requestReview);
 }
 
 let panelScrollRestoreGeneration = 0;
@@ -11265,12 +11408,13 @@ function chatsRouteContext() {
         onUnreadChange: renderChatUnreadBadge,
         notifications: chatNotificationBridge,
         demoMode, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
+        chatDestinations: { state, asks, addLinks, showSchoolQuiz, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow },
         getForYou: () => forYouPromise,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
         isBlocked: repeatPartnerBlocked, ensureBlocks: loadBlockedPeople,
         // Chats → Requests: the Friends store's add requests beside the invitations.
         getFriends: () => (friendsMayShow() ? friends() : null),
-        openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
+        openProfile: (person, options) => openClassmateProfile(person.user_id, person, options), safety: safetyFlows,
         onPlay: async () => {
             if (!state.profile?.school_id) return showToast('Join a school to play the Game of the Week.');
             await openWeeklyGame({ launch: true });
@@ -11360,7 +11504,7 @@ async function openCamera({ startsWithStory = false, day1 = null } = {}) {
 // Tabs whose route code failed to load; the next visit or reconnect retries.
 const failedPanelRoutes = new Set();
 
-function activatePanelRoute(panel, tabTap) {
+function activatePanelRoute(panel, tabTap, requestReview) {
     const context = { isCurrent: () => state.activePanel === panel };
     if (panel === "feed") Object.assign(context, {
         refreshGate: refreshFeedGateStatus,
@@ -11371,7 +11515,7 @@ function activatePanelRoute(panel, tabTap) {
     });
     if (panel === "play") context.load = loadPlay;
     if (panel === "chats") {
-        Object.assign(context, chatsRouteContext());
+        Object.assign(context, chatsRouteContext(), { requestReview });
         if (pendingPlanInvite) {
             const viewer = api.user.id;
             context.takePlanInvite = () => {
@@ -12088,6 +12232,11 @@ function urlBase64ToUint8Array(value) {
 }
 
 function renderWebPushStatus() {
+    // The bell needs the account's muted categories before Profile is opened.
+    // Share Settings' five-minute read and any request already in flight.
+    if (api.user?.id && state.config?.activity_log_enabled && chatsOn() && notificationPermissionState() === "allowed") {
+        void loadNotificationCategories();
+    }
     // Settings → Notifications: the row's summary and the sheet's banner
     // follow permission and subscription changes.
     renderNotificationSettings();
@@ -12832,8 +12981,8 @@ function bindEvents() {
         const tbhDismiss = event.target.closest("[data-tbh-dismiss]");
         const tbhSuppress = event.target.closest("[data-tbh-suppress]");
         const tbhDetail = event.target.closest("[data-tbh-detail]");
-        if (tbhDismiss) return dismissTbhRequest(tbhDismiss.dataset.tbhDismiss);
-        if (tbhSuppress) return suppressTbhRequester(tbhSuppress.dataset.tbhSuppress);
+        if (tbhDismiss) return removeTbhRequests(tbhDismiss.dataset.tbhDismiss);
+        if (tbhSuppress) return removeTbhRequests(tbhSuppress.dataset.tbhSuppress, true);
         if (tbhRequest) return openTbhComposer(tbhRequest.dataset.tbhRequest);
         if (tbhDetail) return openTbhDetail(tbhDetail.dataset.tbhDetail);
         const anonymousQuestion = event.target.closest("[data-anonymous-question]");
@@ -13064,7 +13213,7 @@ function bindEvents() {
             return;
         }
         const target = event.target.closest("[data-tbh-target]");
-        if (target) {
+        if (target && !target.disabled) {
             state.selectedTbhTargetId = target.dataset.tbhTarget;
             state.selectedTbhPrompt = "anything";
             state.tbhRequestIdempotencyKey = newIdempotencyKey();
@@ -13074,9 +13223,6 @@ function bindEvents() {
         if (prompt) { state.selectedTbhPrompt = prompt.dataset.tbhPrompt; renderTbhRequestFlow(); }
         const submit = event.target.closest("[data-send-tbh-request]");
         if (submit) submitTbhRequest(submit);
-    });
-    $("#tbhRequestDialog").addEventListener("input", (event) => {
-        if (event.target.id === "tbhTargetSearch") renderTbhTargetList();
     });
     $("#tbhComposerDialog").addEventListener("click", (event) => {
         if (event.target.closest("[data-close-tbh-composer]")) closeDetailScreen($("#tbhComposerDialog"));
@@ -13177,11 +13323,6 @@ function bindEvents() {
     $("#feedbackPhoto").addEventListener("change", (event) => {
         $("#feedbackPhotoName").textContent = event.currentTarget.files[0]?.name || "No screenshot selected";
     });
-    $("#classmateDirectorySearch").addEventListener("input", renderClassmateDirectory);
-    $("#classmateDirectoryList").addEventListener("click", (event) => {
-        const classmate = event.target.closest("[data-directory-classmate]");
-        if (classmate) openClassmateProfile(classmate.dataset.directoryClassmate);
-    });
     $("#classmateProfileDialog").addEventListener("click", (event) => {
         const menuButton = event.target.closest("[data-toggle-classmate-menu]");
         if (menuButton) toggleDetailActionMenu(menuButton);
@@ -13190,22 +13331,11 @@ function bindEvents() {
         const poll = event.target.closest("[data-top-poll]");
         if (poll) openTopPoll(poll.dataset.topPoll, poll.closest("#classmateWeeklyPolls")
             ? state.selectedClassmateTopQuestionsWeekly : state.selectedClassmateTopQuestionsAllTime);
-        if (event.target.closest("[data-classmate-tbh]")) void openTbhRequestPurchase(state.selectedClassmateProfile?.user_id);
+        if (event.target.closest("[data-classmate-tbh]")) void openTbhRequestPurchase(state.selectedClassmateProfile);
     });
     $("#backToClassmatesButton").addEventListener("click", backToClassmates);
     $("#chooseContactsButton").addEventListener("click", chooseContacts);
     $("#shareClassmateInviteButton").addEventListener("click", shareClassmateInvite);
-    $("#targetedBoostSearch").addEventListener("input", renderTargetedBoostList);
-    $("#targetedBoostList").addEventListener("click", (event) => {
-        const row = event.target.closest("[data-targeted-boost]");
-        const target = state.targetedBoostClassmates?.find((classmate) => String(classmate.user_id) === String(row?.dataset.targetedBoost));
-        if (target) {
-            const targetBack = state.targetBackPicker;
-            $("#targetedBoostDialog").close();
-            openAuraSpend("targeted", target);
-            if (targetBack && state.pendingAuraPurchase?.kind === "targeted") state.pendingAuraPurchase.targetBack = true;
-        }
-    });
     $("#confirmAuraSpend").addEventListener("click", confirmAuraSpend);
     $("#auraSpendDialog").addEventListener("close", () => {
         state.pendingAuraPurchase = null;

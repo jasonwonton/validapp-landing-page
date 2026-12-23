@@ -112,37 +112,6 @@
                     <div id="feedStatus" class="inline-status" role="status"></div>
                     <div id="weeklyGameRoot" class="weekly-game-root" hidden></div>
                     <div id="feedList" class="card-list"></div>
-                    <section id="feedDetailDialog" class="detail-screen hidden" role="dialog" aria-modal="true" aria-label="Poll details">
-                        <div class="detail-screen-header">
-                            <button class="detail-back-button feed-detail-back" aria-label="Back" type="button" data-close-feed-detail data-focus-on-open><svg class="ui-icon" data-ui-icon="back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 4-8 8 8 8"/></svg></button>
-                            <strong></strong>
-                            <div class="detail-overflow">
-                                <button class="detail-overflow-button feed-detail-menu-button" type="button" data-toggle-feed-menu aria-label="More poll actions" aria-expanded="false"><svg class="ui-icon" data-ui-icon="ellipsis-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.5"/><circle cx="7.6" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="16.4" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg></button>
-                                <div class="detail-overflow-menu hidden" role="menu" aria-label="Poll actions">
-                                    <button type="button" role="menuitem" data-dismiss-feed-item>Delete This Question</button>
-                                    <button class="danger-menu-item" type="button" role="menuitem" data-report-feed-item>Report a Safety Issue</button>
-                                    <button id="blockFeedSubmitterButton" class="danger-menu-item hidden" type="button" role="menuitem" data-block-feed-submitter>Block the sender</button>
-                                </div>
-                            </div>
-                        </div>
-                        <!-- QuestionDetailView: the card, the share row, Reveal, then reactions / comments / Send. -->
-                        <div class="feed-detail-content">
-                            <div id="feedDetailBody"></div>
-                            <div class="feed-detail-actions">
-                                <div class="feed-detail-share">
-                                    <div class="share-platform-row detail-share-row">
-                                        <button class="share-platform-button snapchat expanded" type="button" data-share-feed-platform="snapchat" aria-label="Share poll to Snapchat"></button>
-                                        <button class="share-platform-button instagram" type="button" data-share-feed-platform="instagram" aria-label="Share poll to Instagram"></button>
-                                        <button class="share-platform-button tiktok" type="button" data-share-feed-platform="tiktok" aria-label="Share poll to TikTok"></button>
-                                    </div>
-                                </div>
-                                <button id="revealFeedSenderButton" class="secondary-button reveal-sender-button hidden" type="button"><span>Reveal sender</span></button>
-                                <div id="feedDetailRevealedSender" class="revealed-sender-row hidden"></div>
-                            </div>
-                            <div id="feedDetailEngagement"></div>
-                            <p id="feedDetailStatus" class="status-message" role="status"></p>
-                        </div>
-                    </section>
                     <div id="loadMoreFeed" class="feed-load-more hidden" aria-live="polite"><span class="feed-load-more-spinner" aria-hidden="true"></span><span>Loading more...</span></div>
                 </div>
             </section>
@@ -984,11 +953,6 @@
         </div>
     </dialog>
 
-    <section id="tbhRequestDialog" class="detail-screen hidden" role="dialog" aria-modal="true" aria-label="Request a TBH">
-        <div class="detail-screen-header"><button class="detail-back-button" type="button" data-close-tbh-request><span>Close</span></button><strong id="tbhRequestTitle">Request a TBH</strong><span></span></div>
-        <div id="tbhRequestBody" class="detail-screen-content tbh-flow-content"></div>
-    </section>
-
     <section id="tbhComposerDialog" class="detail-screen hidden" role="dialog" aria-modal="true" aria-label="Write a TBH">
         <div class="detail-screen-header tbh-toolbar"><button class="tbh-toolbar-button" aria-label="Close" type="button" data-close-tbh-composer>Cancel</button><strong>Write a TBH</strong><span></span></div>
         <form id="tbhComposerForm" class="detail-screen-content tbh-flow-content">
@@ -999,6 +963,38 @@
             <p id="tbhComposerStatus" class="status-message" role="status"></p>
             <button id="sendTbhResponse" class="primary-button" type="submit" disabled>Send TBH</button>
         </form>
+    </section>
+
+    <section id="feedDetailDialog" class="detail-screen hidden" role="dialog" aria-modal="true" aria-label="Poll details">
+        <div class="detail-screen-header">
+            <button class="detail-back-button feed-detail-back" aria-label="Back" type="button" data-close-feed-detail data-focus-on-open><svg class="ui-icon" data-ui-icon="back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 4-8 8 8 8"/></svg></button>
+            <strong></strong>
+            <div class="detail-overflow">
+                <button class="detail-overflow-button feed-detail-menu-button" type="button" data-toggle-feed-menu aria-label="More poll actions" aria-expanded="false"><svg class="ui-icon" data-ui-icon="ellipsis-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.5"/><circle cx="7.6" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="16.4" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg></button>
+                <div class="detail-overflow-menu hidden" role="menu" aria-label="Poll actions">
+                    <button type="button" role="menuitem" data-dismiss-feed-item>Delete This Question</button>
+                    <button class="danger-menu-item" type="button" role="menuitem" data-report-feed-item>Report a Safety Issue</button>
+                    <button id="blockFeedSubmitterButton" class="danger-menu-item hidden" type="button" role="menuitem" data-block-feed-submitter>Block the sender</button>
+                </div>
+            </div>
+        </div>
+        <!-- QuestionDetailView: the card, the share row, Reveal, then reactions / comments / Send. -->
+        <div class="feed-detail-content">
+            <div id="feedDetailBody"></div>
+            <div class="feed-detail-actions">
+                <div class="feed-detail-share">
+                    <div class="share-platform-row detail-share-row">
+                        <button class="share-platform-button snapchat expanded" type="button" data-share-feed-platform="snapchat" aria-label="Share poll to Snapchat"></button>
+                        <button class="share-platform-button instagram" type="button" data-share-feed-platform="instagram" aria-label="Share poll to Instagram"></button>
+                        <button class="share-platform-button tiktok" type="button" data-share-feed-platform="tiktok" aria-label="Share poll to TikTok"></button>
+                    </div>
+                </div>
+                <button id="revealFeedSenderButton" class="secondary-button reveal-sender-button hidden" type="button"><span>Reveal sender</span></button>
+                <div id="feedDetailRevealedSender" class="revealed-sender-row hidden"></div>
+            </div>
+            <div id="feedDetailEngagement"></div>
+            <p id="feedDetailStatus" class="status-message" role="status"></p>
+        </div>
     </section>
 
     <section id="tbhDetailDialog" class="detail-screen tbh-detail-screen hidden" role="dialog" aria-modal="true" aria-labelledby="tbhDetailTitle">
@@ -1017,7 +1013,7 @@
         <div id="giveTbhList" class="give-tbh-list"></div>
     </dialog>
     <dialog id="reactorListDialog" class="modal reactor-list-dialog" aria-labelledby="reactorListTitle">
-        <div class="sheet-heading"><button class="sheet-heading-control" type="button" data-close-dialog aria-label="Done">Done</button><h2 id="reactorListTitle">Reactions</h2><span></span></div>
+        <div class="sheet-heading"><span></span><h2 id="reactorListTitle">Reactions</h2><button class="sheet-heading-control" type="button" data-close-dialog>Done</button></div>
         <div id="reactorList" class="reactor-list"></div>
     </dialog>
 
@@ -1087,6 +1083,11 @@
                 <div id="classmateAllTimePolls" class="profile-poll-list"></div>
             </section>
         </div>
+    </section>
+
+    <section id="tbhRequestDialog" class="detail-screen hidden" role="dialog" aria-modal="true" aria-label="Request a TBH">
+        <div class="detail-screen-header"><button class="detail-back-button" type="button" data-close-tbh-request><span>Close</span></button><strong id="tbhRequestTitle">Request a TBH</strong><span></span></div>
+        <div id="tbhRequestBody" class="detail-screen-content tbh-flow-content"></div>
     </section>
 
     <dialog id="askSafetyNoticeDialog" class="modal ask-safety-notice-dialog" aria-labelledby="askSafetyNoticeTitle">

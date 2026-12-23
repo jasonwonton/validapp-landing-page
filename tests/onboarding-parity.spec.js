@@ -355,3 +355,50 @@ test("How to Play shows the dark phone mockup in dark mode and fits a short phon
     expect(box.height).toBeGreaterThanOrEqual(43.5);
     expect(box.y + box.height).toBeLessThanOrEqual(568);
 });
+
+for (const scenario of ["new classmates", "late first read", "still short", "already playing"]) {
+    test("first Play roster after onboarding · " + scenario, async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await page.goto("/app/?demo=1&signin=1&postauth=1");
+        await page.evaluate(async scenario => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            window.rounds = 0;
+            const proto = DemoAPI.prototype;
+            const classmates = proto.getClassmates;
+            const directory = proto.getClassmatesWithMetadata;
+            const questions = proto.getPlayQuestions;
+            let first = true;
+            proto.getAllContacts = async () => [];
+            proto.getClassmates = async function (...args) {
+                const rows = await classmates.apply(this, args);
+                if (!first || scenario === "already playing") return rows;
+                first = false;
+                if (scenario === "late first read") await new Promise(resolve => { window.releaseRoster = resolve; });
+                return rows.slice(0, 2);
+            };
+            proto.getClassmatesWithMetadata = async function (...args) {
+                const data = await directory.apply(this, args);
+                if (scenario === "still short") data.classmates = data.classmates.slice(0, 2);
+                return data;
+            };
+            proto.getPlayQuestions = function (...args) {
+                window.rounds++;
+                return questions.apply(this, args);
+            };
+        }, scenario);
+        await page.getByRole("button", { name: /^sign in$/i }).click();
+        const friends = page.locator("#friendsClassmatesDialog");
+        await friends.getByRole("button", { name: "Continue" }).click();
+        await friends.getByRole("button", { name: "Get Started!" }).click();
+        if (scenario === "late first read") await page.evaluate(() => window.releaseRoster());
+        const choices = page.locator("#playCard .play-card:not(.play-card-leaving) [data-choice]");
+        if (scenario === "still short") {
+            await expect(page.locator("#playCard")).toContainText("Add more classmates");
+            expect(await page.evaluate(() => window.rounds)).toBe(0);
+        } else {
+            await expect(choices).toHaveCount(4);
+            await choices.first().click();
+            expect(await page.evaluate(() => window.rounds)).toBe(1);
+        }
+    });
+}

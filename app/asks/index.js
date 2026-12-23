@@ -256,8 +256,8 @@ export function createAsks({
     }
 
     /** The profile's "Ask anonymously", or a link, straight into the composer. */
-    function openComposer(target) {
-        return classmates().then((module) => module.openComposer(target));
+    function openComposer(target, current) {
+        return classmates().then((module) => (!current || current()) && module.openComposer(target));
     }
 
     function openDirectory() {

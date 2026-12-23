@@ -1846,6 +1846,9 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .classmate-picker-row { width: 100%; min-height: 72px; display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--picker-border); border-radius: 14px; background: var(--white); color: var(--ink); cursor: pointer; text-align: left; font: inherit; box-shadow: none; }
 .classmate-picker-row:active { background: #fff8ef; }
 .classmate-picker-row:disabled { cursor: default; opacity: .55; }
+#tbhTargetList .classmate-picker-row:disabled { opacity: 1; background: transparent; color: var(--muted); }
+#tbhTargetList .classmate-picker-row:disabled .classmate-picker-avatar { opacity: .65; }
+#tbhTargetList .classmate-picker-trailing small { color: var(--dark-teal); }
 .classmate-picker-avatar { width: 46px; height: 46px; border: 1px solid var(--picker-border); }
 .classmate-picker-copy { min-width: 0; display: grid; gap: 3px; }
 .classmate-picker-copy strong, .classmate-picker-copy small { overflow-wrap: anywhere; }
@@ -1883,10 +1886,22 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .reaction-picker-options button span { font-size: 29px; line-height: 1; }
 .reaction-picker-options button.selected { border-color: var(--peach); background: rgba(255,177,94,.2); }
 
-.reactor-list-dialog { padding: 18px 20px 24px; }
-.reactor-list { max-height: min(62vh, 560px); overflow-y: auto; }
-.reactor-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid rgba(0,0,0,.12); }
-.reactor-row > span:last-child { font-size: 24px; }
+.reactor-list-dialog { padding: 0; }
+.reactor-list-dialog[open] { display: flex; flex-direction: column; height: min(54dvh, 530px); overflow: hidden; }
+.reactor-list-dialog .sheet-heading { min-height: 52px; padding: 0 18px; }
+.reactor-list-dialog .sheet-heading-control { justify-self: end; color: var(--dark-teal); min-width: 44px; }
+.reactor-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 18px max(12px, var(--safe-bottom)); }
+.reactor-row { display: grid; width: 100%; grid-template-columns: 38px minmax(0, 1fr) 38px; align-items: center; gap: 11px; min-height: 56px; padding: 9px 0; border: none; background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.reactor-row + .reactor-row { border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+.reactor-row .row-avatar { width: 38px; height: 38px; }
+.reactor-row strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+.reactor-row time { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.reactor-row > span:last-child { display: grid; place-items: center; height: 32px; border-radius: 16px; font-size: 20px; background: color-mix(in srgb, var(--dark-teal) 10%, transparent); }
+.reactor-status:not(:empty) { padding: 18px 0; text-align: center; color: var(--muted); }
+.reactor-status:only-child { padding-top: min(12dvh, 106px); }
+.reactor-status strong { color: var(--ink); font-size: 18px; }
+.reactor-status p { margin: 8px 0; }
+.reactor-status button { padding: 0 18px; min-height: 44px; border: 0; background: var(--mint); border-radius: 24px; color: var(--dark-teal); font: inherit; cursor: pointer; }
 
 .tbh-row { position: relative; }
 .tbh-avatar-shell { position: relative; width: 60px; height: 60px; flex: 0 0 60px; }
@@ -1900,6 +1915,8 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .tbh-row-copy strong { font-size: 15px; line-height: 1.15; }
 .tbh-row-copy i { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--peach); }
 .tbh-row-copy small { overflow: hidden; color: var(--dark-teal); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+/* Only the open menu needs to escape its card’s paint containment. */
+#feedList > .tbh-request-row:has(.tbh-row-menu[open]) { content-visibility: visible; z-index: 8; }
 .tbh-row-menu { position: relative; flex: 0 0 auto; }
 .tbh-row-menu summary { width: 38px; height: 38px; display: grid; place-items: center; cursor: pointer; list-style: none; }
 .tbh-row-menu summary::-webkit-details-marker { display: none; }

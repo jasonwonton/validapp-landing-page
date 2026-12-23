@@ -52,7 +52,7 @@ test("your own Story goes to classmates and registered contacts, contacts first"
 });
 
 test("someone else's Story stays inside the school and says so when no one can get it", async ({ page }) => {
-    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js"); DemoAPI.prototype.getClassmates = async () => []; DemoAPI.prototype.getAllContacts = async () => [{ id: "c1", name: "Zed Contact", is_six7_user: true, user_id: "contact-9" }]; });
+    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js"); DemoAPI.prototype.getClassmatesWithMetadata = async () => ({ classmates: [] }); DemoAPI.prototype.getAllContacts = async () => [{ id: "c1", name: "Zed Contact", is_six7_user: true, user_id: "contact-9" }]; });
     await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await viewer.locator(".story-reply").getByRole("button", { name: "Send Story" }).click();
@@ -63,7 +63,7 @@ test("someone else's Story stays inside the school and says so when no one can g
 });
 
 test("your own Story with no one to send to shows the iPhone's empty state", async ({ page }) => {
-    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js"); DemoAPI.prototype.getClassmates = async () => []; DemoAPI.prototype.getAllContacts = async () => []; });
+    await signIn(page, "", async () => { const { DemoAPI } = await import("/app/demo-api.js"); DemoAPI.prototype.getClassmatesWithMetadata = async () => ({ classmates: [] }); DemoAPI.prototype.getAllContacts = async () => []; });
     await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
     await page.getByRole("dialog", { name: "Story viewer" }).locator(".story-owner-bar").getByRole("button", { name: "Send Story" }).click();
     const share = page.getByRole("dialog", { name: "Share Story" });
@@ -287,4 +287,58 @@ test("a failed block check never expands a chat's expired Story into other Stori
         MESSAGE({ story_id: "story-old", story_is_available: false }));
     await expect(page.locator("dialog.story-sequence-placeholder")).toContainText("Story unavailable", { timeout: 2000 });
     await expect(page.getByRole("dialog", { name: "Story viewer", exact: true })).toBeHidden();
+});
+
+for (const colorScheme of ["light", "dark"]) test("Story forwarding searches beyond 500 without listing blocked classmates in " + colorScheme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme });
+    await signIn(page, "", async (path) => {
+        const { DemoAPI } = await import(path);
+        const read = DemoAPI.prototype.getClassmatesWithMetadata;
+        DemoAPI.prototype.getClassmatesWithMetadata = async function (...args) {
+            if (args[2] !== null) return read.apply(this, args);
+            const classmates = Array.from({ length: 602 }, (_, i) => ({
+                user_id: "student-" + i, username: "classmate" + i, first_name: i < 600 ? "Alex" : "Zoe", last_name: i < 600 ? "Hill " + i : "Reed",
+            }));
+            return { classmates, headers: new Headers({ "X-Classmates-Unlocked": "true" }) };
+        };
+        DemoAPI.prototype.getBlockedUsers = async () => [{ user_id: "student-600" }];
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    await page.locator(".story-reply").getByRole("button", { name: "Send Story" }).click();
+    const share = page.getByRole("dialog", { name: "Share Story" });
+    const people = share.getByRole("checkbox");
+    await expect(people).toHaveCount(50, { timeout: 2500 });
+    const more = share.getByRole("button", { name: "Load more" });
+    await more.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("story-directory-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+    await more.click();
+    await expect(people).toHaveCount(100);
+    await share.getByRole("searchbox").fill("zoe");
+    await expect(people).toHaveCount(1);
+    await expect(people).toHaveValue("student-601");
+    await people.check();
+    await share.getByRole("searchbox").clear();
+    await expect(people).toHaveCount(50);
+    await expect(share.getByRole("button", { name: "Send to Zoe Reed" })).toBeEnabled();
+});
+
+test("Story forwarding stops before delivery if the signed-in session changes while opening a chat", async ({ page }) => {
+    await signIn(page, "", async (path) => {
+        const { DemoAPI } = await import(path);
+        window.shareActions = [];
+        DemoAPI.prototype.createChat = async function () {
+            window.shareActions.push("create");
+            this.sessionRevision = (this.sessionRevision || 0) + 1;
+            return { id: "test-chat" };
+        };
+        DemoAPI.prototype.sendChatMessage = async () => { window.shareActions.push("send"); };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    await page.locator(".story-reply").getByRole("button", { name: "Send Story" }).click();
+    const share = page.getByRole("dialog", { name: "Share Story" });
+    await share.locator("input[value='classmate-1']").check();
+    await share.locator("input[value='classmate-3']").check();
+    await share.getByRole("button", { name: "Send to 2" }).click();
+    await expect(share).toBeHidden();
+    expect(await page.evaluate(() => window.shareActions)).toEqual(["create"]);
 });
