@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { createServer } from 'node:http';
+import { sourceModules } from './fixtures/app-modules.js';
 
 const API_ORIGIN = "https://api.six7.lol";
 const USER_ID = "11111111-1111-1111-1111-111111111111";
@@ -55,7 +56,7 @@ test('signed chat storage PUT is allowed by both CSPs and sends no app credentia
 
 test('unintercepted upload transport preserves signed headers and exact bytes', async ({ page }) => {
     const uploads = [];
-    const sources = new Map(await Promise.all(['api.js', 'installation-id.js', 'auth-route-recovery.js', 'auth-reliability.js', 'auth-diagnostics.js', 'session-recovery.js', 'server-clock.js', 'user-message.js', 'safety/report-model.js'].map(async name => [`/app/${name}`, await readFile(new URL(`../app/${name}`, import.meta.url))])));
+    const sources = sourceModules('api.js');
     const server = createServer(async (request, response) => {
         if (sources.has(request.url)) { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(sources.get(request.url)); return; }
         if (request.method === 'PUT') {

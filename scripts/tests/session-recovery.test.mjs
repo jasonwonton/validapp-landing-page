@@ -43,7 +43,9 @@ test('writes, HTTP errors, offline and cancellation never replay', async () => {
 test('deadline includes a stalled response body and caps attempts', async () => {
     let calls = 0;
     const start = performance.now();
-    await assert.rejects(fetchSessionRequest('https://validapp.lol/api/v1/test', {}, { retry: true, timeoutMs: 40, fetcher: async (url, options) => {
+    await assert.rejects(fetchSessionRequest('https://validapp.lol/api/v1/test', {}, { retry: true, timeoutMs: 40,
+        // Each attempt takes 20 ms on this clock, however busy the machine is.
+        now: () => calls * 20, fetcher: async (url, options) => {
         calls++;
         return { headers: new Headers(), text: () => new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))) };
     } }));

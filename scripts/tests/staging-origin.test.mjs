@@ -40,8 +40,8 @@ before(async () => {
     await new Promise(r => server.listen(0, '127.0.0.1', r));
 });
 after(async () => {
-    server.closeAllConnections(); backend.closeAllConnections();
-    await Promise.all([new Promise(r => server.close(r)), new Promise(r => backend.close(r))]);
+    // No `server` when dist/ couldn't be read: close the rest all the same, or the run never ends.
+    for (const running of [server, backend].filter(Boolean)) { running.closeAllConnections(); await new Promise(r => running.close(r)); }
 });
 function send(path, { method = 'GET', headers = {}, body } = {}) {
     return new Promise((resolve, reject) => {

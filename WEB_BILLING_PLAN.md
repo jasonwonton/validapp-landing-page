@@ -1,8 +1,10 @@
 # Web recurring billing decision
 
-Status: architecture and policy decision only. Stripe checkout is deliberately
-not part of the core Android web launch until provider credentials, pricing,
-tax handling, support ownership, and the entitlement migration are approved.
+Status: a decision record from August 2026, kept for its reasons. Stripe checkout
+has since shipped: `app/app.js` opens it through `createGodModeCheckout` in
+`app/api.js`, with weekly and yearly plans, and cancelling goes through the
+Stripe portal. Prices come from the server; don't copy them from this page. The
+tests are `tests/god-mode-*.spec.js` and `tests/subscription-management.spec.js`.
 
 ## Recommendation
 
