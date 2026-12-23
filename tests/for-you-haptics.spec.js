@@ -203,6 +203,17 @@ test("Opening a profile from view history gives one selection tick", async ({ pa
     await tick(page, views.locator("[data-viewer]").first());
 });
 
+test("Opening a viewer from Edit profile gives one selection tick", async ({ page }) => {
+    await openFeed(page, { setup: "tools" });
+    await (await ownProfile(page)).locator("[data-fy-edit-profile]").click();
+    await page.locator("[data-for-you-edit] [data-history]").click();
+    const views = page.getByRole("dialog", { name: "Profile views" });
+    await views.locator("[data-toggle]").click();
+    const viewer = views.locator("[data-viewer]").first();
+    await expect(viewer).toBeVisible({ timeout: 1500 });
+    await tick(page, viewer);
+});
+
 test("A slow change to view history does not buzz again on completion", async ({ page }) => {
     await openFeed(page, { setup: "tools", delay: 200 });
     await (await ownProfile(page)).locator("[data-fy-views]").click();

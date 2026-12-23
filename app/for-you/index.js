@@ -376,13 +376,17 @@ export async function createForYou(context) {
         getAPI,
         getConfig,
         screens: {
-            api, getAPI, chatEnabled, openChat, blockOwner, turnOff,
+            api, getAPI, enabled, chatEnabled, openChat, blockOwner, turnOff,
+            blocked: id => list.blockedProfiles.has(id),
             followChanged,
             importVideos: async (identity, current) => {
                 const { importTikTok } = await import("./tiktok-import.js");
                 if (current()) return importTikTok({ api, identity, current });
             },
-            openProfile: async (owner) => (await ensureProfiles()).open({ owner, sourcePost: null, dwell: null }),
+            openProfile: async (owner, current) => {
+                const screens = await ensureProfiles();
+                if (!current || current()) return screens.open({ owner, sourcePost: null, dwell: null });
+            },
             openScreen: context.openScreen, closeScreen: context.closeScreen, mediaKeys,
         },
     });

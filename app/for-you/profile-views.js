@@ -1,16 +1,20 @@
-import { forYouConfig, forYouScreens, forYouUserId } from "./profile-gate.js";
-import { profileDetail } from "./profile-detail.js";
-import { avatarMarkup, CREATOR_MARK, esc } from "./view.js";
+import { forYouScreens, forYouUserId, PROFILES_CHANGED } from "./profile-gate.js";
+import { overProfileDialogs, profileDetail } from "./profile-detail.js";
+import { avatarMarkup, CREATOR_MARK, esc, ICONS } from "./view.js";
 import { compactTime } from "./model.js";
 
 // The first read can create the reciprocal setting. Never prefetch it.
 export function openViews(identity, api, editor = null) {
     const owner = forYouUserId();
+    const screens = forYouScreens();
+    const account = screens?.getAPI();
+    const session = account?.sessionRevision;
     let enabled, cursor, busy = false;
     const seen = new Map();
     const dialog = profileDetail("Profile views", editor, () => busy);
-    const current = () => dialog.open && owner && forYouUserId() === owner
-        && forYouConfig().enable_web_for_you === true && forYouConfig().for_you_enabled === true;
+    const sameSession = () => owner && forYouUserId() === owner && screens === forYouScreens()
+        && account === screens.getAPI() && session === account?.sessionRevision && screens.enabled();
+    const current = () => dialog.open && sameSession();
     const body = dialog.querySelector(".fy-setup-body");
     body.innerHTML = `<p class="fy-setup-body-text">Profiles that viewed yours in the last 7 days. While this is on, profiles you view can see you too.</p>
         <button type="button" class="fy-setup-secondary" data-toggle></button>
@@ -61,13 +65,12 @@ export function openViews(identity, api, editor = null) {
             cursor = page.next_cursor !== cursor ? page.next_cursor : null;
             const rows = [];
             for (const item of page.viewers) {
-                if (!item.id || seen.has(item.id)) continue;
+                if (!item.id || seen.has(item.id) || screens.blocked(item.id)) continue;
                 seen.set(item.id, item);
                 if (item.avatar_url) forYouScreens()?.mediaKeys.handHeaders(item.avatar_url, item.avatar_request_headers);
                 const label = `${avatarMarkup(item, { size: "comment" })}<span>@${esc(item.username)}${item.creator_badge ? CREATOR_MARK : ""}</span>
                     <small>${esc(compactTime(item.viewed_at))}</small>`;
-                rows.push(editor ? `<div class="fy-privacy-option">${label}</div>`
-                    : `<button type="button" class="fy-privacy-option" data-haptic="selection" data-viewer="${esc(item.id)}">${label}</button>`);
+                rows.push(`<button type="button" class="fy-privacy-option fy-privacy-link" data-haptic="selection" data-viewer="${esc(item.id)}">${label}${ICONS.back}</button>`);
             }
             list.insertAdjacentHTML("beforeend", rows.join(""));
             if (first && rows.length && page.has_new_views && page.seen_through) {
@@ -84,11 +87,49 @@ export function openViews(identity, api, editor = null) {
     }
     toggle.onclick = () => update(enabled !== undefined);
     more.onclick = () => update();
-    list.onclick = event => {
-        const item = seen.get(event.target.closest("[data-viewer]")?.dataset.viewer);
-        if (!current() || !item || busy) return;
-        dialog.close();
-        void forYouScreens()?.openProfile({ ...item, identity_kind: "alt", user_id: item.id, is_mine: false });
+    list.onclick = async event => {
+        const button = event.target.closest("[data-viewer]");
+        const item = seen.get(button?.dataset.viewer);
+        if (!current() || !item || busy || screens.blocked(item.id)) return;
+        const viewer = { ...item, identity_kind: "alt", user_id: item.id, is_mine: false };
+        if (!editor) {
+            dialog.close();
+            return screens.openProfile(viewer, sameSession);
+        }
+        if (!editor.open) return;
+        const switcher = document.querySelector("dialog[data-for-you-switcher][open]");
+        const origin = history.state?.detail;
+        const parent = document.getElementById(origin);
+        let changed = false;
+        const invalidate = () => { changed = true; };
+        const active = () => !changed && sameSession() && (!parent || (parent.isConnected && !parent.classList.contains("hidden")));
+        window.addEventListener(PROFILES_CHANGED, invalidate);
+        try {
+            await overProfileDialogs([dialog, editor, switcher].filter(Boolean), async () => {
+                await screens.openProfile(viewer, active);
+                // Toolbar Back hides the profile before history moves. Restoring
+                // the switcher's sheet too early lets that Back dismiss it too.
+                if (switcher && active() && history.state?.detail !== origin) {
+                    await new Promise(resolve => {
+                        const done = () => { clearTimeout(timer); window.removeEventListener("popstate", done); resolve(); };
+                        const timer = setTimeout(done, 350);
+                        window.addEventListener("popstate", done, { once: true });
+                    });
+                }
+                if (!active()) return;
+                for (const row of [...list.children]) {
+                    if (!screens.blocked(row.dataset.viewer)) continue;
+                    seen.delete(row.dataset.viewer);
+                    row.remove();
+                }
+                draw();
+            }, active);
+        } catch {
+            if (current()) draw("Couldn't load profile views. Try again.");
+        } finally {
+            window.removeEventListener(PROFILES_CHANGED, invalidate);
+            if (current()) (button.isConnected ? button : toggle).focus({ preventScroll: true });
+        }
     };
     draw();
     return dialog;
