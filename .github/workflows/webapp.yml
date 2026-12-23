@@ -15,10 +15,10 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request stops its last run. A run on main always finishes.
+# A new push to a pull request stops its last run. Runs on main all finish.
 concurrency:
-  group: valid-web-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: valid-web-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   # The zone the suite is written and run in elsewhere; some tests are about "today".
