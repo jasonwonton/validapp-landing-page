@@ -183,7 +183,11 @@ test("Not now is private, Another time accepts, leaving keeps chat",async ({page
     expect((await calls(page)).some(r=>r.route.endsWith("/pass"))).toBe(false);
     await tap(screen,"another");
     await tap(screen,"save");
-    await expect(screen.locator("[data-plan=chat]")).toBeVisible();
+    await expect(page).toHaveURL(/chat=chat-friends/);
+    await expect(screen).toHaveCount(0);
+    await page.getByRole("button",{name:"Back to chats"}).click();
+    await page.locator("[data-plans]").click();
+    await screen.locator("[data-plan=plan][data-id=invite]").click();
     await expect(screen.locator("[data-plan=cancel]")).toHaveCount(0);
     await tap(screen,"leave");
     await expect(page.locator(".ui-sheet")).toContainText("You stay in the chat.");
@@ -234,7 +238,8 @@ test("open plans allow no pings, membership changes require server confirmation"
     await tap(screen,"back");
     await tap(screen,"friend");
     await tap(screen,"accept");
-    await expect(screen.locator("[data-plan=chat]")).toBeVisible();
+    await expect(page).toHaveURL(/chat=chat-friends/);
+    await expect(screen).toHaveCount(0);
     const requests = await calls(page);
     expect(requests.find(r=>r.route.endsWith("/plans") && r.method === "POST").body).toMatchObject({recipient_user_ids:[],whos_down:true,post_hangout_to_school:false});
     expect(requests.find(r=>r.route.endsWith("/invites")).body.recipient_user_ids).toEqual(["classmate-2"]);
@@ -886,4 +891,23 @@ test("A failed camera swap keeps the original and a late swap cannot replace a n
     await page.evaluate(async ()=>{window.finishSwap();await new Promise(requestAnimationFrame);});
     await expect(screen.locator("[data-album-item] img")).toHaveAttribute("alt","Noah");
     await expect(swap).toHaveCount(0);
+});
+
+test("photo safety targets the photographer without offering a plan mute", async ({page})=>{
+    const screen = await chats(page);
+    await page.locator("[data-plans]").click();
+    await screen.locator("[data-plan=plan][data-id=movie]").click();
+    await expect(screen.locator("[data-plan=safety]")).toHaveCount(0);
+    await tap(screen,"hangout");
+    await tap(screen,"photo");
+    await expect(screen.locator("[data-plan=photo-safety]")).toHaveCount(0);
+    await tap(screen,"next");
+    await tap(screen,"photo-safety");
+    const menu = page.locator(".safety-action-sheet");
+    await expect(menu).toContainText("Noah");
+    await expect(menu.locator("[data-sheet-action=mute]")).toHaveCount(0);
+    await menu.locator("[data-sheet-action=block]").click();
+    await expect(page.locator(".ui-sheet")).toContainText("Block Noah?");
+    await page.locator(".ui-sheet-cancel").click();
+    await expect(screen.locator("[data-plan=photo-safety]")).toBeVisible();
 });

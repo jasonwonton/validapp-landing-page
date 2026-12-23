@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { actions, createPayload, selectionLimit, mergePage, schoolChoice, whenPayload, canShowHangout } from "../../app/plans/model.js";
+import { actions, acceptedRoom, safetyPeople, createPayload, selectionLimit, mergePage, schoolChoice, whenPayload, canShowHangout } from "../../app/plans/model.js";
 
 test("no stale invite, passed invite, or expired plan can be accepted", () => {
     const pending = { viewer_role: "invitee", viewer_invite_state: "pending", status: "active" };
@@ -170,4 +170,25 @@ test("Memento swapping commits a decoded photo only to its current album item",a
     await third;
     assert.equal(visible,"alternate");
     assert.equal(attrs["aria-busy"],undefined);
+});
+
+test("plan safety never offers the viewer or duplicates a person and expires with eligibility", () => {
+    const organizer = {user_id:"maya"};
+    const ask = {viewer_role:"invitee",viewer_invite_state:"pending",status:"active",organizer};
+    assert.deepEqual(safetyPeople({...ask,invited_by:{...organizer}},"me"),[organizer]);
+    assert.deepEqual(safetyPeople({...ask,invited_by:{user_id:"me"}},"me"),[organizer]);
+    assert.deepEqual(safetyPeople({...ask,viewer_role:"organizer"},"maya"),[]);
+    assert.deepEqual(safetyPeople({...ask,viewer_role:"member",viewer_invite_state:"left"},"me"),[]);
+    assert.deepEqual(safetyPeople({...ask,invite_expires_at:"2000-01-01T00:00Z"},"me"),[]);
+    assert.deepEqual(safetyPeople({...ask,status:"cancelled"},"me"),[]);
+});
+
+test("plan acceptance requires matching chat and plan plus active membership", () => {
+    const plan = {id:"a",chat_id:"room",status:"active",viewer_role:"member",viewer_invite_state:"accepted",participants:[{user_id:"me"}]};
+    assert.equal(acceptedRoom({plan,chat_id:"room"},"a","me"),"room");
+    assert.equal(acceptedRoom({plan,chat_id:"room"},"a","other"),null);
+    assert.equal(acceptedRoom({plan,chat_id:"room"},"b","me"),null);
+    for (const change of [{status:"expired"},{viewer_role:"invitee"},{viewer_invite_state:"left"},{chat_id:null},{participants:null}]) {
+        assert.equal(acceptedRoom({plan:{...plan,...change},chat_id:"room"},"a","me"),null);
+    }
 });

@@ -114,3 +114,23 @@ export function reviewTitle({activity,custom}) {
     };
     return "Who's down " + (phrase[activity] || "for the game") + "?";
 }
+
+// PlanInviteView offers the organizer for safety. An invitation forwarded by
+// another member also keeps that member available, including for mute.
+export function safetyPeople(plan,viewer) {
+    const {answer,leave} = actions(plan);
+    if (!answer && !leave) return [];
+    const {organizer,invited_by:inviter} = plan;
+    const people = [organizer];
+    if (inviter && inviter.user_id !== organizer?.user_id) people.push(inviter);
+    return people.filter(person=>person?.user_id && person.user_id !== viewer);
+}
+
+// Only the server's confirmed acceptance can move this person into a chat.
+// A late answer to a withdrawn invite must not expose a stale room.
+export function acceptedRoom(result,planId,viewer) {
+    const plan = result?.plan, room = result?.chat_id;
+    if (typeof room !== "string" || !room.trim() || plan?.id !== planId || plan.chat_id !== room) return null;
+    if (!actions(plan).leave || !Array.isArray(plan.participants) || !plan.participants.some(p=>p?.user_id === viewer)) return null;
+    return room;
+}
