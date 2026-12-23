@@ -34,6 +34,10 @@ async function enter(page, code, status, { received = false, width = 320, theme 
         api.request = async (url, options) => {
             const route = new URL(url, location.origin).pathname;
             if (route.endsWith("/decline") && options?.method === "POST") writes.push("decline");
+            if (route.endsWith("/notifications") && options?.method === "PUT" && window.revokeOnMute) {
+                writes.push("mute");
+                return { ...await request(url, options), can_send: false };
+            }
             if (/\/(messages|accept|typing|reaction)$/.test(route) && options?.method) {
                 writes.push(route.split("/").pop());
                 if (route.endsWith("/typing")) return;
@@ -118,6 +122,24 @@ test("a read-only room header wins even if its history is offline", async ({ pag
     await expect(dm.locator("[data-controls]")).toHaveText("You can no longer send messages in this chat.");
     await expect(dm.locator(".dm-line").first()).toBeVisible();
     expect(await page.evaluate(() => writes)).toEqual([]);
+});
+
+test("Mute returning a read-only room immediately disables sending but preserves history and draft", async ({ page }) => {
+    const dm = await enter(page, "chat_unavailable", 404);
+    const draft = dm.locator("textarea");
+    await draft.fill("synthetic draft");
+    await page.evaluate(() => { window.revokeOnMute = true; });
+    await dm.locator("[data-options]").click();
+    await button(dm, "Mute").click();
+    await expect(dm.locator("[data-controls]")).toHaveText("You can no longer send messages in this chat.", { timeout: 1500 });
+    await expect(draft).toBeHidden();
+    await expect(dm.locator(".dm-line").first()).toBeVisible();
+    await draft.evaluate(el => el.form.requestSubmit());
+    expect(await page.evaluate(() => writes)).toEqual(["typing", "mute"]);
+    await page.evaluate(() => { window.nextRead = "allowed"; syncRoom(); });
+    await expect(draft).toBeVisible();
+    await expect(draft).toHaveValue("synthetic draft");
+    expect(await page.evaluate(() => writes)).toEqual(["typing", "mute"]);
 });
 
 test("an allowed recheck cannot reopen a room after switching profiles", async ({ page }) => {
