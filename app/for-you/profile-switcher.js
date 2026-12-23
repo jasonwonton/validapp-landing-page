@@ -8,7 +8,7 @@
 // makes it active; a pencil edits it; Create profile while fewer than five;
 // Manage profiles.
 
-import { ICONS, esc } from "./view.js";
+import { ICONS, esc, onAvatarError } from "./view.js";
 import {
     PROFILES_CHANGED, forYouConfig, forYouUserId, currentForYouSelection, forYouScreens, forYouSetupAPI, profilesChanged, requireForYouProfile,
 } from "./profile-gate.js";
@@ -178,6 +178,7 @@ export async function mountHeaderProfile(layer, api, enabled) {
     await ensureStyles();
     const slot = layer.querySelector("[data-fy-header-end]");
     if (!slot) return;
+    layer.querySelector(".fy-header").addEventListener("error", onAvatarError, true);
     // A header too narrow for its buttons puts the switch on its own line
     // (profile-switcher.css): the posts under it move down by what it grew.
     const row = layer.querySelector(".fy-header-row");
@@ -224,8 +225,9 @@ export async function mountHeaderProfile(layer, api, enabled) {
         const card = autoProfileBanner(layer, api, enabled, active);
         const url = await store.avatar(active);
         if (mine !== drawn) return;
-        if (card && url) card.querySelector(".fy-auto-avatar").innerHTML = `<img src="${esc(url)}" alt="" decoding="async">`;
-        button.querySelector(".fy-header-profile-photo").innerHTML = url ? `<img src="${esc(url)}" alt="" decoding="async">` : ICONS.person;
+        const photo = url ? `<img data-fy-avatar src="${esc(url)}" alt="" decoding="async">` : ICONS.person;
+        if (card && url) card.querySelector(".fy-auto-avatar").innerHTML = photo;
+        button.querySelector(".fy-header-profile-photo").innerHTML = photo;
     }
 
     button.addEventListener("click", async () => {

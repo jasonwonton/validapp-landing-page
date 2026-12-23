@@ -12,7 +12,7 @@ import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
 import { followersOnlySheet } from "./sheets.js";
 import { reactionNotice } from "./reposts.js";
-import { endPageMarkup, followBadgeMarkup } from "./view.js";
+import { endPageMarkup, followBadgeMarkup, onAvatarError } from "./view.js";
 import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { showToast } from "../toast.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
@@ -50,6 +50,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     const { signal } = lifetime;
     let reads = new AbortController();
 
+    root.addEventListener("error", onAvatarError, { capture: true, signal });
     const pager = createPager({
         root,
         soundOn: () => sound.on,
