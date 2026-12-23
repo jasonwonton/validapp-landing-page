@@ -469,3 +469,15 @@ test('unsent messages stay through a resync, and one the server has by then show
     await expect(page.locator('.chat-message').filter({ hasText: 'second' })).toHaveCount(1);
     await expect(page.locator('.chat-message.failed')).toHaveCount(1);
 });
+
+test('a friend\'s reaction shows in the open room, beside unsent messages', async ({ page }) => {
+    await mount(page, 10);
+    await failSends(page, 'first');
+    await page.evaluate(() => {
+        Object.assign(scrollFixture.messages.at(-1), { reaction_count: 1, reaction_summary: { love: 1 } });
+        for (let i = 0; i < 10; i++) scrollFixture.emit({ type: 'message_reaction_changed', message_id: 'm-10', room_sequence: 10, actor_user_id: 'peer' });
+    });
+    await expect(page.locator('[data-message-id="m-10"] .chat-reaction-summary')).toBeVisible();
+    await expect(page.locator('.chat-message.failed')).toHaveCount(1);
+    expect(await page.evaluate(() => scrollFixture.maxActive)).toBe(1);
+});
