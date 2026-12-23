@@ -14,7 +14,10 @@ function guestKey(readOnly) {
     // Merely opening a share page should not create a persistent identity.
     if (readOnly) return fresh;
     key = fresh;
-    try { localStorage.setItem('valid:quiz-guest', key); } catch {}
+    try {
+        localStorage.removeItem('valid:quiz-return');
+        localStorage.setItem('valid:quiz-guest', key);
+    } catch {}
     return key;
 }
 
@@ -26,10 +29,25 @@ async function request(path, options = {}) {
 }
 // Bind the handoff to this tab's player, even if another tab replaces the stored credential.
 document.querySelector('main').addEventListener('click', event => {
-    if (!event.target.closest('a[href*="quiz=rankings"]')) return;
+    const link = event.target.closest('a[data-quiz-rankings]');
+    if (!link) return;
     try {
         sessionStorage.removeItem('valid:quiz-claim');
         if (key) sessionStorage.setItem('valid:quiz-claim', JSON.stringify({key}));
+        // A signed-out app can return in a new Safari tab. The fragment is
+        // only a pointer into this browser, never a login or a guest key.
+        if (link.hostname === 'api.validappcdn.com' && key && key === localStorage.getItem('valid:quiz-guest')) {
+            const marker = crypto.randomUUID();
+            sessionStorage.removeItem('valid:quiz-school');
+            localStorage.setItem('valid:quiz-return',JSON.stringify({marker,expires:Date.now()+120000}));
+            link.hash = marker;
+            setTimeout(() => {
+                try {
+                    const pending = JSON.parse(localStorage.getItem('valid:quiz-return'));
+                    if (pending?.marker === marker) localStorage.removeItem('valid:quiz-return');
+                } catch { /* A return also checks the deadline. */ }
+            },120000);
+        }
     } catch { /* Guest play still works without storage. */ }
 });
 mount(document.querySelector('main'), {request});

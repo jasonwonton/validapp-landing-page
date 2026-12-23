@@ -21,11 +21,11 @@
 .sq .sq-main{display:grid;place-items:center;font-size:22px;color:black;background:#ffb15e;border:3px solid black;
     box-shadow:3px 4px black;border-radius:100px;min-height:58px;margin:4px 3px 8px 0}
 .sq-result-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.sq .sq-result-actions button{display:flex;align-items:center;justify-content:center;gap:6px;
+.sq .sq-result-actions :is(button,a){display:flex;align-items:center;justify-content:center;gap:6px;
     margin:0 3px 4px 0;min-height:54px;border-radius:28px;font-size:clamp(16px,4.85vw,20px);
     padding:6px;color:#080b0e;border:3px solid black;box-shadow:3px 4px black}
 .sq-result-actions button:not(.sq-main){background:white}
-.sq-result-actions button:active:not(:disabled){box-shadow:1px 2px black}
+.sq-result-actions :is(button,a):active:not(:disabled){box-shadow:1px 2px black}
 .sq-result-actions svg{flex:none}
 .sq-share{display:flex;align-items:center;gap:10px}
 .sq-share button{background:var(--soft);border:2px solid black;border-radius:28px;min-height:48px}
@@ -40,7 +40,8 @@
 .sq-center .sq-scores{width:100%;padding:8px 0}
 .sq-scores>div{display:grid;justify-items:center;font-size:15px;gap:5px;overflow-wrap:anywhere;min-width:0}
 .sq-scores strong{align-self:center;font-size:clamp(25px,8vw,36px)}
-.sq-hero h1{text-wrap:balance;line-height:1.12;max-width:10em}
+.sq-hero .sq-avatar{width:84px;height:84px}
+.sq-hero h1{text-wrap:balance;overflow-wrap:anywhere;line-height:1.12;max-width:10em}
 .sq-emblem{position:relative;margin-bottom:6px}
 .sq-emblem img{display:block;transform:rotate(-6deg);filter:drop-shadow(0 4px 0 #14152a)}
 .sq-emblem:before,.sq-emblem:after{content:"";position:absolute;background:#ffb15e;width:24px;height:28px;

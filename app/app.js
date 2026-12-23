@@ -140,8 +140,30 @@ function forgetForYouOutboxes() {
 let presenceLifecycle = null;
 let callListenerStarted = false;
 let quizDialog = null;
+// A return from a signed-out iPhone may arrive in another tab. Keep the
+// existing signup-only claim policy. Never take an identity from a link.
+function restoreQuizSignup() {
+    const url = new URL(location.href);
+    if (url.searchParams.get('quiz') !== 'rankings' || url.searchParams.get('signup') !== '1' ||
+        !/^#[0-9a-f-]{36}$/.test(url.hash)) return;
+    const marker = url.hash.slice(1);
+    url.hash = '';
+    try {
+        history.replaceState(history.state, '', url);
+        const pending = JSON.parse(localStorage.getItem('valid:quiz-return'));
+        if (pending?.marker !== marker) return;
+        localStorage.removeItem('valid:quiz-return');
+        if (!(pending.expires > Date.now())) return;
+        const key = localStorage.getItem('valid:quiz-guest');
+        if (!/^[0-9a-f]{64}$/.test(key || '')) return;
+        sessionStorage.removeItem('valid:quiz-school');
+        sessionStorage.setItem('valid:quiz-claim',JSON.stringify({key}));
+    } catch { /* Signup still works with storage blocked. */ }
+}
+restoreQuizSignup();
+
 let quizSignupClaim = null;
-async function showSchoolQuiz(destination = 'home') {
+async function showSchoolQuiz(destination = 'home', challenge = null) {
     if (quizDialog?.open || !api.user?.id) return;
     const current = accountScope();
     try {
@@ -149,7 +171,7 @@ async function showSchoolQuiz(destination = 'home') {
         if (quizSignupClaim) await quizSignupClaim;
         if (current()) await claimGuestElo(api);
         if (current() && !quizDialog?.open) {
-            quizDialog = openQuiz({api, destination, profile:openFeedRowProfile});
+            quizDialog = openQuiz({api, destination, challenge, profile:openFeedRowProfile});
         }
     } catch { showToast('Could not open Smartest School.'); }
 }
@@ -12872,6 +12894,16 @@ function bindEvents() {
     });
     document.addEventListener("click", (event) => {
         if (!event.target.closest(".detail-overflow")) closeDetailActionMenus();
+    });
+    $("#chatsRoot").addEventListener("click", (event) => {
+        if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey ||
+            event.altKey || !api.user?.id) return;
+        const link = event.target.closest(".chat-message a[href]");
+        if (!link || link.origin !== "https://validapp.lol" || !["/quiz", "/quiz/"].includes(link.pathname)) return;
+        const codes = new URL(link.href).searchParams.getAll("c");
+        if (codes.length > 1 || (codes.length && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(codes[0]))) return;
+        event.preventDefault();
+        void showSchoolQuiz("home", codes[0]);
     });
     mementoDay.subscribe(renderCameraTab);
     $("[data-camera-tab]").addEventListener("pointerdown", () => { void preloadCameraRoute().catch(() => null); }, { passive: true });
