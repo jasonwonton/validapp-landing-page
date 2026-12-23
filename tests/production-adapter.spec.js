@@ -1042,7 +1042,11 @@ test("real adapter links signup only after Turnstile-backed SMS verification", a
     await installTurnstileStub(page);
     const requests = await interceptProductionAPI(page, { signup: true });
 
-    const dialog = await startProductionSignup(page);
+    // A friend opened their copied invitation directly in Chrome.
+    await page.goto("/app/?signup=1&invite=demo_invite_888");
+    const dialog = page.locator("#signupDialog");
+    await expect(dialog).toBeVisible();
+    expect(page.url()).not.toContain("demo_invite_888");
     await fillProductionSignup(dialog);
     await dialog.getByLabel(/Profile photo/).setInputFiles("assets/valid_logo.png");
     await page.locator(".avatar-crop-dialog").getByRole("button", { name: "Use photo" }).click();
@@ -1057,6 +1061,8 @@ test("real adapter links signup only after Turnstile-backed SMS verification", a
     expect(challenge.authorization).toBeNull();
     const completion = requests.find((request) => request.path === "/api/v1/auth/passkey/signup/complete");
     expect(completion.authorization).toBeNull();
+    expect(completion.body.inviteToken).toBe("demo_invite_888");
+    expect(await page.evaluate(() => sessionStorage.getItem("valid:invite-token"))).toBeNull();
     expect(completion.body).toMatchObject({
         userId: USER_ID,
         phoneNumber: "4155550123",

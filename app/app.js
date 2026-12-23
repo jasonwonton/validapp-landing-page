@@ -5,7 +5,7 @@ import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
 import { feedVoterLine, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
 import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, clearEarlyChallenge, createAdditionalPasskey, createSignupPasskey, passkeysSupported, prefetchSignInChallenge, signInWithPasskey } from "./passkeys.js";
-import { authBrowserURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
+import { authBrowserURL, signupInviteURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
 import { startPerformanceMonitoring } from "./performance.js";
 import { createRealtimeList } from "./realtime-list.js";
 import { activateRoute, preloadRoute } from "./routes/route-loader.js";
@@ -4763,6 +4763,16 @@ function showAuthBrowserHelp(error, signup) {
     // Another browser on the same blocked network would fail the same way.
     const recoverable = ['embedded_browser', 'passkeys_unavailable', 'related_origins_unavailable', 'unsupported_origin', 'secure_context', 'passkey_security'].includes(error?.code)
         && error?.passkeyContext !== 'webauthn.related_origin_unreachable';
+    if (signup) {
+        // A new browser cannot read the in-app browser's tab storage.
+        const carry = recoverable && error.code === "embedded_browser" && Boolean(signupInviteURL(state.inviteToken));
+        $("#signupCopyInvite").classList.toggle("hidden", !carry);
+        if (carry) {
+            link.classList.add("hidden");
+            $("#signupStatus").textContent = "To keep your friend’s invite, copy the link and paste it in Chrome.";
+            return;
+        }
+    }
     link.classList.toggle('hidden', !recoverable);
     if (recoverable) {
         link.href = authBrowserURL({ signup });
@@ -4795,6 +4805,7 @@ function openSignupDialog() {
     $('#signupForm').querySelectorAll('button[type="submit"]').forEach(button => { button.disabled = false; });
     $('#signupRecoverAccount').classList.add('hidden');
     $('#signupBrowserHelp').classList.add('hidden');
+    $('#signupCopyInvite').classList.add('hidden');
     setRuntimeStyles($("#signupDialog"), { "--signup-layout-height": `${window.innerHeight}px` });
     $("#signupStatus").textContent = "";
     resetSignupPhotoPreview();
@@ -4853,18 +4864,22 @@ const INVITE_TOKEN_KEY = "valid:invite-token";
 
 function readInviteToken() {
     const url = new URL(location.href);
-    const token = url.searchParams.get("invite") || url.searchParams.get("inviteToken");
+    const token = url.searchParams.get("invite") ?? url.searchParams.get("inviteToken");
     if (token !== null) {
         url.searchParams.delete("invite");
         url.searchParams.delete("inviteToken");
         history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-        if (/^[A-Za-z0-9_-]{8,128}$/.test(token)) {
-            state.inviteToken = token;
-            try { sessionStorage.setItem(INVITE_TOKEN_KEY, token); } catch (_) { /* Kept in memory for this page. */ }
-        }
-    }
-    if (!state.inviteToken) {
-        try { state.inviteToken = sessionStorage.getItem(INVITE_TOKEN_KEY) || null; } catch (_) { /* No stored invite. */ }
+        // An explicit invalid link must not copy or credit a previous invite.
+        state.inviteToken = signupInviteURL(token) ? token : null;
+        try {
+            if (state.inviteToken) sessionStorage.setItem(INVITE_TOKEN_KEY, token);
+            else sessionStorage.removeItem(INVITE_TOKEN_KEY);
+        } catch (_) { /* Kept in memory for this page. */ }
+    } else if (!state.inviteToken) {
+        try {
+            const stored = sessionStorage.getItem(INVITE_TOKEN_KEY);
+            state.inviteToken = signupInviteURL(stored) ? stored : null;
+        } catch (_) { /* No stored invite. */ }
     }
     return state.inviteToken;
 }
@@ -5298,6 +5313,7 @@ function setSignupStep(index) {
     $$('[data-signup-step]').forEach((step) => step.classList.toggle("hidden", Number(step.dataset.signupStep) !== state.signupStep));
     $("#signupStatus").textContent = "";
     $("#signupBrowserHelp").classList.add("hidden");
+    $("#signupCopyInvite").classList.add("hidden");
     const autofocusByStep = {
         [SIGNUP_STEP.phone]: "#signupPhone",
         [SIGNUP_STEP.code]: "#signupPhoneCode",
@@ -12576,6 +12592,23 @@ function bindEvents() {
     });
     $("#signInVerify").addEventListener("click", verifySignInCode);
     $("#useAnotherAccountButton").addEventListener("click", useAnotherAccount);
+    $("#signupCopyInvite").addEventListener("click", async event => {
+        const button = event.currentTarget;
+        const url = signupInviteURL(state.inviteToken);
+        if (button.disabled || button.classList.contains("hidden") || !url) return;
+        button.disabled = true;
+        // A modal makes document-level clipboard fallbacks inert.
+        let copied = false;
+        try {
+            await navigator.clipboard.writeText(url);
+            copied = true;
+        } catch (_) { /* The original invite also works in Chrome. */ }
+        button.disabled = false;
+        if (button.classList.contains("hidden") || !$("#signupDialog").open || url !== signupInviteURL(state.inviteToken)) return;
+        $("#signupStatus").textContent = copied
+            ? "Link copied. Paste it in Chrome to join."
+            : "Couldn’t copy. Open the original invite in Chrome.";
+    });
     $("#signupForm").addEventListener("submit", createAccount);
     $("#signupPicture").addEventListener("change", previewSignupPhoto);
     $("#signupPhone").addEventListener("input", (event) => {
