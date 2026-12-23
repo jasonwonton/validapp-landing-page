@@ -223,7 +223,7 @@ test("a feed row's profile shows no stand-in handle or counts while it loads", a
 });
 
 for (const blocked of [false, true]) {
-    test(`the Feed badge counts only Inbox polls that are shown (voter blocked: ${blocked})`, async ({ page }) => {
+    test(`the Feed badge counts only Inbox rows that are shown (voter blocked: ${blocked})`, async ({ page }) => {
         // Play first: the Inbox hasn't been seen on this device, so its polls are unread.
         await page.goto("/app/?demo=1&signin=1&recap=off&tab=play");
         await page.evaluate(async (arg) => {
@@ -234,8 +234,8 @@ for (const blocked of [false, true]) {
             if (arg) DemoAPI.prototype.getBlockedUsers = async () => [{ user_id: "classmate-4", first_name: "Eli", last_name: "Brooks" }];
         }, blocked);
         await page.getByRole("button", { name: /^sign in$/i }).click();
-        // One unopened TBH request counts too.
-        await expect(page.locator("#feedTabBadge")).toHaveText(blocked ? "1" : "2");
+        // An unopened TBH request, TBH and Ask Me question count too (FeedTabBadge).
+        await expect(page.locator("#feedTabBadge")).toHaveText(blocked ? "3" : "4");
     });
 }
 

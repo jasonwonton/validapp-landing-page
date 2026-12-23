@@ -42,7 +42,7 @@ for (const [theme, width] of [["light", 412], ["dark", 412], ["light", 320]]) {
     });
 
     test(`the profile's buttons, the school email mark and Give a TBH (${theme}, ${width})`, async ({ page }) => {
-        await start(page, { theme, width, config: { for_you_enabled: true, for_you_chat_enabled: true } });
+        await start(page, { theme, width, query: "&fyschool=1", config: { for_you_enabled: true, for_you_chat_enabled: true } });
         await expect(page.locator(".fy-page").first()).toBeVisible();
         const owner = page.locator(".fy-page").first().locator(".fy-owner-row");
         await expect(owner.getByRole("img", { name: "School email verified" })).toBeVisible();
