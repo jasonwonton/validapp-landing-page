@@ -104,9 +104,9 @@ export function createSetupAPI({ forYouAPI, getAPI, getUserId }) {
             form.append("file", jpeg, "avatar.jpg");
             return raw(`/users/${u()}/posting-identities/${enc(identityId)}/avatar${onlyIfAbsent ? "?only_if_absent=true" : ""}`, { method: "POST", body: form });
         },
-        /** The owner's photo of one of their profiles, as an object URL; null without one. */
-        async avatar(identityId) {
-            const path = `/users/${u()}/posting-identities/${enc(identityId)}/avatar?variant=thumb`;
+        /** Public list photos must go through the viewer-authorized public route. */
+        async avatar(identityId, { publicProfile = false, signal } = {}) {
+            const path = `/users/${u()}/posting-identities/${enc(identityId)}/${publicProfile ? "public/" : ""}avatar?variant=thumb`;
             if (isDemo()) {
                 const answer = await raw(path);
                 return answer?.url || null;
@@ -116,7 +116,7 @@ export function createSetupAPI({ forYouAPI, getAPI, getUserId }) {
             const version = clientVersion();
             if (version) headers["X-Client-Version"] = version;
             if (api.token) headers.Authorization = `Bearer ${api.token}`;
-            const response = await fetch(`${api.baseURL}${path}`, { credentials: "include", headers, cache: "no-store" });
+            const response = await fetch(`${api.baseURL}${path}`, { credentials: "include", headers, cache: "no-store", signal });
             if (response.status === 404) return null;
             if (!response.ok) throw Object.assign(new Error("avatar"), { status: response.status });
             return URL.createObjectURL(await response.blob());
