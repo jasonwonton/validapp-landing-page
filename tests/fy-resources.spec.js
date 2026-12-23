@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { scrollToFeedPost } from "./fixtures/for-you-pager.js";
 
 const pager = ".fy-layer [data-fy-pager]";
 const active = page => page.locator(pager + " .fy-page").first();
@@ -20,7 +21,7 @@ async function hide(page, hidden) {
 
 async function swipe(page, at) {
     await page.waitForFunction(index => window.__validForYou.debug().posts.length > index, at);
-    await page.locator(pager).evaluate((root,index) => root.scrollTo({top: index * root.clientHeight, behavior: "instant"}), at);
+    await scrollToFeedPost(page, at);
     await page.waitForFunction(index => {
         const { current, posts } = window.__validForYou.debug();
         return current === posts[index];

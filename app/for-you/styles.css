@@ -63,8 +63,8 @@ body.fy-showing .pull-refresh-indicator { display: none; }
 
 .fy-carousel { position: absolute; inset: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
 .fy-carousel::-webkit-scrollbar { display: none; }
-.fy-photo-frame { flex: 0 0 100%; height: 100%; display: grid; place-items: center; scroll-snap-align: center; scroll-snap-stop: always; }
-.fy-photo { width: 100%; height: 100%; object-fit: contain; }
+.fy-photo-frame { flex: 0 0 100%; min-width: 0; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; }
+.fy-photo { display: block; width: 100%; height: 100%; object-fit: contain; }
 .fy-counter {
     position: absolute; top: calc(env(safe-area-inset-top) + 16px); right: var(--fy-right);
     padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.55);

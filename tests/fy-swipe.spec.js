@@ -104,3 +104,22 @@ test("a share sheet and a linked photo never switch the root feed", async ({ pag
     await expect(layer(page)).toBeVisible();
     await expect(post).toBeInViewport({ ratio: .98 });
 });
+
+test("tall screens keep every photo exactly one viewport wide before it loads", async ({ page }) => {
+    const post = await photos(page, 6);
+    await page.setViewportSize({ width: 393, height: 778 });
+    const sizes = await post.locator("[data-fy-carousel]").evaluate(strip => {
+        for (const img of strip.querySelectorAll("img")) img.removeAttribute("src");
+        return [strip.clientWidth, strip.scrollWidth, ...Array.from(strip.children, c => c.offsetWidth)];
+    });
+    const width = sizes[0];
+    expect(sizes).toEqual([width, 3 * width, width, width, width]);
+});
+
+test("a quick jump on a low-memory phone loads every photo even if scrollend arrives first", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, "deviceMemory", { value: 2 }));
+    const post = await photos(page, 6);
+    await expect.poll(() => post.locator("[data-fy-photo]").evaluateAll(images =>
+        images.filter(image => image.complete && image.naturalWidth > 0).length
+    ), { timeout: 2500 }).toBe(3);
+});

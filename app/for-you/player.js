@@ -81,10 +81,11 @@ export function createPager({
         if (candidate && (candidate.index !== activeIndex || candidate.card !== activeCard)) activate(candidate.index, candidate.card);
     }, { root, threshold: [0.6] });
 
-    root.addEventListener("scroll", () => {
+    function scheduleSettle() {
         clearTimeout(settleTimer);
         settleTimer = setTimeout(settle, SETTLE_IDLE_MS);
-    }, { passive: true, signal: lifetime.signal });
+    }
+    root.addEventListener("scroll", scheduleSettle, { passive: true, signal: lifetime.signal });
     root.addEventListener("scrollend", () => { clearTimeout(settleTimer); settle(); }, { passive: true, signal: lifetime.signal });
 
     // A page starts as an empty, snap-sized shell; its content is built only
@@ -206,8 +207,7 @@ export function createPager({
         fillNear(Math.max(0, activeIndex), 1, 2);
         loadImages();
         // Load the neighbours once the first frame has had its turn.
-        clearTimeout(settleTimer);
-        settleTimer = setTimeout(settle, SETTLE_IDLE_MS);
+        scheduleSettle();
     }
 
     function renderEnd(end) {
@@ -240,6 +240,9 @@ export function createPager({
             const video = videoFor(post.id) || attach(post, takeFreeVideo(post.id));
             if (video) playVideo(video);
         }
+        // An instant jump can deliver scrollend before IntersectionObserver.
+        // The old page settled, but the new one still has unloaded images.
+        scheduleSettle();
         onActive({ post, index, previous: prior, previousIndex: previous });
     }
 
@@ -401,8 +404,7 @@ export function createPager({
             const video = this.activeVideo() || (post && isVideoPost(post) && attach(post, takeFreeVideo()));
             if (video) playVideo(video);
             loadImages();
-            clearTimeout(settleTimer);
-            settleTimer = setTimeout(settle, SETTLE_IDLE_MS);
+            scheduleSettle();
         },
         pause() {
             clearTimeout(settleTimer);

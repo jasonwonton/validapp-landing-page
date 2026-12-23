@@ -375,11 +375,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     function settleCarousel(carousel) {
         // A vertical swipe can retire the photo strip during the settle delay.
         if (!root.contains(carousel)) return;
-        const index = Math.round(carousel.scrollLeft / (carousel.clientWidth || 1));
+        const total = carousel.childElementCount;
+        if (!total || !carousel.clientWidth) return;
+        // Safari can report offsets outside the strip while bouncing.
+        const index = Math.max(0, Math.min(total - 1, Math.round(carousel.scrollLeft / carousel.clientWidth)));
         if (Number(carousel.dataset.index || 0) === index) return;
         carousel.dataset.index = String(index);
         const page = carousel.closest("[data-fy-page]");
-        const total = carousel.childElementCount;
         const counter = page.querySelector("[data-fy-counter]");
         if (counter) {
             counter.textContent = `${index + 1}/${total}`;
