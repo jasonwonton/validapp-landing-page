@@ -76,6 +76,8 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
     await invited(1);
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await invited(0);
+    // Signing out reloads to the sign-in screen: closing the page mid-way hangs the run.
+    await page.waitForURL(/\/app\/\?signin=1$/);
 });
 
 test("a failed upload keeps the picks with one Try again", async ({ page }) => {

@@ -18,6 +18,8 @@ test('interface source has no decorative emoji; product reactions remain intact'
             .replace('<span aria-hidden="true">🎉</span></div>', '<span aria-hidden="true"></span></div>');
         // iOS ParentApprovalView draws these four as the steps' artwork (emoji("📸") etc.).
         if (path === 'signup/parent-approval/view.js') source = source.replace(/emoji\("(?:📸|📱|⏳|🎉)"\)/gu, 'emoji("")');
+        // The privacy line above Choose Friends, word for word the iPhone's.
+        if (path === 'index.html') source = source.replace('🔒 Valid uploads your contacts', 'Valid uploads your contacts');
         // Content copied from the iPhone app's models, emoji for emoji: Activity
         // row symbols (Six7Core ActivityModels.swift), request previews and the
         // follow-back warning (PeopleRequestCard.swift, PeopleRequestWarning.swift)
