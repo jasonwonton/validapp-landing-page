@@ -328,6 +328,9 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-share-circle.is-messages { border: 0; background: #34c759; color: #fff; }
 .fy-share-circle.is-more { border: 0; background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .fy-share-action:disabled { cursor: default; }
+/* "Downloading…" at the iPhone's 12 pt, so the longer word doesn't push the circle. */
+.fy-share-action[data-fy-save] { grid-template-columns: 72px; }
+.fy-share-action[aria-busy=true] [data-fy-save-label] { font-size: 12px; letter-spacing: -.03em; white-space: nowrap; }
 .fy-share-keep-open { padding-top: 8px; font-size: 12px; }
 .fy-share-divider { width: 100%; height: 1px; margin: 6px 0; border: 0; background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .fy-share-send { position: sticky; bottom: 0; display: grid; gap: 8px; margin: 4px calc(-1 * max(20px, env(safe-area-inset-right))) calc(-16px - var(--safe-bottom)); padding: 10px max(20px, env(safe-area-inset-right)) calc(8px + var(--safe-bottom)); background: var(--aqua); box-shadow: 0 -2px 8px rgba(0,0,0,.08); }
