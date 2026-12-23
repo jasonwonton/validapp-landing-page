@@ -427,7 +427,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             </form>
             <div class="camera-mode-bar" role="group" aria-label="Camera mode" hidden><button type="button" data-camera-mode="memento" aria-label="Memento">MEMENTO</button><button type="button" data-camera-mode="snap" aria-label="Camera">CAMERA</button></div>
         </dialog>
-        <dialog class="chat-sheet chat-stickers-sheet" data-sticker-library-dialog aria-label="Send a sticker"><section class="chat-stickers-content"><header><button type="button" data-close-stickers>Close</button><strong>Send a Sticker</strong><button type="button" data-edit-stickers aria-pressed="false">Edit</button></header><p>Tap a sticker to send it.</p><p class="chat-sticker-status" role="status"></p><section class="chat-sticker-library"><input class="chat-sticker-file-input visually-hidden" type="file" accept="image/*" capture="environment"><div><small>Loading…</small></div></section></section></dialog>
+        <dialog class="chat-sheet chat-stickers-sheet" data-sticker-library-dialog aria-label="Send a sticker"><section class="chat-stickers-content"><header><button type="button" data-close-stickers>Close</button><strong>Send a Sticker</strong><button type="button" data-edit-stickers aria-pressed="false">Edit</button></header><p>Tap a sticker to send it in this chat.</p><p class="chat-sticker-status" role="status"></p><section class="chat-sticker-library"><input class="chat-sticker-file-input visually-hidden" type="file" accept="image/*" capture="environment"><div><small>Loading…</small></div></section></section></dialog>
         <dialog class="memento-days-sheet" data-memento-gallery-dialog aria-label="Mementos"></dialog>
         <dialog class="chat-sticker-maker" data-sticker-maker-dialog aria-label="Make a sticker">
             <form class="chat-sticker-maker-form">
@@ -5353,10 +5353,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if ((!photo && !store.state.activeChatId) || chatAccessUnavailable()) return;
         photoStickerMode = photo;
         stickerReactionFor = reactTo;
-        const own = photo || reactTo;
-        $('[data-sticker-library-dialog] > section > header strong').textContent = own ? 'My Stickers' : 'Send a Sticker';
-        $('[data-sticker-library-dialog]').setAttribute('aria-label', own ? 'My Stickers' : 'Send a sticker');
-        $('[data-sticker-library-dialog] > section > p').textContent = reactTo ? '' : photo ? 'Choose a sticker to add to this photo.' : 'Tap a sticker to send it.';
+        const title = photo ? 'My Stickers' : reactTo ? 'React with a Sticker' : 'Send a Sticker';
+        $('[data-sticker-library-dialog] > section > header strong').textContent = title;
+        $('[data-sticker-library-dialog]').setAttribute('aria-label', photo || reactTo ? title : 'Send a sticker');
+        $('[data-sticker-library-dialog] > section > p').textContent = photo ? 'Choose a sticker to add to this photo.' : reactTo ? 'Tap a sticker to react with it.' : 'Tap a sticker to send it in this chat.';
         $('.chat-sticker-status').textContent = '';
         $('[data-sticker-library-dialog]').classList.remove('is-editing');
         $('[data-edit-stickers]').textContent = 'Edit';

@@ -9,7 +9,10 @@ import { ensureReactionStyles, reactionMark } from "./reaction-marks.js";
 // A choice is one of the six types, { sticker_id, image_url } or null.
 
 const NEWEST = 3;
-const ROW_STICKERS = 3;
+// ChatOwnReactionStickers.limit: plenty to slide through; "+" has all of them.
+const ROW_STICKERS = 8;
+// ChatStickerReactionRow.Layout: the space between tiles, the narrowest tile and a sliding one.
+const TILE_GAP = 4, TILE_MIN = 35, TILE_SLIDING = 44;
 const MAX_PICTURES = 200;
 const MAX_BYTES = 4 * 1024 * 1024;
 
@@ -65,12 +68,20 @@ export function reactionMarks(message) {
     return [...newest.slice(0, count), ...kinds].slice(0, NEWEST);
 }
 
-/** The viewer's own stickers a row leads with: their latest three, and the one
- *  already on this message, so a second tap can always take it off. */
+/** The viewer's own stickers a row leads with, newest first. The one already on
+ *  this message comes before them, so a second tap can always take it off. */
 export function rowStickers(own, mine) {
     const row = own.slice(0, ROW_STICKERS);
-    if (!mine || row.some((sticker) => sticker.sticker_id === mine.sticker_id)) return row;
-    return [mine, ...row].slice(0, ROW_STICKERS);
+    return mine ? [mine, ...row.filter((sticker) => sticker.sticker_id !== mine.sticker_id)] : row;
+}
+
+/** How wide a tile is: all side by side when they fit, else as many as fit and
+ *  half of the next, so it is plain that the row slides. */
+export function rowLayout(width, count) {
+    const even = (width - TILE_GAP * (count - 1)) / count;
+    if (even >= TILE_MIN) return { tile: even, slides: false };
+    const whole = Math.max(1, Math.floor(width / (TILE_SLIDING + TILE_GAP) - .5));
+    return { tile: (width - TILE_GAP * whole) / (whole + .5), slides: true };
 }
 
 /**
@@ -166,7 +177,13 @@ export function createStickerReactions({ api, userId, enabled, message, emptyIco
         if (!session()) return;
         own = (stickers || []).map((sticker) => ({ sticker_id: String(sticker.id), image_url: sticker.image_url })).filter((sticker) => safeMediaURL(sticker.image_url, api));
         ownAt = Date.now();
+        for (const { sticker_id, image_url } of own.slice(0, ROW_STICKERS)) {
+            urls.set(sticker_id, safeMediaURL(image_url, api));
+            void load(sticker_id);
+        }
     }
+    /** What a row can offer now: only stickers whose picture is here. */
+    const ready = () => (own || []).slice(0, ROW_STICKERS).filter((sticker) => pictures.get(sticker.sticker_id)?.url);
     /** Read once a room is drawn, so the first hold finds the row complete. */
     const prepare = () => { if (!own) void readOwn(); };
     async function readOwn() {
@@ -181,36 +198,52 @@ export function createStickerReactions({ api, userId, enabled, message, emptyIco
         finally { if (reading === read) reading = null; }
     }
 
+    // ChatStickerReactionRow: theirs, then the six, in a row that slides, and "+"
+    // beside it, always in reach. With stickers of theirs, the reaction already on
+    // the message comes first: it could be one that takes sliding to find.
     function fillRow(dialog, id) {
         const picker = dialog.querySelector(".chat-reaction-picker");
         const row = picker && message(id);
         if (!row || !enabled()) return;
-        const focused = document.activeElement;
+        let slide = picker.querySelector(".chat-reaction-slide");
         // A row that slides can take the focus itself; its first tile should have it.
-        const wasFirst = focused === picker || focused === picker.querySelector("button");
-        picker.querySelectorAll("[data-own-reaction]").forEach((button) => button.remove());
-        const mine = stickersOf(row).mine;
-        const target = esc(id);
-        picker.insertAdjacentHTML("afterbegin", rowStickers(own || [], row.current_user_reaction === "love" ? mine : null).map((sticker) => {
-            const active = row.current_user_reaction === "love" && mine?.sticker_id === sticker.sticker_id;
-            return `<button type="button" data-own-reaction data-react-message="${target}" data-reaction-sticker="${esc(sticker.sticker_id)}" aria-label="React with a sticker" aria-pressed="${active}" class="${active ? "active" : ""}">${stickerMark(sticker, 36)}</button>`;
+        const focused = document.activeElement, wasFirst = focused === slide || focused === picker.querySelector("button");
+        if (!slide) {
+            slide = document.createElement("div");
+            slide.className = "chat-reaction-slide";
+            slide.append(...picker.children);
+            picker.append(slide);
+            picker.insertAdjacentHTML("beforeend", `<button type="button" class="chat-reaction-more" data-more-reactions="${esc(id)}" aria-label="All your stickers">${emptyIcon}</button>`);
+            picker.classList.add("slides");
+        }
+        const selected = row.current_user_reaction, mine = (selected === "love" && stickersOf(row).mine) || null;
+        const offered = ready(), newest = offered.map((sticker) => sticker.sticker_id);
+        slide.querySelectorAll("[data-own-reaction]").forEach((button) => button.remove());
+        const six = CHAT_REACTIONS.map(([type]) => slide.querySelector(`[data-reaction="${type}"]`)).filter(Boolean);
+        slide.insertAdjacentHTML("afterbegin", rowStickers(offered, mine).map((sticker) => {
+            const active = mine?.sticker_id === sticker.sticker_id, place = newest.indexOf(sticker.sticker_id) + 1;
+            const label = active ? "Remove your sticker" : `React with your sticker${newest.length > 1 && place ? ` ${place} of ${newest.length}` : ""}`;
+            return `<button type="button" data-own-reaction data-react-message="${esc(id)}" data-reaction-sticker="${esc(sticker.sticker_id)}" aria-label="${label}" aria-pressed="${active}" class="${active ? "active" : ""}">${stickerMark(sticker, 36)}</button>`;
         }).join(""));
-        picker.insertAdjacentHTML("beforeend", `<button type="button" class="chat-reaction-more" data-own-reaction data-more-reactions="${target}" aria-label="My Stickers">${emptyIcon}</button>`);
-        picker.classList.add("slides");
-        picker.scrollLeft = 0;
-        if (wasFirst || !focused?.isConnected) picker.querySelector("button").focus({ preventScroll: true });
-        paint(picker);
+        const first = !mine && newest.length ? six.find((button) => button.dataset.reaction === selected) : null;
+        if (first) slide.prepend(first);
+        slide.append(...six.filter((button) => button !== first));
+        const { tile, slides } = rowLayout(slide.clientWidth, slide.childElementCount);
+        slide.classList.toggle("is-sliding", slides);
+        slide.style.setProperty("--reaction-tile", `${tile}px`);
+        slide.scrollLeft = 0;
+        if (wasFirst || !dialog.contains(document.activeElement)) slide.querySelector("button").focus({ preventScroll: true });
+        paint(slide);
     }
 
-    /** ChatReactionRow with the viewer's own stickers first and a "+" last. */
+    /** The row as a message's menu opens. It takes what is ready, and later reads
+     *  are for the next hold: tiles never move under a finger. */
     function openRow(dialog) {
         const id = dialog.closest("[data-message-id]")?.dataset.messageId;
         if (!id || !enabled()) return;
         session();
-        const first = !own;
         fillRow(dialog, id);
-        // Later reads wait for the next hold: tiles never move under a finger.
-        void readOwn().then(() => { if (first && own?.length && dialog.open && dialog.isConnected) fillRow(dialog, id); });
+        void readOwn();
     }
     /** The sticker a tapped tile stands for. */
     const sticker = (id) => ({ sticker_id: String(id), image_url: urls.get(String(id)) || own?.find((item) => item.sticker_id === String(id))?.image_url || "" });
