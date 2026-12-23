@@ -38,6 +38,7 @@ async function openReply(page, width = 320, theme = "light") {
                     window.omit = true;
                     throw { status:400, detail:{ code:"reply_unavailable", message:"private server detail" } };
                 }
+                if (window.holdNudge && attempts.length === 1) await new Promise(resolve => { window.release = resolve; });
                 const result = await request(url, options);
                 if (window.loseReply && attempts.length === 1) throw {status:503};
                 return result;
@@ -149,6 +150,27 @@ test("a deleted reply target leaves the safety warning in place until an explici
     const [sent] = await attempts(page);
     expect(sent).not.toHaveProperty("reply_to_message_id");
     expect(sent).toMatchObject({solicitation_warning:"sent_anyway", warning_kind:"opener"});
+});
+
+test("withdrawal before a delayed nudge keeps Send anyway unquoted with the same key", async ({page}) => {
+    const dm = await openReply(page);
+    await page.evaluate(() => { window.holdNudge = true; });
+    await dm.locator("textarea").fill("nudge fixture");
+    await button(page,"Send").click();
+    await page.waitForFunction(() => typeof window.release === "function");
+    await withdraw(page);
+    await expect(dm).not.toContainText(quote);
+    await page.evaluate(() => window.release());
+    await expect(dm).toContainText("This might be hurtful.");
+    await expect(button(page,"Send")).toBeDisabled();
+    expect(await attempts(page)).toHaveLength(1);
+    await button(page,"Send anyway").click();
+    await expect(dm.locator("textarea")).toHaveValue("");
+    const [first,second] = await attempts(page);
+    const { reply_to_message_id, ...unquoted } = first;
+    expect(reply_to_message_id).toBe("3");
+    expect(second).toEqual({...unquoted, nudge_response:"sent_anyway"});
+    await expect(dm.locator(".dm-line.mine")).toHaveCount(1);
 });
 
 test("an unquoted retry expires with the acting profile", async ({page}) => {

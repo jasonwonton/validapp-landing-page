@@ -32,9 +32,6 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
     function reconcileReply(visible) {
         if (!target || visible(target.id)) return;
         clearReply();
-        // A warning is still an unsent draft. After an ambiguous send,
-        // the server requires both the original key and quote on retry.
-        if (pending && !sending && status.querySelector("[data-anyway]")) delete pending.reply_to_message_id;
     }
     function replyTo(message) {
         if (sending) return;
@@ -49,7 +46,14 @@ export function composer({ form, valid, send, sentCount, room, onMessage, onRefu
         status.hidden = false;
         status.innerHTML = `<p>${esc(message)}</p><button type="button">Edit</button><button type="button" data-anyway>Send anyway</button>`;
         status.querySelector("button").onclick = () => { resetWarning(); text.focus(); };
-        status.querySelector("[data-anyway]").onclick = proceed;
+        status.querySelector("[data-anyway]").onclick = () => {
+            if (!pending || sending || !valid() || form.hidden) return;
+            // The quote can disappear before the nudge arrives or while it
+            // is visible. Both warnings precede delivery. A transport retry
+            // still needs the exact original key and quote.
+            if (!target) delete pending.reply_to_message_id;
+            proceed();
+        };
         update();
     }
 
