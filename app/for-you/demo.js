@@ -58,6 +58,9 @@ function photoMedia(start, count) {
     });
 }
 
+// ?fyschool=1: the second creator holds the school email badge.
+const schoolMark = (id) => id === CREATORS[1].id && /[?&]fyschool=1/.test(location.search);
+
 function makePosts() {
     const posts = [];
     for (let n = 1; n <= 22; n += 1) {
@@ -67,7 +70,7 @@ function makePosts() {
         const owner = main ? { ...MAIN_OWNER, follow: null, has_avatar: false, is_mine: false } : {
             user_id: creator.id, identity_kind: "alt", username: creator.username, has_avatar: true,
             avatar_url: `${FIXTURES}/photo${(n % 6) + 1}.jpg`, avatar_request_headers: {}, is_mine: false,
-            creator_badge: Boolean(creator.creator_badge), school_email_verified: creator.id === CREATORS[1].id,
+            creator_badge: Boolean(creator.creator_badge), school_email_verified: schoolMark(creator.id),
             follow: { follower_identity_id: null, following: n % 5 === 0, requested: false, is_private: Boolean(creator.is_private), can_follow: true, follows_you: n % 7 === 0 },
         };
         posts.push({
@@ -279,7 +282,7 @@ export function createDemoBackend({ getUserId }) {
         if (p.endsWith("/discover/search")) {
             const q = (url.searchParams.get("q") || "").toLowerCase();
             if (q.includes("hurt myself")) return { search_id: "s-1", query: q, mode: "serve", top: { accounts: [], tags: [], sounds: [] }, videos: [], support: { kind: "self_harm" } };
-            const accounts = CREATORS.filter((creator) => creator.username.includes(q)).map((creator, index) => ({ id: creator.id, username: creator.username, bio: creator.bio, has_avatar: true, avatar_url: `${FIXTURES}/photo${index + 1}.jpg`, avatar_request_headers: {}, school_email_verified: creator.id === CREATORS[1].id }));
+            const accounts = CREATORS.filter((creator) => creator.username.includes(q)).map((creator, index) => ({ id: creator.id, username: creator.username, bio: creator.bio, has_avatar: true, avatar_url: `${FIXTURES}/photo${index + 1}.jpg`, avatar_request_headers: {}, school_email_verified: schoolMark(creator.id) }));
             const tags = ["skate", "sunset", "piano"].filter((tag) => tag.includes(q)).map((tag) => ({ tag, posts_count: 3 }));
             const found = sounds.filter((item) => `${item.title} ${item.owner_username}`.toLowerCase().includes(q));
             const videos = visible().filter((post) => String(post.caption).toLowerCase().includes(q)).map((post) => structuredClone(post));
@@ -369,7 +372,7 @@ export function createDemoBackend({ getUserId }) {
                 post_notifications: following ? (bells.get(creator.id) ?? false) : null,
                 bio_mentions: creator.bio_mentions || [], favorite_song: creator.favorite_song || null,
                 has_avatar: true, avatar_url: `${FIXTURES}/photo${(CREATORS.indexOf(creator) % 6) + 1}.jpg`, avatar_request_headers: {}, creator_badge: Boolean(creator.creator_badge),
-                school_email_verified: creator.id === CREATORS[1].id,
+                school_email_verified: schoolMark(creator.id),
             };
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/(?:public\/)?follow$/))) {
