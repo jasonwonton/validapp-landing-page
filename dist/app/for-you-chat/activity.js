@@ -1,0 +1,192 @@
+import { activityEntry, ensureStylesheet, PROFILE_ACTIVITY_READ } from "../activity/index.js";
+import { activityRowMarkup } from "../activity/view.js";
+import { createLiveRefresh } from "../activity/model.js";
+import { uiIcon } from "../ui-icons.js";
+import { ICONS, esc } from "../for-you/view.js";
+import { showToast } from "../toast.js";
+import { badge } from "./unread.js";
+
+// ForYouActivity.swift. An older server can return unfiltered account
+// activity, so verify the recipient and kind before previewing or reading.
+const groups = {
+    follows: {
+        title: "New followers", empty: "New followers show up here", icon: uiIcon("person-badge-plus"),
+        kinds: ["profile_followed", "profile_follow_requested", "profile_follow_approved"],
+    },
+    likes: {
+        title: "Likes", empty: "Likes on your posts show up here", icon: ICONS.heart,
+        kinds: ["profile_post_liked"],
+    },
+    comments: {
+        title: "Comments", empty: "Comments and mentions show up here", icon: ICONS.comment,
+        kinds: ["profile_post_commented", "profile_comment_replied", "profile_mentioned",
+            "profile_comment_video_replied", "profile_post_video_replied"],
+    },
+    reposts: {
+        title: "Reposts", empty: "Reposts of your posts show up here", icon: ICONS.repost,
+        kinds: ["profile_post_reposted"],
+    },
+};
+
+function matches(item, actor, group) {
+    if (item?.profile?.id !== actor || !group.kinds.includes(item.kind)) return false;
+    // An approval opens the profile that approved. Other destinations
+    // carrying a profile ID belong to the recipient.
+    const target = item.destination?.identity_id;
+    return !target || target === actor || (item.kind === "profile_follow_approved" && item.destination.route === "for_you_profile");
+}
+const endpoint = owner => "/users/" + encodeURIComponent(owner) + "/activity";
+
+export function activityGroups({ owner, actor, valid, host, request }, card, open) {
+    const enabled = () => valid() && host.activityEnabled?.() === true;
+    let loading, dirty, loadedAt = 0;
+    async function load() {
+        if (!enabled() || document.hidden) return;
+        if (loading) { dirty = true; return; }
+        loading = true;
+        try {
+            const data = await request(endpoint(owner) + "/for-you?" + new URLSearchParams({ identity_id: actor }));
+            if (!enabled() || dirty) return;
+            card.replaceChildren();
+            if (data?.enabled !== true || !Array.isArray(data.groups) || !data.groups.some(row => Object.hasOwn(groups, row?.group))) return;
+            loadedAt = Date.now();
+            for (const [key, group] of Object.entries(groups)) {
+                const summary = data.groups.find(item => item?.group === key);
+                const latest = matches(summary?.latest, actor, group) ? summary.latest.text : null;
+                const count = Number.isSafeInteger(summary?.unread) && summary.unread > 0 ? summary.unread : 0;
+                const button = document.createElement("button");
+                button.type = "button";
+                button.dataset.group = key;
+                button.dataset.haptic = "selection";
+                button.innerHTML = `<i>${group.icon}</i><span><b>${group.title}</b><small>${esc(latest || group.empty)}</small></span>`;
+                badge(button, count);
+                button.insertAdjacentHTML("beforeend", ICONS.back);
+                button.setAttribute("aria-label", [group.title, count && count + " new", latest].filter(Boolean).join(", "));
+                button.onclick = () => { if (enabled() && button.isConnected && !document.hidden) open(key); };
+                card.append(button);
+            }
+        } catch { /* Older servers have no profile summaries. Leave the inbox usable. */ }
+        finally {
+            loading = false;
+            if (dirty) { dirty = false; void load(); }
+        }
+    }
+    function refresh() {
+        if (!enabled()) { loadedAt = 0; card.replaceChildren(); }
+        else if (!document.hidden && !loading && Date.now() - loadedAt >= 30000) {
+            live.stop();
+            void load();
+        }
+    }
+    const live = createLiveRefresh(load);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("valid:config-refreshed", refresh);
+    window.addEventListener(PROFILE_ACTIVITY_READ, load);
+    void load();
+    return {
+        receive(event) {
+            // Calls keep the stream alive. Remember a missed event even if a
+            // short background visit ends inside the summary reuse window.
+            loadedAt = 0;
+            if (loading) dirty = true;
+            else if (!document.hidden) live.receive(event);
+        },
+        stop() {
+            live.stop();
+            window.removeEventListener(PROFILE_ACTIVITY_READ, load);
+            window.removeEventListener("valid:config-refreshed", refresh);
+            document.removeEventListener("visibilitychange", refresh);
+        },
+    };
+}
+
+export function activityList({ owner, actor, valid, host, request, screen, back }, key, username) {
+    const group = groups[key];
+    const visit = new AbortController();
+    const current = () => !visit.signal.aborted && valid() && host.activityEnabled?.() === true;
+    const visible = () => current() && !document.hidden && !screen.inert && !document.querySelector("dialog[open]") &&
+        screen === [...document.querySelectorAll(".detail-screen:not(.hidden)")].at(-1);
+    screen.setAttribute("aria-label", group.title + ", @" + username);
+    screen.querySelector("[data-title]").textContent = group.title;
+    screen.querySelector("header small").textContent = "@" + username;
+    const pane = screen.querySelector(".dm-pane");
+    pane.innerHTML = `<div class="dm-scroll"><ul class="activity-rows activity-content"></ul>
+        <p role="status"></p><button type="button" class="fy-follow-button" hidden></button></div>`;
+    const rows = pane.querySelector("ul");
+    const status = pane.querySelector("p");
+    const more = pane.querySelector("button");
+    const items = new Map();
+    let cursor, loading, opening, resume;
+    async function load() {
+        if (loading || !current()) return;
+        if (!visible()) { resume = true; return; }
+        loading = true;
+        resume = false;
+        more.hidden = true;
+        status.textContent = "Loading…";
+        const params = new URLSearchParams({ identity_id: actor, group: key, limit: "30" });
+        if (cursor) params.set("cursor", cursor);
+        try {
+            const [page] = await Promise.all([request(endpoint(owner) + "?" + params), ensureStylesheet()]);
+            if (!current()) return;
+            if (!visible()) { resume = true; return; }
+            if (page.enabled === false) return back();
+            if (page.enabled !== true || !Array.isArray(page.items)) throw new Error("Invalid activity page");
+            const ids = [];
+            const now = new Date();
+            for (const item of page.items) {
+                if (!matches(item, actor, group) || !Number.isSafeInteger(item.id) || items.has(item.id)) continue;
+                const entry = activityEntry(item, item.id, items.size, host.getAPI(), now, item.unread === true);
+                const row = document.createElement("li");
+                row.innerHTML = activityRowMarkup(entry);
+                row.firstElementChild.dataset.haptic = "selection";
+                rows.append(row);
+                items.set(item.id, item);
+                if (entry.isUnread) ids.push(item.id);
+            }
+            cursor = page.next_cursor !== cursor ? page.next_cursor : null;
+            status.textContent = items.size || cursor ? "" : group.empty;
+            more.textContent = "Show more";
+            more.hidden = !cursor;
+            // The bell's through timestamp would clear unrelated profiles and
+            // groups. Keep this visit's dots and let the next summary reconcile.
+            if (ids.length && visible()) {
+                void request(endpoint(owner) + "/read", { method: "POST", body: { ids } },
+                    () => window.dispatchEvent(new Event(PROFILE_ACTIVITY_READ))).catch(() => {});
+            }
+        } catch {
+            if (!current()) return;
+            status.textContent = "Couldn’t load this. Try again.";
+            more.textContent = "Try again";
+            more.hidden = false;
+        } finally { loading = false; }
+    }
+    rows.onclick = async event => {
+        const row = event.target.closest("[data-activity-row]");
+        const item = row && items.get(Number(row.dataset.activityRow));
+        if (!visible() || opening || !item?.destination) return;
+        opening = true;
+        try { await host.openDestination(item.destination, current, visit.signal); }
+        catch { if (visible()) showToast("Couldn’t load this. Try again."); }
+        finally {
+            opening = false;
+            if (resume && visible()) void load();
+        }
+    };
+    function refresh() {
+        if (!valid()) return;
+        if (!host.activityEnabled()) return back();
+        if (resume && visible()) void load();
+    }
+    more.onclick = load;
+    document.addEventListener("close", refresh, true);
+    window.addEventListener("valid:config-refreshed", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    void load();
+    return () => {
+        visit.abort();
+        document.removeEventListener("close", refresh, true);
+        window.removeEventListener("valid:config-refreshed", refresh);
+        document.removeEventListener("visibilitychange", refresh);
+    };
+}

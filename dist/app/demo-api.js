@@ -248,10 +248,10 @@ export class DemoAPI {
         ];
         this.questions = [
             { id: 201, question_text: "Who would survive longest on a deserted island?", image_url: "../assets/app/lock.webp" },
-            { id: 202, question_text: "Who should plan the senior trip?", image_url: "../assets/app/pencil-clipboard.webp", is_user_submitted: true, is_anonymous: false, submitted_by_name: "Maya Chen", submitted_by_avatar_url: "../assets/app/anonymous.webp" },
+            { id: 202, question_text: "Who should plan the senior trip?", image_url: "../assets/app/pencil-clipboard.webp", is_school_question: true, is_user_submitted: true, is_anonymous: false, submitted_by_name: "Maya Chen", submitted_by_avatar_url: "../assets/app/anonymous.webp" },
             // ?anonq=1: an anonymous classmate question God Mode can reveal.
             demoParams.get("anonq") === "1"
-                ? { id: 203, question_text: "Who gives the best advice?", image_url: "../assets/app/anonymous.webp", is_user_submitted: true, is_anonymous: true, can_reveal_submitter: true }
+                ? { id: 203, question_text: "Who gives the best advice?", image_url: "../assets/app/anonymous.webp", is_school_question: true, is_user_submitted: true, is_anonymous: true, can_reveal_submitter: true }
                 : { id: 203, question_text: "Who gives the best advice?", image_url: "../assets/app/anonymous.webp" },
             { id: 204, question_text: "Who is secretly the funniest person here?", image_url: "../assets/AppIconV2.png" },
         ];
@@ -1043,6 +1043,20 @@ export class DemoAPI {
     }
     // Media routes without a named method (the ingest) go to the demo media fixtures.
     async request(path, options = {}) {
+        if (this.user?.id && path === `/users/${this.user.id}/username-discovery`) {
+            const state = this.privacyState();
+            const data = state.discovery;
+            if (options.method === "PUT") {
+                const body = JSON.parse(options.body);
+                this.recordSafetyCall("username-discovery", body);
+                if (state.discoveryMode === "lock") data.locked_by_parent = true;
+                if (data.locked_by_parent || data.locked_by_age) this.privacyRefusal("username_discovery_locked");
+                if (state.discoveryMode === "fail") throw new Error("offline");
+                data.setting = body.setting;
+                if (state.discoveryMode === "lost") throw new Error("offline");
+            }
+            return structuredClone(data);
+        }
         if (path === "/majors" || /^\/highschools\/\d+\/kind$/.test(path)) {
             this.schoolOptions ||= (await import("./signup/demo.js")).createDemo(this);
             return this.schoolOptions.request(path,options);
@@ -1064,6 +1078,7 @@ export class DemoAPI {
     async getConfig() {
         const query = new URLSearchParams(location.search);
         return this.config = {
+            ...(query.get("identities") === "1" ? { posting_identities_enabled: true } : {}),
             chat_photo_max_dimension: 2560, chat_photo_jpeg_quality: 0.92, chat_photo_target_bytes: 800_000,
             chat_photo_preview_max_dimension: 640, chat_photo_preview_jpeg_quality: 0.7,
             enable_web_media_ingest: ["1", "fail"].includes(query.get("ingest")),
@@ -1441,6 +1456,9 @@ export class DemoAPI {
         const under13 = query.get("under13") === "1";
         this.privacy = {
             locks, under13,
+            discoveryMode: query.get("discovery"),
+            discovery: { available: query.get("discovery") !== "off", setting: "known", default: "known",
+                locked_by_age: under13, locked_by_parent: locks.has("username") },
             pollParticipation: { in_polls: query.get("pollsoff") !== "1", available: true, locked_by_parent: locks.has("polls") },
             textSettings: { available: true, pick_texts: false, texts_to_me: false },
             friendReach: { school_contacts_only: under13 || locks.has("add"), available: !under13, forced: under13, locked_by_parent: locks.has("add") },

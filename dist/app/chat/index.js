@@ -217,18 +217,13 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
             <section class="chat-list-screen" data-chat-screen="list">
                 <header class="chat-page-header"><div class="chat-header-side"><button class="chat-icon-button" type="button" data-focus-chat-search aria-label="Search chats" aria-expanded="false">${uiIcon('search')}</button></div><h1>Chats</h1><div class="chat-header-side chat-header-actions" data-chat-header-actions></div></header>
                 <form class="chat-search-form hidden" role="search"><label><span aria-hidden="true">${uiIcon('search')}</span><input type="search" maxlength="100" placeholder="Search chats &amp; messages" aria-label="Search chats &amp; messages" autocomplete="off" enterkeyhint="search"><button type="button" class="chat-search-clear" data-clear-chat-search aria-label="Clear search" hidden>${uiIcon('close')}</button></label><button type="button" data-cancel-chat-search>Cancel</button></form>
-                <div class="chat-social" hidden>
-                    <button type="button" data-fy-inbox hidden>For You</button>
-                    <button type="button" data-plans hidden>Plans</button>
-                    <button type="button" data-hangouts hidden>Hangouts</button>
-                </div>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="inbox" hidden></div>
                 <div class="chat-list-status" role="status"></div>
                 <div class="chat-search-results hidden" aria-label="Chat search results"></div>
                 <div class="chat-requests-slot"></div>
                 <section class="chat-repeat-picks hidden" aria-live="polite"></section>
                 <section class="chat-say-hi hidden" aria-labelledby="chatSayHiTitle"></section>
-                <section class="chat-recent hidden" aria-label="Recent conversations"><h2>Recent</h2><div class="chat-recent-rail"></div><div class="pl-inbox" hidden></div></section>
+                <section class="chat-recent hidden" aria-label="Recent conversations"><div class="chat-recent-title"><h2>Recent</h2><button type="button" class="chat-plans-link" hidden>Plans</button></div><div class="chat-recent-rail"></div><div class="pl-inbox" hidden></div></section>
                 <div class="chat-list" aria-label="Conversations"></div>
             </section>
             <section class="chat-create-screen hidden" data-chat-screen="create">
@@ -3233,6 +3228,18 @@ export function createChatsView({ demoMode, isBlocked, ensureBlocks, openChatFro
             const friends = await getFriends();
             if (!friends || friendsInstance) return;
             friendsInstance = friends;
+            friends.setRequestReviewer?.(card => {
+                const config = getConfig();
+                if (!activation?.isCurrent?.() || !userId() || String(userId()) !== viewUserId ||
+                    config?.enable_chats !== true || config.enable_web_chats !== true || store.state.activeChatId) return false;
+                // Resolve at tap time. A stale chat ID must never open a joined room or a different sender.
+                const chat = currentRequestEntries().find(entry => entry.card === card)?.chat;
+                if (!chat || chat.owner_user_id !== card.user_id || chat.has_viewer_blocked_member || !invitationIsFriendRequest(chat)) return false;
+                // Only the current request card may preview a message, never an older wave.
+                requestsFromRequests = false;
+                openInvitation({ ...chat, invitation_preview: null });
+                return true;
+            });
             friends.store?.events?.addEventListener("change", () => { renderRequestsRow(); requestsView?.render(); });
             await friends.start?.();
             renderRequestsRow();

@@ -126,7 +126,7 @@ export function requestRowMarkup(card, { face, busy = false, now = new Date() })
     const preview = requestPreview(card);
     const time = preview && card.latest_message_at ? compactTime(card.latest_message_at, now) : null;
     return `<article class="friends-card friends-request" data-friends-request="${id}">
-        <button class="friends-request-person" type="button" data-friends-person="${id}" aria-description="${attr(COPY.opensTheirProfile)}">
+        <button class="friends-request-person" type="button" data-friends-person="${id}">
             ${faceMarkup(card, { url: face, size: "large", name })}
             <span class="friends-person-text">
                 <strong class="friends-name">${escapeHTML(name)}</strong>
@@ -296,7 +296,7 @@ export function quickAddMarkup({ cards, limit, error, faceOf, pillOf, busyOf }) 
 // MARK: - The profile's friend action
 
 /** The button row under the profile header (ProfileFriendActions, classic layout). */
-export function profileActionMarkup({ action, name, isPublic = false, busy = false, chatAvailable = false, opening = false, error = null }) {
+export function profileActionMarkup({ action, request, name, isPublic = false, busy = false, chatAvailable = false, opening = false, error = null }) {
     const title = profileTitle(action, { isPublic });
     const spinner = '<span class="friends-spinner" aria-hidden="true"></span>';
     const errorLine = error ? `<p class="friend-profile-error" role="status">${escapeHTML(error)}</p>` : "";
@@ -309,7 +309,7 @@ export function profileActionMarkup({ action, name, isPublic = false, busy = fal
     case "following":
         return `<div class="friend-profile-actions"><button class="secondary-button friend-profile-button is-quiet" type="button" data-friend-profile-act="${action === "following" ? "unfollow" : "cancel"}" aria-description="${attr(action === "following" ? COPY.unfollow : COPY.cancelYourRequest)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? spinner : `${uiIcon(action === "following" ? "check" : "clock")}<span>${escapeHTML(title)}</span>`}</button></div>${errorLine}`;
     case "accept":
-        return `<div class="friend-profile-actions is-pair">
+        return `${request ? warningBox(warningLines(request)) : ""}<div class="friend-profile-actions is-pair">
             <button class="secondary-button friend-profile-button is-remove" type="button" data-friend-profile-act="remove" aria-label="${attr(COPY.removeLabel(name))}" ${busy ? "disabled" : ""}>${escapeHTML(COPY.remove)}</button>
             <button class="primary-button friend-profile-button is-accept" type="button" data-friend-profile-act="accept" aria-label="${attr(profileLabel(action, name))}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? spinner : `${uiIcon("check")}<span>${escapeHTML(title)}</span>`}</button>
         </div>${errorLine}`;

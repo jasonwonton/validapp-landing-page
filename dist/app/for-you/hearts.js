@@ -1,5 +1,5 @@
 import { isWebOff } from "./contract.js";
-import { isAltOwner } from "./model.js";
+import { readReactionCard } from "./api.js";
 
 // A tap belongs to the signed-in viewer's selected profile. Its server reply
 // can arrive after the originating player is gone or another player opens.
@@ -26,11 +26,8 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
         if ((before && !await before) || !current()) return;
         const read = entry.read = new AbortController();
         try {
-            const options = { signal: read.signal };
-            const card = isAltOwner(post)
-                ? (await api.refreshPosts([post.id], options)).posts.find(item => item.id === post.id)
-                : await api.post(post.id, options);
-            if (card?.id === post.id && card.liked_by_me === like) return card;
+            const card = await readReactionCard(api, post, read.signal);
+            if (card?.liked_by_me === like) return card;
         } finally {
             entry.read = null;
         }

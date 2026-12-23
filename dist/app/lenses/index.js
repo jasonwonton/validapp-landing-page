@@ -39,7 +39,8 @@ export function attachCameraLenses({ stage, video, isMirrored = () => video.clas
 
     function size() {
         const ratio = Math.min(2, window.devicePixelRatio || 1);
-        const width = Math.round(stage.clientWidth * ratio), height = Math.round(stage.clientHeight * ratio);
+        // The controls span the sheet. Composite only over the visible video.
+        const width = Math.round(video.clientWidth * ratio), height = Math.round(video.clientHeight * ratio);
         if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; drawn = false; }
     }
     function tick(timestamp) {
