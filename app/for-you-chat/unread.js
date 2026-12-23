@@ -227,7 +227,10 @@ function summary(owner, host) {
     }
 
     return {
-        owner, valid, invalidate,
+        valid,
+        committed(actor, key) {
+            if (valid() && owned.has(actor)) invalidate(key);
+        },
         switchTo(id) {
             if (!rosterKnown || !owned.has(id)) return false;
             // Release old DOM and reads. The next header needs only the
@@ -271,8 +274,8 @@ function summary(owner, host) {
     };
 }
 
-export function invalidateUnread(actor) {
-    if (current?.owner === forYouUserId()) current.invalidate(actor);
+export function invalidateUnread(actor, key = actor) {
+    current?.committed(actor, key);
 }
 
 function watch(buttons, visible, activity, account) {

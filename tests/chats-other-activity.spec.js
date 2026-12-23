@@ -542,3 +542,39 @@ test("a switch never carries a stale, changed-roster, reset or different session
     }, { gatePath: modulePath("for-you/profile-gate.js"), path: modulePath("for-you-chat/unread.js"), id, other });
     expect(results).toEqual({fresh:true, expired:false, roster:false, reset:false, session:false, foreign:false, off:false});
 });
+
+test("a read that completes after switching profiles clears the previous dot without a realtime echo", async ({ page }) => {
+    await start(page, 320, "light", "quiet");
+    await page.evaluate(async ({ path, other }) => {
+        const gate = await import(path);
+        const { api } = gate.forYouScreens();
+        const request = api.request;
+        let read = false;
+        window.afterRead = [];
+        api.request = async (url, options) => {
+            if (url.endsWith("/activity/for-you")) return { enabled: true, profiles: [], groups: [] };
+            if (url.endsWith("/read")) {
+                await new Promise(resolve => { window.releaseRead = resolve; });
+                read = true;
+                return {};
+            }
+            if (url.includes("/for-you-chats?")) {
+                const id = new URL(url, location.href).searchParams.get("identity_id");
+                if (read) window.afterRead.push(id);
+                if (id === other || read) return { chats: [], requests: { unread: 0 } };
+            }
+            return request(url, options);
+        };
+    }, { path: modulePath("for-you/profile-gate.js"), other });
+    await openForYouInbox(page);
+    await page.locator(".fy-dm .dm-row").first().click();
+    await page.waitForFunction(() => !!window.releaseRead);
+    await page.locator(".fy-dm [data-dm-back]").click();
+    await inbox(page).click();
+    await expect(page.locator('[data-switcher-use][aria-pressed="true"] .fy-unread-count')).toHaveText("1");
+    await page.locator(`[data-switcher-use="${other}"]`).click();
+    await expect(dot(inbox(page))).toBeVisible();
+    await page.evaluate(() => window.releaseRead());
+    await expect(dot(inbox(page))).toHaveCount(0, {timeout: 2500});
+    await expect.poll(() => page.evaluate(() => window.afterRead)).toEqual(["d4000000-0000-4000-8000-000000000001"]);
+});

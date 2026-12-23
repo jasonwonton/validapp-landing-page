@@ -67,8 +67,9 @@ const enc = encodeURIComponent;
 function start(host, owner, profile, options, ids) {
     const actor = profile.id;
     const account = host.getAPI(), revision = account.sessionRevision, epoch = profileGeneration;
-    const sameProfile = () => epoch === profileGeneration && host === forYouScreens() && owner === forYouUserId()
+    const sameSession = () => host === forYouScreens() && owner === forYouUserId()
         && account === host.getAPI() && account.sessionRevision === revision && host.chatEnabled();
+    const sameProfile = () => epoch === profileGeneration && sameSession();
     const base = `/users/${enc(owner)}/for-you-chats`;
     const stack = [];
     const session = { close };
@@ -123,12 +124,12 @@ function start(host, owner, profile, options, ids) {
             if (!valid()) throw new Error("Stale chat");
             try {
                 const result = await host.api.request(path, options);
-                // Leaving the screen cannot undo a committed write. Update
-                // the profile before dropping the departed visit's UI work.
-                if (options?.method && sameProfile()) {
-                    if (path.endsWith("/activity/read")) invalidateUnread("activity");
+                // A read can commit after switching profiles. Retire the
+                // original badge without acting on the new profile's UI.
+                if (options?.method && sameSession()) {
+                    if (path.endsWith("/activity/read")) invalidateUnread(actor, "activity");
                     else if (/\/(read|unread|accept|decline|block|for-me)([?]|$)/.test(path)) invalidateUnread(actor);
-                    onCommit?.();
+                    if (sameProfile()) onCommit?.();
                 }
                 if (!valid()) throw new Error("Stale chat");
                 return result;
