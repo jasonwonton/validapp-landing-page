@@ -586,6 +586,30 @@ test.describe("Large school Send to", () => {
         await expect(sheet.locator("[data-send-to-person]")).toHaveCount(1);
     });
 
+    test("chosen people stay chosen when the list can't be read again, and go when they're blocked", async ({ page }) => {
+        const sheet = await open(page);
+        const contact = sheet.locator('[data-send-to-person="outside"]');
+        await contact.click();
+        await expect(contact).toHaveAttribute("aria-pressed", "true");
+        /** What Choose Friends does over the sheet; `failing` and `blocked` are what the server answers now. */
+        const readAgain = (failing, blocked = ["school-628"]) => page.evaluate(async ({ failing, blocked }) => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            const answer = (name, rows) => async () => { if (failing.includes(name)) throw new Error("offline"); return rows; };
+            DemoAPI.prototype.getAllContacts = answer("contacts", [{ user_id: "outside", name: "Alex Other" }]);
+            DemoAPI.prototype.getBlockedUsers = answer("blocks", blocked.map((user_id) => ({ user_id })));
+            window.dispatchEvent(new Event("valid:contacts-changed"));
+            await new Promise((resolve) => setTimeout(resolve, 250));
+        }, { failing, blocked });
+        await readAgain(["contacts"]);
+        await expect(contact).toHaveAttribute("aria-pressed", "true");
+        await readAgain(["blocks"]);
+        await expect(contact).toHaveAttribute("aria-pressed", "true");
+        await expect(sheet.getByText("Couldn't load people.")).toBeVisible();
+        await readAgain(["contacts"], ["outside"]);
+        await expect(contact).toHaveCount(0);
+        await expect(sheet.getByText("Couldn't load people.")).toHaveCount(0);
+    });
+
     test("offers the school before the day's votes unlock Classmates", async ({ page }) => {
         const sheet = await open(page, "locked");
         await sheet.getByRole("searchbox").fill("@student629");
