@@ -13,6 +13,8 @@ const notices = {
 };
 const reactions = CHAT_REACTIONS.map(([, emoji]) => emoji);
 const enc = encodeURIComponent;
+const requestLimit = "Wait for a reply to send more.";
+const readOnly = "You can no longer send messages in this chat.";
 const action = (name, label, extra = "") => `<button type="button" data-do="${name}" ${extra}>${label}</button>`;
 
 export function openRoom({ actor, host, valid, screen, read, write, block, back }, options, preview) {
@@ -20,7 +22,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     pane.innerHTML = `<div class="dm-scroll" tabindex="0" aria-label="Messages">
         <div data-messages></div></div>
         <div data-typing hidden>Typing…</div><div data-error role="status">Loading…</div>
-        <div data-controls></div><div data-menu hidden></div><form hidden></form>`;
+        <div data-controls aria-live="polite"></div><div data-menu hidden></div><form hidden></form>`;
     const $ = selector => pane.querySelector(selector);
     const scroll = $(".dm-scroll");
     const list = $("[data-messages]");
@@ -38,7 +40,8 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
     const typing = $("[data-typing]");
     const openId = options.requestId || crypto.randomUUID();
     const received = () => room.state === "request_received";
-    const writable = () => room.can_send && !received() && !(room.state === "request_sent" && room.requests_left === 0);
+    let refusalLine;
+    const writable = () => !refusalLine && room.can_send === true && !received() && !(room.state === "request_sent" && room.requests_left === 0);
     const hidden = msg => Boolean(msg.notice || msg.notice_kind) && !revealed.has(msg.id);
     const draft = composer({
         form, valid, room: () => room, send: payload => write(path + "/messages", payload),
@@ -50,11 +53,31 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             render(true);
             refreshSoon();
         },
-        onRefusal(code, quoteId) {
-            if (code === "reply_unavailable" && quoteId) withdraw(quoteId);
-            if (["request_limit", "chat_unavailable", "for_you_messaging_paused", "reply_unavailable"].includes(code)) refreshSoon();
+        onRefusal(err, quoteId) {
+            if (quoteId) {
+                withdraw(quoteId);
+                refreshSoon();
+                return false;
+            }
+            return refuseSending(err);
         },
     });
+
+    function refuseSending(err) {
+        if (!room) return false;
+        const { code, message } = err.detail || {};
+        if (err.status === 404 && code === "for_you_messaging_paused") {
+            refusalLine = (typeof message === "string" && message.trim()) || "Messaging paused";
+        } else if (err.status === 404 && code === "chat_unavailable") refusalLine = readOnly;
+        else if (err.status === 409 && code === "request_limit") refusalLine = requestLimit;
+        else return false;
+        // A read started before the refusal can't restore permission. Keep
+        // history and safety controls available even if the next read fails.
+        version++;
+        renderControls();
+        refreshSoon();
+        return true;
+    }
 
     const atBottom = () => scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 30;
     async function markRead() {
@@ -95,6 +118,26 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
             menu.hidden = true;
         }
     }
+    function renderControls() {
+        form.hidden = !writable();
+        if (form.hidden) {
+            typing.hidden = true;
+            if (menu.querySelector("[data-do=reply], [data-do=react]")) {
+                menu.hidden = true;
+                menu.replaceChildren();
+            }
+        }
+        if (refusalLine) controls.textContent = refusalLine;
+        else if (received() && room.can_send === true) {
+            controls.innerHTML = `<p>Accept this message request?</p>${action("decline", "Decline")}${action("accept", "Accept")}`;
+        } else if (room.state === "request_sent" && room.requests_left === 0) {
+            controls.textContent = requestLimit;
+        } else if (room.can_send !== true) {
+            controls.textContent = readOnly;
+        } else {
+            controls.textContent = room.state === "request_sent" ? "Message request" : "";
+        }
+    }
     function render(pin = atBottom(), prepend = false) {
         reconcileSelection();
         const oldHeight = scroll.scrollHeight;
@@ -105,16 +148,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         const seen = sorted.findLast(m => mine(m) && m.sequence <= room.peer_read_sequence);
         const html = (before ? action("older", "Earlier messages") : "") + sorted.map(m => bubble(m, seen)).join("");
         if (list.innerHTML !== html) list.innerHTML = html || "<p>Say hi</p>";
-        form.hidden = !writable();
-        if (received() && room.can_send) {
-            controls.innerHTML = `<p>Accept this message request?</p>${action("decline", "Decline")}${action("accept", "Accept")}`;
-        } else if (room.state === "request_sent" && room.requests_left === 0) {
-            controls.textContent = "Wait for a reply to send more.";
-        } else if (!room.can_send) {
-            controls.textContent = "You can no longer send messages in this chat.";
-        } else {
-            controls.textContent = room.state === "request_sent" ? "Message request" : "";
-        }
+        renderControls();
         if (prepend) scroll.scrollTop = oldTop + scroll.scrollHeight - oldHeight;
         else if (pin) scroll.scrollTop = scroll.scrollHeight;
         void markRead();
@@ -133,14 +167,20 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
                 else next = await read(path || "/" + enc(options.chatId));
             }
             if (!valid() || document.hidden || current !== version) return;
-            if (!next.id || next.identity_id !== actor || (room && room.id !== next.id) || (options.chatId && options.chatId !== next.id)
-                || (options.peerId && options.peerId !== next.peer_identity_id)) return back();
+            if (!next.id || next.identity_id !== actor || (room && (room.id !== next.id || room.peer_identity_id !== next.peer_identity_id))
+                || (options.chatId && options.chatId !== next.id) || (options.peerId && options.peerId !== next.peer_identity_id)) return back();
+            // A revoked room header takes effect even if history is offline.
+            if (room && !older && next.can_send === false && room.can_send) {
+                room = next;
+                renderControls();
+            }
             path = "/" + enc(next.id);
             const page = await read(path + "/messages", older ? { before } : {});
             if (!valid() || current !== version || busy || draft.busy()) return;
             const initial = !room;
             room = next;
             if (!older) {
+                if (next.can_send === true) refusalLine = null;
                 // Keep previously paged history, drop unsent messages in the refreshed range.
                 for (const [id, m] of messages) {
                     if (!page.next_before || m.sequence >= page.next_before) messages.delete(id);
@@ -259,7 +299,8 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         if (!button || !valid() || busy) return;
         const name = button.dataset.do;
         if (name === "retry" || name === "older") return load(name === "older");
-        if (!room) return;
+        if (!room || (name === "accept" && (refusalLine || !received() || room.can_send !== true))) return;
+        if ((name === "react" || name === "reply") && !writable()) return;
         const msg = menu.contains(button) ? selected : messages.get(button.closest("[data-id]")?.dataset.id);
         if (name === "message") return showMenu(msg);
         menu.hidden = true;
@@ -268,7 +309,10 @@ export function openRoom({ actor, host, valid, screen, read, write, block, back 
         button.disabled = true;
         busy = true;
         try { await act(name, msg, button); }
-        catch (err) { if (valid()) showToast(err.detail?.message || "Couldn't do that. Try again."); }
+        catch (err) {
+            if (!valid() || (name === "accept" && refuseSending(err))) return;
+            showToast(err.detail?.message || "Couldn't do that. Try again.");
+        }
         finally { busy = false; button.disabled = false; }
     };
     scroll.onscroll = markRead;
