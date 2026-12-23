@@ -67,6 +67,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
 
     function paint(s,title,body,back,footer,keepScroll = false,safety = false,step = 0) {
         if (!valid(s)) return;
+        noteEntry(s);
         releaseViewer();
         const scroll = screen.scrollTop;
         s.back = back;
@@ -139,11 +140,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             // A tap on a swiped row puts it back, like the iPhone's list.
             const swiped = button.closest(".pl-swipe");
             if (plan === "plan" && swiped?.scrollLeft > 4) return void (swiped.scrollLeft = 0);
-            if (plan === "exit" || (plan === "back" && !s.back)) return void exit(s);
-            if (plan === "back" && s.busy?.page) {
-                s.busy.page.abort();
-                s.busy = null;
-            }
+            if (plan === "exit") return void exit(s);
+            if (plan === "back") return goBack(s);
             void run(s,() => click(s,plan,id));
         });
         // One row is open at a time: touching or focusing elsewhere closes it.
@@ -194,6 +192,9 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         });
         document.body.append(screen);
         openScreen(screen);
+        noteEntry(s);
+        // app.js asks first: a Back answered here must not close the whole screen.
+        screen.addEventListener("app-back",event => browserBack(s,event));
         const observer = new MutationObserver(() => {
             if (s === session && screen.classList.contains("hidden")) reset();
         });
@@ -209,6 +210,46 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             : list(s);
         s.loading = first;
         await run(s,first);
+    }
+    function goBack(s) {
+        if (!s.back) return void exit(s);
+        if (s.busy?.page) {
+            s.busy.page.abort();
+            s.busy = null;
+        }
+        void run(s,() => s.back());
+    }
+    const noteEntry = s => { s.entry ||= window.history.state?.detail === screen.id; };
+    // Browser and Android Back do what the screen's own Back does: one step, or
+    // "Discard this plan?". They have already left this screen's history entry,
+    // so go forward to it again. (A new entry would let Chrome skip the one
+    // below, and a second Back could then leave the app with the plan.)
+    function browserBack(s,event) {
+        if (!valid(s)) return;
+        const {popstate} = event.detail, here = popstate.state?.detail === screen.id;
+        const answered = () => { event.preventDefault(); popstate.stopImmediatePropagation(); };
+        if (s.returning) {
+            answered();
+            if (!here) return window.history.forward();
+            const act = s.returning;
+            s.returning = null;
+            return act();
+        }
+        if (here) { s.entry = true; return; }
+        const sheet = [...document.querySelectorAll("dialog[open]")].at(-1);
+        // The camera's own way out is its Close.
+        const leaves = !s.back || screen.classList.contains("pl-capturing");
+        const unsaved = !!(s.writing || s.preview || hasContent(s.draft));
+        // Nothing to lose: the app closes the screen, also under a slow read.
+        if (!s.entry || (!sheet && !unsaved && (leaves || (s.busy && !s.busy.page)))) return;
+        answered();
+        s.returning = () => {
+            if (sheet) {
+                if (sheet.open && sheet.dispatchEvent(new Event("cancel",{cancelable:true}))) sheet.close();
+            } else if (leaves) void exit(s);
+            else goBack(s);
+        };
+        window.history.forward();
     }
     async function exit(s) {
         if (s.busy && s.writing) return;
@@ -1035,7 +1076,6 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     }
     async function click(s,key,id) {
         switch (key) {
-        case "back": return s.back();
         case "retry": s.loading = s.retry; return s.retry();
         case "row-cancel": case "row-leave": return endRow(s,key.slice(4),id);
         case "more-history": return history(s,true);

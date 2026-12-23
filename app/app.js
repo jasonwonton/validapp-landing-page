@@ -1052,6 +1052,8 @@ function closeVisibleDetailScreens({ fromHistory = false } = {}) {
 }
 
 function handleAppPopState(event) {
+    // Plans has steps of its own: Back takes one, or asks before a plan is dropped (plans/index.js browserBack).
+    if ($("#plansScreen")?.dispatchEvent(new CustomEvent("app-back", { cancelable: true, detail: { popstate: event } })) === false) return;
     state.historyTraversalPending = false;
     const deferredSheets = [...(state.deferredSheets || [])];
     state.deferredSheets = null;
