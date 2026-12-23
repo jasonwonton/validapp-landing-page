@@ -149,3 +149,45 @@ test("iOS school ranks, Known for artwork and visitor disclosures stay readable 
     await expect(page.locator("#classmateAllTimePolls .known-rank").first()).toHaveText("#1");
     await expect.poll(() => page.locator("#classmateProfileDialog").evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+for (const colorScheme of ["light", "dark"]) test("profile Story actions stay put through five prompts in " + colorScheme, async ({ page }, info) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.emulateMedia({ colorScheme });
+    await profile(page);
+    const card = page.locator("#askLinkCard");
+    const picture = card.locator("[data-ask-preview]");
+    const change = card.getByRole("button", { name: "Switch prompt" });
+    const story = card.getByRole("button", { name: "Instagram Story" });
+    await expect(picture.locator("canvas")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await card.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    await card.screenshot({ path: info.outputPath("ask-on-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+    const bounds = () => card.evaluate(node => {
+        const top = node.getBoundingClientRect().top;
+        return [...node.querySelectorAll("[data-ask-preview], [data-profile-prompt], [data-share-link]")].map(item => {
+            const rect = item.getBoundingClientRect();
+            return [Math.round(rect.x), Math.round(rect.top - top)];
+        });
+    });
+    const initial = await bounds();
+    const seen = new Set();
+    for (let i = 0; i < 5; i++) {
+        const name = await picture.getAttribute("aria-label");
+        expect(name).toBeTruthy();
+        seen.add(name);
+        const canvas = await picture.locator("canvas").elementHandle();
+        await change.click();
+        await expect.poll(() => canvas.evaluate(node => node.isConnected)).toBe(false);
+        await canvas.dispose();
+        await expect(picture.locator("canvas")).toBeVisible();
+        expect(await bounds()).toEqual(initial);
+    }
+    expect(seen.size).toBe(5);
+    expect(initial[1][1]).toBe(initial[0][1]);
+    await expect(story).toBeEnabled();
+    await card.getByRole("switch").click();
+    await expect(card.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    await expect(picture.locator("canvas")).toBeVisible();
+    await expect(story).toBeEnabled();
+    await card.screenshot({ path: info.outputPath("ask-off-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
+});
