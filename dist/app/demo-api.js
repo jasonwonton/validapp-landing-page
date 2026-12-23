@@ -78,7 +78,7 @@ export class DemoAPI {
         this.demoCallsEnabled = demoParams.get("calls") === "1";
         this.demoCalls = new Map();
         // ?calls=1&incoming=1: Noah is ringing you, as a call push would open it
-        // (&tab=chats&chat=chat-noah&call=demo-incoming-call[&answer=1]).
+        // (&tab=chats&chat=chat-noah&call=demo-incoming-call).
         if (this.demoCallsEnabled && demoParams.get("incoming") === "1") {
             const now = Date.now();
             this.demoCalls.set("demo-incoming-call", {
