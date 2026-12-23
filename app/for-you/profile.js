@@ -174,17 +174,22 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             const setupAPI = await forYouSetupAPI();
             const list = await setupAPI?.profiles();
             const acting = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === mine.identity_id);
-            if (!acting || visit.actingHandle === acting.username) return;
+            if (!acting || !open.has(visit) || visit.isMine || selection()?.identity_id !== acting.id) return;
             visit.actingHandle = acting.username;
             visit.actingIdentityId = acting.id;
-            if (visit.profile) renderHeader(visit);
+            // A header rebuild between pointerdown and click discards the Message press.
+            const follow = visit.screen.querySelector('.fy-profile-header [data-fy-follow-action="follow"]');
+            if (!follow || !visit.profile) return;
+            const { title, label } = followButton(visit);
+            follow.textContent = title;
+            follow.setAttribute("aria-label", label);
         } catch (_) { /* the plain title */ }
     }
 
     /** Followers and Following open the lists: yours always; others' while the server has them and you use For You as a profile. */
     const listsOpen = (visit) => visit.isMine || (forYouConfig().for_you_follow_lists_enabled === true && canFollow(selection()));
 
-    function followMarkup(visit) {
+    function followButton(visit) {
         const { profile } = visit;
         const handle = `@${profile.username}`;
         const mineSelected = selection();
@@ -192,10 +197,14 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const hasProfile = hasForYouProfile(mineSelected);
         const button = profileFollowButton({ ...profile, can_follow: true });
         const follows = button.action === "follow";
-        const title = follows && visit.actingHandle && hasProfile ? `${button.label} as @${visit.actingHandle}` : button.label;
+        const title = follows && visit.actingHandle && hasProfile && visit.actingIdentityId === mineSelected.identity_id ? `${button.label} as @${visit.actingHandle}` : button.label;
         const label = button.label === COPY.followBack ? `${COPY.followBack} ${handle}` : title;
-        const hint = { follow: profile.follows_you ? "Follow this profile back" : "Follow this profile", unfollow: "Unfollow", cancel: "Cancel your follow request" }[button.action];
-        const disabled = follows && profile.can_follow === false && hasProfile;
+        return { title, label, button, disabled: follows && profile.can_follow === false && hasProfile };
+    }
+
+    function followMarkup(visit) {
+        const { title, label, button, disabled } = followButton(visit);
+        const hint = { follow: visit.profile.follows_you ? "Follow this profile back" : "Follow this profile", unfollow: "Unfollow", cancel: "Cancel your follow request" }[button.action];
         return `<button class="fy-follow-button${button.primary ? " is-primary" : ""}" type="button" data-fy-follow-action="${button.action}" aria-label="${esc(label)}" aria-description="${esc(hint)}"${disabled ? " disabled" : ""}>${esc(title)}</button>
             ${disabled ? `<p class="fy-profile-note">${COPY.followUnavailable}</p>` : ""}`;
     }

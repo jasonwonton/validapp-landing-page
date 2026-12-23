@@ -349,3 +349,33 @@ for (const result of ["success", "limited", "disabled", "sign-out"]) test("For Y
     const success = browserName === "webkit" ? ["tick", "tick"] : [[16, 40, 24]];
     expect(await pulses(page)).toEqual(result === "limited" ? ["tick"] : result === "success" ? success : []);
 });
+
+test("a late acting handle cannot consume a Message press or lose its haptic", async ({ page }) => {
+    const first = await openFeed(page, { chat: true });
+    await page.evaluate(async path => {
+        const api = await (await import(path)).forYouSetupAPI();
+        const read = api.profiles;
+        const gate = new Promise(resolve => { window.finishActing = resolve; });
+        api.profiles = async (...args) => {
+            const result = await read(...args);
+            await gate;
+            window.actingReturned = true;
+            return result;
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    await first.locator(".fy-owner").click();
+    const message = page.locator("[data-fy-message]");
+    await expect(message).toBeVisible();
+    await clearTicks(page);
+    await message.hover();
+    await page.mouse.down();
+    await message.evaluate(async original => {
+        window.finishActing();
+        window.pressedMessage = original;
+    });
+    await page.waitForFunction(() => window.actingReturned, null, { timeout: 3000 });
+    await page.mouse.up();
+    expect(await message.evaluate(current => current === window.pressedMessage)).toBe(true);
+    await expect(page.locator(".fy-dm textarea")).toBeVisible();
+    expect(await pulses(page)).toEqual(["tick"]);
+});
