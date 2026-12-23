@@ -1,3 +1,6 @@
+import { isWebOff } from "./contract.js";
+import { isAltOwner } from "./model.js";
+
 // A tap belongs to the signed-in viewer's selected profile. Its server reply
 // can arrive after the originating player is gone or another player opens.
 // Share only outstanding writes, never a history of posts or a retry queue.
@@ -15,6 +18,27 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
         post.counts = { ...post.counts, likes: state.likes };
     }
 
+    // A timeout can arrive after the write committed. Confirm once against
+    // the same profile, without replaying a write or emitting a second event.
+    async function savedHeart(post, like, entry, current) {
+        if (!current()) return;
+        const before = actorCheck();
+        if ((before && !await before) || !current()) return;
+        const read = entry.read = new AbortController();
+        try {
+            const options = { signal: read.signal };
+            const card = isAltOwner(post)
+                ? (await api.refreshPosts([post.id], options)).posts.find(item => item.id === post.id)
+                : await api.post(post.id, options);
+            if (!current() || card?.id !== post.id || card.liked_by_me !== like) return;
+            // Another device can change the acting profile without a local event.
+            const after = actorCheck(true);
+            if ((!after || await after) && current()) return card;
+        } finally {
+            entry.read = null;
+        }
+    }
+
     function toggle(post, like, confirmed, refused) {
         if (!enabled()) return;
         const viewer = api.userId();
@@ -25,6 +49,7 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
         };
         const valid = () => pending.get(post.id) === entry && api.userId() === viewer && selection()?.identity_id === actor;
         const count = () => Math.max(0, entry.likes + Number(like) - Number(entry.liked));
+        entry.read?.abort();
         const preview = entry.preview = { liked: like, likes: count() };
         pending.set(post.id, entry);
         entry.copies.add(post);
@@ -54,8 +79,22 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
                 // A lost reply can follow a committed write. Honor an explicit
                 // queued Undo even when it matches the last confirmed state.
                 const status = error?.status;
-                if (writing && (status === 0 || status === 408 || status >= 500)) entry.uncertain = true;
                 failure = error;
+                if (writing && (status === 0 || status === 408 || status >= 500)) {
+                    entry.uncertain = true;
+                    const current = () => valid() && entry.preview === preview && enabled();
+                    const saved = await savedHeart(post, like, entry, current).catch(readError => {
+                        if (isWebOff(readError)) failure = readError;
+                    });
+                    if (saved && current()) {
+                        const likes = saved.counts?.likes;
+                        entry.likes = Number.isSafeInteger(likes) && likes >= 0 ? likes : count();
+                        entry.liked = like;
+                        entry.uncertain = false;
+                        entry.changed = true;
+                        failure = null;
+                    }
+                }
             }
             if (!valid() || entry.preview !== preview) return;
             pending.delete(post.id);
@@ -70,6 +109,7 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
 
     function reset() {
         for (const entry of pending.values()) {
+            entry.read?.abort();
             for (const copy of entry.copies) {
                 copy.liked_by_me = false;
                 copy.counts.likes = entry.likes;

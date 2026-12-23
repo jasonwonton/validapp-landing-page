@@ -401,3 +401,74 @@ test("a failed repost retry survives a return swipe to a recycled card for the s
     await pressed(repostButton(page), true);
     await expect(retryButton(page)).toBeHidden();
 });
+
+test("a creator like committed before a two-second network loss stays pink until Undo", async ({ page }, info) => {
+    await open(page);
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const put = api.like;
+        api.like = async post => {
+            await put(post);
+            await new Promise(resolve => setTimeout(resolve, 2100));
+            window.lostLike = true;
+            throw { status: 408 };
+        };
+        const read = api.refreshPosts;
+        api.refreshPosts = async (...args) => {
+            const result = await read(...args);
+            window.readLike = result.posts[0]?.liked_by_me;
+            return result;
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    const heart = feedHeart(page);
+    await activate(heart);
+    await pressed(heart, true);
+    await page.waitForFunction(() => window.lostLike);
+    await expect.poll(() => page.evaluate(() => window.readLike), { timeout: 1500 }).toBe(true);
+    await pressed(heart, true);
+    await expect(heart).toHaveText("42");
+    expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
+    expect((await state(page)).sent.filter(e => e.type === "like")).toHaveLength(0);
+    for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({
+            path: info.outputPath(`creator-receipt-${colorScheme}.png`),
+            scale: "css",
+            animations: "disabled",
+        });
+    }
+    await activate(heart);
+    await expect.poll(async () => (await writes(page)).map(r => r.method)).toEqual(["PUT", "DELETE"]);
+    await pressed(heart, false);
+    await expect(heart).toHaveText("41");
+});
+
+test("a different server profile supersedes a matching saved heart without a tab notification", async ({ page }) => {
+    await open(page);
+    await page.evaluate(async path => {
+        const { api } = (await import(path)).forYouScreens();
+        const put = api.like;
+        api.like = async post => {
+            await put(post);
+            throw { status: 0 };
+        };
+        const read = api.refreshPosts;
+        api.refreshPosts = async (...args) => {
+            const result = await read(...args);
+            if (!window.savedRead) {
+                window.savedRead = true;
+                await new Promise(resolve => {
+                    window.releaseRead = resolve;
+                });
+            }
+            return result;
+        };
+    }, modulePath("for-you/profile-gate.js"));
+    await activate(feedHeart(page));
+    await page.waitForFunction(() => Boolean(window.releaseRead), undefined, { timeout: 2000 });
+    const other = await switchOnServer(page);
+    await page.evaluate(() => window.releaseRead());
+    await expect.poll(async () => (await state(page)).selection.identity_id, { timeout: 2000 }).toBe(other);
+    await pressed(feedHeart(page), false);
+    expect((await writes(page)).map(r => r.method)).toEqual(["PUT"]);
+});
