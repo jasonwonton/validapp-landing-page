@@ -62,7 +62,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {() => boolean} options.isBusy something else covers the app (a dialog, a screen, a push route)
  * @param {(screen: HTMLElement) => void} options.openScreen
  * @param {(screen: HTMLElement) => void} options.closeScreen
- * @param {(platform: "instagram"|"snapchat", share: { prompt: string, link: object }) => Promise<void>} options.shareStory
+ * @param {(platform: "instagram"|"snapchat", share: { prompt: string, link: object, stillOpen: () => boolean }) => Promise<void>} options.shareStory
  * @param {(link: object) => void} options.onLinkChange the link turned on here (app.js keeps state.askLink)
  * @param {(platform: string) => string} options.shareIconMarkup
  * @param {(value: unknown) => string} options.escapeHTML
@@ -255,7 +255,7 @@ export function createAskMePrompt({
             }
             if (!current() || state.link?.is_active !== true) return;
             window.ValidPreferences?.haptic?.("medium");
-            await shareStory(platform, { prompt, link: state.link });
+            await shareStory(platform, { prompt, link: state.link, stillOpen: current });
         } catch (error) {
             if (error?.name !== "AbortError") failure = error;
         } finally {
