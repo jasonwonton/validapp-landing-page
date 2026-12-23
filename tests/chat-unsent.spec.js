@@ -158,3 +158,56 @@ test("a refused text says why instead of offering a retry; one that can still go
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(bubble(page, "refused")).toHaveCount(0);
 });
+
+const retry = (page) => page.getByRole("button", { name: "Not sent. Tap to retry" });
+
+test("an unsent photo is still there after leaving and a reload, and a tap sends it once", async ({ page }) => {
+    await room(page);
+    await page.evaluate(() => { viewer.createChatMediaUpload = async () => { throw Object.assign(new Error("Offline"), { status: 503 }); }; });
+    await pastePhoto(page);
+    await expect(retry(page)).toBeVisible();
+    await open(page, /Weekend Crew/);
+    await expect(retry(page)).toHaveCount(0);
+    await open(page, /Noah Williams/);
+    await expect(retry(page)).toHaveCount(1);
+
+    // Its own retries are over, so only the person's tap sends it.
+    await page.evaluate(async () => {
+        const [record] = await box.listChatMediaOutbox("demo-user");
+        await box.patchChatMediaOutbox(record.id, { attempts: 4 });
+    });
+    await reload(page);
+    await expect(retry(page)).toHaveCount(1);
+    await expect(page.locator(".chat-message.failed img").first()).toHaveJSProperty("complete", true);
+    expect(await page.locator(".chat-message.failed img").first().evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+    await page.evaluate(() => {
+        window.sent = [];
+        const { sendChatMessage } = Object.getPrototypeOf(viewer);
+        viewer.sendChatMessage = function (owner, chatId, payload) { sent.push(payload); return sendChatMessage.call(this, owner, chatId, payload); };
+    });
+    await retry(page).click();
+    await expect(retry(page)).toHaveCount(0);
+    await expect(page.locator(".chat-message.failed, .chat-message.sending")).toHaveCount(0);
+    await expect.poll(() => savedUploads(page)).toBe(0);
+    expect(await page.evaluate(() => sent.length)).toBe(1);
+    expect(await page.evaluate(() => store.messages().filter((message) => message.client_request_id === sent[0].client_request_id).length)).toBe(1);
+});
+
+test("Delete on an unsent Memento gives today's Memento back", async ({ page }) => {
+    await room(page);
+    await page.evaluate(async () => {
+        const now = new Date(), two = (value) => String(value).padStart(2, "0");
+        await box.putChatMediaOutbox({
+            id: "demo-user:memento:kept", user_id: "demo-user", kind: "memento", request_id: "kept", chat_id: "chat-friends", chat_ids: ["chat-friends"],
+            file: new File([await (await fetch("/assets/AppIconV2.png")).blob()], "memento.jpg", { type: "image/jpeg" }), caption: null, attempts: 4,
+            ledger_date: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`,
+        });
+    });
+    await open(page, /Weekend Crew/);
+    await expect(retry(page)).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Take a Memento" })).toHaveCount(0);
+    await remove(page).click();
+    await expect(remove(page)).toHaveCount(0);
+    await expect.poll(() => savedUploads(page)).toBe(0);
+    await expect(page.getByRole("button", { name: "Take a Memento" })).toBeVisible();
+});
