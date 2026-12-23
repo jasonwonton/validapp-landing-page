@@ -69,8 +69,8 @@ span.fy-c-handle { cursor: default; }
 .fy-c-more { position: relative; display: grid; place-items: center; width: 30px; height: 22px; padding: 0; border: 0; background: none; color: var(--fy-c-tertiary); cursor: pointer; }
 .fy-c-more::before { content: ""; position: absolute; inset: -11px -10px -4px; }
 .fy-c-more .fy-icon { width: 16px; height: 16px; }
-.fy-c-text { position: relative; z-index: 1; margin: 0; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-touch-callout: none; border-radius: 6px; transition: background-color .15s; }
-.fy-c-text[data-c-press] { user-select: none; -webkit-user-select: none; }
+.fy-c-text { position: relative; z-index: 1; margin: 0; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; border-radius: 6px; transition: background-color .15s; }
+[data-c-press] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .fy-c-text.is-held { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .fy-c-held { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 2px 0 0; color: var(--muted); font-size: 12px; }
 .fy-c-held .fy-icon { width: 14px; height: 14px; }

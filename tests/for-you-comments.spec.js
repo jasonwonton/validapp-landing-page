@@ -806,3 +806,60 @@ test("media that isn't https (or this app's own) never reaches src", async ({ pa
     expect(sources.some((src) => /^(http:\/\/media\.example|javascript:|data:)/.test(src))).toBe(false);
     await expect(sheet.locator("video[data-c-gif]")).toHaveCount(0);
 });
+
+for (const [kind, selector, theme] of [
+    ["photo", "[data-c-image]", "light"],
+    ["GIF", "[data-c-gif]", "dark"],
+    ["sticker", ".fy-c-image-button.is-sticker", "dark"],
+]) test("holding a comment " + kind + " opens only its actions", async ({ page, context }, info) => {
+    test.skip(info.project.name !== "android", "Touchscreen Chromium");
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    const owner = kind === "sticker";
+    await openWithMedia(page, owner ? { count: 1 } : { count: 3, media: true });
+    const sheet = sheetOf(page);
+    if (owner) {
+        await sheet.getByRole("button", { name: "Add a sticker" }).click();
+        await sheet.locator(".fy-c-stickers").getByRole("button", { name: "Sticker" }).click();
+        await sheet.getByRole("button", { name: "Send comment" }).click();
+    }
+    const attachment = sheet.locator(selector);
+    await expect(attachment).toBeVisible();
+    await attachment.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    const row = sheet.locator(".fy-c-row").filter({ has: page.locator(selector) });
+    await expect(row.locator("[data-c-menu]")).toBeVisible();
+    await sheet.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+    const box = await attachment.boundingBox();
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const session = await context.newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+    const menu = page.locator("dialog.safety-action-sheet[open]");
+    await expect(menu).toBeVisible({ timeout: 1800 });
+    await session.send("Input.dispatchTouchEvent", { type: kind === "GIF" ? "touchCancel" : "touchEnd", touchPoints: [] });
+    await expect(page.locator("dialog.fy-c-viewer[open]")).toHaveCount(0);
+    await expect(menu.getByText(owner ? "Delete comment" : "Report…", { exact: true })).toBeVisible();
+    if (owner) await expect(menu.getByText("Copy text")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("hold-" + kind + ".png"), scale: "css" });
+    await menu.getByRole("button", { name: "Cancel" }).tap();
+    await expect(menu).toHaveCount(0, { timeout: 1200 });
+    if (kind === "photo") {
+        await attachment.tap();
+        await expect(page.locator("dialog.fy-c-viewer[open]")).toBeVisible();
+    }
+});
+
+test("scrolling from a comment photo cannot open its viewer or actions", async ({ page, context }, info) => {
+    test.skip(info.project.name !== "android", "Touchscreen Chromium");
+    await openWithMedia(page, { count: 6, media: true });
+    const sheet = sheetOf(page);
+    await sheet.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+    const photo = sheet.locator("[data-c-image]");
+    await photo.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    const box = await photo.boundingBox();
+    const session = await context.newCDPSession(page);
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (const dy of [30, 60, 90]) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - dy }] });
+    await page.waitForTimeout(600);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(page.locator("dialog.fy-c-viewer[open],dialog.safety-action-sheet[open]")).toHaveCount(0);
+});

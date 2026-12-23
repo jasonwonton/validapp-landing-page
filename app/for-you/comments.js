@@ -367,6 +367,7 @@ export async function openForYouComments({
         const handle = handleOf(author);
         const opens = authorAttrs(comment);
         const actions = actionsFor(comment);
+        const hold = actions.length ? ` data-c-press="${esc(comment.id)}"` : "";
         const avatar = avatarMarkup(author, { size: "comment" });
         if (author.avatar_url && mediaKeys) mediaKeys.handHeaders(author.avatar_url, author.avatar_request_headers);
         const authorButton = (inner, className) => (opens
@@ -392,8 +393,8 @@ export async function openForYouComments({
                     ${comment._pending ? `<span class="fy-c-time" data-c-posting>Posting…</span>` : `<time class="fy-c-time" datetime="${esc(comment.created_at)}">${esc(compactTime(comment.created_at))}</time>`}
                     ${actions.length ? `<button class="fy-c-more" type="button" data-c-menu="${esc(comment.id)}" aria-label="Comment actions" aria-haspopup="dialog">${GLYPHS.ellipsis}</button>` : ""}
                 </p>
-                ${comment.body ? `<p class="fy-c-text" data-c-text="${esc(comment.id)}"${actions.length ? ` data-c-press` : ""}>${bodyMarkup(comment)}</p>` : ""}
-                ${mediaMarkup(comment)}
+                ${comment.body ? `<p class="fy-c-text"${hold}>${bodyMarkup(comment)}</p>` : ""}
+                ${mediaMarkup(comment, hold)}
                 ${watchChip(comment)}
                 ${held}
                 ${canTextReply ? `<button class="fy-c-reply" type="button" data-c-reply="${esc(comment.id)}"${comment._pending ? " disabled" : ""}>Reply</button>` : ""}
@@ -408,7 +409,7 @@ export async function openForYouComments({
      * this device while it posts, a GIF's loop (the list's most visible one
      * plays; the others show their still); a line when this viewer isn't shown it.
      */
-    function mediaMarkup(comment) {
+    function mediaMarkup(comment, hold) {
         const fit = (width, height) => {
             const ratio = width > 0 && height > 0 ? width / height : 1;
             return ratio >= 1 ? [180, Math.round(180 / ratio)] : [Math.round(180 * ratio), 180];
@@ -422,14 +423,14 @@ export async function openForYouComments({
             const image = comment.image;
             const sticker = image.kind === "sticker";
             const [w, h] = fit(image.width, image.height);
-            return `<button class="fy-c-image-button${sticker ? " is-sticker" : ""}" type="button" data-c-image="${esc(comment.id)}" aria-label="${sticker ? "Sticker" : "Photo"}">
-                <img class="fy-c-image" src="${esc(safeSrc(image.thumb_url || image.url))}" alt=""" width="${w}" height="${h}" loading="lazy" decoding="async"></button>`;
+            return `<button class="fy-c-image-button${sticker ? " is-sticker" : ""}" type="button" data-c-image="${esc(comment.id)}"${hold} aria-label="${sticker ? "Sticker" : "Photo"}">
+                <img class="fy-c-image" src="${esc(safeSrc(image.thumb_url || image.url))}" alt="" width="${w}" height="${h}" loading="lazy" decoding="async"></button>`;
         }
         if (comment.image_hidden) return `<p class="fy-c-media-gone">${GLYPHS.photo}<span>Image unavailable</span></p>`;
         if (safeSrc(comment.gif?.small_mp4_url || comment.gif?.mp4_url)) {
             const gif = comment.gif;
             const [w, h] = fit(gif.small_width || gif.width, gif.small_height || gif.height);
-            return `<video class="fy-c-gif" data-c-gif muted playsinline loop preload="none" disablepictureinpicture width="${w}" height="${h}"
+            return `<video class="fy-c-gif" data-c-gif${hold} muted playsinline loop preload="none" disablepictureinpicture width="${w}" height="${h}"
                 poster="${esc(safeSrc(gif.still_url))}" src="${esc(safeSrc(gif.small_mp4_url || gif.mp4_url))}" aria-label="${esc(gif.title || "GIF")}"></video>`;
         }
         if (comment.gif_unavailable) return `<p class="fy-c-media-gone">${GLYPHS.photo}<span>GIF unavailable</span></p>`;
@@ -921,9 +922,20 @@ export async function openForYouComments({
     // The finger lifting after a hold is a click: it must not land on the menu
     // that just opened (or its dimmed edge, which closes it).
     function swallowNextClick() {
-        const swallow = (event) => { event.preventDefault(); event.stopPropagation(); };
-        document.addEventListener("click", swallow, { capture: true, once: true });
-        setTimeout(() => document.removeEventListener("click", swallow, { capture: true }), 800);
+        // Chrome may cancel the held finger without sending a click. The
+        // next deliberate tap or keyboard action must still reach its button.
+        const guard = new AbortController();
+        const options = { capture: true, signal: guard.signal };
+        const stop = () => guard.abort();
+        document.addEventListener("pointerdown", stop, options);
+        document.addEventListener("keydown", stop, options);
+        document.addEventListener("click", event => {
+            stop();
+            if (!event.detail) return;
+            event.preventDefault();
+            event.stopPropagation();
+        }, options);
+        setTimeout(stop, 800);
     }
     dialog.addEventListener("click", (event) => {
         const target = event.target;
@@ -1024,7 +1036,7 @@ export async function openForYouComments({
         if (comment) void model.toggleLike(comment);
     }
 
-    // A deliberate hold on a comment's words opens its menu (and a right-click).
+    // A deliberate hold on a comment's text or attachment opens its menu (and a right-click).
     let press = null;
     function endPress() {
         if (!press) return;
@@ -1043,7 +1055,7 @@ export async function openForYouComments({
         // trailing tap from the hold, after the switch has activated.
         if (trusted) window.ValidPreferences?.haptic?.("medium");
         swallowNextClick();
-        void openMenu(text.dataset.cText);
+        void openMenu(text.dataset.cPress);
     }
     scroller.addEventListener("pointerdown", (event) => {
         endPress();
@@ -1071,7 +1083,7 @@ export async function openForYouComments({
         if (press?.text === text) return recognizeHold();
         if (event.pointerType === "touch") return;
         endPress();
-        void openMenu(text.dataset.cText);
+        void openMenu(text.dataset.cPress);
     });
     // The viewer took the list: a reveal still waiting gives way to them.
     scroller.addEventListener("wheel", () => { model.scrollIntent = null; }, { passive: true });
