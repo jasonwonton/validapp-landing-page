@@ -104,6 +104,7 @@ const paths = {
     'tab-profile-filled': '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4.15 18.2A10 10 0 1 1 19.85 18.2C18.4 15.9 15.5 14.6 12 14.6S5.6 15.9 4.15 18.2ZM15.4 9.4a3.4 3.4 0 1 0-6.8 0 3.4 3.4 0 0 0 6.8 0Z"/>',
     // SF Symbols lock.fill (FeedVoteLockedView).
     'lock-filled': '<path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" stroke-width="2.4"/><rect x="4.5" y="10" width="15" height="12" rx="2.6" fill="currentColor" stroke="none"/>',
+    ellipsis: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g>',
     // SF Symbols ellipsis.circle (QuestionDetailToolbar).
     'ellipsis-circle': '<circle cx="12" cy="12" r="9.5"/><circle cx="7.6" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="16.4" cy="12" r="1.2" fill="currentColor" stroke="none"/>',
     // SF Symbols checkmark.seal.fill ("Valid team", BoostFeedbackSheet.swift).

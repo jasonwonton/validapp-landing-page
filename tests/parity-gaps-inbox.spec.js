@@ -159,3 +159,65 @@ test.describe("God Mode paywall", () => {
         await expect(pitch.locator(".god-mode-plan-save")).toHaveCSS("background-color", peach);
     });
 });
+
+// TbhRequestInboxRow: "…" is the shared person sheet, with the request's own rows on top.
+test.describe("a TBH request's menu", () => {
+    test.use({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+
+    const calls = (page) => page.evaluate(() => window.__calls);
+    const openMenu = async (page) => {
+        await signIn(page);
+        await page.evaluate(async () => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            window.__calls = [];
+            for (const name of ["dismissTbhRequest", "suppressTbhRequester", "reportUser", "blockUser"]) {
+                const original = DemoAPI.prototype[name];
+                DemoAPI.prototype[name] = function (...args) { window.__calls.push([name, args[1]]); return original.apply(this, args); };
+            }
+        });
+        const row = page.locator('[data-tbh-request="tbh-request-1"]');
+        await expect(row).toBeVisible();
+        await page.getByRole("button", { name: "More options for Maya's TBH request" }).click();
+        const sheet = page.getByRole("dialog", { name: "Maya Chen" });
+        await expect(sheet).toBeVisible();
+        return { row, sheet };
+    };
+
+    test("its rows are the iPhone's, in order, with a line before Report and Block", async ({ page }) => {
+        const { row, sheet } = await openMenu(page);
+        await expect(sheet.locator(".safety-action-label")).toHaveText(["Dismiss request", "Stop requests from Maya", "Report", "Block"]);
+        await expect(sheet.locator(".is-destructive")).toHaveText([/^\s*Stop requests from Maya\s*$/, /^\s*Block\s*$/]);
+        await expect(sheet.locator(".safety-action-divided")).toHaveText(/^\s*Report\s*$/);
+        await sheet.getByRole("button", { name: "Cancel" }).click();
+        await expect(row).toBeVisible();
+        expect(await calls(page)).toEqual([]);
+    });
+
+    test("Block asks first, then takes the request away", async ({ page }) => {
+        const { row, sheet } = await openMenu(page);
+        await sheet.getByRole("button", { name: "Block" }).click();
+        const confirm = page.getByRole("dialog", { name: "Block Maya?" });
+        await expect(confirm).toContainText("They won't be told.");
+        expect(await calls(page)).toEqual([]);
+        await confirm.getByRole("button", { name: "Block" }).click();
+        await expect(row).toHaveCount(0);
+        expect(await calls(page)).toEqual([["blockUser", "classmate-1"], ["dismissTbhRequest", "tbh-request-1"]]);
+    });
+
+    test("Report & Block takes the request away; backing out keeps it", async ({ page }) => {
+        const { row, sheet } = await openMenu(page);
+        await sheet.getByRole("button", { name: "Report" }).click();
+        const report = page.locator("dialog.report-flow");
+        await expect(report.locator("[data-report-category]").first()).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(report).toHaveCount(0);
+        await expect(row).toBeVisible();
+        await page.getByRole("button", { name: "More options for Maya's TBH request" }).click();
+        await sheet.getByRole("button", { name: "Report" }).click();
+        await report.locator("[data-report-category]").first().click();
+        await expect(report).toContainText("A human will review your report, and this account will be blocked for you.");
+        await report.getByRole("button", { name: "Report & Block" }).click();
+        await expect(row).toHaveCount(0);
+        expect(await calls(page)).toEqual([["reportUser", "classmate-1"], ["dismissTbhRequest", "tbh-request-1"]]);
+    });
+});

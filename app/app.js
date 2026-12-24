@@ -4076,6 +4076,28 @@ async function submitTbhResponse(event) {
     renderFeed();
 }
 
+// TbhRequestInboxRow's "…": the shared person sheet about who asked, with this request's own rows on top.
+async function openTbhRequestMenu(id) {
+    const request = state.tbhPendingRequests.find((item) => String(item.id) === String(id));
+    if (!request) return;
+    const current = accountScope();
+    const people = await friends().catch(() => null);
+    if (!current()) return;
+    if (!people) return showToast(SAFETY_FLOWS_UNAVAILABLE);
+    const result = await people.flows.personMenu({
+        user_id: request.requester_user_id, first_name: request.requester_first_name,
+        last_name: request.requester_last_name, profile_picture_url: request.requester_profile_picture_url,
+    }, { extras: [
+        { value: "dismiss", label: "Dismiss request", icon: "dismiss" },
+        { value: "suppress", label: `Stop requests from ${request.requester_first_name}`, icon: "mute", destructive: true },
+    ] });
+    if (!current()) return;
+    if (!result.ok) return result.message && showToast(result.message);
+    if (result.choice === "suppress") return removeTbhRequests(request.requester_user_id, true);
+    // A report or block leaves their request behind too.
+    if (["dismiss", "report", "block"].includes(result.choice)) return removeTbhRequests(request.id);
+}
+
 async function removeTbhRequests(id, suppress = false) {
     const current = accountScope(), removing = state.tbhRemoving;
     const removed = state.tbhPendingRequests.filter(item => String(suppress ? item.requester_user_id : item.id) === String(id));
@@ -13345,11 +13367,9 @@ function bindEvents() {
         const person = event.target.closest("[data-opens-person]");
         if (person) return openPersonLink(person.dataset);
         const tbhRequest = event.target.closest("[data-tbh-request]");
-        const tbhDismiss = event.target.closest("[data-tbh-dismiss]");
-        const tbhSuppress = event.target.closest("[data-tbh-suppress]");
+        const tbhMenu = event.target.closest("[data-tbh-menu]");
         const tbhDetail = event.target.closest("[data-tbh-detail]");
-        if (tbhDismiss) return removeTbhRequests(tbhDismiss.dataset.tbhDismiss);
-        if (tbhSuppress) return removeTbhRequests(tbhSuppress.dataset.tbhSuppress, true);
+        if (tbhMenu) return void openTbhRequestMenu(tbhMenu.dataset.tbhMenu);
         if (tbhRequest) return openTbhComposer(tbhRequest.dataset.tbhRequest);
         if (tbhDetail) return openTbhDetail(tbhDetail.dataset.tbhDetail);
         const anonymousQuestion = event.target.closest("[data-anonymous-question]");
