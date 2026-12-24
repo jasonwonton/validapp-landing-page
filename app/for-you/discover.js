@@ -25,6 +25,7 @@ import { NAME_FAILED, nameMarkup, nameSheet, soundTitle } from "./sound-name.js"
 import { supportPrompt } from "./support.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { userMessage } from "../user-message.js";
+import { setRuntimeStyles } from "../runtime-style.js";
 
 export const DISCOVER_COPY = Object.freeze({
     search: "Search",
@@ -108,9 +109,15 @@ const ICON_CLOCK = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" 
 const ICON_UP = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6 20 18H4Z" fill="currentColor"/></svg>';
 const ICON_PAUSE = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>';
 
+// ChallengeCard's own colour, with dark text on a light one and white on a dark one.
+function tintChallenge(card, color) {
+    const parts = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color || "")?.slice(1).map((part) => parseInt(part, 16) / 255);
+    if (parts) setRuntimeStyles(card, { "--tint": color, "--on-tint": .2126 * parts[0] + .7152 * parts[1] + .0722 * parts[2] > .6 ? "#000" : "#fff" });
+}
+
 function trendMark(trend) {
     if (trend === "up") return `<span class="fy-trend" role="img" aria-label="${DISCOVER_COPY.rising}">${ICON_UP}</span>`;
-    if (trend === "new") return `<span class="fy-trend" role="img" aria-label="${DISCOVER_COPY.new}">new</span>`;
+    if (trend === "new") return `<span class="fy-trend" role="img" aria-label="${DISCOVER_COPY.new}">${ICON_UP}new</span>`;
     return "";
 }
 
@@ -207,8 +214,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         return `<div class="fy-discover-row">
             <button class="fy-discover-row-main" type="button" data-fy-open-sound="${esc(item.id)}">
                 <span class="fy-sound-art">${item.artwork_url || item.avatar_url ? `<img src="${esc(item.artwork_url || item.avatar_url)}" alt="" decoding="async">` : ICONS.music}</span>
-                <span class="fy-discover-row-text"><strong>${esc(title)}</strong><small>${esc(trending ? trendingSoundLine(item) : soundDetail(item))}</small></span>
-                ${trending ? trendMark(item.trend) : ""}
+                <span class="fy-discover-row-text"><span class="fy-discover-row-title"><strong>${esc(title)}</strong>${trending ? trendMark(item.trend) : ""}</span><small>${esc(trending ? trendingSoundLine(item) : soundDetail(item))}</small></span>
             </button>
             <button class="fy-icon-button fy-sound-play" type="button" data-fy-sound-play="${esc(item.id)}" data-fy-sound-title="${esc(title)}" aria-label="Play ${esc(title)}">${ICONS.play}</button>
         </div>`;
@@ -366,9 +372,9 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         let scope = "everywhere";
         screen.innerHTML = `<header class="fy-screen-bar"><button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button><strong>#${esc(tag)}</strong><span></span></header>
             <div class="fy-discover-body">
-                <div class="fy-tag-header" data-fy-tag-header><h2>#${esc(tag)}</h2></div>
-                <div class="fy-segments" role="group">${["top", "recent"].map((value) => `<button type="button" data-fy-sort="${value}" aria-pressed="${value === sort}">${value === "top" ? DISCOVER_COPY.top : DISCOVER_COPY.recentSort}</button>`).join("")}</div>
-                <div class="fy-segments" role="group">${["school", "everywhere"].map((value) => `<button type="button" data-fy-scope="${value}" aria-pressed="${value === scope}">${esc(value === "school" ? DISCOVER_COPY.atSchool(school) : DISCOVER_COPY.everywhere)}</button>`).join("")}</div>
+                <div class="fy-tag-header" data-fy-tag-header><span class="fy-tag-mark" aria-hidden="true">#</span><h2>#${esc(tag)}</h2></div>
+                <div class="fy-tag-switches"><div class="fy-segments" role="group">${["top", "recent"].map((value) => `<button type="button" data-fy-sort="${value}" aria-pressed="${value === sort}">${value === "top" ? DISCOVER_COPY.top : DISCOVER_COPY.recentSort}</button>`).join("")}</div>
+                <div class="fy-segments" role="group">${["school", "everywhere"].map((value) => `<button type="button" data-fy-scope="${value}" aria-pressed="${value === scope}">${esc(value === "school" ? DISCOVER_COPY.atSchool(school) : DISCOVER_COPY.everywhere)}</button>`).join("")}</div></div>
                 <div data-fy-tag-grid></div>
             </div>`;
         const grid = gridController(screen.querySelector("[data-fy-tag-grid]"), `#${tag}`,
@@ -394,9 +400,10 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         void api.tag(tag).then((header) => {
             const host = screen.querySelector("[data-fy-tag-header]");
             if (!host || !header) return;
-            host.innerHTML = `<h2>#${esc(header.tag || tag)}</h2>
+            host.innerHTML = `<span class="fy-tag-mark" aria-hidden="true">${esc(header.challenge?.emoji || "#")}</span><h2>#${esc(header.tag || tag)}</h2>
                 <p class="fy-tag-count">${esc(countLine(header.posts_count || 0, "post", "posts"))}</p>
                 ${header.challenge ? `<p class="fy-tag-challenge">${esc(`${header.challenge.emoji} ${header.challenge.title}`)}</p>` : ""}`;
+            if (header.challenge) tintChallenge(host.querySelector(".fy-tag-challenge"), header.challenge.color);
         }).catch((error) => {
             if (isWebOff(error)) { hooks.turnOff(); closeScreen(screen); return; }
             const host = screen.querySelector("[data-fy-tag-grid]");
@@ -644,6 +651,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             if (popular.length) parts.push(section(DISCOVER_COPY.popularSounds, `<div class="fy-discover-list">${popular.map((item) => soundRow(item)).join("")}</div>`));
             if (!challenges.length && !tags.length && !trendingSounds.length && !popular.length) parts.push(`<div class="fy-notice fy-discover-message"><strong>${DISCOVER_COPY.nothingTitle}</strong><p>${DISCOVER_COPY.nothingDetail}</p></div>`);
             body.innerHTML = parts.join("");
+            body.querySelectorAll(".fy-challenge").forEach((card, index) => tintChallenge(card, challenges[index].color));
             body.querySelectorAll("[data-fy-sound-play]").forEach(paintPlay);
         }
 
