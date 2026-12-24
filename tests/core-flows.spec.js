@@ -996,7 +996,7 @@ test("God Mode subscribers can unsubscribe from edit profile details", async ({ 
     await expect(offer.getByRole("heading", { name: "Stay for a free week?" })).toBeVisible();
     await offer.getByRole("button", { name: "Unsubscribe anyway" }).click();
     await expect(informationDialog.getByText(/Unsubscribed\. God Mode ends/)).toBeVisible();
-    await expect(informationDialog.getByRole("button", { name: /^God Mode ends/ })).toBeDisabled();
+    await expect(informationDialog.getByRole("button", { name: /^God Mode ends/ })).toBeEnabled();
 });
 
 test("God Mode subscribers can take one free week instead of unsubscribing", async ({ page }) => {

@@ -3314,7 +3314,9 @@ async function refreshGodModeBilling() {
             webPriceLabel: billing?.web_checkout?.price_label || null,
             webPlans: billing?.subscribed === true ? null : godModeWebPlansFrom(billing),
         };
+        // Null is Stripe not answering; only a clear "no" means it renews again.
         if (billing?.cancel_at_period_end === true) state.godModeCancellation = billing;
+        else if (billing?.cancel_at_period_end === false) state.godModeCancellation = null;
         // Billing can restore a missed webhook. Let an older Profile read finish
         // first, then verify the entitlement on the current account.
         if (billing?.subscribed === true && !hasActiveGodMode()) {
@@ -3499,16 +3501,20 @@ function selectGodModePlan(plan) {
     $(`[data-god-mode-plan="${plan}"]`)?.focus({ preventScroll: true });
 }
 
+// The paywall's payment button waits for this answer, or for its failure.
+async function refreshPaywallBilling() {
+    const current = accountScope();
+    await refreshGodModeBilling();
+    if (current() && $("#godModePitchDialog").open && !state.godModeCheckoutBusy) renderGodModePitchActions();
+}
+
 function renderGodModePitch() {
     const weeklyReveals = godModeRevealsPerWeek();
     // GodModeBenefit.offered: Memify's card last while the server offers it.
     const memify = Boolean(godModeMemify?.memifyOffered(api.user?.id));
     // Every open reads the server's plans: the yearly can start or stop
     // being sold between opens.
-    const current = accountScope();
-    void refreshGodModeBilling().then(() => {
-        if (current() && $("#godModePitchDialog").open && !state.godModeCheckoutBusy) renderGodModePitchActions();
-    });
+    void refreshPaywallBilling();
     const content = $("#godModePitchTemplate").content.cloneNode(true);
     for (const count of content.querySelectorAll("[data-weekly-reveals]")) count.textContent = weeklyReveals;
     if (!memify) for (const node of content.querySelectorAll("[data-needs-memify]")) node.remove();
@@ -10028,7 +10034,7 @@ function renderProfileEditorHub() {
 // GodModeSubscriptionRow.swift, for web (Stripe) billing: a failed payment
 // shows the full "Payment failed — update your card" row; a healthy
 // subscription a quiet "Manage God Mode" (the plan sheet); one set to cancel
-// "God Mode ends Oct 8".
+// "God Mode ends Oct 8", straight to the portal to resubscribe.
 function godModeEndsAt() {
     if (state.godModeCancellation?.cancel_at_period_end !== true) return null;
     return state.godModeCancellation.subscription_expires_at || state.godModeCancellation.expires_at || null;
@@ -10040,7 +10046,6 @@ function renderGodModeManageEntry() {
     const button = $("#godModeUnsubscribeButton");
     const cancelling = state.godModeCancellation?.cancel_at_period_end === true;
     button.classList.toggle("hidden", needsPayment || !hasStripeGodMode());
-    button.disabled = cancelling;
     const endsAt = formatBillingShortDate(godModeEndsAt());
     $("#godModeUnsubscribeLabel").textContent = cancelling
         ? (endsAt ? `God Mode ends ${endsAt}` : "Won\u2019t renew")
@@ -10058,13 +10063,19 @@ function godModePlanStatusLine() {
 }
 
 function openGodModePlan() {
-    if (!hasStripeGodMode() || state.godModeCancellation?.cancel_at_period_end === true) return;
+    if (!hasStripeGodMode()) return;
+    // GodModeManageTap.leave: there is nothing left to cancel, only to resubscribe.
+    if (state.godModeCancellation?.cancel_at_period_end === true) return void openGodModeBillingPortal($("#godModeUnsubscribeButton"));
     $("#godModePlanStatus").textContent = godModePlanStatusLine();
     const unsubscribe = $("#godModePlanUnsubscribe");
     unsubscribe.disabled = false;
     unsubscribe.removeAttribute("aria-busy");
     $("#godModePlanDialog").showModal();
 }
+
+// Set while the person is at Stripe: what they changed there is read again when
+// they come back (GodModeSubscriptionRow.refreshesOnReturn).
+let billingReturn = null;
 
 async function openGodModeBillingPortal(row = $("#godModeBillingRow"), status = $("#profileGodModeStatus")) {
     if (row.disabled) return;
@@ -10077,6 +10088,7 @@ async function openGodModeBillingPortal(row = $("#godModeBillingRow"), status = 
     try {
         const { url } = await api.createGodModeBillingPortal(api.user.id);
         if (!current()) return portalWindow?.close();
+        billingReturn = current;
         if (portalWindow) portalWindow.location.replace(url);
         else window.location.href = url;
     } catch (error) {
@@ -10206,6 +10218,8 @@ async function unsubscribeFromGodMode() {
     try {
         const result = await api.unsubscribeFromGodMode(api.user.id);
         if (!current()) return;
+        // A billing read sent before the cancel would say it still renews.
+        billingRead += 1;
         state.godModeCancellation = result;
         const ending = formatBillingShortDate(result.subscription_expires_at);
         status.textContent = ending
@@ -10217,9 +10231,11 @@ async function unsubscribeFromGodMode() {
         if (!current()) return;
         status.classList.remove("is-neutral");
         status.textContent = friendlyErrorMessage(error, "Could not unsubscribe from God Mode.");
-        button.disabled = false;
     } finally {
-        if (current()) button.removeAttribute("aria-busy");
+        if (current()) {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+        }
     }
 }
 
@@ -13676,6 +13692,9 @@ function bindEvents() {
             const invite = rewardReturn;
             rewardReturn = null;
             if (invite?.current() && invite.visible()) void refreshInviteStatus(invite.visible);
+            const billing = billingReturn;
+            billingReturn = null;
+            if (billing?.()) void refreshPaywallBilling();
             refreshWebPushStatus();
             refreshAskSafetyState();
             refreshFeedIfStale(FEED_FOREGROUND_REFRESH_MS);

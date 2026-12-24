@@ -1,4 +1,14 @@
 import { test, expect } from '@playwright/test';
+import { modulePath } from './fixtures/app-modules.js';
+
+// Records the pages the app opens instead of opening them.
+const recordOpened = page => page.evaluate(() => {
+    window.opened = [];
+    window.open = url => {
+        const tab = opened.push(url) - 1;
+        return { location: { replace: next => { opened[tab] = next; } }, close() {} };
+    };
+});
 
 test('management link survives sign-in and requires confirmation to cancel', async ({ page }) => {
     await page.goto('/app/?demo=1&signin=1&godmode=1&freeweek=0&manage=god-mode');
@@ -26,8 +36,69 @@ test('management link survives sign-in and requires confirmation to cancel', asy
     await plan.getByRole('button', { name: 'Unsubscribe', exact: true }).click();
     await confirmation.getByRole('button', { name: 'Unsubscribe', exact: true }).click();
     await expect(page.locator('#profileGodModeStatus')).toContainText('Unsubscribed');
-    await expect(page.locator('#godModeUnsubscribeButton')).toBeDisabled();
     await expect(page.locator('#godModeUnsubscribeButton')).toHaveText(/^God Mode ends \w{3} \d{1,2}$/);
+});
+
+// GodModeSubscriptionRow: a cancelled subscription still opens the portal, to resubscribe.
+test('a cancelled God Mode still opens billing, and shows the change on the way back', async ({ page }) => {
+    await page.goto('/app/?demo=1&signin=1&godmode=1&freeweek=0&manage=god-mode');
+    await page.getByRole('button', { name: /^sign in$/i }).click();
+    await recordOpened(page);
+    const row = page.locator('#godModeUnsubscribeButton');
+    const plan = page.locator('#godModePlanDialog');
+    await row.click();
+    await plan.getByRole('button', { name: 'Unsubscribe', exact: true }).click();
+    await page.locator('.ui-sheet').getByRole('button', { name: 'Unsubscribe', exact: true }).click();
+    await expect(row).toHaveText(/^God Mode ends \w{3} \d{1,2}$/);
+
+    await expect(row).toBeEnabled({ timeout: 2000 });
+    await row.click();
+    await expect.poll(() => page.evaluate(() => opened)).toEqual(['https://billing.stripe.com/demo']);
+    await expect(plan).toBeHidden();
+    await expect(row).toBeEnabled();
+
+    const comeBack = (answer) => page.evaluate(async ({ path, answer }) => {
+        const { DemoAPI } = await import(path);
+        const read = DemoAPI.prototype.getGodModeBilling;
+        window.billingReads = 0;
+        DemoAPI.prototype.getGodModeBilling = async function () {
+            window.billingReads += 1;
+            return { ...await read.call(this), ...answer };
+        };
+        document.dispatchEvent(new Event('visibilitychange'));
+    }, { path: modulePath('demo-api.js'), answer });
+    // Stripe didn't answer: still what we last knew.
+    await comeBack({ stripe_status: null, cancel_at_period_end: null });
+    await expect.poll(() => page.evaluate(() => billingReads)).toBe(1);
+    await expect(row).toHaveText(/^God Mode ends/);
+    // Renewed in Stripe: back to the plan sheet.
+    await row.click();
+    await expect.poll(() => page.evaluate(() => opened.length)).toBe(2);
+    await comeBack({ stripe_status: 'active', cancel_at_period_end: false });
+    await expect(row).toHaveText('Manage God Mode');
+    await row.click();
+    await expect(plan).toContainText(/Renews \w{3} \d{1,2} · on the web/);
+});
+
+test('a card fixed in Stripe turns God Mode back on when they return to the paywall', async ({ page }) => {
+    await page.goto('/app/?demo=1&signin=1&recap=off&godmodebilling=past_due');
+    await page.getByRole('button', { name: /^sign in$/i }).click();
+    await recordOpened(page);
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    await page.locator('#godModeCard button').click();
+    const paywall = page.locator('#godModePitchDialog');
+    await paywall.getByRole('button', { name: /^Fix your card/ }).click();
+    await expect.poll(() => page.evaluate(() => opened)).toEqual(['https://billing.stripe.com/demo']);
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const getUser = DemoAPI.prototype.getUser;
+        DemoAPI.prototype.getUser = async function (...args) { return { ...await getUser.apply(this, args), subscribed_user: true }; };
+        DemoAPI.prototype.getGodModeBilling = async () => ({ subscribed: true, provider: 'stripe', stripe_status: 'active', manage: 'stripe_portal',
+            cancel_at_period_end: false, web_checkout: { available: false, reason: 'subscribed' } });
+        document.dispatchEvent(new Event('visibilitychange'));
+    }, modulePath('demo-api.js'));
+    await expect(paywall).toBeHidden();
+    await expect(page.locator('#godModeCard')).toContainText('God Mode Active');
 });
 
 test('App Store access does not offer Stripe cancellation', async ({ page }) => {
