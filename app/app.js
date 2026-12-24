@@ -3439,7 +3439,18 @@ function godModeCheckoutLabelHTML() {
     return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice" class="god-mode-checkout-price"><b>${billed}</b>${perWeek}</small>`;
 }
 
+// GodModeBillingStatus.webBillingBlocksPurchase: the web subscription still
+// bills with nothing to show for it. The fix is the card, never a second purchase.
+function godModeWebPaymentFailed() {
+    const billing = state.godModeBilling;
+    return billing?.userId === api.user?.id && billing?.manage === "stripe_portal" && billing.blocked !== "subscribed"
+        && ["past_due", "unpaid", "paused", "incomplete"].includes(billing.stripeStatus);
+}
+
 function godModePaymentHTML() {
+    if (godModeWebPaymentFailed()) {
+        return `<button class="god-mode-checkout-button" type="button" data-manage-billing><span><strong>Fix your card</strong><small>Your web God Mode payment didn't go through. Update it in Stripe to turn God Mode back on.</small></span></button>`;
+    }
     const reason = checkoutBlock();
     if (!reason) return `<button class="god-mode-checkout-button" type="button" data-plan="${godModeWebPlans() ? state.godModePlan : ""}" data-start-god-mode><span>${godModeCheckoutLabelHTML()}</span></button>`;
     if (reason === "stripe_billing" && state.godModeBilling.manage === "stripe_portal") {

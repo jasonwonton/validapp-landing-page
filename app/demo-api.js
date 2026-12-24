@@ -1886,8 +1886,8 @@ export class DemoAPI {
             expires_at: this.demoGodMode ? ago(-4 * 24 * 60) : null,
             stripe_status: pastDue ? "past_due" : stripe ? "active" : null,
             cancel_at_period_end: false,
-            manage: pastDue ? "stripe_portal" : null,
-            web_checkout: this.demoWebCheckout(),
+            manage: pastDue || stripe ? "stripe_portal" : this.demoGodMode && this.demoGodModeProvider === "apple" ? "app_store" : null,
+            web_checkout: pastDue ? { available: false, reason: "stripe_billing" } : this.demoWebCheckout(),
         };
     }
 
