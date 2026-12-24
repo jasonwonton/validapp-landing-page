@@ -6,7 +6,8 @@
 // ?computercode=busy    no code can be made
 // ?computercode=off     codes are off; the "Shared computer" box stays
 // On the phone: ?computercode=wrong (the number is refused), ?computercode=late (the code is over),
-// ?computercode=lost (no answer to "Sign in", and "No, stop" finds the computer signed in)
+// ?computercode=lost (no answer to "Sign in", and "No, stop" finds the computer signed in),
+// ?computercode=stays ("Log it out" ends nothing)
 
 import { demoError } from "../feature-request.js";
 
@@ -52,7 +53,7 @@ export function createDemo(api) {
                 return { state: "approved" };
             }
             if (step === "refuse") return { state: mode === "lost" ? "approved" : "stopped" };
-            if (step === "undo") return { state: "stopped" };
+            if (step === "undo") return { state: mode === "stays" ? "nothing" : "stopped" };
             throw demoError(404, "Not Found");
         },
     };

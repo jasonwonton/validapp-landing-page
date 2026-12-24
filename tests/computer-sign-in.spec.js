@@ -518,6 +518,37 @@ test.describe("on a phone", () => {
         await secretKept(page, server);
     });
 
+    for (const [name, answers, out] of [
+        ["ends it", [{ state: "stopped" }], true],
+        ["is sent again after a lost answer, and it was already out", ["lost", { state: "stopped" }], true],
+        ["finds nothing to end", [{ state: "nothing" }], false],
+        ["gets an answer this page doesn't know", [{ state: "later" }], false],
+        ["gets no state at all", [{ state: undefined }], false],
+    ]) test(`"Log it out" ${name}: ${out ? "logged out" : "still signed in"}`, async ({ page }) => {
+        await camera(page);
+        const server = await serve(page, { account: "user-1", answers: { undo: [...answers] } });
+        await openQuestion(page);
+        await scanner(page).getByRole("textbox").fill("47");
+        await button(scanner(page), "Sign in").click();
+        await expect(isIn(page)).toBeVisible();
+        for (const [index] of answers.entries()) {
+            await button(scanner(page), "Log it out").click();
+            await expect.poll(() => server.bodies("undo")).toHaveLength(index + 1);
+            if (out && index === answers.length - 1) break;
+            await expect(scanner(page).locator("[data-message-text]")).not.toHaveText("Log it out any time in Settings, Privacy, Devices.");
+            await expect(isIn(page)).toBeVisible();
+        }
+        if (out) {
+            await expect(scanner(page).getByRole("heading", { name: "Your computer is logged out" })).toBeVisible();
+            await expect(button(scanner(page), "Log it out")).toBeHidden();
+        } else {
+            await expect(scanner(page)).toContainText("That didn’t work. Try again.");
+            await expect(button(scanner(page), "Log it out")).toBeEnabled();
+            await expect(scanner(page).getByText("Your computer is logged out")).toHaveCount(0);
+        }
+        expect(server.bodies("undo").every((body) => body.id === "asked-1")).toBe(true);
+    });
+
     test("signed out, /computer signs in first and then says where", async ({ page }) => {
         await camera(page);
         const server = await serve(page);

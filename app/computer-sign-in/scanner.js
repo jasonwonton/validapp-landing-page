@@ -227,17 +227,18 @@ export async function openScanner({ api, returnFocus = () => {}, directions = fa
         say({ symbol: "check", tone: "is-good", title: COPY.doneTitle, text: COPY.doneText, action: COPY.done, then: close, undo: id });
     }
 
-    /** One tap logs that computer out again. */
+    /** One tap logs that computer out again. Only the server's "stopped" means it is out. */
     async function undo(button) {
         const id = letIn;
         button.disabled = true;
+        let state = null;
         let failure = null;
-        try { await post(api, "undo", { id }); }
+        try { state = (await post(api, "undo", { id }))?.state; }
         catch (error) { failure = error; }
         button.disabled = false;
         if (!current() || letIn !== id) return;
-        if (failure) find("[data-message-text]").textContent = failure.status === 0 ? failure.message : COPY.failed;
-        else say({ symbol: "cross", title: COPY.loggedOut, action: COPY.done, then: close });
+        if (state === "stopped") say({ symbol: "cross", title: COPY.loggedOut, action: COPY.done, then: close });
+        else find("[data-message-text]").textContent = failure?.status === 0 ? failure.message : COPY.failed;
     }
 
     /** Ends the question as `otherwise` says, unless the computer is signed in after all. */
