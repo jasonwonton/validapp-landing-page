@@ -947,6 +947,10 @@ async function showActionFailed({ title, data }, { body, tag, status, account })
 // FriendRequestPushCopy.failure.
 const ADD_BACK_FAILED = "Couldn't add them back. Tap to try again.";
 
+// The iPhone's Add back needs the phone unlocked. Android runs a notification's
+// button on the lock screen without asking, and nothing here can tell that it did.
+const ON_A_COMPUTER = /Macintosh|Windows NT|CrOS/;
+
 // Add back (PushNotificationManager.addBackFriend): the accept the app's own
 // button sends. The server answers a second one with the same friendship.
 async function addBackFromNotification({ title, tag, data }) {
@@ -1000,7 +1004,8 @@ self.addEventListener("notificationclick", (event) => {
         event.waitUntil(markReadFromNotification(data));
         return;
     }
-    if (event.action === "add_back") {
+    // Anywhere but on a computer this button does what a tap does: it opens the request.
+    if (event.action === "add_back" && ON_A_COMPUTER.test(self.navigator?.userAgent || "")) {
         event.waitUntil(addBackFromNotification(event.notification));
         return;
     }
