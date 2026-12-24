@@ -457,7 +457,6 @@ export function createFriends({
             });
             slot.hidden = !slot.innerHTML.trim();
         }
-        syncProfileMenu(dialog, action === "friends");
         const relation = dialog.querySelector("[data-friend-relation]");
         if (relation) {
             relation.innerHTML = enabled() ? relationLineMarkup({ isFriend: action === "friends", connection: action === "none" ? null : store.card(profile.person.user_id)?.connection }) : "";
@@ -467,27 +466,9 @@ export function createFriends({
 
     const chatsOn = () => getConfig?.()?.enable_chats === true && getConfig?.()?.enable_web_chats === true || demoMode;
 
-    /** "Remove friend" as the first row of the profile's "…" menu, only for a friend. */
-    function syncProfileMenu(dialog, isFriend) {
-        const menu = dialog.querySelector(".detail-overflow-menu");
-        if (!menu) return;
-        let row = menu.querySelector("[data-friend-profile-act='unfriend']");
-        if (isFriend && !row) {
-            row = document.createElement("button");
-            row.type = "button";
-            row.setAttribute("role", "menuitem");
-            row.dataset.friendProfileAct = "unfriend";
-            row.textContent = COPY.removeFriend;
-            menu.prepend(row);
-        } else if (!isFriend && row) {
-            row.remove();
-        }
-    }
-
     function clearProfile(dialog) {
         const slot = dialog.querySelector("[data-friend-profile-slot]");
         if (slot) { slot.innerHTML = ""; slot.hidden = true; }
-        syncProfileMenu(dialog, false);
     }
 
     function bindProfileDialog(dialog) {
@@ -502,11 +483,6 @@ export function createFriends({
             if (!button || button.disabled || !profile.person) return;
             void onProfileAction(button.dataset.friendProfileAct, dialog);
         });
-    }
-
-    function closeProfileMenu(dialog) {
-        dialog.querySelectorAll(".detail-overflow-menu").forEach((menu) => menu.classList.add("hidden"));
-        dialog.querySelectorAll(".detail-overflow-button").forEach((button) => button.setAttribute("aria-expanded", "false"));
     }
 
     async function onProfileAction(act, dialog) {
@@ -528,7 +504,6 @@ export function createFriends({
         } else if (act === "unfollow") {
             result = await flows.unfollow(person);
         } else if (act === "unfriend") {
-            closeProfileMenu(dialog);
             result = await flows.unfriend(person, { name: firstName(person), via: "links" });
         } else if (act === "chat") {
             if (profile.opening) return;
@@ -573,6 +548,9 @@ export function createFriends({
         /** Chats' invitations for the page's top, and where an answer to one goes (chat/index.js). */
         setRequestSource: pages.setRequestSource,
         requestsChanged: () => pages.refresh(),
+        /** The open profile's "…" (app.js openClassmateMenu): its Remove friend, only for a friend. */
+        profileIsFriend: () => Boolean(enabled() && profile.person && profile.record) && profileState().action === "friends",
+        unfriendProfile: () => profile.dialog && profile.person && onProfileAction("unfriend", profile.dialog),
         /** Someone blocked or reported elsewhere (the safety pack): off every list. */
         forget: (personId) => store.forget(personId),
         /** Add me links (add-link/): the card an opened link names, and the account's own link. */

@@ -36,14 +36,16 @@ export async function actionSheet({ title, message = "", actions = [], cancelLab
         });
         const dismiss = () => dialog.close();
         signal?.addEventListener("abort", dismiss, { once: true });
+        document.body.append(dialog);
+        dialog.showModal();
+        // After showModal: the sheet's own Back entry is taken away first, so what the
+        // choice opens (a confirmation) or closes (the screen) never lands on it.
         dialog.addEventListener("close", () => {
             signal?.removeEventListener("abort", dismiss);
             dialog.remove();
             if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
             resolve(signal?.aborted ? null : choice);
         }, { once: true });
-        document.body.append(dialog);
-        dialog.showModal();
         dialog.querySelector("#safetyActionSheetTitle")?.focus({ preventScroll: true });
     });
 }

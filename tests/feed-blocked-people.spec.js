@@ -94,7 +94,7 @@ test("a blocked person's rows leave the feed and come back after unblock", async
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
     const profile = page.locator("#classmateProfileDialog");
     await profile.getByRole("button", { name: "More profile actions" }).click();
-    await profile.getByRole("menuitem", { name: "Block" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
     await expect(profile).toBeHidden();
     await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
@@ -157,7 +157,7 @@ async function blockMayaFromHerProfile(page) {
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
     const profile = page.locator("#classmateProfileDialog");
     await profile.getByRole("button", { name: "More profile actions" }).click();
-    await profile.getByRole("menuitem", { name: "Block" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
     await expect(profile).toBeHidden();
 }
@@ -392,7 +392,7 @@ test("a block that finishes after the account signed out never joins the next ac
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
     const profile = page.locator("#classmateProfileDialog");
     await profile.getByRole("button", { name: "More profile actions" }).click();
-    await profile.getByRole("menuitem", { name: "Block" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
     await expect.poll(() => page.evaluate(() => typeof window.__releaseBlock)).toBe("function");
     // Account A's session expires and B signs in on the same tab; then A's block answers.

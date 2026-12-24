@@ -20,7 +20,7 @@ test("blocking from a profile says what it does, as iOS", async ({ page }) => {
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
     const profile = page.locator("#classmateProfileDialog");
     await profile.getByRole("button", { name: "More profile actions" }).click();
-    await profile.getByRole("menuitem", { name: "Block" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     const confirm = page.getByRole("dialog", { name: "Block Maya?" });
     await expect(confirm).toContainText(BLOCK_MESSAGE);
     await confirm.getByRole("button", { name: "Block" }).click();
