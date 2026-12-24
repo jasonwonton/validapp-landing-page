@@ -220,6 +220,8 @@ export function createDemoBackend({ getUserId }) {
                 ({id, username, is_private, creator_badge, friend_first_name: i ? "Priya" : "Maya"}));
             return { suggestions, next_cursor: null };
         }
+        const alerts = ownerDemo.alerts(p, method, body);
+        if (alerts) return alerts;
         if (ownerDemo.write(p, method, body)) return null;
         const answered = await setupDemo.request(p, url, { method, body });
         if (answered !== NOT_MINE) {
