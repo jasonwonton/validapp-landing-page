@@ -1750,3 +1750,12 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 /* Zoomed or dragged away, nothing covers the photo. */
 :is(.is-zoomed, .is-pinching, .is-dragging) .memento-side-line { opacity: 0; }
 :is(.is-zoomed, .is-pinching, .is-dragging) .memento-side-line button { pointer-events: none; }
+/* Over the photo and its buttons, under Cancel. */
+.sticker-subject { position: absolute; z-index: 1; inset: calc(max(12px, env(safe-area-inset-top)) + 54px) 0 0; display: grid; place-items: center; padding: 0 28px 62px; }
+.sticker-subject > div { width: min(100%, 330px); display: grid; justify-items: center; gap: 6px; padding: 22px; border: 1px solid rgba(255,255,255,.24); border-radius: 26px; background: rgba(20,24,36,.9); box-shadow: 0 10px 22px rgba(0,0,0,.28); text-align: center; }
+.sticker-subject canvas { max-width: 132px; max-height: 132px; margin-bottom: 10px; }
+.sticker-subject h2 { margin: 0; font-size: 21px; }
+.sticker-subject p { margin: 0 0 10px; color: rgba(255,255,255,.7); font-size: 14px; }
+.sticker-subject button { width: 100%; min-height: 50px; font-size: 16px; }
+.sticker-subject [data-draw-loop] { border: 0; background: none; color: #fff; font-family: inherit; }
+.sticker-subject-spinner { width: 32px; height: 32px; margin-bottom: 10px; border: 3px solid rgba(255,255,255,.35); border-top-color: var(--peach); border-radius: 50%; animation: chat-video-spin .9s linear infinite; }
