@@ -1569,6 +1569,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         $(".chat-list").innerHTML = "";
         $(".chat-recent-rail").innerHTML = "";
         $(".chat-recent").classList.add("hidden");
+        onUnreadChange?.(0);
     }
 
     async function activate(context) {

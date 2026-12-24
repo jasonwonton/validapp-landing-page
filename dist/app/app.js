@@ -516,7 +516,6 @@ const state = {
     profile: null,
     activePanel: "feed",
     chatUnreadCount: 0,
-    chatsCountUnread: false,
     feedUnread: 0,
     feedType: "personal",
     personalInboxFilter: "all",
@@ -688,7 +687,7 @@ const state = {
 // when that account leaves the page (forgetSignedInAccount), so the next
 // account starts from nothing of it. Generation counters are bumped instead,
 // so a late answer for the old account is dropped.
-const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "chatsCountUnread", "feedUnread", "feedClassmateResults", "inboxSearch", "feedOffset", "feedCursor",
+const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedUnread", "feedClassmateResults", "inboxSearch", "feedOffset", "feedCursor",
     "tbhSending", "tbhRemoving", "tbhResponseIdempotencyKey", "selectedTbhStarter",
     "selectedFeedItemId", "tbhPendingRequests", "tbhInboxItems", "tbhSentItems", "schoolTbhItems", "selectedTbhRequestId",
     "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
@@ -11541,7 +11540,7 @@ function chatsRouteContext() {
         getConfig: () => state.config,
         softHaptic, successHaptic, haptic, showToast,
         installSwipeBack: edgeSwipeBackSupported() ? installEdgeSwipeBack : null,
-        onUnreadChange: (count) => { state.chatsCountUnread = true; renderChatUnreadBadge(count); },
+        onUnreadChange: renderChatUnreadBadge,
         notifications: chatNotificationBridge,
         demoMode, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
         chatDestinations: { state, asks, addLinks, showSchoolQuiz, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow },
@@ -11588,10 +11587,7 @@ async function refreshMementoDay({ force = false } = {}) {
     try {
         const response = await api.getChats(api.user.id, 50, 0);
         if (!current()) return;
-        const chats = response?.items || response || [];
-        mementoDay.setChats(chats);
-        // The Chats badge from the start; once Chats has opened, it counts its own.
-        if (!state.chatsCountUnread) renderChatUnreadBadge(chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0));
+        mementoDay.setChats(response?.items || response || []);
     } catch (_) {
         mementoDayLoadedAt = 0;
     }
