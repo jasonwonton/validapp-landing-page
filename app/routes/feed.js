@@ -87,6 +87,15 @@ export function createFeedView(context) {
             ? `<button class="feed-profile-button" type="button" data-feed-profile="${escapeHTML(item.contact_user_id)}" aria-label="Open ${escapeHTML(schoolName(item))}’s profile.">${avatar}</button>`
             : `<span class="feed-profile-button">${avatar}</span>`;
     };
+    // FeedItemRow.revealedVoterProfileId: "by …" opens the voter in the Inbox, and
+    // only once they are revealed to you. School's line is never a button.
+    const voterLine = (item) => {
+        const detail = context.formatVoterHint(item);
+        if (!detail) return "<span></span>";
+        const line = `<span class="feed-answer">${escapeHTML(detail)}</span>`;
+        return state.feedType === "personal" && item.voter_name && !item.current_user_voted
+            ? context.personLink({ id: item.voter_id, name: item.voter_name, picture: item.voter_profile_picture_url }, line) : line;
+    };
     const crown = `<img class="feed-nomination-icon" src="../assets/app/crown.webp" alt="" width="22" height="22" decoding="async"> `;
 
     function pendingTbhRows() {
@@ -101,7 +110,7 @@ export function createFeedView(context) {
             const firstName = received ? item.author_first_name : item.subject_first_name;
             const lastName = received ? item.author_last_name : item.subject_last_name;
             const picture = received ? item.author_profile_picture_url : item.subject_profile_picture_url;
-            const title = received ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> sent you a TBH` : school ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> got a TBH` : `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> got your TBH`;
+            const title = received ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> sent you a TBH` : school ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> got a TBH` : `You sent <strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> a TBH`;
             const detail = school ? tbhAuthorLine(item) : promptForKey(item.prompt_key).title;
             return { key: `tbh-${kind}:${item.id}`, timestamp: item.created_at, item, html: `<article class="feed-card tbh-row tbh-feed-row tbh-${kind}" data-tbh-detail="${escapeHTML(`${kind}:${item.id}`)}">${cardOpenButton("Open TBH details")}${tbhAvatarMarkup({ first_name: firstName, last_name: lastName, profile_picture_url: picture })}<div class="tbh-feed-copy"><div class="tbh-feed-title">${title}</div><div class="tbh-feed-body">${escapeHTML(item.body)}</div><div class="tbh-feed-meta"><span>${escapeHTML(detail)}</span><time>${escapeHTML(relativeTime(item.created_at))}</time></div></div>${reactionControlMarkup(item, "activity", item.activity_id)}</article>` };
         });
@@ -128,10 +137,8 @@ export function createFeedView(context) {
 
 
     function renderPersonalInboxControls() {
-        const controls = $("#personalInboxControls");
-        const visible = state.feedType === "personal" && !state.feedSearch.trim();
-        controls.classList.toggle("hidden", !visible);
-        if (!visible) return;
+        context.renderFeedFilters();
+        if (state.feedType !== "personal" || state.feedSearch.trim()) return;
         // FeedInboxEntries: TBHs and Ask Me leave when their server switches are off.
         const hiddenFilters = new Set([
             ...(tbhRequestsEnabled() ? [] : ["tbhs"]),
@@ -257,8 +264,7 @@ export function createFeedView(context) {
                 : item.contact_user_id ? `<button class="feed-profile-name" type="button" data-feed-profile="${escapeHTML(item.contact_user_id)}">${escapeHTML(schoolName(item))}</button>`
                 : `<strong>${escapeHTML(schoolName(item))}</strong>`;
             const title = `${item.is_nomination ? crown : ""}${name} got ${item.is_nomination ? "nominated" : "voted"}`;
-            const detail = context.formatVoterHint(item);
-            return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row" data-answer-id="${item.question_answer_id}" data-feed-detail="${item.question_answer_id}">${cardOpenButton(`Open poll details: ${item.question_text}`)}${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${title}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${detail ? `<span class="feed-answer">${escapeHTML(detail)}</span>` : "<span></span>"}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div>${reactionControlMarkup(item, "poll", item.question_answer_id)}</article>` };
+            return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row" data-answer-id="${item.question_answer_id}" data-feed-detail="${item.question_answer_id}">${cardOpenButton(`Open poll details: ${item.question_text}`)}${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${title}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${voterLine(item)}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div>${reactionControlMarkup(item, "poll", item.question_answer_id)}</article>` };
         });
         const rows = [...anonymousRows, ...personalTbhRows, ...schoolTbhRows, ...posts, ...voteRows, ...searchRows];
         const sortedRows = rows.sort((left, right) => state.feedType === "school" && state.schoolFeedSort === "hottest" ? schoolHotScore(right) - schoolHotScore(left) : (Date.parse(right.timestamp) || 0) - (Date.parse(left.timestamp) || 0));
@@ -317,9 +323,8 @@ export function createFeedView(context) {
 
     function searchPollRow(item) {
         normalizeReactionState(item);
-        const detail = context.formatVoterHint(item);
         const subject = state.feedType === "personal" ? "<strong>You</strong>" : `<strong>${escapeHTML(schoolName(item))}</strong>`;
-        return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row search-result-row" data-search-result="poll" data-search-key="${escapeHTML(item.question_answer_id)}"><button class="feed-card-open" type="button" aria-label="${escapeHTML(`Open poll details: ${item.question_text}`)}"></button>${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${item.is_nomination ? crown : ""}${subject} got ${item.is_nomination ? "nominated" : "voted"}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${detail ? `<span class="feed-answer">${escapeHTML(detail)}</span>` : "<span></span>"}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div></article>` };
+        return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row search-result-row" data-search-result="poll" data-search-key="${escapeHTML(item.question_answer_id)}"><button class="feed-card-open" type="button" aria-label="${escapeHTML(`Open poll details: ${item.question_text}`)}"></button>${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${item.is_nomination ? crown : ""}${subject} got ${item.is_nomination ? "nominated" : "voted"}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${voterLine(item)}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div></article>` };
     }
 
     function searchContentRow(item) {

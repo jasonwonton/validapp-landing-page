@@ -53,6 +53,8 @@ const glyphs = {
     check: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7"/></svg>',
     undo: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12"/></svg>',
     trash: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15"/></svg>',
+    // BeamedNotesShape (CameraChrome.swift): two open heads under one beam.
+    sound: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="6.6" cy="17.6" rx="2.7" ry="2.1" transform="rotate(-20 6.6 17.6)"/><ellipse cx="16.6" cy="15.6" rx="2.7" ry="2.1" transform="rotate(-20 16.6 15.6)"/><path d="M9.1 16.7V6.4M19.1 14.7V4.4"/><path d="M8.15 5.4 20.05 3v2.5L8.15 7.9Z" fill="currentColor" stroke-width=".6"/></svg>',
 };
 
 // Draws the photo the way the review shows it: centre of `transform` in the
@@ -96,12 +98,13 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
     const stage = document.createElement("div");
     stage.className = "review-stage";
     stage.dataset.reviewStage = "";
-    stage.innerHTML = `<canvas class="review-photo" role="img" aria-label="Photo preview" tabindex="0"></canvas><canvas class="review-drawing" aria-hidden="true"></canvas><div class="review-guides" aria-hidden="true"><i class="review-guide-v" hidden></i><i class="review-guide-h" hidden></i></div><div class="review-captions"></div><div class="review-mention-strip" role="listbox" aria-label="Mention someone" hidden></div><p class="review-filter-name" aria-hidden="true"></p><p class="visually-hidden review-filter-status" aria-live="polite"></p><span class="review-duration" hidden></span>`;
+    stage.innerHTML = `<canvas class="review-photo" role="img" aria-label="Photo preview" tabindex="0"></canvas><canvas class="review-drawing" aria-hidden="true"></canvas><div class="review-guides" aria-hidden="true"><i class="review-guide-v" hidden></i><i class="review-guide-h" hidden></i></div><div class="review-captions"></div><div class="review-mention-strip" role="listbox" aria-label="Mention someone" hidden></div><p class="review-filter-name" aria-hidden="true"></p><p class="visually-hidden review-filter-status" aria-live="polite"></p><div class="review-clip-labels"><span class="review-duration" hidden></span><span class="review-sound-added" role="img" aria-label="Sound added" hidden>${glyphs.sound} Sound</span></div>`;
     const photoCanvas = stage.querySelector(".review-photo");
     const drawingCanvas = stage.querySelector(".review-drawing");
     const captionLayer = stage.querySelector(".review-captions");
     const mentionStrip = stage.querySelector(".review-mention-strip");
     const drawButton = toolColumn.querySelector("[data-photo-draw]");
+    const soundButton = toolColumn.querySelector("[data-photo-sound]");
     const undoZoomButton = toolColumn.querySelector("[data-undo-zoom]");
     const feedback = (kind) => { try { haptic?.(kind); } catch (_) { /* optional */ } };
 
@@ -685,11 +688,22 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         if (event.key === "ArrowLeft") { event.preventDefault(); cycleFilter(-1); }
     });
 
+    // Add sound (CameraReviewEditingTools), lit while a sound is on the clip.
+    function renderSound(on) {
+        stage.querySelector(".review-sound-added").hidden = !on;
+        soundButton.classList.toggle("selected", on);
+        soundButton.setAttribute("aria-label", on ? "Sound options" : "Add sound");
+        soundButton.setAttribute("aria-description", on ? "Edit, change or remove the sound" : "Choose a sound on Valid or from a video");
+    }
+    soundButton.innerHTML = glyphs.sound;
+    renderSound(false);
+
     function clearStage() {
         stage.remove();
         for (const node of [...captionLayer.children]) node.remove();
         stage.querySelector(".review-duration").hidden = true;
         stage.querySelector("video")?.remove();
+        renderSound(false);
     }
     function resetState() {
         mode = null;
@@ -766,6 +780,20 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
             drawButton.hidden = true;
             layout();
             void video.play?.().catch(() => {});
+        },
+        /** The same clip with a sound laid under it, or without it again: what is written on it stays. */
+        replaceVideo(url, { sounded = false } = {}) {
+            const video = stage.querySelector("video");
+            if (mode !== "video" || !video) return;
+            video.src = url;
+            video.muted = !sounded;
+            renderSound(sounded);
+            void video.play().catch((error) => {
+                // A browser that wants a tap first shows it muted, with the player's own controls.
+                if (error?.name !== "NotAllowedError") return;
+                video.muted = true;
+                void video.play().catch(() => {});
+            });
         },
         reset() { resetState(); clearStage(); },
         beginCaption,

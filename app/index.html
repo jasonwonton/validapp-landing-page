@@ -96,16 +96,18 @@
                                     <div id="anonymousQuestionBody" class="anonymous-question-detail"></div>
                                     <div id="anonymousAnswerRestriction" class="ask-safety-restriction hidden" role="status"></div>
                                     <label id="anonymousAnswerLabel" for="anonymousAnswerText">Your reply</label>
-                                    <textarea id="anonymousAnswerText" minlength="1" maxlength="500" required placeholder="Write a reply..."></textarea>
+                                    <textarea id="anonymousAnswerText" minlength="1" maxlength="500" required placeholder="Type your answer, or share straight to your Story…"></textarea>
+                                    <button id="copyAnonymousAskLink" class="anonymous-copy-link" type="button"></button>
                                     <p id="anonymousAnswerStatus" class="status-message" role="status"></p>
                                     <button id="anonymousAnswerButton" class="primary-button" type="submit">Send reply</button>
-                                    <div id="anonymousAnswerShare" class="anonymous-share-section hidden">
-                                        <strong>Share your reply</strong>
-                                        <div class="share-platform-row detail-share-row">
-                                            <button class="share-platform-button snapchat expanded" type="button" data-share-anonymous="snapchat" aria-label="Share answer to Snapchat"></button>
-                                            <button class="share-platform-button instagram" type="button" data-share-anonymous="instagram" aria-label="Share answer to Instagram"></button>
-                                            <button class="share-platform-button tiktok" type="button" data-share-anonymous="tiktok" aria-label="Share answer to TikTok"></button>
-                                        </div>
+                                </div>
+                                <div id="anonymousAnswerShare" class="anonymous-share-bar">
+                                    <p id="anonymousShareTip">On Snapchat or Instagram, paste your link on the Story so friends can reply.</p>
+                                    <p id="anonymousShareNotice" role="status"></p>
+                                    <div class="share-platform-row detail-share-row">
+                                        <button class="share-platform-button snapchat expanded" type="button" data-share-anonymous="snapchat" aria-label="Share answer to Snapchat"></button>
+                                        <button class="share-platform-button instagram" type="button" data-share-anonymous="instagram" aria-label="Share answer to Instagram"></button>
+                                        <button class="share-platform-button tiktok" type="button" data-share-anonymous="tiktok" aria-label="Share answer to TikTok"></button>
                                     </div>
                                 </div>
                             </form>
@@ -871,13 +873,14 @@
                 </div>
                 <button class="icon-button" aria-label="Close" type="button" data-close-dialog>×</button>
             </div>
-            <p class="earn-god-mode-subtitle">Send a fresh link to each friend. They count when they join and get verified.</p>
+            <p class="earn-god-mode-subtitle">A friend counts after 3 days on Valid</p>
             <div id="earnGodModeProgress"></div>
             <div class="earn-god-mode-actions">
                 <button class="earn-invite-card snapchat" type="button" data-share-god-mode-invite="snapchat">
                     <img src="../assets/app/snapchat-logo.webp" alt="" width="2591" height="2564" loading="lazy" decoding="async">
                     <span><strong class="earn-share-label">Share on Snapchat</strong><small>Invite your friends to join</small></span>
                 </button>
+                <div id="earnInviteContacts" class="earn-invite-contacts"></div>
                 <button class="earn-message-button" type="button" data-share-god-mode-invite="other">
                     <svg class="earn-imessage-icon" viewBox="0 0 48 48" aria-hidden="true">
                         <circle cx="24" cy="24" r="22" fill="currentColor"/>
@@ -1001,15 +1004,15 @@
         <div id="reactorList" class="reactor-list"></div>
     </dialog>
 
-    <dialog id="targetedBoostDialog" class="modal classmate-picker-dialog" aria-label="Choose your crush">
+    <dialog id="targetedBoostDialog" class="modal classmate-picker-dialog" aria-labelledby="targetedBoostTitle">
         <div class="classmate-picker-shell">
             <div class="sheet-heading classmate-picker-heading">
                 <button class="sheet-heading-control" aria-label="Close" type="button" data-close-dialog>Close</button>
-                <h2>Choose your crush</h2>
+                <h2 id="targetedBoostTitle">Target Classmates</h2>
                 <span aria-hidden="true"></span>
             </div>
-            <p class="classmate-picker-note">Jump to the top of your crush's polls for 5 days (or until they vote).</p>
-            <label class="feed-search classmate-picker-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span><input id="targetedBoostSearch" type="search" placeholder="Search classmates..." autocomplete="off"></label>
+            <p id="targetedBoostNote" class="classmate-picker-note"></p>
+            <label class="feed-search classmate-picker-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span><input id="targetedBoostSearch" type="search" placeholder="Search classmates" autocomplete="off"></label>
             <p id="targetedBoostStatus" class="status-message" role="status"></p>
             <div id="targetedBoostList" class="classmate-picker-list"></div>
         </div>

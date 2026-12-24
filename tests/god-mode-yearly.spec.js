@@ -37,6 +37,35 @@ test("the server's yearly shows Yearly | Weekly with yearly first and its price 
     await expect(pitch).toContainText("renews every week until you cancel");
 });
 
+// The server's own reply (six7 web_checkout_plans_payload), not the demo's.
+const WEEKLY = { plan: "weekly", price_label: "$9.99/week", price_cents: 999, price_interval: "week" };
+const YEARLY = { plan: "yearly", price_label: "$79.99/year", price_cents: 7999, price_interval: "year" };
+for (const [sent, plans, shown] of [
+    ["both plans", [YEARLY, WEEKLY], [/^Yearly/, "Weekly"]],
+    ["both plans, weekly first", [WEEKLY, YEARLY], [/^Yearly/, "Weekly"]],
+    ["only the weekly", [WEEKLY], []],
+    ["no plans at all", undefined, []],
+]) test(`a server that sends ${sent} shows ${shown.length ? "both, at its prices" : "the weekly alone"}`, async ({ page }) => {
+    const reply = JSON.stringify({ available: true, reason: null, price_label: "$9.99/week", price_cents: 999, price_interval: "week", plans });
+    await page.route("**/demo-api.js*", (route) => (route.request().url().includes("original") ? route.continue() : route.fulfill({ contentType: "text/javascript", body: `
+        import { DemoAPI } from "./demo-api.js?original";
+        export * from "./demo-api.js?original";
+        DemoAPI.prototype.demoWebCheckout = () => (${reply});` })));
+    const pitch = await openPitch(page);
+    const start = pitch.getByRole("button", { name: /Start God Mode/ });
+    await expect(start).toBeVisible();
+    const radios = pitch.getByRole("radiogroup", { name: "God Mode plan" }).getByRole("radio");
+    if (!shown.length) {
+        await expect(radios).toHaveCount(0);
+        await expect(start).toContainText("$9.99 per week");
+        return;
+    }
+    await expect(radios).toHaveText(shown);
+    await expect(start).toContainText("$79.99/year");
+    await radios.filter({ hasText: "Weekly" }).click();
+    await expect(start).toContainText("$9.99/week");
+});
+
 test("checkout sends the picked plan, and a weekly-only server gets the old request", async ({ page }) => {
     let pitch = await openPitch(page);
     await pitch.getByRole("button", { name: /Start God Mode/ }).click();

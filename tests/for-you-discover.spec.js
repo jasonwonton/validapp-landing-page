@@ -29,7 +29,13 @@ test("Discover: Challenges this week, Trending at your school / on Valid, Trendi
     await expect(discover(page).getByRole("heading", { name: "Popular sounds" })).toBeVisible();
     // An unnamed sound is "original sound".
     await expect(discover(page).getByText("original sound")).toBeVisible();
-    await expect(discover(page).getByRole("searchbox", { name: "Search" })).toHaveAttribute("placeholder", "Search For You profiles, tags and sounds");
+    // Longer than the field at this width: it ends in "…", never mid-letter.
+    const field = discover(page).getByRole("searchbox", { name: "Search" });
+    await expect(field).toHaveAttribute("placeholder", "Search For You profiles, tags and sounds");
+    await expect(field).toHaveCSS("text-overflow", "ellipsis");
+    // Once a search has answered, videos are in the hint (DiscoverSearchQuery.placeholder).
+    await field.fill("skate");
+    await expect(field).toHaveAttribute("placeholder", "Search profiles, tags and videos");
 });
 
 test("Discover's failed and empty states use the iPhone's words", async ({ page }) => {

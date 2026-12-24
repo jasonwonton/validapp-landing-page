@@ -523,6 +523,12 @@ export class DemoAPI {
                 { membership_id: "m-noah", role: "owner", status: "accepted", ...this.classmates[1], last_read_sequence: 3 },
             ],
         };
+        // ?calls=1&callpending=n: n people haven't accepted Weekend Crew yet (chat/pending-call.js).
+        const callPending = Math.min(3, Number(demoParams.get("callpending")) || 0);
+        if (this.demoCallsEnabled && callPending > 0) {
+            this.chats.find((chat) => chat.id === "chat-friends").pending_count = callPending;
+            this.chatMembers["chat-friends"].push(...this.classmates.slice(3, 3 + callPending).map((person) => ({ membership_id: `m-pending-${person.user_id}`, role: "member", status: "invited", ...person })));
+        }
         this.chatMessages = {
             "chat-wave": [
                 { id: "msg-w1", chat_id: "chat-wave", room_sequence: 1, sender_user_id: "classmate-3", sender_first_name: "Ava", kind: "text", body: "👋", status: "active", viewer_is_sender: false, reaction_count: 0, reaction_summary: {}, created_at: ago(2), updated_at: ago(2) },
@@ -981,11 +987,13 @@ export class DemoAPI {
         const item = this.personalFeed.find((candidate) => candidate.question_answer_id === answerId);
         if (!this.demoGodMode || !item) throw new Error("God Mode subscription required for reveals.");
         item.voter_name = "Maya Chen";
+        item.voter_id = "classmate-1";
         item.voter_profile_picture_url = "../assets/app/anonymous.webp";
         if (this.profile.remaining_reveals > 0) this.profile.remaining_reveals -= 1;
         else this.profile.aura_points -= 1000;
         return {
             question_answer_id: answerId,
+            voter_user_id: item.voter_id,
             full_name: item.voter_name,
             profile_picture_url: item.voter_profile_picture_url,
             remaining_reveals: this.profile.remaining_reveals,
@@ -1111,6 +1119,8 @@ export class DemoAPI {
             enable_web_media_ingest: ["1", "fail"].includes(query.get("ingest")),
             // ?ownreactions=<how many stickers the viewer has>: chat/sticker-reactions.js.
             ...(query.has("ownreactions") && { chat_sticker_reactions_enabled: true }),
+            // ?fyreply=: the first For You post is a video reply (for-you/demo.js).
+            ...(query.has("fyreply") && { for_you_video_replies_enabled: true }),
             // ?photogroups=1: several photos sent together (chat/photo-groups.js).
             ...(query.get("photogroups") === "1" && { chat_photo_groups_enabled: true }),
             contacts_upload_disclosure_text: CONTACTS_COPY.note,
@@ -1886,9 +1896,9 @@ export class DemoAPI {
             provider: pastDue ? "none" : this.demoGodMode ? this.demoGodModeProvider : "none",
             expires_at: this.demoGodMode ? ago(-4 * 24 * 60) : null,
             stripe_status: pastDue ? "past_due" : stripe ? "active" : null,
-            cancel_at_period_end: false,
-            manage: pastDue ? "stripe_portal" : null,
-            web_checkout: this.demoWebCheckout(),
+            cancel_at_period_end: stripe && this.demoGodModeCancelled === true,
+            manage: pastDue || stripe ? "stripe_portal" : this.demoGodMode && this.demoGodModeProvider === "apple" ? "app_store" : null,
+            web_checkout: pastDue ? { available: false, reason: "stripe_billing" } : this.demoWebCheckout(),
         };
     }
 
@@ -1951,6 +1961,7 @@ export class DemoAPI {
     }
 
     async unsubscribeFromGodMode() {
+        this.demoGodModeCancelled = true;
         return {
             provider: "stripe",
             cancel_at_period_end: true,
@@ -2021,6 +2032,8 @@ export class DemoAPI {
         question.opened_at ||= new Date().toISOString();
         return { ...question };
     }
+
+    async recordAnonymousReplyShare() {}
 
     async answerAnonymousQuestion(_userId, questionId, answerText) {
         const question = this.anonymousInbox.questions.find((item) => item.id === questionId);

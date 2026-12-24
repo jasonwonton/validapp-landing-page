@@ -12,6 +12,7 @@
 
 import { createFeatureRequest } from "../feature-request.js";
 import { personCard } from "../chat/creation-friends.js";
+import { isHumanSentence } from "../user-message.js";
 import { inviteByText } from "./invite.js";
 import { COPY, addPicks, pendingRows, phoneKey, readSettings, sortPicks } from "./model.js";
 import { createContactsScreen } from "./screen.js";
@@ -24,6 +25,10 @@ import {
 
 /** Past this many the server finishes an upload after it has answered. */
 const ANSWERED_AT_ONCE = 250;
+
+const limitOf = (error) => (error?.detail?.code === "contacts_rate_limited" && error.detail.message) || "";
+/** The server's own sentence when trying again can't work: the daily limit, a suspended or paused account (403). */
+const refusalOf = (error) => limitOf(error) || (error?.status === 403 && typeof error.detail === "string" && isHumanSentence(error.detail) ? error.detail : "");
 
 /**
  * @param {object} host app.js's side (contactsHost)
@@ -206,7 +211,7 @@ export function createContacts(host) {
                 // Picked while the list was being read.
                 if (!mine.error && pendingRows(mine.people, mine.hashes).length) void upload();
                 else if (!sheet) {
-                    if (mine.error) host.showToast(COPY.failed);
+                    if (mine.error) host.showToast(refusalOf(mine.error) || COPY.failed);
                     else picks = noPicks();
                 }
             }
@@ -228,8 +233,8 @@ export function createContacts(host) {
         const { dialog } = sheet;
         const phase = picks.running ? "checking" : picks.error ? "failed" : "done";
         const status = dialog.querySelector("[data-contacts-status]");
-        const limited = picks.error?.detail?.code === "contacts_rate_limited" && picks.error.detail.message;
-        status.innerHTML = statusMarkup({ phase, message: limited || "" });
+        const limited = limitOf(picks.error);
+        status.innerHTML = statusMarkup({ phase, message: refusalOf(picks.error) });
         dialog.dataset.phase = phase;
         const sorted = picks.sorted || { onValid: [], others: [] };
         const waiting = picks.people.filter((person) => !picks.placed.has(person.id));

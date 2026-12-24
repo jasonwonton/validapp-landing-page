@@ -148,6 +148,29 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-insight-text strong { font-size: 15px; font-weight: 400; }
 .fy-insight-text small { color: rgba(255,255,255,.8); font-size: 13px; }
 .fy-insight > .fy-icon { flex: none; width: 13px; height: 13px; opacity: .55; }
+/* What a video reply answers (reply-source.js): the chip over the caption, or the card on the video. */
+.fy-reply-chip { justify-self: start; min-width: 44px; max-width: 100%; min-height: 44px; margin-block: -5px; padding: 0; border: 0; background: none; color: #fff; text-shadow: none; cursor: pointer; }
+.fy-reply-chip > span { display: flex; gap: 5px; align-items: center; padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,.65); }
+.fy-reply-chip b { overflow: hidden; font-size: 13px; font-weight: 400; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.fy-reply-chip .fy-icon { flex: none; width: 13px; height: 13px; }
+.fy-media:has(.fy-reply-card) { isolation: isolate; }
+.fy-reply-card {
+    position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: max-content;
+    background: #fff; color: #000; text-align: left; overflow-wrap: anywhere; pointer-events: none;
+}
+.fy-reply-card :is(b, p) { display: block; margin: 0; font-weight: 400; }
+.fy-reply-card.is-post { padding: calc(var(--fy-reply-unit) * 8) calc(var(--fy-reply-unit) * 12); border-radius: 999px; font-size: calc(var(--fy-reply-unit) * 14); line-height: 1.25; }
+.fy-reply-card.is-comment { padding: calc(var(--fy-reply-unit) * 3) calc(var(--fy-reply-unit) * 8); border-radius: calc(var(--fy-reply-unit) * 8); box-shadow: 0 1px 8px rgba(0,0,0,.2); }
+.fy-reply-card.is-comment b { overflow: hidden; color: rgba(0,0,0,.75); font-size: calc(var(--fy-reply-unit) * 12); line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+.fy-reply-card.is-comment p { font-size: calc(var(--fy-reply-unit) * var(--fy-reply-body, 15)); line-height: 1; }
+.fy-reply-card.is-fixed { max-width: 260px; padding: 8px 12px; border-radius: 12px; box-shadow: 0 1px 8px rgba(0,0,0,.2); }
+.fy-reply-card.is-fixed b { overflow: hidden; color: rgba(0,0,0,.75); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.fy-reply-card.is-fixed p { display: -webkit-box; margin-top: 2px; overflow: hidden; font-size: 15px; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.fy-reply-hit { position: absolute; display: grid; gap: 2px; justify-items: start; }
+.fy-reply-hit > button { min-width: 48px; min-height: 48px; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.fy-reply-hit > .fy-reply-see { min-height: 44px; color: #000; font-size: 14px; }
+.fy-reply-see > span { display: flex; gap: 6px; align-items: center; padding: 5px 9px; border-radius: 999px; background: #fff; }
+.fy-reply-see .fy-avatar { width: 24px; height: 24px; color: rgba(0,0,0,.6); }
 .fy-owner-row { display: flex; gap: 8px; align-items: center; min-width: 0; margin-block: -5px; }
 .fy-owner {
     min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: #fff;
@@ -222,7 +245,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-seek-time small { font-size: 13px; }
 .fy-page :is(.fy-info,.fy-rail,.fy-progress,.fy-scrim), .fy-header, .fy-list-bar { transition: opacity .4s ease-in-out; }
 .fy-page:is(.is-fast,.is-scrubbing,.is-zooming) :is(.fy-info,.fy-rail,.fy-sound-hint,.fy-paused),
-.fy-page:is(.is-fast,.is-zooming) :is(.fy-progress,.fy-scrim),
+.fy-page:is(.is-fast,.is-zooming) :is(.fy-progress,.fy-scrim,.fy-reply-hit,.fy-reply-card.is-fixed),
 :is(.fy-layer,.fy-list-screen):has(.fy-page:is(.is-fast,.is-scrubbing,.is-zooming)) > :is(.fy-header,.fy-list-bar) {
     opacity: 0; pointer-events: none; transition: opacity .35s ease-out;
 }
@@ -298,7 +321,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-share-search { display: flex; gap: 10px; align-items: center; min-height: 44px; padding-top: 6px; }
 .fy-share-search-field { flex: 1; display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 12px; border-radius: 999px; background: var(--white); color: var(--muted); }
 .fy-share-search-field .fy-icon { flex: none; width: 18px; height: 18px; }
-.fy-share-search-field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; outline: none; }
+.fy-share-search-field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; outline: none; text-overflow: ellipsis; }
 .fy-share-chats { min-height: 92px; }
 .fy-share-chat-row { display: flex; gap: 14px; padding: 2px 0; overflow-x: auto; scrollbar-width: none; }
 .fy-share-chat-row::-webkit-scrollbar { display: none; }
@@ -332,6 +355,16 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-share-action[data-fy-save] { grid-template-columns: 72px; }
 .fy-share-action[aria-busy=true] [data-fy-save-label] { font-size: 12px; letter-spacing: -.03em; white-space: nowrap; }
 .fy-share-keep-open { padding-top: 8px; font-size: 12px; }
+/* HangoutStoryShareSection */
+.fy-share-story { --fy-story-height: min(340px, 42dvh); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 4px; }
+.fy-share-story h3 { margin: 0; font-size: 16px; font-weight: 400; }
+.fy-share-story-card { display: grid; place-items: center; height: var(--fy-story-height); }
+.fy-share-story-card img { width: auto; height: var(--fy-story-height); border-radius: 14px; }
+.fy-share-story .fy-share-line { text-align: center; }
+.fy-share-story .fy-share-row { gap: 2px; }
+.fy-share-story .fy-share-action { flex: 1 1 0; width: auto; min-width: 0; gap: 6px; font-size: 12px; }
+.fy-share-story :is(.fy-share-circle, .fy-share-app-art) { width: 46px; height: 46px; }
+.fy-share-line.is-error { color: var(--danger-text); }
 .fy-share-divider { width: 100%; height: 1px; margin: 6px 0; border: 0; background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .fy-share-send { position: sticky; bottom: 0; display: grid; gap: 8px; margin: 4px calc(-1 * max(20px, env(safe-area-inset-right))) calc(-16px - var(--safe-bottom)); padding: 10px max(20px, env(safe-area-inset-right)) calc(8px + var(--safe-bottom)); background: var(--aqua); box-shadow: 0 -2px 8px rgba(0,0,0,.08); }
 .fy-share-send-error { margin: 0; color: var(--danger-text); font-size: 12px; }

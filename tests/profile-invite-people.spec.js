@@ -7,7 +7,7 @@ import { modulePath } from "./fixtures/app-modules.js";
 const card = (page) => page.locator("#profileInviteCard");
 const slots = (page) => card(page).locator(".invite-slots > *");
 const friend = (page, name) => card(page).getByRole("button", { name: `Invite ${name}`, exact: true });
-const list = (page) => page.getByRole("dialog", { name: "Invite Friends" });
+const list = (page) => page.locator("#earnGodModeDialog");
 const log = (page) => page.evaluate(() => invites);
 const profile = (page) => page.getByRole("button", { name: "Profile", exact: true }).click();
 const reward = { surface: "profile_invite", godMode: true };
@@ -126,8 +126,8 @@ test("without contacts the slots stay open and lead to the invite list", async (
     await expect(card(page).locator(".invite-suggested, .invite-pick")).toHaveCount(0);
     await slots(page).last().click();
     await expect(list(page)).toContainText("No contacts to invite");
-    await list(page).getByRole("button", { name: "Invite via Messages" }).click();
-    await expect.poll(async () => (await log(page)).created).toEqual([["imessage", reward]]);
+    await list(page).getByRole("button", { name: "Share invite link" }).click();
+    await expect.poll(async () => (await log(page)).created).toEqual([["other", reward]]);
 });
 
 test("pick someone else opens the list, and its invites count too", async ({ page }) => {
@@ -136,15 +136,16 @@ test("pick someone else opens the list, and its invites count too", async ({ pag
     await expect(list(page).locator(".play-invite-row strong")).toHaveText(["Dee Example", "Cam Tester", "Bea Sample", "Eden Fixture"]);
     await list(page).getByRole("button", { name: "Invite Cam Tester" }).click();
     await expect(list(page).locator(".play-invite-row").nth(1)).toContainText("Invited");
-    expect((await log(page)).created).toEqual([["web", reward]]);
-    await list(page).getByRole("button", { name: "Done" }).click();
+    expect((await log(page)).created).toEqual([["other", reward]]);
+    await list(page).getByRole("button", { name: "Close" }).click();
     await expect(card(page).locator(".invite-suggested em:first-of-type")).toHaveText(["Dee", "Bea", "Eden"]);
 });
 
 test("nobody left to suggest: open slots and pick from your contacts", async ({ page }) => {
     await open(page, { people: PEOPLE.slice(0, 1) });
-    await expect(card(page).getByRole("button", { name: "pick from your contacts" })).toBeVisible();
     await expect(card(page).locator(".invite-suggested")).toHaveCount(0);
+    await card(page).getByRole("button", { name: "pick from your contacts" }).click();
+    await expect(list(page)).toContainText("No contacts to invite");
 });
 
 test("a failed read is tried again on the next visit", async ({ page }) => {

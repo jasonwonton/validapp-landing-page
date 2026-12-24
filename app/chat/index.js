@@ -60,6 +60,7 @@ import {
 import { createStickerMaker } from "./sticker-maker.js";
 const loadSendTo = () => import("../camera/send-to.js");
 const loadCaptureQueue = () => import("../camera/capture-queue.js");
+const loadReviewSound = () => import("../camera/review-sound.js");
 import { createNotificationNudge } from "./notification-nudge.js";
 import { createMessageWindow } from "./message-window.js";
 import { createTimelineScroll } from "./timeline-scroll.js";
@@ -104,7 +105,7 @@ function localLedgerDate(date = new Date()) {
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 
-export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, offerAdds = null, openProfile = null, safety = null }) {
+export function createChatsView({ chatDestinations, demoMode, contactsHost, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, offerAdds = null, openProfile = null, safety = null }) {
     const feedback = (kind) => (haptic || globalThis.ValidPreferences?.haptic)?.(kind);
     const attentionPriority = chat => chatAttentionPriority(chat, {
         dailyLedgerEnabled: dailyLedgerEnabled(),
@@ -371,6 +372,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <div class="chat-timeline" role="list" aria-live="polite" aria-label="Messages"></div>
                 <button class="chat-jump-latest hidden" type="button" data-jump-latest aria-label="Jump to the latest message"><span></span>${uiIcon('down')}</button>
                 <div class="chat-typing hidden" aria-live="polite"><span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="chat-typing-text"></span></div>
+                <div class="chat-notification-nudge-slot" data-pending-call-slot hidden></div>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="conversation" hidden></div>
                 <div class="chat-memento-capture hidden"><button type="button" class="chat-memento-capture-button" data-open-memento aria-describedby="chatMementoCaptureHint"><img src="${MEMENTO_CAMERA_ART}" alt="" width="28" height="28" decoding="async"><span>Take a Memento</span></button><span class="visually-hidden" id="chatMementoCaptureHint">Opens the camera to share a photo with this chat</span></div>
                 <div class="chat-reply-draft hidden"><div><strong></strong><span></span></div><button type="button" data-cancel-reply aria-label="Cancel reply">${uiIcon('close')}</button></div>
@@ -417,7 +419,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <section class="chat-media-editor">
                 <div class="chat-photo-tools"><button type="button" data-retake-chat-photo>${uiIcon('retake')} Retake</button><span></span><button type="button" data-close-chat-media aria-label="Close camera">${uiIcon('close')}</button></div>
                 <div class="chat-media-preview"><span aria-hidden="true">${uiIcon("plus")}</span><p>Choose a photo or video.</p></div>
-                <div class="chat-review-tools" data-review-tools hidden><button type="button" data-photo-cutout aria-label="Make a sticker from this photo">${uiIcon('scissors')}</button><button type="button" data-photo-stickers aria-label="Open My Stickers"><span class="native-sticker-icon" aria-hidden="true"></span></button><button type="button" data-photo-text aria-label="Add or edit caption">Aa</button><button type="button" data-photo-draw aria-label="Draw on this" aria-pressed="false"></button><button type="button" class="review-view-once" data-chat-view-once role="switch" aria-checked="true" aria-label="View once"><span class="view-once-glyph" aria-hidden="true"></span></button><div class="review-draw-tools" hidden></div><button type="button" data-undo-zoom aria-label="Undo zoom" hidden>${uiIcon('back')}</button></div>
+                <div class="chat-review-tools" data-review-tools hidden><button type="button" data-photo-cutout aria-label="Make a sticker from this photo">${uiIcon('scissors')}</button><button type="button" data-photo-stickers aria-label="Open My Stickers"><span class="native-sticker-icon" aria-hidden="true"></span></button><button type="button" data-photo-text aria-label="Add or edit caption">Aa</button><button type="button" data-photo-draw aria-label="Draw on this" aria-pressed="false"></button><button type="button" data-photo-sound hidden></button><button type="button" class="review-view-once" data-chat-view-once role="switch" aria-checked="true" aria-label="View once"><span class="view-once-glyph" aria-hidden="true"></span></button><div class="review-draw-tools" hidden></div><button type="button" data-undo-zoom aria-label="Undo zoom" hidden>${uiIcon('back')}</button></div>
                 <div class="view-once-hint" role="status" hidden></div>
                 <p class="chat-media-send-count" hidden></p>
                 <div class="chat-media-progress hidden"><span></span></div>
@@ -931,7 +933,6 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     onCapture: async ([bitmap]) => { showChatMediaReview(); await prepareSelectedChatMedia(bitmap); },
                     onFallback: ({ failed }) => {
                         phoneCameraSince = failed ? Date.now() : 0;
-                        showChatMediaReview();
                         $('.chat-media-file-input').click();
                     },
                     recording: {
@@ -1489,7 +1490,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         try {
             const { createChatSocial } = await import("./social.js");
             if (epoch !== socialEpoch) return;
-            social ||= createChatSocial({ $, api, userId, getProfile, mainUnread, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode,
+            social ||= createChatSocial({ $, api, userId, getProfile, mainUnread, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode, contactsHost,
                 openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast,
                 refreshRecent: renderRecentConversations, renderChatList,
                 listVisible: () => activation?.isCurrent?.() && !store.state.activeChatId &&
@@ -1656,7 +1657,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function showScreen(name) {
-        if (name !== "room") { photoPaste.clear(); photoGroups?.clear(); roomCall?.clear(); }
+        if (name !== "room") { photoPaste.clear(); photoGroups?.clear(); roomCall?.clear(); pendingCall?.clear(); }
         if (name !== 'create') closeCreation();
         if (name !== 'room' && voiceMode) resetChatMediaComposer();
         // Leaving a friend request (Back) takes its open "…" sheet with it, unanswered.
@@ -2550,6 +2551,27 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
     window.addEventListener("valid:config-refreshed", () => void showRoomCall());
 
+    // ChatRoomView+Calls.requestOutgoingCall: people still invited are not
+    // called, so the room says so first (pending-call.js).
+    let pendingCall;
+    const invitedNames = () => (store.state.detail?.members || [])
+        .filter(item => item.status === 'invited' && String(item.user_id) !== String(userId())).map(displayMember);
+    function startRoomCall(mediaType) {
+        if (voiceMode) resetChatMediaComposer();
+        document.activeElement?.blur();
+        return calls.start(mediaType, store.state.detail?.chat);
+    }
+    async function requestRoomCall(mediaType) {
+        const chat = store.state.detail?.chat;
+        const generation = roomGeneration;
+        if (!(Number(chat?.pending_count) > 0) || calls.isActive() || !$("[data-active-chat-call]").hidden) return startRoomCall(mediaType);
+        const module = await import("./pending-call.js").catch(() => null);
+        if (generation !== roomGeneration || store.state.detail?.chat?.id !== chat.id) return;
+        if (!module) return startRoomCall(mediaType);
+        pendingCall ||= module.pendingCallCard({ host: $("[data-pending-call-slot]"), call: startRoomCall });
+        pendingCall.ask(mediaType, store.state.detail.chat, invitedNames());
+    }
+
     const schoolEmailBadges = () => getConfig()?.school_email_badge_enabled === true;
 
     function renderRoomHeader(chat) {
@@ -2570,6 +2592,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             && chat?.has_viewer_blocked_member !== true;
         $(".chat-call-actions").classList.toggle("hidden", !callsAvailable);
         if (callsAvailable) calls.preload();
+        pendingCall?.sync(callsAvailable ? chat : null, invitedNames());
     }
 
     // ChatRoomView+Chrome.pendingHeaderText: "Waiting on Maya" / "N invited".
@@ -2921,7 +2944,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (refreshedMediaMessages.size > 200) refreshedMediaMessages.delete(refreshedMediaMessages.values().next().value);
         const latest = await fetchVideoMessage(chatId, message);
         if (!latest || chatId !== store.state.activeChatId || !current()) return false;
-        store.updateMessage(chatId, { ...message, ...latest });
+        store.updateMessage(chatId, { ...withServerReactions(message, latest), ...latest });
         renderMessages(false, { preservePosition: true });
         return true;
     }
@@ -2944,7 +2967,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const key = `${chatId}:${current.id}`;
         clearTimeout(videoRefreshes.get(key)?.timer);
         videoRefreshes.delete(key);
-        store.updateMessage(chatId, { ...current, ...latest });
+        store.updateMessage(chatId, { ...withServerReactions(current, latest), ...latest });
         if (store.state.activeChatId === chatId) renderMessages(false, { preservePosition: true });
         return store.messages(chatId).find((item) => item.id === current.id) || null;
     }
@@ -3140,7 +3163,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             : (message.view_once && openedStatusMarkup(message, person => person.user_id && !person.is_blocked_by_viewer && !isBlocked(userId(), person.user_id), api))
             || (message.id === latestOutgoingId ? readStatusMarkup(message, readers, api) : "");
         const mediaOnly = persistentMedia && !body && !replyMarkup && !message.saved_in_chat && ["photo", "video", "sticker"].includes(message.kind) && (message.delivery_state === "sent" || Boolean(message.group_photos));
-        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${hasCard ? "has-card" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" && !storyCard ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.group_photos || message.delivery_state === "sending" || (message.delivery_state === "failed" && (message.retry_media || (["text", "memento"].includes(message.kind) && message.client_request_id && !message.follows_group))) ? "" : `<time>${escapeChatHTML(message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.group_photos ? groupStatusMarkup(message) : message.delivery_state === "failed" && !message.follows_group ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure">${message.retry_media ? `<button class="chat-retry" type="button" data-retry-media="${escapeChatHTML(message.id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button>` : `<span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span>`}<button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions" aria-description="${stickerReactions.pillLabel(message, reactionCount)}">${reactions}</button>` : ""}${status}</article>`;
+        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${hasCard ? "has-card" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" && !storyCard ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.group_photos || message.delivery_state === "sending" || (message.delivery_state === "failed" && (message.retry_media || message.photo_group_id || (["text", "memento"].includes(message.kind) && message.client_request_id && !message.follows_group))) ? "" : `<time>${escapeChatHTML(message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.group_photos || (message.photo_group_id && message.delivery_state === "failed") ? groupStatusMarkup(message) : message.delivery_state === "failed" && !message.follows_group ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure">${message.retry_media ? `<button class="chat-retry" type="button" data-retry-media="${escapeChatHTML(message.id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button>` : `<span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span>`}<button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions" aria-description="${stickerReactions.pillLabel(message, reactionCount)}">${reactions}</button>` : ""}${status}</article>`;
     }
 
     function readReceiptMembers(message) {
@@ -5103,6 +5126,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (chatMediaPublishing || mementoPublishing) return false;
         const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent, day1, inviteNumbers };
         document.activeElement?.blur();
+        renderCameraFriends(!startsWithStory);
         if (mode === "memento") {
             mementoFromTab = context;
             shootFirst = null;
@@ -5138,6 +5162,32 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
+    // The Camera tab's own cameras have Add friends (CameraTabHost), not the
+    // Story rail's + nor a chat's.
+    function renderCameraFriends(fromTab) {
+        const sheets = [$("[data-chat-media-dialog]"), $("[data-memento-dialog]")];
+        const friends = fromTab ? getFriends?.() : null;
+        for (const sheet of sheets) {
+            sheet.classList.toggle("is-camera-tab", fromTab);
+            if (!friends) sheet.querySelector(".camera-friends")?.setAttribute("hidden", "");
+        }
+        if (friends) Promise.all([friends, loadLiveCamera().then(camera => camera.ensureCameraStyles())])
+            .then(([people]) => sheets.forEach(sheet => people.mountCamera(sheet, () => openCameraFriends(people)))).catch(() => null);
+    }
+
+    // The Friends page takes the camera's place; Back brings the same camera
+    // back. Leaving it for a chat ends the visit.
+    function openCameraFriends(people) {
+        const context = shootFirst || mementoFromTab;
+        if (!context || !people.enabled() || chatMediaPublishing || mementoPublishing) return;
+        const mode = shootFirst ? "snap" : "memento";
+        const sheet = $(shootFirst ? "[data-chat-media-dialog]" : "[data-memento-dialog]");
+        // Without its context, the closing sheet's close event does not end the flow.
+        shootFirst = mementoFromTab = null;
+        void people.open({ onClosed: ({ left }) => left ? endCaptureFlow(context) : openCaptureFlow({ ...context, mode }) });
+        sheet.close();
+    }
+
     function switchCameraMode(mode) {
         const context = shootFirst || mementoFromTab;
         if (!context || chatMediaPublishing || mementoPublishing) return;
@@ -5154,9 +5204,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function finishCaptureFlow(kind) {
         const context = kind === "snap" ? shootFirst : mementoFromTab;
         if (!context) return;
-        if (kind === "snap") { shootFirst = null; $("[data-chat-media-dialog]").classList.remove("is-shoot-first"); }
+        if (kind === "snap") shootFirst = null;
         else mementoFromTab = null;
+        endCaptureFlow(context);
+    }
+
+    function endCaptureFlow(context) {
+        $("[data-chat-media-dialog]").classList.remove("is-shoot-first");
         renderCameraModeBars(null);
+        renderCameraFriends(false);
         context.onClose?.();
     }
 
@@ -5531,6 +5587,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             photoStickers.mount();
             $(".chat-media-status").textContent = '';
             $$('[data-photo-cutout], [data-photo-stickers]').forEach(button => { button.hidden = selectedChatMedia.kind !== 'photo'; });
+            $('[data-photo-sound]').hidden = !offersSound();
             const clips = selectedChatMedia.ingest && selectedChatMedia.kind === "video" ? ingestSegmentCount(selectedChatMedia.durationMs) : 1;
             $(".chat-media-send-count").textContent = `Sends as ${clips} videos`;
             $(".chat-media-send-count").hidden = clips < 2;
@@ -5544,6 +5601,44 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 ? "Photo editing needs a connection to load. Reconnect and try again."
                 : userMessage(error, "Could not prepare that media.");
         }
+    }
+
+    // Add sound (CaptureReviewSound.offersSound): a clip only. The copy with the
+    // sound is recorded here, so it takes a browser that records and a server
+    // that converts what browsers record.
+    function offersSound() {
+        return selectedChatMedia?.kind === 'video' && ingestEnabled(getConfig())
+            && typeof MediaRecorder === 'function' && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+    }
+
+    // The clip that comes back is the one shown, saved and sent from now on.
+    async function editChatSound() {
+        const media = selectedChatMedia;
+        if (!offersSound() || chatMediaPublishing || $('[data-photo-sound]').disabled) return;
+        const isCurrent = () => media === selectedChatMedia && $('[data-chat-media-dialog]').open;
+        reviewEditor.finishCaption();
+        feedback('light');
+        $('[data-photo-sound]').disabled = true;
+        const preview = $('.chat-media-preview video');
+        preview?.pause();
+        let next = null;
+        try {
+            const { editReviewSound } = await loadReviewSound();
+            if (isCurrent()) next = await editReviewSound(media, { api, userId: userId(), config: getConfig(), haptic: feedback });
+        } catch (error) {
+            showToast?.(userMessage(error));
+        }
+        $('[data-photo-sound]').disabled = false;
+        if (!isCurrent()) return;
+        if (!next) return void preview?.play().catch(() => {});
+        selectedChatMedia = next;
+        const url = URL.createObjectURL(next.file);
+        reviewEditor.replaceVideo(url, { sounded: Boolean(next.sound) });
+        URL.revokeObjectURL(selectedChatMediaPreview);
+        selectedChatMediaPreview = url;
+        chatMediaEdited();
+        chatMediaSaved = false;
+        renderChatMediaSave();
     }
 
     // Frees the decoded photo and any preview URL of the current selection.
@@ -5749,7 +5844,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const button = $(".chat-media-publish");
         button.disabled = working || !selectedChatMedia;
         button.querySelector('.send-pill-title').textContent = working ? "Sending…" : "Send";
-        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip], [data-save-chat-media]').forEach(control => { control.disabled = working; });
+        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip], [data-save-chat-media]').forEach(control => { control.disabled = working; });
         if (!working) renderChatMediaSave();
     }
 
@@ -5757,7 +5852,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // the camera's text is not carried there, as on the iPhone.
     function forYouMediaOf(payload, media) {
         if (!["photo", "video"].includes(payload?.kind) || !payload.file) return null;
-        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null };
+        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null, sound: media?.sound || null };
     }
 
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every
@@ -5851,7 +5946,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const recordId = `${senderId}:chat-media:${uploadRequestId}`;
         button.disabled = true;
         button.querySelector('.send-pill-title').textContent = "Sending…";
-        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = true; });
+        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip]').forEach(control => { control.disabled = true; });
         let record;
         try {
             const { file: uploadFile, thumbnail, previewHash } = await encodedChatMedia(media);
@@ -5867,7 +5962,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             chatMediaPublishing = false;
             button.querySelector('.send-pill-title').textContent = "Send";
             button.disabled = !selectedChatMedia;
-            $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = false; });
+            $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip]').forEach(control => { control.disabled = false; });
             $(".chat-media-status").textContent = /Media selection changed/.test(error?.message || '') ? error.message
                 : "This media could not be saved for a safe retry. Free some device storage and try again.";
             return;
@@ -5999,7 +6094,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         setRuntimeStyles($(".chat-media-progress span"), { transform: "scaleX(0)" });
         $(".chat-media-publish").disabled = true;
         $(".chat-media-publish .send-pill-title").textContent = "Send";
-        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = false; });
+        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip]').forEach(control => { control.disabled = false; });
         syncVoiceComposer();
     }
 
@@ -7483,7 +7578,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         if (target.matches("[data-history-direction]")) return advanceHistory(target.dataset.historyDirection, { retry: true });
         if (target.matches("[data-jump-latest]")) return jumpToLatest();
-        if (target.dataset.startCall) { if (voiceMode) resetChatMediaComposer(); document.activeElement?.blur(); return calls.start(target.dataset.startCall, store.state.detail?.chat); }
+        if (target.dataset.startCall) return requestRoomCall(target.dataset.startCall);
         if (target.matches('[data-open-memento-gallery]')) return openMementoGallery();
         if (target.matches('[data-open-stickers]')) return openStickerLibrary();
         if (target.matches('[data-close-stickers]')) return $('[data-sticker-library-dialog]').close();
@@ -7511,6 +7606,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (!chatMediaPublishing) reviewEditor?.beginCaption(undefined, { viaKeyboard: event.detail === 0 });
             return;
         }
+        if (target.matches('[data-photo-sound]')) return void editChatSound();
         if (target.matches('[data-photo-stickers]')) { if (!chatMediaPublishing) return openStickerLibrary({ photo: true }); return; }
         if (target.matches('[data-photo-cutout]')) {
             if (chatMediaPublishing || selectedChatMedia?.kind !== 'photo') return;

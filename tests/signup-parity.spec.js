@@ -321,10 +321,8 @@ test("production: a 55+ college sign-up sends the year and major, and a refused 
         date_of_birth: `${year - 55}-01-01T00:00:00Z`,
     });
     expect(completion.body.profile).not.toHaveProperty("parental_approval_token");
-    // Nothing under 13 is asked for outside the demo switch. The sign-in sheet
-    // only reads the policy, to know whether to offer "Sign in as a parent".
-    expect(requests.filter((request) => request.path.startsWith("/parent-approvals")).map(({ method, path }) => `${method} ${path}`))
-        .toEqual(["GET /parent-approvals/policy"]);
+    // Nothing under 13 is asked for outside the demo switch, nor whether parents can sign in.
+    expect(requests.some((request) => request.path.startsWith("/parent-approvals"))).toBe(false);
 });
 
 // Accounts made on the web before 2026-12-16 hold a bare grade ("Junior"); the

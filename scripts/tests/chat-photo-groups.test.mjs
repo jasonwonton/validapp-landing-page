@@ -137,6 +137,25 @@ test("a retry uploads only what is missing and repeats every id", async () => {
     assert.deepEqual(fake.calls.posts[0].photos.map((photo) => photo.client_request_id), ["s-a", "s-b", "s-c"]);
 });
 
+test("an upload the server still works on is asked about again, never sent over", async (t) => {
+    const processing = () => { throw Object.assign(new Error("already processing"), { status: 409, detail: { code: "chat_media_processing" } }); };
+    const waits = [], real = setTimeout;
+    t.mock.method(globalThis, "setTimeout", (run, ms, ...rest) => real(run, ms >= 1000 ? (waits.push(ms), 0) : ms, ...rest));
+    // The first answer was lost: the bytes are there, and the next finalize finds the first one running.
+    const saved = () => { const value = record(); value.photos.length = 2; Object.assign(value.photos[0], { media_asset_id: "asset-u-a", file_uploaded: true }); return value; };
+    let puts = 0, asked = 0;
+    const counting = (finalizeChatMediaUpload) => { const fake = server({ finalizeChatMediaUpload }); const put = fake.putDirectUpload; fake.putDirectUpload = (...args) => { puts += 1; return put(...args); }; return fake; };
+    const slow = counting(async (_user, asset) => { if (asset === "asset-u-a" && asked++ < 2) processing(); });
+    await deliverPhotoGroup(slow, "me", saved());
+    assert.equal(slow.calls.posts.length, 1);
+    assert.deepEqual([puts, waits], [1, [1000, 2000]]);
+    // Never done: tried again later, by itself (425), still without a second copy.
+    puts = 0; waits.length = 0;
+    const stuck = counting(async (_user, asset) => { if (asset === "asset-u-a") processing(); });
+    await assert.rejects(deliverPhotoGroup(stuck, "me", saved()), { status: 425 });
+    assert.deepEqual([puts, waits, stuck.calls.posts], [1, [1000, 2000, 4000, 8000, 15000], []]);
+});
+
 test("only a bare 404 or an id conflict sends them one by one, with the same ids", async () => {
     for (const refusal of [{ status: 404, detail: "Not found" }, { status: 409, detail: { code: "chat_idempotency_conflict" } }]) {
         const fake = server({ async sendChatPhotos() { throw Object.assign(new Error("no"), refusal); } });

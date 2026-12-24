@@ -26,7 +26,9 @@ import { userMessage } from "../user-message.js";
 
 export const DISCOVER_COPY = Object.freeze({
     search: "Search",
-    placeholder: (profiles) => (profiles ? "Search For You profiles, tags and sounds" : "Search tags and sounds"),
+    // DiscoverSearchQuery.placeholder: videos too once a search has found them.
+    placeholder: (profiles, videos) => (videos ? (profiles ? "Search profiles, tags and videos" : "Search tags and videos")
+        : profiles ? "Search For You profiles, tags and sounds" : "Search tags and sounds"),
     clearSearch: "Clear search",
     recent: "Recent",
     clear: "Clear",
@@ -558,6 +560,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
     }
 
     // ---- Discover ----------------------------------------------------------------------
+    let answered = false; // SearchV2Client.answered
     async function open() {
         const owner = getUserId();
         const sameSession = api.shareSession(owner);
@@ -573,7 +576,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         let recents = readRecents(owner);
         screen.innerHTML = `<header class="fy-screen-bar fy-discover-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
-                <label class="fy-share-search-field">${ICONS.search}<input type="search" data-fy-discover-query placeholder="${esc(DISCOVER_COPY.placeholder(profilesEnabled()))}" aria-label="${DISCOVER_COPY.search}" autocomplete="off" enterkeyhint="search"><button class="fy-search-clear" type="button" data-fy-discover-clear aria-label="${DISCOVER_COPY.clearSearch}" hidden>${ICONS.close}</button></label>
+                <label class="fy-share-search-field">${ICONS.search}<input type="search" data-fy-discover-query placeholder="${esc(DISCOVER_COPY.placeholder(profilesEnabled(), answered))}" aria-label="${DISCOVER_COPY.search}" autocomplete="off" enterkeyhint="search"><button class="fy-search-clear" type="button" data-fy-discover-clear aria-label="${DISCOVER_COPY.clearSearch}" hidden>${ICONS.close}</button></label>
             </header>
             <div class="fy-discover-body" data-fy-discover-body></div>`;
         const body = screen.querySelector("[data-fy-discover-body]");
@@ -805,6 +808,8 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 const answer = await api.search(text, { scope: "all", source });
                 if (!current()) return;
                 if (answer?.support) return showSupport(answer);
+                answered = true;
+                input.placeholder = DISCOVER_COPY.placeholder(profilesEnabled(), true);
                 const keep = await playable({ posts: answer.videos || [] });
                 if (!current()) return;
                 const accounts = createSearchAccounts({ selection, hooks, blocked, body,

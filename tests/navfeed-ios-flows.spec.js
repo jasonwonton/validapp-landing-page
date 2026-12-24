@@ -72,6 +72,27 @@ test.describe("Feed", () => {
         await expect(page.getByText("No results found")).toBeVisible();
     });
 
+    test("School's filters leave while you search, and come back for a classmate you pick", async ({ page }) => {
+        await signIn(page);
+        await page.getByRole("button", { name: "School", exact: true }).click();
+        const filters = page.locator("#schoolFeedControls");
+        await expect(filters).toBeVisible();
+        await page.locator("#feedSearch").fill("maya");
+        await expect(filters).toBeHidden();
+        // Changing sides mid-search brings back neither side's filters.
+        await page.getByRole("button", { name: "Inbox", exact: true }).click();
+        await expect(page.locator("#personalInboxControls")).toBeHidden();
+        await page.getByRole("button", { name: "School", exact: true }).click();
+        await expect(filters).toBeHidden();
+        await page.locator("#feedSearch").fill("");
+        await expect(filters).toBeVisible();
+        await page.locator("#feedSearch").fill("maya");
+        await page.locator("#feedClassmateResults [data-feed-classmate]").first().click();
+        await expect(page.locator("#feedSearch")).toHaveValue("Maya Chen");
+        await expect(page.locator("[data-feed-detail='9003']")).toBeVisible();
+        await expect(filters).toBeVisible();
+    });
+
     test("the vote lock counts unread votes like iOS", async ({ page }) => {
         await signIn(page, "&locked=1");
         const lock = page.locator("#feedGateLock");

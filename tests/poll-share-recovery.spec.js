@@ -80,7 +80,10 @@ async function socialShare(page, errors) {
         window.attempts = [];
         window.tracked = [];
         const { DemoAPI } = await import('/app/demo-api.js');
-        DemoAPI.prototype.trackAskShare = async (_id, platform) => window.tracked.push(platform);
+        // A reply's share is counted by its handoff event, as on iPhone; ask-shares only makes the link.
+        DemoAPI.prototype.recordAnonymousReplyShare = async (_id, _question, { platform, event_stage }) => {
+            if (event_stage === 'handoff_succeeded') window.tracked.push(platform);
+        };
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
         Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
         Object.defineProperty(navigator, 'share', { configurable: true, value: async payload => {
