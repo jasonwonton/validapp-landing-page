@@ -6,7 +6,8 @@ import { modulePath } from "./fixtures/app-modules.js";
 // demo: post-demo.js answers the routes; window.__validForYouPost.demo()
 // shows what was asked, uploaded and posted.
 
-test.use({ launchOptions: async ({ browserName }, use) => use(browserName === "chromium" ? { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : {}) });
+// Added to the project's own options: the DGX names a browser there that plays MP4.
+test.use({ launchOptions: async ({ launchOptions, browserName }, use) => use(browserName === "chromium" ? { ...launchOptions, args: [...(launchOptions.args || []), "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : launchOptions) });
 
 const FIXTURES = path.resolve("tests/fixtures/for-you");
 const photos = (count) => Array.from({ length: count }, (_, index) => path.join(FIXTURES, `photo${(index % 6) + 1}.jpg`));
