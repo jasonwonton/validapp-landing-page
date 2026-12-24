@@ -100,6 +100,7 @@ const APP_SHELL = [
     "./camera/review-clip.js",
     "./camera/caption-mentions.js",
     "./classmate-directory.js",
+    "./profile/correction.js",
     "./asks/classmates-model.js",
     "./stories/share-people.js",
     "./camera/photo-pipeline.js",
