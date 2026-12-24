@@ -83,6 +83,8 @@ export async function openScanner({ api, returnFocus = () => {} }) {
     let camera = null; // { abort, request } while the camera is on
     let asked = null; // the computer waiting for an answer
     let busy = false;
+    let lost = false; // a "Sign in" was sent and its answer never came
+    let checked = false; // and asking what came of it failed too
     let next = null; // what the message's button does
 
     const current = () => dialog.open && api.sessionRevision === revision;
@@ -133,6 +135,7 @@ export async function openScanner({ api, returnFocus = () => {} }) {
 
     async function scan() {
         asked = null;
+        lost = checked = false;
         stopCamera();
         const formats = await window.BarcodeDetector?.getSupportedFormats().catch(() => null);
         if (!dialog.open) return;
@@ -207,7 +210,40 @@ export async function openScanner({ api, returnFocus = () => {} }) {
         submit.disabled = busy || digits.value.length !== 2;
     }
 
-    const refuse = (id) => post(api, "refuse", { id }).catch(() => null);
+    /** What the server says came of it: "stopped", "approved", or null without an answer. */
+    const refuse = (id) => post(api, "refuse", { id }).then((answer) => answer?.state ?? null, () => null);
+
+    function signedIn() {
+        window.ValidPreferences?.haptic?.("success");
+        say({ symbol: "check", tone: "is-good", title: COPY.doneTitle, text: COPY.doneText, action: COPY.done, then: close });
+    }
+
+    /** Ends the question as `otherwise` says, unless the computer is signed in after all. */
+    async function settle(otherwise) {
+        busy = true;
+        typed();
+        find("[data-ask-status]").textContent = "";
+        const state = await refuse(asked.id);
+        busy = false;
+        if (!current()) return;
+        if (lost && !["approved", "stopped"].includes(state)) {
+            checked = true;
+            typed();
+            find("[data-ask-status]").textContent = COPY.failed;
+            return;
+        }
+        asked = null;
+        if (state === "approved") signedIn();
+        else otherwise();
+    }
+
+    const stop = () => settle(() => say({ symbol: "cross", title: COPY.stopped, action: COPY.done, then: close }));
+
+    /** Closing the question is a no as well. After a lost answer, say what came of it first. */
+    function leave() {
+        if (asked && lost && !busy && !checked) void stop();
+        else close();
+    }
 
     async function approve() {
         if (busy || !asked || digits.value.length !== 2) return;
@@ -221,24 +257,25 @@ export async function openScanner({ api, returnFocus = () => {} }) {
         busy = false;
         if (!failure) asked = null;
         if (!current()) return;
-        if (!failure) {
-            window.ValidPreferences?.haptic?.("success");
-            return say({ symbol: "check", tone: "is-good", title: COPY.doneTitle, text: COPY.doneText, action: COPY.done, then: close });
-        }
-        if ([0, 408].includes(failure.status) || refusal(failure) === "try_again") {
+        if (!failure) return signedIn();
+        if (!failure.status || failure.status === 408 || failure.status >= 500) {
+            lost = true;
+            checked = false;
             typed();
-            find("[data-ask-status]").textContent = failure.status ? COPY.failed : failure.message;
+            find("[data-ask-status]").textContent = failure.status === 0 ? failure.message : COPY.failed;
             return;
         }
+        if (lost && failure.status !== 401) return settle(() => refused(failure));
         asked = null;
         refused(failure);
     }
 
     dialog.addEventListener("click", (event) => {
-        if (event.target.closest("[data-close]")) close();
-        if (event.target.closest("[data-no]") && !busy) close();
+        if (event.target.closest("[data-close]")) leave();
+        if (event.target.closest("[data-no]") && asked && !busy) void stop();
         if (event.target.closest("[data-message-action]")) next?.();
     });
+    dialog.addEventListener("cancel", (event) => { event.preventDefault(); leave(); });
     digits.addEventListener("input", typed);
     find("form").addEventListener("submit", (event) => { event.preventDefault(); void approve(); });
     const seen = () => {

@@ -59,7 +59,7 @@ async function serve(page, { config = ON, account = null, answers = {} } = {}) {
             if (step === "status") return json(answer || { state: "waiting", number: null, expires_in: 50 });
             if (step === "finish") return signIn();
             if (step === "scan") return json({ id: "asked-1", name: "Chrome on Windows", browser: "Chrome", computer: "Windows", place: "Austin, Texas", asked_at: new Date().toISOString(), expires_in: 60, ...answer });
-            return json({ state: step === "approve" ? "approved" : "stopped" });
+            return json({ state: step === "approve" ? "approved" : "stopped", ...answer });
         }
         if (path === "/config") return json(config);
         if (path === "/auth/session") return server.account ? json({ user: { id: server.account } }) : json({ detail: "Authentication required" }, 401);
@@ -336,6 +336,41 @@ test.describe("on a computer", () => {
         await expect(sheet(page).getByRole("heading", { name: "Welcome Back" })).toBeVisible();
         await secretKept(page, server);
     });
+
+    test("linking a parent asks for a text code first, in the server's words, at both steps", async ({ page }) => {
+        const words = "Sign in with a text code on this computer first.";
+        await serve(page, { account: "user-1" });
+        const sent = [];
+        let refused = "request";
+        await page.route("**/api/v1/parent-approvals/my-status", (route) => route.fulfill({ json: { status: "none", required: false, can_link: true } }));
+        await page.route("**/api/v1/parent-links/phone/*", (route) => {
+            const step = route.request().url().split("/").pop();
+            sent.push(step);
+            const { status, body } = refusal(403, "text_code_needed", words);
+            return route.fulfill(step === refused ? { status, json: body } : { json: { attempts_remaining: 4, resend_available_at: new Date().toISOString() } });
+        });
+        await page.goto("/app/?tab=profile");
+        await page.locator("#privacyButton").click();
+        await page.locator("dialog.privacy-screen:not(.parents-access)").getByRole("button", { name: /^Parent access/ }).click();
+        const flow = page.getByRole("dialog", { name: "Link a parent" });
+        await button(flow, "Continue").click();
+        await flow.getByLabel("Phone number").fill("4155550182");
+        await button(flow, "Send code").click();
+        await expect(flow.getByRole("alert")).toHaveText(words);
+        await expect(flow.getByLabel("Verification code")).toHaveCount(0);
+
+        refused = "confirm";
+        await button(flow, "Send code").click();
+        await flow.getByLabel("Verification code").fill("123456");
+        await flow.getByLabel("My parent and I understand they can read my chats and see my feed.").check();
+        await button(flow, "Link parent").click();
+        await expect(flow.getByRole("alert")).toHaveText(words);
+        await expect(flow).toBeVisible();
+        // Refused, not signed out.
+        await button(flow, "Close").click();
+        await expect(page.locator("dialog.privacy-screen").getByRole("button", { name: /^Parent access/ })).toContainText("Let a parent see your account");
+        expect(sent).toEqual(["request", "request", "confirm"]);
+    });
 });
 
 test("/computer on an iPhone says how to scan it in Valid, and drops the rest of the address", async ({ browser }) => {
@@ -428,22 +463,111 @@ test.describe("on a phone", () => {
         expect(server.bodies("scan")).toEqual([]);
     });
 
+    const asks = (page) => scanner(page).getByRole("heading", { name: "Sign in on this computer?" });
+    const isIn = (page) => scanner(page).getByRole("heading", { name: "Your computer is signed in" });
+    const isStopped = (page) => scanner(page).getByRole("heading", { name: "Sign-in stopped" });
+    const line = (page) => scanner(page).locator("[data-ask-status]");
+    async function openQuestion(page) {
+        await page.goto("/app/?manage=computer");
+        await expect(scanner(page)).toBeVisible();
+        await see(page);
+        await expect(asks(page)).toBeVisible();
+    }
+    /** "Sign in", with no answer to it. */
+    async function loseTheAnswer(page) {
+        await scanner(page).getByRole("textbox").fill("47");
+        await button(scanner(page), "Sign in").click();
+        await expect(line(page)).not.toBeEmpty();
+        await expect(asks(page)).toBeVisible();
+    }
+
     test("No, stop, Cancel and Back each say no", async ({ page }) => {
         await camera(page);
         const server = await serve(page, { account: "user-1", answers: { scan: [{ place: null }] } });
-        for (const [count, leave] of [() => button(scanner(page), "No, stop").click(), () => button(scanner(page), "Cancel").click(), () => page.keyboard.press("Escape")].entries()) {
-            await page.goto("/app/?manage=computer");
-            await expect(scanner(page)).toBeVisible();
-            await see(page);
-            await expect(scanner(page).getByRole("heading", { name: "Sign in on this computer?" })).toBeVisible();
-            // No rough place: no line for it.
-            await expect(scanner(page)).not.toContainText("Near");
+        await openQuestion(page);
+        // No rough place: no line for it.
+        await expect(scanner(page)).not.toContainText("Near");
+        await button(scanner(page), "No, stop").click();
+        await expect(isStopped(page)).toBeVisible();
+        expect(server.bodies("refuse")).toEqual([{ id: "asked-1" }]);
+        await button(scanner(page), "Done").click();
+        await expect(scanner(page)).toHaveCount(0);
+        for (const [index, leave] of [() => button(scanner(page), "Cancel").click(), () => page.keyboard.press("Escape")].entries()) {
+            await openQuestion(page);
             await leave();
             await expect(scanner(page)).toHaveCount(0);
-            await expect.poll(() => server.bodies("refuse")).toHaveLength(count + 1);
+            await expect.poll(() => server.bodies("refuse")).toHaveLength(index + 2);
         }
-        expect(server.bodies("refuse")[0]).toEqual({ id: "asked-1" });
+        await page.waitForTimeout(300);
+        expect(server.bodies("refuse")).toHaveLength(3);
         expect(server.bodies("approve")).toEqual([]);
+    });
+
+    test("a no that came too late says the computer is signed in", async ({ page }) => {
+        await camera(page);
+        const server = await serve(page, { account: "user-1", answers: { approve: ["lost"], refuse: [{ state: "approved" }] } });
+        for (const [index, leave] of [() => button(scanner(page), "No, stop").click(), () => button(scanner(page), "Cancel").click(), () => page.keyboard.press("Escape")].entries()) {
+            await openQuestion(page);
+            await loseTheAnswer(page);
+            expect(server.bodies("refuse")).toHaveLength(index);
+            await leave();
+            await expect(isIn(page)).toBeVisible();
+            await expect(scanner(page)).toContainText("Log it out any time in Settings, Privacy, Devices.");
+            await button(scanner(page), "Done").click();
+            await expect(scanner(page)).toHaveCount(0);
+            expect(server.bodies("refuse")).toHaveLength(index + 1);
+        }
+        // The server says so even when this page never sent a yes.
+        await openQuestion(page);
+        await button(scanner(page), "No, stop").click();
+        await expect(isIn(page)).toBeVisible();
+    });
+
+    test("after a lost answer, stopped is only said once the server has", async ({ page }) => {
+        await camera(page);
+        const server = await serve(page, { account: "user-1", answers: { approve: [refusal(503, "try_again")], refuse: ["lost", {}] } });
+        await openQuestion(page);
+        await loseTheAnswer(page);
+        await button(scanner(page), "No, stop").click();
+        await expect.poll(() => server.bodies("refuse")).toHaveLength(1);
+        await expect(line(page)).toHaveText("That didn’t work. Try again.");
+        await expect(asks(page)).toBeVisible();
+        await expect(button(scanner(page), "Sign in")).toBeEnabled();
+        await button(scanner(page), "No, stop").click();
+        await expect(isStopped(page)).toBeVisible();
+        expect(server.bodies("refuse")).toHaveLength(2);
+
+        // With no answer at all, Cancel still leaves the second time.
+        server.answers.refuse = ["lost"];
+        await openQuestion(page);
+        await loseTheAnswer(page);
+        await button(scanner(page), "Cancel").click();
+        await expect(line(page)).toHaveText("That didn’t work. Try again.");
+        await button(scanner(page), "Cancel").click();
+        await expect(scanner(page)).toHaveCount(0);
+
+        // Nothing was ever sent from here: nobody is signed in.
+        await openQuestion(page);
+        await button(scanner(page), "No, stop").click();
+        await expect(isStopped(page)).toBeVisible();
+    });
+
+    test("a code that ran out after a lost answer may have signed the computer in", async ({ page }) => {
+        await camera(page);
+        const server = await serve(page, { account: "user-1", answers: { approve: ["lost", refusal(410, "code_expired")], refuse: [{ state: "approved" }] } });
+        await openQuestion(page);
+        await loseTheAnswer(page);
+        await button(scanner(page), "Sign in").click();
+        await expect(isIn(page)).toBeVisible();
+
+        server.answers.approve = [{ status: 502, body: {} }, refusal(410, "code_expired")];
+        server.answers.refuse = [{ state: "stopped" }];
+        await button(scanner(page), "Done").click();
+        await openQuestion(page);
+        await loseTheAnswer(page);
+        await button(scanner(page), "Sign in").click();
+        await expect(scanner(page).getByRole("heading", { name: "That code ran out" })).toBeVisible();
+        expect(server.bodies("refuse")).toHaveLength(2);
     });
 
     test("a wrong number, a late code and too many tries are each said plainly", async ({ page }) => {
