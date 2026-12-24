@@ -2598,7 +2598,7 @@ function profileInviteTracker({ goal, progress, reached }) {
     const slots = Array.from({ length: Math.min(6, goal) }, (_, index) => index < progress
         ? `<span class="invite-counted"><i>${uiIcon("person-2-fill")}<b>${uiIcon("check")}</b></i>\u2713</span>`
         : index < progress + pending ? `<span class="invite-waiting"><i>${uiIcon("person-2-fill")}<b>${uiIcon("clock")}</b></i></span>`
-            : '<button type="button" data-profile-invite="imessage"><span aria-hidden="true">+</span>Invite</button>');
+            : '<button type="button" data-profile-invite-list><span aria-hidden="true">+</span>Invite</button>');
     return `<div class="invite-counts"><strong>${progress} of ${goal} friends</strong>
         ${reached ? "" : `<small>${left} more for a week of God Mode</small>`}</div>
         <div class="invite-slots" role="group" aria-label="${progress} counted, ${Math.min(pending, left)} waiting, ${Math.max(0, slots.length - progress - pending)} empty">${slots.join("")}</div>
@@ -2701,6 +2701,17 @@ async function shareRewardLink(channel, surface, current, visible) {
     // Messages. Recheck once on return if the same tracker is still open.
     if (visible()) rewardReturn = { current, visible };
     return share ? "" : "Invite link copied.";
+}
+
+/** The same counting link, in Messages to one friend. Undefined when Messages never opened. */
+async function textRewardLink(phone, surface, current, visible) {
+    const { inviteByText } = await import("./contacts/invite.js");
+    const shown = () => current() && visible();
+    if (!shown()) return;
+    const { opened } = await inviteByText(contactsHost, { phone, surface, godMode: true, current: shown });
+    if (!await opened || !shown()) return;
+    rewardReturn = { current, visible };
+    return "";
 }
 
 // Profile, Earn, Play and Contacts share one status. Order successful reads,
@@ -3682,8 +3693,39 @@ function openEarnGodModeDialog() {
     refreshEarnStatus(dialog);
 }
 
-function openInviteFriendsDialog() {
+// InviteFriendsView's rows on the invite page: the contacts Play's invite list
+// shows, each with an Invite whose friend counts toward God Mode.
+let earnInvited = new Set();
+function renderEarnContacts({ loading = false } = {}) {
+    const contacts = invitablePlayContacts();
+    $("#earnInviteContacts").innerHTML = contacts.length ? playInviteListMarkup(contacts)
+        : loading ? '<span class="play-spinner" role="status" aria-label="Loading"></span>'
+            : `<div class="play-invite-empty">${playInviteEmptyMarkup()}</div>`;
+    earnInvited.forEach(markEarnInvited);
+}
+
+function markEarnInvited(key) {
+    earnInvited.add(key);
+    $(`#earnInviteContacts [data-play-invite-contact="${CSS.escape(key)}"]`)?.replaceWith(playInvitedMark());
+}
+
+async function loadEarnContacts() {
+    const current = accountScope();
+    const loading = !state.playContacts?.length;
+    renderEarnContacts({ loading });
+    if (!loading) return;
+    const contacts = await api.getAllContacts(api.user.id).catch(() => null);
+    if (!current()) return;
+    // Redraws this page too (valid:contacts-changed).
+    if (contacts?.length) contactsHost.arrived(contacts);
+    else renderEarnContacts();
+}
+
+function openInviteFriendsDialog(surface = "god_mode_earn") {
     const dialog = mountUIRoot($("#earnGodModeDialog"));
+    dialog.dataset.surface = surface;
+    earnInvited = new Set();
+    void loadEarnContacts();
     dialog.querySelector(".earn-god-mode-actions").inert = false;
     dialog.querySelector("[data-share-god-mode-invite][aria-busy]")?.removeAttribute("aria-busy");
     $("#earnGodModeStatus").textContent = "";
@@ -3705,7 +3747,7 @@ function openCreatorProgram() {
     void creatorProgramPromise.then((program) => program.open()).catch(() => null);
 }
 
-async function shareGodModeInvite(button, channel) {
+async function shareGodModeInvite(button, channel, contact = null) {
     const current = accountScope();
     const dialog = $("#earnGodModeDialog");
     const visit = earnVisit;
@@ -3715,11 +3757,18 @@ async function shareGodModeInvite(button, channel) {
     const status = $("#earnGodModeStatus");
     actions.inert = true;
     button.setAttribute("aria-busy", "true");
+    if (contact) setButtonLoading(button, true, "Opening…");
     status.classList.add("is-neutral");
-    status.textContent = "Opening…";
+    status.textContent = contact ? "" : "Opening…";
     try {
-        const receipt = await shareRewardLink(channel, "god_mode_earn", current, visible);
+        const surface = dialog.dataset.surface;
+        const phone = contact && invitePhone(contact);
+        const receipt = await (phone ? textRewardLink(phone, surface, current, visible) : shareRewardLink(channel, surface, current, visible));
         if (current() && visible()) status.textContent = receipt || "";
+        if (contact && receipt !== undefined && current()) {
+            markEarnInvited(playContactKey(contact));
+            if (contact.invite_suggested) recordPlayInvited(contact);
+        }
     } catch (error) {
         if (current() && visible()) {
             status.classList.remove("is-neutral");
@@ -3729,6 +3778,7 @@ async function shareGodModeInvite(button, channel) {
         if (visit === earnVisit) {
             actions.inert = false;
             button.removeAttribute("aria-busy");
+            if (contact && button.isConnected) setButtonLoading(button, false);
         }
         if (current() && visible()) await refreshInviteStatus(visible);
     }
@@ -8678,6 +8728,11 @@ function schoolInvite(active) {
     };
 }
 
+/** The number of someone picked in this tab, for Messages: kept in memory only. */
+function invitePhone(contact) {
+    return ((isAppleTouchDevice() || isAndroidDevice()) && contactNumbers()?.get(playContactKey(contact).toLowerCase())) || null;
+}
+
 // One invite, shared the web way: the system share sheet, or a copied link
 // (iOS SnapchatInviteModal's fallback copies the link, then opens Snapchat).
 async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null, available = () => true, contact = null } = {}) {
@@ -8685,7 +8740,7 @@ async function sharePlayInvite({ channel = "web", surface = "play_lock", button 
     if (button) setButtonLoading(button, true, "Opening…");
     try {
         // Picked in this tab: Messages to that person, with the link filled in.
-        const phone = contact && (isAppleTouchDevice() || isAndroidDevice()) && contactNumbers()?.get(playContactKey(contact).toLowerCase());
+        const phone = contact && invitePhone(contact);
         if (phone) {
             const { inviteByText } = await import("./contacts/invite.js");
             if (!available()) return false;
@@ -8727,6 +8782,11 @@ function playInviteRowMarkup(contact) {
     </li>`;
 }
 
+const playInviteListMarkup = (contacts, more = true) => `<ul class="play-invite-list" aria-label="Contacts to invite">${contacts.map(playInviteRowMarkup).join("")}</ul>${more ? playChooseMarkup("secondary-button play-invite-choose", "Choose More Friends") : ""}`;
+const playChooseMarkup = (className, label) => `<button class="${className}" type="button" data-choose-friends>${label}</button>`;
+const playInviteEmptyMarkup = () => `<span class="play-invite-empty-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><strong>No contacts to invite</strong><p>Invite your friends to join Valid!</p>${playChooseMarkup("primary-button", "Choose Friends")}`;
+const playInvitedMark = () => Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" });
+
 // InviteFriendsView: "Unlock More Polls" from the lock screen, "Invite
 // Friends" after a set or part way through one. Resolves when the sheet closes.
 function openPlayInviteDialog({ mode = "unlock", available = () => true, contacts = invitablePlayContacts() } = {}) {
@@ -8740,17 +8800,15 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
     dialog.className = "ui-sheet play-invite-dialog";
     dialog.setAttribute("aria-labelledby", "playInviteTitle");
     const snapchat = `<div class="play-invite-snapchat"><img src="../assets/app/snapchat-logo.webp" width="40" height="40" decoding="async" alt=""><span><strong>Share on Snapchat</strong><small>Invite your friends to join</small></span><button type="button" data-play-invite-snapchat>Share</button></div>`;
-    const choose = (className, label) => `<button class="${className}" type="button" data-choose-friends>${label}</button>`;
     const sent = new Set();
-    const invitedMark = () => Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" });
     const draw = () => { dialog.innerHTML = `<div class="play-invite-sheet">
         <div class="play-invite-toolbar"><span class="ui-sheet-grabber" aria-hidden="true"></span><button class="play-invite-done" type="button" data-play-invite-done>${mode === "midround" ? "Not now" : "Done"}</button></div>
         <header class="play-invite-header"><div><img src="../assets/app/letter_aligned.webp" width="96" height="96" decoding="async" alt=""><h2 id="playInviteTitle">${unlock ? "Unlock More Polls" : "Invite Friends"}</h2></div><p>${unlock ? "Invite one friend to earn an unlock for your next poll set." : "Valid is more fun when there are more classmates"}</p></header>
         ${contacts.length
-            ? `<div class="play-invite-scroll">${snapchat}<ul class="play-invite-list" aria-label="Contacts to invite">${contacts.map(playInviteRowMarkup).join("")}</ul>${mode === "midround" ? "" : choose("secondary-button play-invite-choose", "Choose More Friends")}</div>`
-            : `<div class="play-invite-empty"><span class="play-invite-empty-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><strong>No contacts to invite</strong><p>Invite your friends to join Valid!</p>${choose("primary-button", "Choose Friends")}<button class="play-invite-snapchat-button" type="button" data-play-invite-snapchat><img src="../assets/app/snapchat-logo.webp" width="28" height="28" decoding="async" alt="">Share on Snapchat</button><button class="play-invite-messages-button" type="button" data-play-invite-messages>${uiIcon("message-fill")}Invite via Messages</button></div>`}
+            ? `<div class="play-invite-scroll">${snapchat}${playInviteListMarkup(contacts, mode !== "midround")}</div>`
+            : `<div class="play-invite-empty">${playInviteEmptyMarkup()}<button class="play-invite-snapchat-button" type="button" data-play-invite-snapchat><img src="../assets/app/snapchat-logo.webp" width="28" height="28" decoding="async" alt="">Share on Snapchat</button><button class="play-invite-messages-button" type="button" data-play-invite-messages>${uiIcon("message-fill")}Invite via Messages</button></div>`}
     </div>`;
-        for (const key of sent) dialog.querySelector(`[data-play-invite-contact="${CSS.escape(key)}"]`)?.replaceWith(invitedMark());
+        for (const key of sent) dialog.querySelector(`[data-play-invite-contact="${CSS.escape(key)}"]`)?.replaceWith(playInvitedMark());
     };
     draw();
     // Friends picked over this sheet join it.
@@ -8781,7 +8839,7 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
             const contact = contacts.find((item) => playContactKey(item) === invite.dataset.playInviteContact);
             if (!await share("web", invite, contact?.votes_label ? `${surface}_votes` : surface, contact)) return;
             sent.add(invite.dataset.playInviteContact);
-            dialog.querySelector(`[data-play-invite-contact="${CSS.escape(invite.dataset.playInviteContact)}"]`)?.replaceWith(invitedMark());
+            dialog.querySelector(`[data-play-invite-contact="${CSS.escape(invite.dataset.playInviteContact)}"]`)?.replaceWith(playInvitedMark());
             success(contact);
         });
         dialog.addEventListener("close", () => {
@@ -13415,6 +13473,7 @@ function bindEvents() {
         if (event.target.closest("#profileSignOutButton")) void confirmSignOut();
         const invite = event.target.closest("[data-profile-invite]");
         if (invite) shareProfileInvite(invite, invite.dataset.profileInvite);
+        if (event.target.closest("[data-profile-invite-list]")) openInviteFriendsDialog("profile_invite");
         if (event.target.closest("[data-open-creator-program]")) openCreatorProgram();
         const schoolUnlock = event.target.closest("[data-school-unlock]");
         if (schoolUnlock?.dataset.schoolUnlock === "vote") switchPanel("play");
@@ -13502,13 +13561,17 @@ function bindEvents() {
         const option = event.target.closest("[data-earn-option]")?.dataset.earnOption;
         if (!option) return;
         $("#godModeEarnChooserDialog").close();
-        if (option === "invite") void openInviteFriendsDialog();
+        if (option === "invite") openInviteFriendsDialog();
         if (option === "creator") openCreatorProgram();
     });
     $("#earnGodModeDialog").addEventListener("click", (event) => {
         const button = event.target.closest("[data-share-god-mode-invite]");
         if (button) shareGodModeInvite(button, button.dataset.shareGodModeInvite);
+        const row = event.target.closest("[data-play-invite-contact]");
+        const contact = row && invitablePlayContacts().find((item) => playContactKey(item) === row.dataset.playInviteContact);
+        if (contact) shareGodModeInvite(row, "other", contact);
     });
+    window.addEventListener("valid:contacts-changed", () => { if ($("#earnGodModeDialog").open) renderEarnContacts(); });
     $("#pollSummaryDialog").addEventListener("click", (event) => {
         if (event.target.closest("[data-close-top-poll]")) {
             event.preventDefault();

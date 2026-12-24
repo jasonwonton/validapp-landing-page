@@ -1016,6 +1016,9 @@ h3 { font-size: 1.45rem; }
 .earn-invite-card strong, .earn-message-button strong { font-size: 1.05rem; }
 .earn-invite-card small, .earn-message-button small { color: inherit; font-size: .78rem; line-height: 1.25; }
 .earn-invite-card:disabled, .earn-message-button:disabled { opacity: .62; cursor: wait; }
+.earn-invite-contacts { display: grid; gap: 12px; }
+.earn-invite-contacts > .play-invite-empty { padding: 4px 16px 8px; }
+.earn-invite-contacts > .play-spinner { justify-self: center; }
 .earn-message-button { background: #00e02d; color: #000; cursor: pointer; }
 .earn-message-button > span:last-child { color: inherit; font-size: 2rem; line-height: 1; }
 .earn-god-mode-content > .status-message:empty { display: none; }
