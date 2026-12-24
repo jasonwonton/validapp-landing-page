@@ -63,7 +63,12 @@ test("after sign-up: Start a streak, the camera, the picks ticked, then say some
     const camera = page.getByRole("dialog", { name: "Today's Memento" });
     await expect(camera).toBeVisible();
     await expect(camera.locator(".day1-shutter-hint")).toHaveText("Back camera first, then you");
+    // One line, above the shutter and never over it.
+    const [hint, shutter] = await Promise.all([camera.locator(".day1-shutter-hint").boundingBox(), camera.locator("[data-camera-shutter]").boundingBox()]);
+    expect(hint.height).toBeLessThan(40);
+    expect(hint.y + hint.height).toBeLessThan(shutter.y);
     await camera.getByRole("button", { name: "Take the back photo", exact: true }).click();
+    await expect(camera.locator(".day1-shutter-hint")).toBeHidden();
     await camera.getByRole("button", { name: "Take the front photo", exact: true }).click();
     await expect(camera.locator(".day1-shutter-hint")).toHaveCount(0);
     await expect(camera.getByText("Next: Maya, Ava and 1 more are picked")).toBeVisible();

@@ -1025,7 +1025,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         const token = ++mementoCameraToken;
         const streamRequest = mementoCamera ? null : cameraStreamRequest('environment');
         $('[data-memento-dialog]').classList.add('is-capturing');
-        mementoFromTab?.day1?.phase?.("capture", $('[data-memento-dialog]'));
         try {
             await ensureMementoCamera();
         } catch (_) {
@@ -1037,6 +1036,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         }
         if (token !== mementoCameraToken || !$('[data-memento-dialog]').open) return releaseStreamRequest(streamRequest);
         mementoCamera.open({ stream: streamRequest });
+        mementoFromTab?.day1?.phase?.("capture", $('[data-memento-dialog]'));
     }
     $('[data-retake-memento]').addEventListener('click', startMementoCamera);
     let searchGeneration = 0;

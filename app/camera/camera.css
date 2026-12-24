@@ -203,7 +203,8 @@
 /* While a clip records, its time is where the zoom control was and the lenses are gone. */
 .chat-sheet.is-capturing .live-camera-timer { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 222px + var(--camera-mode-lift, 0px)); }
 .live-camera.is-recording :is(.live-camera-zoom, .live-camera-zoom-stops, .live-camera-wide) { display: none; }
-.live-camera.is-recording .lens-carousel-slot { visibility: hidden; }
+/* No lenses while recording, or while there is no picture to put them on. */
+:is(.live-camera.is-recording, .live-camera:has([data-camera-retry]:not([hidden]))) .lens-carousel-slot { visibility: hidden; }
 .chat-sheet.is-capturing:has(.live-camera.is-recording) .camera-mode-bar { visibility: hidden; }
 .live-camera-flip.recording-hidden { visibility: hidden; }
 

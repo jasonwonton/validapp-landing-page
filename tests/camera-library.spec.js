@@ -49,6 +49,7 @@ test("a picker that hides the page gives the camera back without asking", async 
     await setHidden(page, true);
     await setHidden(page, false);
     await expect(camera(page).getByRole("button", { name: /try camera again/i })).toBeVisible();
+    await expect(camera(page).locator(".lens-carousel-slot")).toBeHidden();
 });
 
 test("a picked photo opens its review and the camera stops", async ({ page }) => {
