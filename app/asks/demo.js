@@ -12,6 +12,7 @@
 //                     through the legacy answers list only
 //   ?asks=empty-received  no received questions (Sent as in mixed)
 //   ?asks=empty-sent      no sent asks and no replies (Received as default)
+//   ?asks=empty       nothing received, nothing sent
 //   ?asks=paged       a full first page of 50 sent asks, then a second page
 //                     (the page-2 call must carry the sent cursor)
 //   ?askers=1         Settings > Blocked > Hidden askers: one that can be
@@ -148,7 +149,7 @@ export function createDemo(api) {
     } else if (mode === "paged") {
         sent = pagedSent();
         inbox.answers = [];
-    } else if (mode === "empty-sent") {
+    } else if (mode === "empty-sent" || mode === "empty") {
         sent = [];
         inbox.answers = [];
     } else {
@@ -166,7 +167,7 @@ export function createDemo(api) {
             answered_at: answer.answered_at,
         }));
     }
-    if (mode === "empty-received") inbox.questions = [];
+    if (mode === "empty-received" || mode === "empty") inbox.questions = [];
     if (mode === "stale") sent.push(sentAsk("ask-sent-late", "classmate-3", "Ava", "avap", "What are you doing this weekend?", 6_000));
     if (mode === "markup") {
         const img = '<img src="x" onerror="window.__asksMarkupRan = true">';

@@ -192,6 +192,39 @@
 .fy-edit-small { font-size: 13px; }
 .fy-edit-load { width: auto; justify-self: start; }
 
+/* PostingIdentityEditor settings and its two navigation destinations */
+.fy-edit-card textarea[data-edit-input] { max-height: calc(6.75em + 24px); }
+.fy-edit .fy-setup-hint { opacity: 1; }
+.fy-edit-privacy { display: contents; }
+.fy-privacy-screen .fy-setup-body { grid-template-columns: minmax(0, 1fr); }
+.fy-privacy-screen .fy-edit-bar { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.fy-privacy-screen .fy-edit-bar h2:last-child { justify-self: center; display: block; min-height: 0; }
+.fy-privacy-screen .fy-icon, .fy-edit-privacy .fy-icon { width: 20px; height: 20px; flex: none; }
+.fy-privacy-card, .fy-edit-privacy > .fy-privacy-link { gap: 0; padding: 14px; border-radius: 20px; }
+.fy-privacy-card h3 { font: inherit; font-size: 18px; margin: 0 0 10px; }
+.fy-privacy-link, .fy-privacy-option, .fy-word-row {
+    display: flex; align-items: center; gap: 12px; min-height: 44px;
+    color: var(--ink); text-align: left; font: inherit; cursor: pointer;
+}
+.fy-privacy-link > span, .fy-privacy-option > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fy-privacy-option > .fy-avatar { flex: none; }
+.fy-privacy-screen [data-list] .fy-privacy-option { align-items: center; }
+.fy-privacy-link > .fy-icon { transform: rotate(180deg); color: var(--muted); }
+.fy-edit-privacy > .fy-privacy-link { font-size: 18px; gap: 10px; }
+.fy-privacy-link small, .fy-privacy-option small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.fy-privacy-option, .fy-privacy-card .fy-privacy-link { border: 0; background: transparent; padding: 10px 0; font-size: 16px; }
+.fy-privacy-option { align-items: flex-start; }
+.fy-privacy-option + .fy-privacy-option, .fy-word-row + .fy-word-row { border-top: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); }
+.fy-privacy-option i { display: grid; place-items: center; width: 22px; height: 22px; border: 2px solid var(--muted); border-radius: 50%; }
+.fy-privacy-option[aria-pressed=true] i, .fy-word-form button { border: none; background: var(--dark-teal); color: var(--white); }
+.fy-privacy-option:disabled, .fy-word-form button:disabled { opacity: .6; }
+.fy-word-form { display: flex; gap: 8px; min-width: 0; }
+.fy-word-form input, .fy-word-form button { min-width: 0; min-height: 44px; padding: 0 14px; border: 0; border-radius: 999px; font: inherit; }
+.fy-word-form input { width: 0; flex: 1; background: var(--white); color: var(--ink); font-size: 16px; }
+.fy-word-form input::placeholder { color: var(--muted); opacity: 1; }
+.fy-word-row { justify-content: space-between; overflow-wrap: anywhere; cursor: auto; }
+.fy-word-row button { flex: none; width: 44px; height: 44px; background: none; border: 0; color: var(--muted); cursor: pointer; }
+
 /* Followers | Following */
 .fy-follows-screen { overflow-y: auto; }
 .fy-follows-body {
@@ -211,7 +244,7 @@
     border: 1.5px solid var(--outline); border-radius: 22px; background: var(--white); color: var(--muted);
 }
 .fy-follows-search input {
-    flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent;
+    flex: 1; width: 0; min-width: 0; height: 100%; border: 0; outline: none; background: transparent;
     color: var(--ink); font: inherit; font-family: var(--app-font); font-size: 16px;
 }
 .fy-follows-search input::-webkit-search-cancel-button { display: none; }
@@ -232,10 +265,9 @@
     display: flex; flex: 1; gap: 10px; align-items: center; min-width: 0; min-height: 44px; padding: 0;
     border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
 }
-.fy-follows-text { display: grid; gap: 3px; justify-items: start; min-width: 0; overflow: hidden; }
+.fy-follows-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; justify-items: start; min-width: 0; overflow: hidden; }
 .fy-follows-handle { display: flex; gap: 5px; align-items: center; max-width: 100%; font-size: 17px; line-height: 1.2; }
 .fy-follows-handle > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fy-follows-handle .fy-creator-star { flex: none; display: inline-grid; color: #f5b301; }
 .fy-follows-handle .fy-creator-star .fy-icon { width: 16px; height: 16px; }
 .fy-follows-known { max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; padding: 2px 8px; border-radius: 999px; background: var(--mint); color: var(--dark-teal); font-size: 13px; white-space: nowrap; }
 .fy-follows-new { display: inline-flex; gap: 4px; align-items: center; color: var(--dark-teal); font-size: 13px; }
@@ -252,6 +284,9 @@
 .fy-follows-action::before { content: ""; position: absolute; inset: -6px -2px; }
 .fy-follows-you { flex: none; min-width: 96px; padding: 0 14px; color: var(--muted); font-size: 14px; text-align: center; }
 .fy-follows-more, .fy-follows-more-space { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -8px 0 -6px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
+/* Include the pill's border in a 44px hit target and keep it clear of More. */
+.fy-follows-row [data-follows-action="message"]::before { inset: -7px 0; }
+.fy-follows-row [data-follows-action="message"] + .fy-follows-more { margin-left: -2px; }
 .fy-follows-more .fy-icon { width: 18px; height: 18px; }
 .fy-follows-empty { margin: 24px 0 0; color: var(--muted); font-size: 14px; text-align: center; }
 .fy-follows-closed { justify-items: center; gap: 10px; padding: 24px 16px; text-align: center; }
@@ -265,6 +300,11 @@
     .fy-setup-body, .fy-follows-body { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
     .fy-setup-card { padding: 14px; }
     .fy-follows-action, .fy-follows-you { min-width: 84px; padding: 4px 10px; }
+    .fy-follows-row:has(.fy-follows-action) {
+        display: grid; grid-template-columns: minmax(0, 1fr) 44px; row-gap: 8px;
+    }
+    .fy-follows-row > .fy-follows-action { grid-area: 2 / 1; justify-self: start; margin-inline-start: 54px; }
+    .fy-follows-row > .fy-follows-more { grid-area: 1 / 2; }
 }
 
 /* Follow requests (follow-requests.js) */
@@ -306,3 +346,21 @@
 .fy-edit-import svg:last-child { width: 14px; color: var(--muted); }
 .fy-edit-import:active:not(:disabled) { transform: translate(2px, 3px); box-shadow: 1px 1px 0 var(--outline); }
 .fy-edit-import:disabled { opacity: var(--button-disabled-opacity); cursor: default; }
+
+
+/* ForYouProfileSetupScreen: keep the three photo choices together even on SE.
+   The photo label can scale to 75%, the handle input stays at full size. */
+[data-for-you-setup] .fy-setup-pills { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; container-type: inline-size; }
+[data-for-you-setup] .fy-setup-pills:has(:nth-child(3)) .fy-setup-pill {
+    font-size: clamp(10px, 3.9cqi, 13px); padding-inline: 2px; text-wrap: balance;
+}
+[data-for-you-setup] .fy-setup-field textarea { max-height: calc(5.4em + 24px); resize: none; }
+[data-for-you-setup] .fy-setup-hint { opacity: 1; }
+[data-for-you-setup] .fy-setup-choice { padding: 12px; }
+[data-for-you-setup] .fy-setup-choice-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+[data-for-you-setup] .fy-setup-choice-text .fy-setup-detail { font-size: 13px; }
+[data-for-you-setup] [data-setup="create-another"] { min-height: 48px; }
+[data-for-you-setup] .fy-setup-text-button:focus-visible { outline-offset: -4px; border-radius: 14px; }
+[data-for-you-setup] [data-setup="create"] { padding-inline: 8px; }
+[data-for-you-setup] [data-setup-create-title].is-long { font-size: 14px; }
+[data-for-you-setup] [data-setup-create-title] { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; text-wrap: balance; }

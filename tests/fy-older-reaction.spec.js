@@ -55,8 +55,12 @@ async function history(page, theme = "light", earlier = true) {
     }, modulePath("for-you/profile-gate.js"));
     const dm = page.locator(".fy-dm");
     await dm.locator(".dm-row").first().click();
-    if (earlier) await dm.getByText("Earlier messages").click();
-    await expect(dm.locator(".dm-line")).toHaveCount(earlier ? 100 : 50);
+    // The newest page draws at the bottom; reaching the top then loads the one before it.
+    await expect(dm.locator(".dm-line")).toHaveCount(50);
+    if (earlier) {
+        await dm.locator(".dm-scroll").evaluate(el => { el.scrollTop = 0; });
+        await expect(dm.locator(".dm-line")).toHaveCount(100);
+    }
     await dm.locator(".dm-scroll").evaluate(el => { el.scrollTop = 240; });
     await page.evaluate(() => { reads.length = 0; });
     return dm;
@@ -79,7 +83,7 @@ for (const theme of ["light", "dark"]) test("older reactions add and clear in pl
     await page.screenshot({ path: info.outputPath("older-reaction-" + theme + ".png"), scale: "css", animations: "disabled" });
     await page.evaluate(() => { reactions[18] = null; signal(18); });
     await expect(target.locator("em")).toHaveCount(0);
-    await dm.getByText("Earlier messages").click();
+    await dm.locator(".dm-scroll").evaluate(el => { el.scrollTop = 0; });
     await expect(dm.locator(".dm-line")).toHaveCount(110);
     expect(await page.evaluate(() => reads.at(-1))).toBe(11);
 });
@@ -119,7 +123,7 @@ test("a new arrival can move the reacted message just outside the latest page", 
 test("a reaction during pagination repairs only messages that arrive in that page", async ({ page }) => {
     const dm = await history(page);
     await page.evaluate(() => { window.hold = true; });
-    await dm.getByText("Earlier messages").click();
+    await dm.locator(".dm-scroll").evaluate(el => { el.scrollTop = 0; });
     await page.waitForFunction(() => !!window.release);
     await page.evaluate(() => {
         reactions[5] = "🔥";
@@ -157,7 +161,7 @@ for (const held of [false, true]) test("older reactions preserve the permission 
 test("a burst larger than one pending page repairs that page just once", async ({ page }) => {
     const dm = await history(page, "light", false);
     await page.evaluate(() => { window.hold = true; });
-    await dm.getByText("Earlier messages").click();
+    await dm.locator(".dm-scroll").evaluate(el => { el.scrollTop = 0; });
     await page.waitForFunction(() => !!window.release);
     await page.evaluate(() => {
         for (let i = 1; i <= 60; i++) { reactions[i] = "🔥"; signal(i); }

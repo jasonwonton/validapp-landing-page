@@ -16,6 +16,7 @@
 }
 #feedPanel .school-feed-controls {
     flex-wrap: wrap;
+    margin-inline: 0;
     padding-inline: 0;
     gap: 0 6px;
     touch-action: auto;
@@ -27,7 +28,7 @@
 }
 #feedPanel .school-feed-controls button {
     flex: 1 0 auto;
-    padding-inline: 7px;
+    padding-inline: 6px;
     min-width: 44px;
     white-space: nowrap;
 }
@@ -41,17 +42,11 @@
 }
 #feedPanel .feed-search input::placeholder { color: var(--muted); opacity: 1; }
 #feedPanel .feed-search:focus-within { outline: 2px solid var(--muted); outline-offset: 2px; }
-#feedPanel .ask-card-last .ask-classmates-pill { min-height: 44px; }
-#feedPanel .ask-card { margin-inline: -6px; padding: 14px; gap: 8px; }
-#feedPanel .ask-card-actions { gap: 8px; }
-#feedPanel .ask-card-story { font-size: .9375rem; padding-inline: 6px; gap: 6px; }
-#feedPanel .ask-card-top { gap: 8px; }
 @media (max-width: 375px) {
     #feedPanel .personal-inbox-filter-rail { column-gap: 4px; }
     #feedPanel .personal-inbox-filter-rail button { font-size: .9rem; gap: 3px; padding-inline: 5px; }
     #feedPanel .personal-inbox-filter-rail button small { min-width: 18px; padding-inline: 3px; }
     #feedPanel .school-feed-controls > div { flex-basis: 100%; }
-    #feedPanel .ask-card-story { padding-inline: 4px; }
 }
 
 /* Let artwork give way to a longer question before Play actions fall under
@@ -91,10 +86,10 @@ body.play-active .play-question-copy h3 { text-wrap: balance; overflow-wrap: any
     color: var(--ink);
 }
 
-/* FeedCardListRow uses an 8pt outer gutter. Return room to the question
-   and school name, keeping the reaction rail in its own column. */
+/* Poll rows share one edge with the search box, games, Ask and invite cards
+   Slim padding keeps room for the
+   question and school name, with the reaction rail in its own column. */
 #feedList > .feed-card {
-    margin-inline: -6px;
     padding: 10px 8px;
 }
 #feedList .vote-feed-row:has([data-feed-profile]) .feed-meta { font-size: 1rem; }
@@ -189,3 +184,15 @@ body.play-active .play-progress { font-size: clamp(.875rem, 4.6vw, 1.125rem); wh
 [data-school-invite] strong { display: block; font-size: 16px; font-weight: 400; }
 [data-school-invite] small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
 [data-school-invite] .ui-icon { width: 14px; height: 14px; color: var(--muted); }
+
+/* PlayGameView: the action row leaves while the answer shows; its space stays. */
+.play-actions.answered { visibility: hidden; }
+/* With no status row the card is the panel's only row, so Congrats sits in the
+   middle of the screen (PlayCongratsView). */
+body.play-active #playPanel.play-header-hidden:has(> #playStatus:empty) { grid-template-rows: minmax(0, 1fr); }
+/* NotEnoughFriendsView: the lock at 220, then the title. */
+.play-needs-friends { min-height: 100%; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
+.play-needs-friends img { width: min(220px, 60%); height: auto; object-fit: contain; }
+.play-needs-friends strong { font-size: 28px; font-weight: 400; line-height: 1.15; }
+.play-needs-friends > span { margin-bottom: 8px; color: var(--muted); font-size: 18px; line-height: 1.25; }
+.play-needs-friends button { max-width: 420px; }

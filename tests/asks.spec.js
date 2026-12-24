@@ -148,6 +148,9 @@ test("Hidden askers list, unblock with confirmation, and the report-made row", a
     const dialog = await openBlocked(page, "&askers=1");
     const section = dialog.locator("[data-hidden-askers]");
     await expect(section.getByRole("heading", { name: "Hidden askers" })).toBeVisible();
+    // The title is centred, as on every Settings screen.
+    const middle = (box) => box.x + box.width / 2;
+    expect(Math.abs(middle(await dialog.getByRole("heading", { name: "Blocked", exact: true }).boundingBox()) - middle(await dialog.boundingBox()))).toBeLessThan(1);
     await expect(dialog.getByText("No one blocked")).toBeHidden();
     const rows = section.locator("[data-hidden-asker]");
     await expect(rows).toHaveCount(3);
@@ -366,12 +369,14 @@ for (const colorScheme of ["light", "dark"]) {
         await expect(retry).toBeVisible({ timeout: 1500 });
         await expect(dialog.getByText("No one blocked")).toBeHidden();
         await page.screenshot({ path: info.outputPath("askers-retry-" + colorScheme + ".png"), scale: "css" });
+        // The Feed reads the named list for itself too, whenever it gets to it.
+        const named0 = await page.evaluate(() => window.namedReads);
         await retry.evaluate(button => { button.click(); button.click(); });
         const section = dialog.locator("[data-hidden-askers]");
         await expect(section.locator("[data-hidden-asker]")).toHaveCount(3);
         await expect(retry).toBeHidden();
         await expect(named).toBeEnabled();
-        expect(await page.evaluate(() => [window.namedReads, window.hiddenReads])).toEqual([1, 2]);
+        expect(await page.evaluate(() => [window.namedReads, window.hiddenReads])).toEqual([named0, 2]);
         await section.screenshot({ path: info.outputPath("askers-list-" + colorScheme + ".png"), scale: "css" });
         await section.getByRole("button", { name: "Unblock" }).first().click();
         const confirm = page.getByRole("dialog", { name: "Unblock this asker?" });

@@ -1,27 +1,23 @@
 # Valid web app
 
-This branch contains the installable web client at `/app/`. It uses passkeys
-for authentication and the Six7 backend branch
-`validapp-webapp-backend-changes`. Signup collects a phone number so existing
-polls resolve to the new account, but there is no password, OTP, or outbound
-SMS step.
+This repository holds the public Valid pages and the installable web client at
+`/app/`. The API lives in the separate `six7` repository.
 
-For a short two-repository setup guide on a new machine, start with
+People sign in with a passkey, or with a code texted to their phone. Sign-up
+collects a phone number and confirms it with a texted code, behind a Turnstile
+check, so existing polls resolve to the new account. There is no password. Demo
+mode never sends a text.
+
+To change the code, read [AGENTS.md](AGENTS.md) first: how the app is built,
+where each screen lives, and the rules that break the build. For a short
+two-repository setup guide on a new machine, start with
 [LOCAL_WEBAPP_SETUP.md](LOCAL_WEBAPP_SETUP.md).
 
 ## Before testing
 
-Use these branches:
-
-```bash
-cd /path/to/validapp-landing-page
-git switch validapp-webapp
-git pull --ff-only
-
-cd /path/to/six7
-git switch validapp-webapp-backend-changes
-git pull --ff-only
-```
+Start from an up-to-date `main` in both repositories. `main` can be behind the
+live site: compare `valid-app-version` in `app/index.html` with the one at
+<https://validapp.lol/app/>.
 
 Never put a production `DATABASE_URL`, Redis URL, or messaging credential in a
 local `.env`. `make dev` disables outbound push, vote SMS, and delayed
@@ -35,6 +31,9 @@ npm ci
 npx playwright install chromium firefox webkit
 npm run test:e2e
 ```
+
+The whole suite is long. For one change, run its own spec:
+`npx playwright test --project=android tests/<file>.spec.js`.
 
 The suite exercises the core flows in Pixel 7 Chromium, Desktop Chrome,
 Firefox, and WebKit profiles. Non-Chromium projects block service workers at
@@ -66,8 +65,8 @@ The same ceremony has an opt-in GitHub Actions job. To enable it without
 granting write access, an administrator of `christophertran/six7` must add a
 dedicated read-only deploy key, store its private half as the landing-page
 repository secret `SIX7_DEPLOY_KEY`, and set the landing-page repository
-variable `SIX7_INTEGRATION_ENABLED=true`. The ordinary browser CI remains
-independent and green until that least-privilege key is configured.
+variable `SIX7_INTEGRATION_ENABLED=true`. The other CI jobs don't depend on it;
+[WEBAPP_TESTING.md](WEBAPP_TESTING.md) says what each one runs.
 
 ## 2. Quick hands-on UI check
 
@@ -191,8 +190,9 @@ origins.
 
 On current Android Chrome (and once in desktop Chrome), verify:
 
-1. Create an account with birthday, school, grade, optional photo, and passkey.
-   Confirm there is no phone or SMS step.
+1. Create an account with birthday, school, grade, phone number, optional photo,
+   and passkey. Confirm the texted code is asked for once, and that a wrong or
+   expired code keeps the rest of the form. Use a phone you own.
 2. Close the tab, reopen it, and sign in with the passkey.
    From Settings, add a backup passkey and confirm the registered count increases.
 3. Switch Inbox/School feeds, search, open a poll, upvote, report, and block.
@@ -228,9 +228,9 @@ If a cached local shell remains, clear site data for `validapp.lol` in the test
 profile. Never leave the host overrides active during ordinary production
 debugging.
 
-Production order, iOS rollback gates, routing, and DDoS controls are documented
+How to build, check and undo a release is
 in [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md). The current Swift-to-web
-coverage and deliberate platform differences are recorded in
-[IOS_WEB_PARITY.md](IOS_WEB_PARITY.md). The recommended pricing, current Apple
-policy boundary, and provider-neutral Stripe design are in
-[WEB_BILLING_PLAN.md](WEB_BILLING_PLAN.md).
+coverage and deliberate platform differences, as of September 2026, are in
+[IOS_WEB_PARITY.md](IOS_WEB_PARITY.md). [WEB_BILLING_PLAN.md](WEB_BILLING_PLAN.md)
+is the August 2026 decision to sell God Mode on the web through Stripe; that has
+since shipped. Older dated notes are in [docs/archive](docs/archive).

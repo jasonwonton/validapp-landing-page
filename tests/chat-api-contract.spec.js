@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { createServer } from 'node:http';
+import { sourceModules } from './fixtures/app-modules.js';
 
 const API_ORIGIN = "https://api.six7.lol";
 const USER_ID = "11111111-1111-1111-1111-111111111111";
@@ -55,7 +56,7 @@ test('signed chat storage PUT is allowed by both CSPs and sends no app credentia
 
 test('unintercepted upload transport preserves signed headers and exact bytes', async ({ page }) => {
     const uploads = [];
-    const sources = new Map(await Promise.all(['api.js', 'installation-id.js', 'auth-route-recovery.js', 'auth-reliability.js', 'auth-diagnostics.js', 'session-recovery.js', 'server-clock.js', 'user-message.js', 'safety/report-model.js'].map(async name => [`/app/${name}`, await readFile(new URL(`../app/${name}`, import.meta.url))])));
+    const sources = sourceModules('api.js');
     const server = createServer(async (request, response) => {
         if (sources.has(request.url)) { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(sources.get(request.url)); return; }
         if (request.method === 'PUT') {
@@ -176,16 +177,17 @@ test("dual-view Memento delivery uploads both composites before one finalize and
             secondary: new File(["secondary"], "memento-swapped.jpg", { type: "image/jpeg" }),
             request_id: "stable-request-id",
             chat_ids: [chatId],
+            front_is_primary: true,
             caption: "Both views",
         }, { onProgress: (value) => progress.push(value) });
         return { calls, progress, published };
     }, { userId: USER_ID, chatId: CHAT_ID });
 
     expect(result.calls).toEqual([
-        ["create", USER_ID, 7, "stable-request-id", 9],
+        ["create", USER_ID, 7, "stable-request-id", 9, undefined, true],
         ["upload", "memento.jpg", 7, "https://uploads.example/primary", "PUT", { "x-upload-token": "same-session" }],
         ["upload", "memento-swapped.jpg", 9, "https://uploads.example/secondary", "PUT", { "x-upload-token": "same-session" }],
-        ["finalize", USER_ID, "media-dual"],
+        ["finalize", USER_ID, "media-dual", undefined],
         ["publish", USER_ID, "media-dual", [CHAT_ID], "Both views", "stable-request-id"],
     ]);
     expect(result.progress).toEqual([0.24, 0.48, 0.72, 0.96, 1]);
@@ -229,7 +231,7 @@ test("production chat adapter matches the released iOS chat and Memento contract
         await api.markChatRead(userId, chatId, 9);
         await api.getChatDailyRow(userId, chatId);
         await api.skipChatMemento(userId, chatId);
-        await api.createDailyHighlightUpload(userId, 12345, "66666666-6666-6666-6666-666666666666", 54321);
+        await api.createDailyHighlightUpload(userId, 12345, "66666666-6666-6666-6666-666666666666", 54321, undefined, true);
         await api.publishDailyHighlight(userId, "33333333-3333-3333-3333-333333333333", [chatId], "Today", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
         // One Memento to several chats (MementoAudiencePicker).
         await api.publishDailyHighlight(userId, "33333333-3333-3333-3333-333333333333", [chatId, "99999999-9999-9999-9999-999999999999"], null, "cccccccc-cccc-cccc-cccc-cccccccccccc");
@@ -254,7 +256,7 @@ test("production chat adapter matches the released iOS chat and Memento contract
         { method: "POST", path: `/api/v1/users/${USER_ID}/chats/${CHAT_ID}/read`, body: { through_sequence: 9, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
         { method: "GET", path: `/api/v1/users/${USER_ID}/chats/${CHAT_ID}/daily-row?timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`, body: null },
         { method: "POST", path: `/api/v1/users/${USER_ID}/chats/${CHAT_ID}/daily-row/skip`, body: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
-        { method: "POST", path: `/api/v1/users/${USER_ID}/daily-highlight-uploads`, body: { content_type: "image/jpeg", size_bytes: 12345, client_request_id: "66666666-6666-6666-6666-666666666666", secondary_size_bytes: 54321 } },
+        { method: "POST", path: `/api/v1/users/${USER_ID}/daily-highlight-uploads`, body: { content_type: "image/jpeg", size_bytes: 12345, client_request_id: "66666666-6666-6666-6666-666666666666", secondary_size_bytes: 54321, front_is_primary: true } },
         { method: "POST", path: `/api/v1/users/${USER_ID}/daily-entries`, body: { media_asset_id: "33333333-3333-3333-3333-333333333333", caption: "Today", chat_ids: [CHAT_ID], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, client_request_id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" } },
         { method: "POST", path: `/api/v1/users/${USER_ID}/daily-entries`, body: { media_asset_id: "33333333-3333-3333-3333-333333333333", caption: null, chat_ids: [CHAT_ID, "99999999-9999-9999-9999-999999999999"], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, client_request_id: "cccccccc-cccc-cccc-cccc-cccccccccccc" } },
     ]);

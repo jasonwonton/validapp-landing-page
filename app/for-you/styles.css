@@ -15,6 +15,20 @@
     border-radius: 2px; background: currentColor; transform: translateX(-50%);
 }
 
+/* CountBadge: the tab bar's red count, 18 px past the label's corner and 8 above it. */
+.fy-mode-badge {
+    position: absolute; top: -4px; right: -18px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px;
+    border-radius: 999px; background: #ff3b30; color: #fff; font-size: 13px; line-height: 1; text-shadow: none; pointer-events: none;
+}
+.fy-mode-badge:empty { display: none; }
+
+/* The tab bar goes black with white icons while For You shows posts, and stays
+   aqua under its cards (FeedModeContainer's toolbarBackground). */
+body.fy-showing:not(:has(.fy-state-card)) .bottom-nav { background: #000; border-color: transparent; }
+body.fy-showing:not(:has(.fy-state-card)) .bottom-nav::before { background: #000; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.fy-showing:not(:has(.fy-state-card)) .bottom-nav .nav-item { --ink: #fff; --tab-icon-cutout: #000; }
+body.fy-showing:has(.fy-state-card) .bottom-nav.floating-tabs { background: var(--aqua); }
+
 .fy-layer {
     position: fixed; z-index: 51; inset: 0 0 var(--fy-nav, calc(64px + var(--safe-bottom)));
     background: #000; color: #fff; overscroll-behavior: contain;
@@ -125,6 +139,38 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-friends-liked .fy-sheet-row { padding: 4px 0; }
 .fy-friends-liked .fy-sheet-row > span:last-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .fy-friends-liked .fy-sheet-row > .fy-icon { color: var(--heart-pink); width: 16px; height: 16px; }
+/* ForYouPostInsightCard: only the post's creator ever sees it. */
+.fy-insight { display: flex; gap: 10px; align-items: center; padding: 8px 12px 8px 8px; border: 1px solid rgba(255,255,255,.14); border-radius: 16px; background: rgba(0,0,0,.38); text-shadow: none; }
+.fy-insight-symbol { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--peach); color: #000; }
+.fy-insight-symbol .fy-icon { width: 16px; height: 16px; }
+.fy-insight-text { display: grid; flex: 1; gap: 2px; min-width: 0; line-height: 1.25; }
+.fy-insight-text > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.fy-insight-text strong { font-size: 15px; font-weight: 400; }
+.fy-insight-text small { color: rgba(255,255,255,.8); font-size: 13px; }
+.fy-insight > .fy-icon { flex: none; width: 13px; height: 13px; opacity: .55; }
+/* What a video reply answers (reply-source.js): the chip over the caption, or the card on the video. */
+.fy-reply-chip { justify-self: start; min-width: 44px; max-width: 100%; min-height: 44px; margin-block: -5px; padding: 0; border: 0; background: none; color: #fff; text-shadow: none; cursor: pointer; }
+.fy-reply-chip > span { display: flex; gap: 5px; align-items: center; padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,.65); }
+.fy-reply-chip b { overflow: hidden; font-size: 13px; font-weight: 400; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.fy-reply-chip .fy-icon { flex: none; width: 13px; height: 13px; }
+.fy-media:has(.fy-reply-card) { isolation: isolate; }
+.fy-reply-card {
+    position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: max-content;
+    background: #fff; color: #000; text-align: left; overflow-wrap: anywhere; pointer-events: none;
+}
+.fy-reply-card :is(b, p) { display: block; margin: 0; font-weight: 400; }
+.fy-reply-card.is-post { padding: calc(var(--fy-reply-unit) * 8) calc(var(--fy-reply-unit) * 12); border-radius: 999px; font-size: calc(var(--fy-reply-unit) * 14); line-height: 1.25; }
+.fy-reply-card.is-comment { padding: calc(var(--fy-reply-unit) * 3) calc(var(--fy-reply-unit) * 8); border-radius: calc(var(--fy-reply-unit) * 8); box-shadow: 0 1px 8px rgba(0,0,0,.2); }
+.fy-reply-card.is-comment b { overflow: hidden; color: rgba(0,0,0,.75); font-size: calc(var(--fy-reply-unit) * 12); line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+.fy-reply-card.is-comment p { font-size: calc(var(--fy-reply-unit) * var(--fy-reply-body, 15)); line-height: 1; }
+.fy-reply-card.is-fixed { max-width: 260px; padding: 8px 12px; border-radius: 12px; box-shadow: 0 1px 8px rgba(0,0,0,.2); }
+.fy-reply-card.is-fixed b { overflow: hidden; color: rgba(0,0,0,.75); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.fy-reply-card.is-fixed p { display: -webkit-box; margin-top: 2px; overflow: hidden; font-size: 15px; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.fy-reply-hit { position: absolute; display: grid; gap: 2px; justify-items: start; }
+.fy-reply-hit > button { min-width: 48px; min-height: 48px; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.fy-reply-hit > .fy-reply-see { min-height: 44px; color: #000; font-size: 14px; }
+.fy-reply-see > span { display: flex; gap: 6px; align-items: center; padding: 5px 9px; border-radius: 999px; background: #fff; }
+.fy-reply-see .fy-avatar { width: 24px; height: 24px; color: rgba(0,0,0,.6); }
 .fy-owner-row { display: flex; gap: 8px; align-items: center; min-width: 0; margin-block: -5px; }
 .fy-owner {
     min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: #fff;
@@ -199,7 +245,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-seek-time small { font-size: 13px; }
 .fy-page :is(.fy-info,.fy-rail,.fy-progress,.fy-scrim), .fy-header, .fy-list-bar { transition: opacity .4s ease-in-out; }
 .fy-page:is(.is-fast,.is-scrubbing,.is-zooming) :is(.fy-info,.fy-rail,.fy-sound-hint,.fy-paused),
-.fy-page:is(.is-fast,.is-zooming) :is(.fy-progress,.fy-scrim),
+.fy-page:is(.is-fast,.is-zooming) :is(.fy-progress,.fy-scrim,.fy-reply-hit,.fy-reply-card.is-fixed),
 :is(.fy-layer,.fy-list-screen):has(.fy-page:is(.is-fast,.is-scrubbing,.is-zooming)) > :is(.fy-header,.fy-list-bar) {
     opacity: 0; pointer-events: none; transition: opacity .35s ease-out;
 }
@@ -275,7 +321,10 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-share-search { display: flex; gap: 10px; align-items: center; min-height: 44px; padding-top: 6px; }
 .fy-share-search-field { flex: 1; display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 12px; border-radius: 999px; background: var(--white); color: var(--muted); }
 .fy-share-search-field .fy-icon { flex: none; width: 18px; height: 18px; }
-.fy-share-search-field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; outline: none; }
+.fy-share-search-field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; outline: none; text-overflow: ellipsis; }
+.fy-share-search-field input::placeholder { overflow: hidden; text-overflow: ellipsis; }
+/* Chrome draws no "…" while the field has the cursor (Explore opens so): a long hint fades out instead. */
+.fy-share-search-field input:focus:placeholder-shown { -webkit-mask-image: linear-gradient(to left, #0000, #000 28px); mask-image: linear-gradient(to left, #0000, #000 28px); }
 .fy-share-chats { min-height: 92px; }
 .fy-share-chat-row { display: flex; gap: 14px; padding: 2px 0; overflow-x: auto; scrollbar-width: none; }
 .fy-share-chat-row::-webkit-scrollbar { display: none; }
@@ -304,6 +353,21 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-share-app-art { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; }
 .fy-share-circle.is-messages { border: 0; background: #34c759; color: #fff; }
 .fy-share-circle.is-more { border: 0; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.fy-share-action:disabled { cursor: default; }
+/* "Downloading…" at the iPhone's 12 pt, so the longer word doesn't push the circle. */
+.fy-share-action[data-fy-save] { grid-template-columns: 72px; }
+.fy-share-action[aria-busy=true] [data-fy-save-label] { font-size: 12px; letter-spacing: -.03em; white-space: nowrap; }
+.fy-share-keep-open { padding-top: 8px; font-size: 12px; }
+/* HangoutStoryShareSection */
+.fy-share-story { --fy-story-height: min(340px, 42dvh); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 4px; }
+.fy-share-story h3 { margin: 0; font-size: 16px; font-weight: 400; }
+.fy-share-story-card { display: grid; place-items: center; height: var(--fy-story-height); }
+.fy-share-story-card img { width: auto; height: var(--fy-story-height); border-radius: 14px; }
+.fy-share-story .fy-share-line { text-align: center; }
+.fy-share-story .fy-share-row { gap: 2px; }
+.fy-share-story .fy-share-action { flex: 1 1 0; width: auto; min-width: 0; gap: 6px; font-size: 12px; }
+.fy-share-story :is(.fy-share-circle, .fy-share-app-art) { width: 46px; height: 46px; }
+.fy-share-line.is-error { color: var(--danger-text); }
 .fy-share-divider { width: 100%; height: 1px; margin: 6px 0; border: 0; background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .fy-share-send { position: sticky; bottom: 0; display: grid; gap: 8px; margin: 4px calc(-1 * max(20px, env(safe-area-inset-right))) calc(-16px - var(--safe-bottom)); padding: 10px max(20px, env(safe-area-inset-right)) calc(8px + var(--safe-bottom)); background: var(--aqua); box-shadow: 0 -2px 8px rgba(0,0,0,.08); }
 .fy-share-send-error { margin: 0; color: var(--danger-text); font-size: 12px; }
@@ -379,6 +443,16 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-avatar-profile .fy-icon { width: 46%; height: 46%; }
 .fy-profile-handle { display: flex; max-width: 100%; gap: 6px; align-items: center; margin: 0; font-size: 22px; line-height: 1.15; font-weight: 400; overflow-wrap: anywhere; }
 .fy-profile-handle > span:first-child { min-width: 0; }
+/* SchoolEmailBadgeMark: a mint book on app surfaces, white over media. */
+.fy-c-school-mark { display: inline-grid; flex: none; --fy-c-school-pages: #d9f7eb; }
+:root[data-theme="dark"] .fy-c-school-mark { --fy-c-school-pages: #1c4a45; }
+.fy-c-school-mark .fy-icon { width: 16.25px; height: 13px; }
+.fy-owner-row .fy-c-school-mark { --fy-c-school-pages: rgba(255,255,255,.22) !important; --dark-teal: #fff; }
+.fy-owner-row .fy-c-school-mark .fy-icon { filter: drop-shadow(0 1px 3px rgba(0,0,0,.4)); }
+.fy-school-pill { position: relative; display: inline-flex; gap: 6px; align-items: center; margin-top: -6px; padding: 5px 10px; border: 0; border-radius: 999px; background: #d9f7eb; color: var(--dark-teal); font-size: 15px; cursor: pointer; }
+:root[data-theme="dark"] .fy-school-pill { background: #173838; }
+.fy-school-pill::after { content: ""; position: absolute; inset: -8px 0; }
+.fy-school-pill .fy-c-school-mark .fy-icon { width: 17.5px; height: 14px; }
 .fy-creator-star { flex: none; display: inline-grid; color: #0095f6; }
 .fy-owner-row .fy-creator-star .fy-icon { width: 16px; height: 16px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }
 .fy-creator-star .fy-icon { width: 20px; height: 20px; }
@@ -389,11 +463,18 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-profile-stats dd, .fy-profile-stats strong { order: 1; margin: 0; font-size: 18px; line-height: 1.1; font-weight: 400; font-variant-numeric: tabular-nums; }
 .fy-profile-stats > span { opacity: .55; }
 .fy-profile-bio { max-width: 34ch; margin: 0; font-size: 16px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
+/* Switch profile, under Follow: small and quiet (AltPostProfileScreen.follow). */
+.fy-switch-profile { min-height: 44px; margin: -8px 0; padding: 0 16px; border: 0; background: none; color: var(--muted); font-size: 14px; cursor: pointer; }
+.fy-switch-profile[hidden] { display: none; }
 .fy-profile-note { max-width: 34ch; margin: 0; color: var(--muted); font-size: 14px; }
 /* The iPhone's For You profile Follow is Six7ActionButtonStyle, raised: a 3 pt
    outline and a solid offset shadow, peach to follow and white otherwise
    (AltPostProfileScreen.swift). */
 .fy-follow-button, .fy-share-profile-button { width: min(352px, calc(100% - 4px)); min-height: 46px; margin-bottom: 4px; border: 3px solid var(--outline); border-radius: var(--button-radius-capsule); background: var(--white); color: var(--ink); box-shadow: 3px 4px 0 var(--outline); font-size: 18px; cursor: pointer; }
+/* Message and Share profile side by side under Follow; Share alone fills the row. */
+.fy-profile-pair { display: flex; gap: 8px; align-items: start; width: min(352px, calc(100% - 4px)); }
+.fy-profile-pair > button { flex: 1 1 0; width: auto; min-width: 0; padding-inline: 6px; }
+.fy-profile-pair .fy-icon { width: 19px; height: 19px; margin-right: 6px; vertical-align: -3px; }
 .fy-follow-button.is-primary { background: var(--peach); color: var(--on-peach); }
 .fy-follow-button:active, .fy-share-profile-button:active { box-shadow: 1px 1px 0 var(--outline); transform: translate(2px, 3px); }
 .fy-follow-button:disabled { opacity: var(--button-disabled-opacity); }
@@ -612,6 +693,15 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-sound-glyph .fy-icon { width: 24px; height: 24px; }
 .fy-sound-summary { display: grid; min-width: 0; padding-top: 4px; gap: 8px; overflow-wrap: anywhere; }
 .fy-sound-summary h2 { font-size: clamp(20px, 6vw, 24px); line-height: 1.16; }
+/* SoundHeaderCard.info: a pencil beside your sound's name, or Name your sound under it (Six7CompactButtonStyle). */
+.fy-sound-name { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.fy-sound-named { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
+.fy-sound-named h2 { min-width: 0; }
+.fy-sound-rename { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-top: -2px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.fy-sound-rename::after { content: ""; position: absolute; inset: -6px; }
+.fy-sound-rename .ui-icon { width: 17px; height: 17px; stroke-width: 2.6; }
+.fy-sound-name-it { max-width: 100%; min-height: 44px; padding: 0 14px; border: 2px solid var(--outline); border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 16px; line-height: 1.1; cursor: pointer; }
+.ui-sheet-reason-field.fy-sound-name-field { height: 48px; font-family: inherit; }
 .fy-sound-summary .fy-bio-mention { justify-self: start; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
 .fy-sound-actions { grid-column: 1 / -1; display: flex; gap: 10px; }
 .fy-sound-actions button { display: flex; align-items: center; justify-content: center; height: 56px; padding: 0; border: 2px solid var(--outline); border-radius: 28px; background: var(--white); color: var(--ink); font: inherit; cursor: pointer; }
@@ -782,6 +872,20 @@ label.fy-import-cover:not(:has(input:enabled))::before { content: ""; position: 
     content: ""; width: 14px; height: 14px; border: solid currentColor;
     border-width: 3px 3px 0 0; transform: rotate(-45deg); border-radius: 2px;
 }
+/* People to follow (FollowSuggestCard.swift): the profile card on fixed black. */
+.fy-suggest { display: grid; align-items: center; padding: calc(env(safe-area-inset-top) + 56px) 22px 56px; background: #000; }
+.fy-suggest-card { display: grid; justify-items: start; gap: 16px; max-height: 100%; padding: 20px; overflow-y: auto; border: 3px solid var(--outline); border-radius: 22px; background: var(--white); color: var(--ink); box-shadow: 3px 4px 0 var(--outline); text-align: left; }
+.fy-suggest-card h2 { margin: 0; font-size: 24px; line-height: 1.15; font-weight: 400; }
+.fy-suggest-list { display: grid; gap: 16px; width: 100%; }
+.fy-suggest-list .fy-spinner { width: 24px; height: 24px; }
+.fy-suggest-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.fy-suggest-handle { display: flex; gap: 8px; align-items: center; min-width: 0; max-width: 100%; font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; }
+.fy-avatar-suggest { flex: none; width: 34px; height: 34px; border: 2px solid var(--outline); background: var(--aqua); color: var(--dark-teal); }
+.fy-suggest-row .fy-follow-button { width: auto; min-height: 44px; margin: 0 3px 4px 0; padding-inline: 14px; font-size: 17px; }
+.fy-suggest-row .fy-follow-button.is-working { opacity: 1; }
+.fy-suggest-error { margin: 0; color: var(--danger-text); font-size: 17px; }
+.fy-suggest-error[hidden] { display: none; }
+.fy-suggest-dismiss { min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 17px; cursor: pointer; }
 .fy-popular-pill {
     position: absolute; top: 100%; max-width: calc(100% - 48px); padding: 8px 14px;
     color: #fff; font-size: 14px; text-align: center; text-wrap: balance;

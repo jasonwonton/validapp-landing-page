@@ -34,7 +34,6 @@ for (const theme of ["light", "dark"]) test("Back keeps only unsent text for the
     await input(page).fill(text);
     if (theme === "light") await page.goBack();
     else await leave(page);
-    await button(page, "Show more").click();
     await enter(page, 2);
     await expect(input(page)).toHaveValue("");
     await input(page).fill("Only for this room");

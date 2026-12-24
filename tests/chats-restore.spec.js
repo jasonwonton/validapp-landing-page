@@ -90,7 +90,7 @@ test("a saved choice does not open over launch, a re-tap or a requests link", as
     await tab(page, "profile");
     await page.evaluate(() => history.replaceState(history.state, "", location.href + "&requests=1"));
     await tab(page, "chats");
-    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
+    await expect(page.locator("#friendsScreen")).toBeVisible();
     await expect(inbox(page)).toHaveCount(0);
     expect(await writes(page)).toBe(0);
 });

@@ -1,12 +1,21 @@
 import { uiIcon } from "../ui-icons.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { confirmBlock, PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
+import { COPY as FRIENDS_COPY } from "../friends/model.js";
+import { callIcon, pinIcon } from "./layout.js";
 
 // LiveKit identities are signed server user IDs. A display name, room SID
 // or invitation alone must never identify the target of a safety action.
 const userIdentity = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
-export function openConnectedPeople({ api, viewer, callId, room, current, getConfig, canRemove, leave, removed, onClose }) {
+// CallParticipantListView's signs, beside the status text.
+const SIGNS = [
+    ["speaking", "Speaking", callIcon("speaking")],
+    ["muted", "Muted", uiIcon("mic-off")],
+    ["poor", "Poor connection", callIcon("poor")],
+];
+
+export function openConnectedPeople({ api, viewer, callId, room, current, getConfig, getFriends, faces, pins, isPoor, canRemove, leave, removed, onClose }) {
     const sheet = document.createElement("dialog");
     sheet.className = "ui-sheet call-roster";
     sheet.setAttribute("aria-label", "Connected people");
@@ -61,6 +70,12 @@ export function openConnectedPeople({ api, viewer, callId, room, current, getCon
                 if (!await confirmBlock(first, { signal }) || !valid()) return;
                 await api.blockUser(viewer, id);
                 if (current()) leave();
+            } else if (kind === "unfriend") {
+                // Unlike a report or a block, this stays in the call.
+                const people = await getFriends?.();
+                if (!people || !valid()) return;
+                const result = await people.flows.unfriend({ user_id: id }, { name: first, signal });
+                if (open() && result.message) message(result.message);
             } else {
                 const safety = await import("../safety/index.js").catch(() => null);
                 if (!valid()) return;
@@ -78,20 +93,37 @@ export function openConnectedPeople({ api, viewer, callId, room, current, getCon
         }
     }
 
+    // PersonActionsSheet.load: Remove friend shows once they're known to be
+    // one. A call says who they are but not their username, so that is read first.
+    async function offerUnfriend(person, button) {
+        try {
+            const store = (await getFriends?.())?.store;
+            if (!store) return;
+            const id = person.identity;
+            if (!store.relation(id)) await store.readCard({ user_id: id }, async userId => (await api.getProfile(userId))?.username);
+            if (!store.relation(id)) await store.loadAllFriends();
+            button.hidden = store.relation(id) !== "added";
+        } catch { /* Not known: no Remove friend. */ }
+    }
+
     function makeRow(person) {
         const row = document.createElement("div");
         row.className = "call-roster-person";
         row.innerHTML = `<b class="call-participant-avatar" aria-hidden="true"></b>
             <div><strong></strong><small></small></div>
-            <button type="button" aria-expanded="false">${uiIcon("more")}</button>
+            <span class="call-roster-signs">${SIGNS.map(([sign, label, icon]) => `<i role="img" aria-label="${label}" data-sign="${sign}" hidden>${icon}</i>`).join("")}</span>
+            <button type="button" class="call-roster-pin" hidden>${pinIcon}</button>
+            <button type="button" class="call-roster-more" aria-expanded="false">${uiIcon("more")}</button>
             <div class="call-roster-actions" hidden></div>`;
         const name = person === room.localParticipant ? "You" : person.name?.trim() || "Student";
         row.querySelector("strong").textContent = name;
-        row.querySelector("b").textContent = Array.from(name)[0].toUpperCase();
-        const more = row.querySelector("button");
+        const more = row.querySelector(".call-roster-more"), pin = row.querySelector(".call-roster-pin");
+        const item = { row, pin, state: row.querySelector("small"), face: row.querySelector("b"), name };
+        item.signs = Object.fromEntries(SIGNS.map(([sign]) => [sign, row.querySelector(`[data-sign=${sign}]`)]));
+        pin.addEventListener("click", () => { pins.toggle(person); refresh(); });
         if (!actionable(person)) {
             more.remove();
-            return { row, state: row.querySelector("small") };
+            return item;
         }
         more.setAttribute("aria-label", "More actions for " + name);
         const actions = row.lastElementChild;
@@ -102,12 +134,14 @@ export function openConnectedPeople({ api, viewer, callId, room, current, getCon
         more.addEventListener("click", () => {
             for (const item of rows.values()) if (item.row !== row) item.expand?.(false);
             expand(actions.hidden);
+            if (!actions.hidden) void offerUnfriend(person, actions.querySelector("[data-unfriend]"));
         });
-        for (const [kind, label] of [["report", PERSON_SAFETY_COPY.report], ["block", PERSON_SAFETY_COPY.block], ["remove", "Remove from call"]]) {
+        for (const [kind, label] of [["remove", "Remove from call"], ["unfriend", FRIENDS_COPY.removeFriend], ["report", PERSON_SAFETY_COPY.report], ["block", PERSON_SAFETY_COPY.block]]) {
             if (kind === "remove" && !canRemove()) continue;
             const button = document.createElement("button");
             button.type = "button";
             button.textContent = label;
+            if (kind === "unfriend") button.hidden = button.dataset.unfriend = true;
             button.addEventListener("click", () => {
                 expand(false);
                 more.focus({ preventScroll: true });
@@ -115,7 +149,7 @@ export function openConnectedPeople({ api, viewer, callId, room, current, getCon
             });
             actions.append(button);
         }
-        return { row, more, expand, state: row.querySelector("small") };
+        return Object.assign(item, { more, expand });
     }
 
     function refresh() {
@@ -135,12 +169,19 @@ export function openConnectedPeople({ api, viewer, callId, room, current, getCon
             }
             const item = rows.get(person);
             if (item.more) item.more.disabled = !!pending;
+            faces.paint(item.face, person === room.localParticipant ? viewer : person.identity, item.name);
             const mic = person.isMicrophoneEnabled ? "Mic on" : "Muted";
             const camera = person.isCameraEnabled ? "Camera on" : "Camera off";
             const label = person.isSpeaking ? "Speaking" : mic + " · " + camera;
             if (item.state.textContent !== label) item.state.textContent = label;
+            item.signs.speaking.hidden = !person.isSpeaking;
+            item.signs.muted.hidden = Boolean(person.isMicrophoneEnabled);
+            item.signs.poor.hidden = !isPoor(person);
+            const pinned = pins.has(person);
+            item.pin.hidden = person === room.localParticipant || !pins.available();
+            item.pin.setAttribute("aria-label", (pinned ? "Unpin " : "Pin ") + item.name);
+            item.pin.setAttribute("aria-pressed", String(pinned));
         }
-
     }
 
     sheet.addEventListener("close", close, { once: true });

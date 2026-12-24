@@ -6,7 +6,7 @@
 // - typing: search v2 (Top, Videos, Accounts, Tags, Sounds), the support
 //   card for a self-harm search, and each tap reported (search/tap);
 // - a tag's page (Top / Recent, At <school> / Everywhere) and a sound's
-//   page (Save sound), each a grid that opens the feed's own player.
+//   page (Save sound; naming your own), each a grid that opens the feed's own player.
 // Use this sound opens the recorder with it (post.js useThisSound). Not here: Try it.
 //
 // The tag, sound, Discover and search posts are read under the feed's web
@@ -17,16 +17,20 @@ import { COPY, formatShort } from "./model.js";
 import { createSearchAccounts } from "./discover-accounts.js";
 import { ICONS, esc, onAvatarError } from "./view.js";
 import { createPostPlayer } from "./controller.js";
-import { isWebOff, linkExpiry } from "./contract.js";
+import { isWebOff, linkExpiry, setVideoSource } from "./contract.js";
 import { screenElement, whenHidden } from "./profile.js";
+import { replyTiles } from "./reply-tiles.js";
 import { createSoundHero, soundDuration, soundVideo } from "./sound-hero.js";
+import { NAME_FAILED, nameMarkup, nameSheet, soundTitle } from "./sound-name.js";
 import { supportPrompt } from "./support.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { userMessage } from "../user-message.js";
 
 export const DISCOVER_COPY = Object.freeze({
     search: "Search",
-    placeholder: (profiles) => (profiles ? "Search For You profiles, tags and sounds" : "Search tags and sounds"),
+    // DiscoverSearchQuery.placeholder: videos too once a search has found them.
+    placeholder: (profiles, videos) => (videos ? (profiles ? "Search profiles, tags and videos" : "Search tags and videos")
+        : profiles ? "Search For You profiles, tags and sounds" : "Search tags and sounds"),
     clearSearch: "Clear search",
     recent: "Recent",
     clear: "Clear",
@@ -68,7 +72,6 @@ export const DISCOVER_COPY = Object.freeze({
     saveSound: "Save sound",
     saved: "Saved",
     savedRemove: "Saved. Remove from saved sounds",
-    originalSound: "original sound",
     sound: "Sound",
     loadMore: "Load more",
     gridFailed: "Couldn't load these posts",
@@ -85,7 +88,6 @@ export const trendingSoundLine = (sound) => {
     const uses = `${formatShort(sound.week_uses || 0)} ${Number(sound.week_uses) === 1 ? "use" : "uses"} this week`;
     return sound.owner_username ? `@${sound.owner_username} · ${uses}` : uses;
 };
-const soundTitle = (sound) => (String(sound.title || "").trim() || DISCOVER_COPY.originalSound);
 const recentsKey = (userId) => `valid:forYou.recentSearches.${String(userId).toLowerCase()}`;
 
 export function readRecents(userId, storage = globalThis.localStorage) {
@@ -121,6 +123,8 @@ function tileMarkup(post, index) {
         <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
     </button>`;
 }
+
+const tilesIn = (host, posts) => [...host?.querySelectorAll("[data-fy-list-tile]") || []].map((tile) => [tile, posts?.[tile.dataset.fyListTile]]);
 
 /**
  * @param {object} options the For You context the screens need
@@ -188,7 +192,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             const audio = request.audio = new Audio();
             if (!hero) audio.addEventListener("ended", finish, { signal });
             audio.addEventListener("error", finish, { signal });
-            audio.src = detail.audio_url;
+            setVideoSource(audio, detail.audio_url, { request_headers: detail.audio_request_headers });
             if (hero) await hero.play(audio);
             else await audio.play();
         } catch (error) {
@@ -284,6 +288,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         const state = { posts: [], cursor: null, loading: false, failed: false, loaded: false };
         const sameSession = api.shareSession(api.account());
         const screen = host.closest(".fy-screen");
+        const replies = replyTiles({ screen, api, mediaKeys, hooks, tiles: () => tilesIn(host, state.posts), draw: (post, tile) => tileMarkup(post, tile.dataset.fyListTile) });
         const live = () => sameSession() && host.isConnected && !screen.classList.contains("hidden");
         // A sort or scope change starts a new list: an answer for the old one is dropped.
         let generation = 0;
@@ -327,6 +332,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             host.innerHTML = `<div class="fy-grid" role="list">${state.posts.map(tileMarkup).join("")}</div>
                 ${state.failed ? `<div class="fy-notice"><p>${DISCOVER_COPY.gridFailed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-grid-retry>${DISCOVER_COPY.tryAgain}</button></div>`
                     : state.cursor ? `<button class="fy-state-button fy-state-button-dark fy-grid-more" type="button" data-fy-grid-more>${DISCOVER_COPY.loadMore}</button>` : ""}`;
+            replies.sync();
         }
         host.addEventListener("click", (event) => {
             if (!live()) {
@@ -348,7 +354,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             render();
         }
         grids.set(prune, () => live() ? state.posts : []);
-        return { more, dispose() { generation++; grids.delete(prune); }, reset() { generation += 1; Object.assign(state, { posts: [], cursor: null, loading: false, failed: false, loaded: false }); render(); } };
+        return { more, dispose() { generation++; grids.delete(prune); replies.stop(); }, reset() { generation += 1; Object.assign(state, { posts: [], cursor: null, loading: false, failed: false, loaded: false }); render(); } };
     }
 
     // ---- a tag's page ----------------------------------------------------------------
@@ -443,6 +449,31 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             save.setAttribute("aria-label", saved ? DISCOVER_COPY.savedRemove : DISCOVER_COPY.saveSound);
             save.innerHTML = `<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v19l-6-4-6 4Z" fill="${saved ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>${saved ? DISCOVER_COPY.saved : DISCOVER_COPY.save}</span>`;
         }
+        function paintName() {
+            const host = screen.querySelector("[data-fy-sound-name]");
+            const focused = host.contains(document.activeElement);
+            host.innerHTML = nameMarkup(detail);
+            if (focused) host.querySelector("button")?.focus({ preventScroll: true });
+        }
+        let naming = false;
+        async function nameSound() {
+            const title = await nameSheet(detail, request.signal);
+            if (!title || naming || !current()) return;
+            naming = true;
+            try {
+                const kept = await api.renameSound(soundId, title);
+                if (!current()) return;
+                detail.title = kept.title;
+                paintName();
+                const play = screen.querySelector("[data-fy-sound-play]");
+                play.dataset.fySoundTitle = soundTitle(detail);
+                paintPlay(play);
+            } catch (error) {
+                if (current() && isWebOff(error)) { closeScreen(screen); hooks.turnOff(); }
+                else if (current() && accessLost(error)) revoke();
+                else if (current()) void alertSheet({ title: DISCOVER_COPY.sound, message: userMessage(error, NAME_FAILED) });
+            } finally { naming = false; }
+        }
         function renderHeader() {
             const host = screen.querySelector("[data-fy-sound-header]");
             const title = soundTitle(detail);
@@ -456,7 +487,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                     <span class="fy-sound-glyph"></span>
                 </button>
                 <div class="fy-sound-summary">
-                    <h2>${esc(title)}</h2>
+                    <div class="fy-sound-name" data-fy-sound-name></div>
                     ${detail.owner_username ? `<button class="fy-bio-mention" type="button" data-fy-sound-owner>@${esc(detail.owner_username)}</button>` : ""}
                     <p class="fy-tag-count">${esc(stats)}${length ? ` · ${length}` : ""}</p>
                 </div>
@@ -465,6 +496,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                     <button class="fy-sound-save" type="button" data-haptic="light" data-fy-save-sound></button>
                 </div>
             </div>`;
+            paintName();
             paintUse();
             paintSave(host.querySelector("[data-fy-save-sound]"));
             const button = host.querySelector("[data-fy-sound-play]");
@@ -513,6 +545,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 if (problem) await alertSheet({ title: DISCOVER_COPY.useSoundFailed, message: problem });
                 return;
             }
+            if (event.target.closest("[data-fy-name-sound]") && detail) return void nameSound();
             if (event.target.closest("[data-fy-save-sound]") && detail) {
                 const next = !detail.saved;
                 const save = event.target.closest("[data-fy-save-sound]");
@@ -558,6 +591,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
     }
 
     // ---- Discover ----------------------------------------------------------------------
+    let answered = false; // SearchV2Client.answered
     async function open() {
         const owner = getUserId();
         const sameSession = api.shareSession(owner);
@@ -573,7 +607,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         let recents = readRecents(owner);
         screen.innerHTML = `<header class="fy-screen-bar fy-discover-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
-                <label class="fy-share-search-field">${ICONS.search}<input type="search" data-fy-discover-query placeholder="${esc(DISCOVER_COPY.placeholder(profilesEnabled()))}" aria-label="${DISCOVER_COPY.search}" autocomplete="off" enterkeyhint="search"><button class="fy-search-clear" type="button" data-fy-discover-clear aria-label="${DISCOVER_COPY.clearSearch}" hidden>${ICONS.close}</button></label>
+                <label class="fy-share-search-field">${ICONS.search}<input type="search" data-fy-discover-query placeholder="${esc(DISCOVER_COPY.placeholder(profilesEnabled(), answered))}" aria-label="${DISCOVER_COPY.search}" autocomplete="off" enterkeyhint="search"><button class="fy-search-clear" type="button" data-fy-discover-clear aria-label="${DISCOVER_COPY.clearSearch}" hidden>${ICONS.close}</button></label>
             </header>
             <div class="fy-discover-body" data-fy-discover-body></div>`;
         const body = screen.querySelector("[data-fy-discover-body]");
@@ -630,12 +664,17 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
 
         const live = () => screen.isConnected && !screen.classList.contains("hidden") && sameSession();
         const videoGrid = '<div class="fy-grid" role="list" data-search-tiles></div><div data-search-footer></div>';
+        const replies = replyTiles({
+            screen, api, mediaKeys, hooks, draw: (post, tile) => tileMarkup(post, tile.dataset.fyListTile),
+            tiles: () => tilesIn(body.querySelector("[data-search-tiles]"), results?.videos),
+        });
         function paintVideos() {
             const grid = body.querySelector("[data-search-tiles]");
             if (!grid || !results?.videos) return;
             const offset = grid.childElementCount;
             const additions = results.videos.slice(offset);
             if (additions.length) grid.insertAdjacentHTML("beforeend", additions.map((post, i) => tileMarkup(post, offset + i)).join(""));
+            replies.sync();
             const footer = body.querySelector("[data-search-footer]");
             footer.hidden = !results.cursor;
             footer.innerHTML = results.loading ? `<span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status" aria-label="${DISCOVER_COPY.loadingPosts}"></span>`
@@ -805,6 +844,8 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 const answer = await api.search(text, { scope: "all", source });
                 if (!current()) return;
                 if (answer?.support) return showSupport(answer);
+                answered = true;
+                input.placeholder = DISCOVER_COPY.placeholder(profilesEnabled(), true);
                 const keep = await playable({ posts: answer.videos || [] });
                 if (!current()) return;
                 const accounts = createSearchAccounts({ selection, hooks, blocked, body,
@@ -905,6 +946,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         input.focus({ preventScroll: true });
         await whenHidden(screen);
         clearTimeout(searchTimer);
+        replies.stop();
         grids.delete(prune);
         searches.delete(searchObserver);
         stopPreview(screen);

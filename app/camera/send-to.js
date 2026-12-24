@@ -114,6 +114,28 @@ export function sendSummary(names) {
     return names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} +${names.length - 2}`;
 }
 
+// SendToSelection.selectAllCeiling: the most one Select all chooses.
+const SELECT_ALL_CEILING = 100;
+
+// MementoAudienceMemory: the chats the last Memento sent from Send To went to,
+// chat ids only, per account on this browser.
+const lastTimeKey = (userId) => `valid:memento-last-audience:${userId}`;
+export function rememberAudience(userId, chatIds) {
+    try { localStorage.setItem(lastTimeKey(userId), JSON.stringify([...chatIds].map(String))); } catch (_) { /* No row next time. */ }
+}
+export function recallAudience(userId) {
+    try {
+        const ids = JSON.parse(localStorage.getItem(lastTimeKey(userId)) || "[]");
+        return new Set(Array.isArray(ids) ? ids.map(String) : []);
+    } catch (_) { return new Set(); }
+}
+
+// SendToLastTime.subtitle: "Crew, Ana, Ben and 20 more".
+export function lastTimeSubtitle(names) {
+    const head = names.slice(0, 3).join(", ");
+    return names.length > 3 ? `${head} and ${names.length - 3} more` : head;
+}
+
 const activity = (chat) => Math.max(...[chat.last_message_at, chat.unacknowledged_missed_call_at].map((value) => Date.parse(value) || 0))
     || Date.parse(chat.updated_at) || 0;
 const normalizedQuery = (value) => String(value || "").trim().toLowerCase().replace(/^@/, "");
@@ -135,7 +157,7 @@ let sheetSequence = 0;
  * @param {() => Map<string, string> | null} [options.inviteNumbers] memento: phone hash → number for
  *   contacts picked in this tab; only those can be offered as invites (held in memory, never stored).
  * @param {boolean} [options.isDay1] the day-one step or the Camera tab's "Start a streak".
- * @param {{ blob: Blob, kind: "photo" | "video", durationMs?: number, poster?: Blob, cameraFilterId?: string | null } | null} [options.forYouMedia]
+ * @param {{ blob: Blob, kind: "photo" | "video", durationMs?: number, poster?: Blob, cameraFilterId?: string | null, sound?: object | null } | null} [options.forYouMedia]
  *   capture: the final file (the one chats get) for Post to For You; without it the row is not offered.
  * @returns {Promise<{ story: boolean, tags: string[], chatIds: string[], chats: object[], started: object[], counts: object | null, forYou: boolean } | null>}
  */
@@ -152,9 +174,12 @@ export function openSendTo({
     const id = `send-to-${++sheetSequence}`;
     const cap = memento ? mementoAudienceCap(config) : Infinity;
     const kept = keptChat ? normalizeChat(keptChat) : null;
+    const remembered = memento ? recallAudience(userId) : new Set();
     const state = {
         loading: true, error: "", query: "", working: false, limit: PEOPLE_BATCH, peopleFailed: false,
         chats: kept ? [kept] : [], people: [], classmates: [], blocked: new Set(),
+        // GET contacts and the school as they were last read, for when one can't be read again.
+        lastRead: { contacts: [], classmates: [] },
         story: !memento && allowsStory && startsWithStory, tags: [],
         chosenChats: new Set(kept ? [kept.id] : []), chosenPeople: new Set(),
         // Pick order, for "Send to Maya" (the last name chosen).
@@ -229,7 +254,7 @@ export function openSendTo({
             { key: "invites", title: inviteCopy.title, note: inviteCopy.note, invites: state.invites },
             { key: "streaks", title: "Save your streaks", chats: streaks },
             { key: "best", title: "Best friends", chats: best },
-            { key: "recent", title: "Recent chats", chats: recent, selectAll: memento },
+            { key: "recent", title: "Recent chats", chats: recent },
             { key: "people", title: recent.length ? "Start a chat with" : "People", people: state.people.filter((person) => !picked.has(person.id)) },
         ];
     }
@@ -244,6 +269,51 @@ export function openSendTo({
     // Select all covers Save your streaks, Best friends and Recent chats, in list order.
     function selectAllIds() {
         return sections().filter((section) => section.chats).flatMap((section) => section.chats).filter(selectable).map((chat) => chat.id);
+    }
+
+    // MementoAudienceMemory.lastTime: only chats still offered today, and up to
+    // the cap; the row shows for a send that went to several chats.
+    function lastTimeIds() {
+        if (normalizedQuery(state.query)) return [];
+        // The home chat counts as one of the several, but is ticked already (SendToLastTime.showsRow).
+        const ids = selectAllIds().filter((chatId) => remembered.has(chatId)).slice(0, cap);
+        return ids.length > 1 ? ids.filter((chatId) => chatId !== kept?.id) : [];
+    }
+
+    const selectAllLimit = Math.min(cap, SELECT_ALL_CEILING);
+    // SendToSelection.allSelected: everything covered is chosen, or as many as one tap chooses.
+    const allSelected = (ids) => ids.length > 0 && (ids.every((chatId) => state.chosenChats.has(chatId))
+        || (chosenCount() >= selectAllLimit && ids.some((chatId) => state.chosenChats.has(chatId))));
+
+    // SendToRecipientList.groupRow.
+    function groupRow(kind, title, subtitle, icon, on) {
+        return `<button type="button" class="send-to-row send-to-group ${on ? "is-on" : ""}" data-send-to-group="${kind}" aria-pressed="${on}" aria-label="${title}" aria-description="${escapeHTML(subtitle)}"><span class="send-to-avatar send-to-group-icon" aria-hidden="true">${uiIcon(icon)}</span><span class="send-to-row-copy"><strong>${title}</strong><small>${escapeHTML(subtitle)}</small></span>${mark(on)}</button>`;
+    }
+
+    // Contacts on the web (contacts/index.js): shown where Choose Friends can open.
+    function findFriendsRow() {
+        if (!allowsChats || state.query.trim()) return "";
+        return `<button type="button" class="send-to-row" data-choose-friends><span class="send-to-avatar send-to-group-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><span class="send-to-row-copy"><strong>Find your friends</strong><small>Choose from your contacts</small></span>${uiIcon("next")}</button>`;
+    }
+
+    function quickRows() {
+        const all = selectAllIds(), last = lastTimeIds();
+        let rows = "";
+        if (last.length) {
+            const chats = chatById();
+            rows += groupRow("last", "Same as last time", lastTimeSubtitle(last.map((chatId) => chats.get(chatId).display_name)), "clock", allSelected(last));
+        }
+        if (all.length > 1) {
+            const on = allSelected(all);
+            const cutOff = chosenCount() >= selectAllLimit && all.some((chatId) => !state.chosenChats.has(chatId));
+            const friends = config?.friends_enabled === true && state.chats.some((chat) => !isGroupChatSummary(chat) && chat.friendship === "friends");
+            rows += groupRow("all", on ? "Deselect all" : "Select all",
+                !cutOff ? `All ${all.length} ${friends ? "friends and chats" : "chats"}`
+                    : cap <= SELECT_ALL_CEILING ? `Selected ${selectAllLimit} \u2014 the most per send`
+                        : `Selected the first ${selectAllLimit} \u2014 tap anyone else to add them`,
+                "group", on);
+        }
+        return rows;
     }
 
     function avatar(name, url) {
@@ -298,19 +368,16 @@ export function openSendTo({
         const retry = state.peopleFailed ? `<p class="send-to-empty">Couldn't load people.</p><button type="button" class="secondary-button" data-retry-people>Try again</button>` : "";
         if (!groups.length) {
             if (retry) { list.innerHTML = retry; return; }
-            list.innerHTML = `<p class="send-to-empty">${state.error ? escapeHTML(state.error) : state.query.trim() ? "No matches." : "No one to send to yet."}</p>`;
+            list.innerHTML = `<p class="send-to-empty">${state.error ? escapeHTML(state.error) : state.query.trim() ? "No matches." : "No one to send to yet."}</p>` + findFriendsRow();
             return;
         }
-        const allIds = memento ? selectAllIds() : [];
-        const allChosen = allIds.length > 0 && allIds.every((chatId) => state.chosenChats.has(chatId));
-        list.innerHTML = retry + groups.map((section) => {
+        const find = findFriendsRow();
+        list.innerHTML = retry + quickRows() + groups.map((section) => {
             const rows = section.chats ? section.chats.map(chatRow) : section.invites ? section.invites.map(inviteRow) : section.people.slice(0, state.limit).map(personRow);
             if (section.people?.length > state.limit) rows.push(MORE_PEOPLE);
-            const selectAll = section.selectAll && allIds.length > 1
-                ? `<button type="button" class="send-to-select-all" data-send-to-select-all="${allChosen ? "off" : "on"}">${allChosen ? "Deselect all" : "Select all"}</button>` : "";
             const note = section.note ? `<p class="send-to-section-note">${escapeHTML(section.note)}</p>` : "";
-            return `<section class="send-to-section" aria-label="${escapeHTML(section.title)}"><header><h3>${escapeHTML(section.title)}</h3>${selectAll}</header>${note}${rows.join("")}</section>`;
-        }).join("") + (Number.isFinite(cap) && full() ? `<p class="send-to-cap">You can send to ${cap} at a time.</p>` : "");
+            return `${section.key === "people" ? find : ""}<section class="send-to-section" aria-label="${escapeHTML(section.title)}"><header><h3>${escapeHTML(section.title)}</h3></header>${note}${rows.join("")}</section>`;
+        }).join("") + (groups.some((section) => section.key === "people") ? "" : find) + (Number.isFinite(cap) && full() ? `<p class="send-to-cap">You can send to ${cap} at a time.</p>` : "");
     }
 
     function chosen() {
@@ -386,17 +453,21 @@ export function openSendTo({
         render();
     }
 
-    function selectAll(on) {
-        if (on) {
-            for (const chatId of selectAllIds()) {
-                if (full()) break;
+    // SendToSelection.toggleAll: from the top of the list up to the limit; again, untick them.
+    function toggleGroup(kind) {
+        if (state.working) return;
+        const ids = kind === "last" ? lastTimeIds() : selectAllIds();
+        if (allSelected(ids)) {
+            for (const chatId of ids) if (chatId !== kept?.id) state.chosenChats.delete(chatId);
+        } else {
+            for (const chatId of ids) {
+                if (chosenCount() >= selectAllLimit) break;
                 if (!state.chosenChats.has(chatId)) { state.chosenChats.add(chatId); state.order.push(`chat:${chatId}`); }
             }
-        } else {
-            state.chosenChats = new Set(kept ? [kept.id] : []);
         }
         haptic?.("selection");
         render();
+        $(`[data-send-to-group="${kind}"]`)?.focus({ preventScroll: true });
     }
 
     async function load() {
@@ -441,26 +512,26 @@ export function openSendTo({
     }
 
     function applyPeople({ classmates, contacts, blocked }, retry = false) {
-        // Unlike accepted chats, raw contacts and day-one picks have no server block marker.
-        state.picked = [];
-        state.pickReasons.clear();
-        state.people = [];
-        state.classmates = [];
+        // Unlike accepted chats, raw contacts and day-one picks have no server block marker,
+        // so nobody new is offered without the block list. What was here stays, chosen people too.
         const blockedId = person => person?.user_id || person?.id || person?.blocked_user_id;
         if (!Array.isArray(blocked.value) || blocked.value.some(person => !blockedId(person))) {
-            state.chosenPeople.clear();
             state.peopleFailed = true;
             return;
         }
+        state.picked = [];
+        state.pickReasons.clear();
+        state.people = [];
         state.blocked = new Set(blocked.value.map(person => String(blockedId(person))));
         const chatRows = state.chats;
         state.peopleFailed = classmates.status === "rejected";
-        const classmateRows = (classmates.value || []).filter(person => person?.user_id || person?.id);
+        if (classmates.status === "fulfilled") state.lastRead.classmates = (classmates.value || []).filter(person => person?.user_id || person?.id);
+        if (contacts.status === "fulfilled") state.lastRead.contacts = Array.isArray(contacts.value) ? contacts.value : [];
+        const { classmates: classmateRows, contacts: contactRows } = state.lastRead;
         state.classmates = classmateRows.filter(person => !state.blocked.has(String(person.user_id || person.id)));
         if (allowsChats) {
             const partners = new Set(chatRows.filter((chat) => !isGroupChatSummary(chat))
                 .map((chat) => String((chat.member_previews || []).find((member) => String(member.user_id) !== String(userId))?.user_id || "")).filter(Boolean));
-            const contactRows = contacts.status === "fulfilled" && Array.isArray(contacts.value) ? contacts.value : [];
             // People with no one-to-one chat yet: contacts first, then classmates, then mutuals.
             state.people = mergeChatPeople(classmateRows, contactRows, userId)
                 .filter((person) => !partners.has(person.id) && !state.blocked.has(person.id))
@@ -487,6 +558,16 @@ export function openSendTo({
         render();
     }
 
+    // Friends picked over this sheet join it; everyone already chosen stays chosen.
+    window.addEventListener("valid:contacts-changed", async () => {
+        if (!allowsChats || state.loading || state.working) return;
+        const directory = await readPeople();
+        if (!current() || state.loading || state.working) return;
+        applyPeople(directory, true);
+        await loadInvites();
+        if (current() && !state.working) render();
+    }, { signal: read.signal });
+
     // GET memento-invite-contacts, matched to the numbers this tab holds.
     // Nothing is asked when the tab holds none (no address book here).
     async function loadInvites() {
@@ -494,9 +575,7 @@ export function openSendTo({
         if (!numbers?.size || !api.getMementoInviteContacts) return;
         try {
             state.invites = rankInviteContacts(await api.getMementoInviteContacts(userId), numbers);
-        } catch (_) {
-            state.invites = [];
-        }
+        } catch (_) { /* The list read before stays. */ }
     }
 
     // DailyHighlightComposerView.startChatsThenSend: the chosen contacts get a
@@ -655,6 +734,7 @@ export function openSendTo({
                     const post = { blob: forYouMedia.blob, kind: forYouMedia.kind };
                     if (forYouMedia.kind === "video") Object.assign(post, { durationMs: forYouMedia.durationMs, poster: forYouMedia.poster });
                     if (forYouMedia.cameraFilterId) post.cameraFilterId = forYouMedia.cameraFilterId;
+                    if (forYouMedia.sound) post.sound = forYouMedia.sound;
                     if (!(await state.forYou.post(post))) throw new Error("post_declined");
                     state.forYouPosted = true;
                 } catch (error) {
@@ -670,6 +750,8 @@ export function openSendTo({
             const list = sections().filter((section) => section.chats).flatMap((section) => section.chats);
             const order = new Map(list.map((chat, index) => [chat.id, index]));
             const chats = chosen().chats.sort((a, b) => Number(isKept(b)) - Number(isKept(a)) || (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+            // The home chat alone is a plain "Send to Crew": it would replace a wide list.
+            if (memento && chats.some((chat) => !isKept(chat))) rememberAudience(userId, chats.map((chat) => chat.id));
             haptic?.("success");
             const chosenIds = new Set(chats.map((chat) => chat.id));
             const started = [...state.started.values()].filter((chat) => chosenIds.has(chat.id));
@@ -687,7 +769,7 @@ export function openSendTo({
             if (target.matches("[data-send-to-story]")) { state.story = !state.story; haptic?.("selection"); return render(); }
             if (target.matches("[data-send-to-tags]")) return void openTags();
             if (target.matches("[data-send-to-clear]")) { search.value = ""; state.query = ""; state.limit = PEOPLE_BATCH; render(); return search.focus(); }
-            if (target.dataset.sendToSelectAll) return selectAll(target.dataset.sendToSelectAll === "on");
+            if (target.dataset.sendToGroup) return toggleGroup(target.dataset.sendToGroup);
             if (target.dataset.sendToChat) return toggleChat(target.dataset.sendToChat);
             if (target.dataset.sendToPerson) return togglePerson(target.dataset.sendToPerson);
             if (target.dataset.sendToInvite) return toggleInvite(target.dataset.sendToInvite);

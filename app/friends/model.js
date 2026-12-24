@@ -15,6 +15,7 @@ export const COPY = Object.freeze({
     noMatches: "No matches",
     sentRequestsTitle: "Sent requests",
     loadMoreFailed: "Couldn't load more friends.",
+    clearSearch: "Clear search",
     unfriendTitle: (name) => `Remove ${name} as a friend?`,
     removeFriend: "Remove friend",
     remove: "Remove",
@@ -23,6 +24,8 @@ export const COPY = Object.freeze({
     following: "Following",
     requested: "Requested",
     requestsTitle: "Added you",
+    // With a chat invitation among them (FriendRequestsSection.title).
+    requestsMixedTitle: "Requests",
     findFriends: "Find friends",
     loadFailed: "Couldn't load your friends.",
     unfriendFailed: "Couldn't unfriend. Try again.",
@@ -38,7 +41,7 @@ export const COPY = Object.freeze({
     searchPrompt: "Search people by name or @username",
     friendsSection: "Friends",
     peopleSection: "People",
-    requestsLabel: (count) => `Added you, ${count}`,
+    requestsLabel: (title, count) => `${title}, ${count}`,
     seeAll: (count) => `See all ${count}`,
     openProfile: "Open profile",
     opensFriendsList: "Opens your friends list",
@@ -173,12 +176,12 @@ export function rowPill({ relation, canAdd = true, isPublic = false, showsFriend
 /**
  * The profile's friend action (release/1.6072-2 ProfileFriendAction.resolve,
  * the classic layout; no redesigned relation line):
- * "loading" | "add" | "requested" | "following" | "accept" | "friends" | "unavailable" | "none".
+ * "loading" | "add" | "requested" | "following" | "accept" | "friends" | "unblock" | "unavailable" | "none".
  */
 export function profileAction({ relation, resolved, canAdd = true, blockedByViewer = false, canAddPeople = true, friendsEnabled = true, isPublic = false }) {
     if (relation === "self") return "none";
-    // A block: the safety pack's own menu (Unblock lives there); nothing here.
-    if (blockedByViewer) return "none";
+    // The viewer's block wins over every relation.
+    if (blockedByViewer) return "unblock";
     // As AddPeopleModel.add and .accept: with Friends on, an account that may
     // not add people (under 13) still adds inside its reach.
     const mayAnswer = canAddPeople || friendsEnabled;

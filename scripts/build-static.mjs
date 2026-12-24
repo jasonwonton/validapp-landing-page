@@ -22,6 +22,7 @@ if (process.env.VALID_BUILD_SKIP_GENERATORS !== "1") {
     await import('./weekly-game/build-web-host.mjs');
     await import('./weekly-game/build-camera-host.mjs');
     await import('./lenses/build-face-tracker.mjs');
+    await import('./stickers/build-subject-worker.mjs');
 }
 const staticDirectories = [".well-known", "app", "assets", "quiz"];
 const staticFiles = [
@@ -40,6 +41,7 @@ const staticFiles = [
     "parents.html",
     "community-guidelines.html",
     "contact.html",
+    "brands.html",
     "manage-subscription.html",
     "creatorprogram.html",
     "validchallenge.html",

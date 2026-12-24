@@ -74,7 +74,7 @@ test('Memento menu preserves native eligibility and reactions close the menu', a
     await expect(menu(page).getByRole('button', { name: 'React funny' })).toHaveAttribute('aria-pressed', 'false');
     await menu(page).getByRole('button', { name: 'React love' }).click();
     await expect(menu(page)).toHaveCount(0);
-    await expect(memento.locator('.chat-reaction-cluster')).toContainText('❤️');
+    await expect(memento.locator('.chat-reaction-cluster [data-mark="love"]')).toBeVisible();
 });
 
 test('menu fits a short narrow screen and outside dismissal works after right click', async ({ page }) => {
@@ -84,8 +84,8 @@ test('menu fits a short narrow screen and outside dismissal works after right cl
     await message.getByRole('button', { name: 'Message actions' }).click();
     await expect(menu(page)).toBeVisible();
     await expect.poll(async () => {
-        const b = await menu(page).boundingBox();
-        return b && b.x >= 11 && b.y >= 11 && b.x + b.width <= 309 && b.y + b.height <= 469;
+        const boxes = await Promise.all(['.chat-reaction-picker', '.chat-action-card'].map(part => menu(page).locator(part).boundingBox()));
+        return boxes.every(b => b && b.x >= 11 && b.y >= 11 && b.x + b.width <= 309 && b.y + b.height <= 469);
     }).toBe(true);
     await menu(page).getByRole('button', { name: 'Save in chat', exact: true }).click();
     await expect(message.locator('.chat-saved-label')).toBeVisible();

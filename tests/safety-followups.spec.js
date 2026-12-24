@@ -14,16 +14,15 @@ const calls = (page) => page.evaluate(() => window.__demoSafetyCalls || []);
 const failNext = (page, failures) => page.evaluate((value) => { window.__demoSafetyFailure = value; }, failures);
 const OFFLINE = "Reporting is unavailable offline. Try again.";
 
-test("offline, Report says so instead of doing nothing", async ({ page }) => {
+test("offline, the profile's actions say so instead of doing nothing", async ({ page }) => {
     await page.route(moduleRoute("safety/index.js"), (route) => route.abort());
     await signIn(page, "&nominations=1");
     await page.getByRole("button", { name: "School", exact: true }).click();
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
     const profile = page.locator("#classmateProfileDialog");
     await profile.getByRole("button", { name: "More profile actions" }).click();
-    await profile.getByRole("menuitem", { name: "Report" }).click();
     await expect(page.locator("#toast")).toHaveText(OFFLINE);
-    await expect(page.locator("dialog.report-flow")).toHaveCount(0);
+    await expect(page.locator("dialog.safety-action-sheet, dialog.report-flow")).toHaveCount(0);
 });
 
 test("offline, a comment's actions say so too", async ({ page }) => {
@@ -141,7 +140,7 @@ test("a photo that doesn't upload keeps the report open and says so", async ({ p
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
     const profile = page.locator("#classmateProfileDialog");
     await profile.getByRole("button", { name: "More profile actions" }).click();
-    await profile.getByRole("menuitem", { name: "Report" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Report", exact: true }).click();
     const sheet = page.locator("dialog.report-flow");
     await sheet.getByRole("button", { name: "Bullying or harassment" }).click();
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
@@ -171,7 +170,7 @@ test("Report this Story reports every segment of a recording, as iOS", async ({ 
     await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await viewer.getByRole("menuitem", { name: "Report this Story" }).click();
+    await page.locator("dialog.story-options-sheet").getByRole("button", { name: "Report this Story" }).click();
     await expect(viewer).toBeHidden();
     expect((await calls(page)).filter((call) => call.kind === "reportStory")).toEqual([
         { kind: "reportStory", storyId: "story-noah", reason: "inappropriate_content" },

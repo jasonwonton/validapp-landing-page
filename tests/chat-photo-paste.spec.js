@@ -50,6 +50,8 @@ async function paste(page, kind = "photo") {
             };
         }
         const event = new ClipboardEvent("paste", { clipboardData, cancelable: true, bubbles: true });
+        // Firefox gives a made-up paste an empty clipboard; a real one has the files.
+        if (event.clipboardData?.files.length !== clipboardData.files.length) Object.defineProperty(event, "clipboardData", { value: clipboardData });
         field.dispatchEvent(event);
         return event.defaultPrevented;
     }, kind);
@@ -232,6 +234,30 @@ test("a failed final storage write leaves no abandoned photo in the outbox", asy
         return (await listChatMediaOutbox("demo-user")).length;
     }, modulePath("chat/outbox.js"))).toBe(0);
     expect(await page.evaluate(() => [uploads.length, sent.length])).toEqual([0, 0]);
+});
+
+test("text sent with a pasted photo waits in its room when the room is left before the photo finishes", async ({ page }) => {
+    await room(page);
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const send = DemoAPI.prototype.sendChatMessage;
+        DemoAPI.prototype.sendChatMessage = async function (...args) {
+            if (args[2].media_asset_id) await new Promise(resolve => { window.resumePhoto = resolve; });
+            return send.apply(this, args);
+        };
+    }, modulePath("demo-api.js"));
+    await input(page).fill("look at this");
+    await paste(page);
+    await expect(ready(page)).toBeVisible();
+    await send(page).click();
+    await page.waitForFunction(() => !!window.resumePhoto);
+    await page.locator(".chat-room-screen [data-chat-list]").click();
+    await expect(page.locator(".chat-list-screen")).toBeVisible();
+    await page.evaluate(() => window.resumePhoto());
+    await expect.poll(() => page.evaluate(() => sent.length)).toBe(1);
+    await page.locator('.chat-list [data-list-key="chat-noah"]').click();
+    await expect(input(page)).toHaveValue("look at this");
+    expect(await page.evaluate(() => sent.filter(message => message.body).length)).toBe(0);
 });
 
 for (const leave of [true, false]) test("connection retry cannot race paste storage " + (leave ? "after leaving" : "before delivery"), async ({ page }) => {

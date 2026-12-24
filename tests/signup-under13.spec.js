@@ -143,7 +143,6 @@ test("the demo switch: < 13 opens parent approval, approved first try, then the 
     // Back into sign-up, with the child's phone words and number rule.
     await expect(dialog.getByRole("heading", { name: "Pick a Couple Friends" })).toBeVisible();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await dialog.getByPlaceholder("School, city, or ZIP").fill("90210");
     await dialog.getByRole("option", { name: /Westview High School/ }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();
@@ -190,7 +189,6 @@ test("the approved child's sign-up carries the token and the age-12 birthday; no
     await expect(flow.getByText("Your parent sign-in")).toHaveCount(0);
     await flow.getByRole("button", { name: "I’m the kid, let’s go" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await dialog.getByPlaceholder("School, city, or ZIP").fill("90210");
     await dialog.getByRole("option", { name: /Westview High School/ }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();
@@ -230,7 +228,6 @@ test("on the demo switch, a 13-year-old's sign-up never sends a token", async ({
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await expect(page.locator("#parentApprovalDialog")).toHaveCount(0);
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await dialog.getByPlaceholder("School, city, or ZIP").fill("90210");
     await dialog.getByRole("option", { name: /Westview High School/ }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();

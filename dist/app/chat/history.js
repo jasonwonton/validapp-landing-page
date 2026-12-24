@@ -14,6 +14,60 @@ export function historyVisible(message, now = Date.now()) {
         && !(Date.parse(message.history_expires_at) <= now));
 }
 
+// The chat list hides a preview only the viewer's own copy knows was cleared
+// (ChatHistoryRetention.hidesPreview on iPhone): the list's answer leaves the
+// cleared messages out and never says so, and only a room's history answer
+// names them. Per account and chat, on this device: when the newest cleared
+// message was sent, and [deadline, sent at] of those due to clear.
+export function createClearedHistory(storage = availableStorage()) {
+    const key = userId => `valid:chat-history-cleared:v1:${userId}`;
+    let raw = null, parsed = {};
+    function read(userId) {
+        try {
+            const value = storage.getItem(key(userId));
+            if (value !== raw) { parsed = JSON.parse(value) || {}; raw = value; }
+        } catch (_) { raw = null; parsed = {}; }
+        return parsed;
+    }
+    // When the newest message cleared by now was sent; 0 when none was.
+    function clearedAt(userId, chatId, now = Date.now()) {
+        const room = userId && read(userId)[String(chatId)];
+        if (!room) return 0;
+        return Math.max(room.at, ...room.due.filter(([deadline]) => deadline <= now).map(([, sentAt]) => sentAt));
+    }
+    return {
+        clearedAt,
+        /** A page of the room's history; `first` when it starts a new read. True when the ledger changed. */
+        note(userId, chatId, items, { first = true, now = Date.now() } = {}) {
+            if (!userId || !chatId) return false;
+            const all = read(userId), old = all[String(chatId)];
+            let at = clearedAt(userId, chatId, now);
+            // Saving a message or keeping history cancels a deadline: each read lists them anew.
+            const due = first || !old ? [] : [...old.due];
+            for (const item of items) {
+                const sentAt = Date.parse(item.created_at) || now, deadline = Date.parse(item.history_expires_at);
+                if (item.cleared) at = Math.max(at, sentAt);
+                else if (Number.isFinite(deadline)) due.push([deadline, sentAt]);
+            }
+            // Only the newest message matters at any deadline.
+            let newest = at;
+            const kept = due.sort((a, b) => a[0] - b[0] || b[1] - a[1]).filter(([, sentAt]) => sentAt > newest && (newest = sentAt));
+            const room = at || kept.length ? { at, due: kept } : undefined;
+            if (JSON.stringify(room) === JSON.stringify(old)) return false;
+            const next = { ...all, [String(chatId)]: room };
+            try { storage.setItem(key(userId), JSON.stringify(next)); } catch (_) { return false; }
+            return true;
+        },
+        /** The row's latest message is cleared, or older than one that was. */
+        hidesPreview(userId, chat, now = Date.now()) {
+            const boundary = clearedAt(userId, chat.id, now);
+            if (!boundary) return false;
+            const sentAt = Date.parse(chat.last_regular_message_kind !== undefined ? chat.last_regular_message_at : chat.last_message_at);
+            return !(sentAt > boundary);
+        },
+    };
+}
+
 // What the server said about a batch of view receipts, when resending the
 // same batch would only get the same answer (ChatHistoryReceiptPolicy on
 // iPhone). Keyed on the status and the backend's own error code, never on

@@ -23,7 +23,7 @@ async function installToneProbe(page) {
 test('outgoing native ringback loops once, stops on answer and never restarts',async({page})=>{
     await installCallHarness(page);await installToneProbe(page);
     await page.evaluate(()=>__calls.start('audio',{id:'chat-1',accepted_count:2}));
-    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await expect(page.locator('[data-call-status]')).toHaveText('Calling…');
     await page.evaluate(()=>__fakeRoom.handlers.get('localTrackPublished')());
     expect(await page.evaluate(()=>__toneLog.filter(v=>v==='start').length)).toBe(1);
     await page.evaluate(async()=>{
@@ -424,7 +424,18 @@ for (const [state, outcome] of [['accepted', 'Answered on another device'], ['de
     });
 }
 
-async function signInToIncomingCall(page, search) {
+// `tapped`: the call whose notification's Answer opened this page, as its worker remembers it.
+async function signInToIncomingCall(page, search, { tapped = null } = {}) {
+    await page.addInitScript((tapped) => {
+        let left = tapped;
+        const worker = { postMessage(message, ports) {
+            if (message?.type !== 'VALID_TAKE_CALL_ANSWER') return;
+            const answer = Boolean(left) && message.callId === left;
+            if (answer) left = null;
+            ports[0].postMessage(answer);
+        } };
+        Object.defineProperty(navigator.serviceWorker, 'controller', { configurable: true, get: () => worker });
+    }, tapped);
     await installCallHarness(page, { chatUI: true });
     await page.evaluate(async () => {
         const { DemoAPI } = await import('/app/demo-api.js');
@@ -434,16 +445,23 @@ async function signInToIncomingCall(page, search) {
     await page.getByRole('button', { name: /^sign in$/i }).click();
 }
 
-test('the ?call= deep link with answer=1 joins once and drops answer from the URL', async ({ page }) => {
-    await signInToIncomingCall(page, 'demo=1&signin=1&calls=1&tab=chats&chat=chat-noah&call=incoming-1&answer=1');
+test('Answer on the notification with the app closed joins the call once', async ({ page }) => {
+    await signInToIncomingCall(page, 'demo=1&signin=1&calls=1&tab=chats&chat=chat-noah&call=incoming-1', { tapped: 'incoming-1' });
     await expect(page.locator('.call-overlay[open] [data-call-active-actions]')).toBeVisible();
     await expect.poll(() => page.evaluate(() => __callLog.filter(([name]) => name === 'accept').length)).toBe(1);
     expect(await page.evaluate(() => __callLog.some(([name]) => name === 'join'))).toBe(true);
-    const url = new URL(page.url());
-    expect(url.searchParams.get('call')).toBe('incoming-1');
-    expect(url.searchParams.has('answer')).toBe(false);
     await page.screenshot({ path: test.info().outputPath('answered-from-notification.png') });
     await page.locator('.call-overlay[open] [data-call-hangup]').click();
+});
+
+test('a call address with an old answer flag rings', async ({ page }) => {
+    await signInToIncomingCall(page, 'demo=1&signin=1&calls=1&tab=chats&chat=chat-noah&call=incoming-1&answer=1');
+    await expect(page.locator('.call-overlay[open] [data-call-accept]')).toBeVisible();
+    // The Chats route opens the same call after its room: still no answer.
+    await expect(page.locator('#chatsPanel .chat-composer-input, #chatsPanel textarea').first()).toBeAttached();
+    await page.waitForTimeout(1_200);
+    expect(await page.evaluate(() => __callLog.some(([name]) => name === 'accept' || name === 'join'))).toBe(false);
+    await page.locator('.call-overlay[open] [data-call-decline]').click();
 });
 
 test('the ?call= deep link without answer shows the ringer to accept or decline', async ({ page }) => {
@@ -899,7 +917,7 @@ test('the caller on a clock 47 s fast hears ringback until the server deadline',
     });
     await page.clock.runFor(30_000);
     expect(await page.evaluate(() => __toneLog)).toEqual(['prepare', 'start']);
-    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await expect(page.locator('[data-call-status]')).toHaveText('Calling…');
     await page.clock.runFor(16_000);
     expect(await page.evaluate(() => __toneLog)).toEqual(['prepare', 'start', 'stop']);
     await page.locator('[data-call-hangup]').click();
@@ -1228,7 +1246,7 @@ for (const [how, leave] of [
 test('a caller closing the tab while the call still rings cancels it', async ({ page }) => {
     await installCallHarness(page);
     await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
-    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await expect(page.locator('[data-call-status]')).toHaveText('Calling…');
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
     await expect.poll(() => page.evaluate(() => __callLog.some(([name]) => name === 'end'))).toBe(true);
     expect(await page.evaluate(() => __callLog.some(([name]) => name === 'decline'))).toBe(false);
@@ -1296,7 +1314,7 @@ test('the Accept tap readies the element that plays the other person\'s voice', 
 test('the Call tap readies the voice element too', async ({ page }) => {
     await installCallHarness(page);
     await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 2 }));
-    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await expect(page.locator('[data-call-status]')).toHaveText('Calling…');
     await addRemoteAudio(page);
     expect(await page.evaluate(() => __callLog.find(([name]) => name === 'attachAudio')[1])).toBe('ready');
     await page.locator('[data-call-hangup]').click();
@@ -1432,7 +1450,7 @@ test('a mute tap during an automatic mic restart is applied when it finishes', a
 test('more than four voices all play through elements readied by the tap, and elements are reused', async ({ page }) => {
     await installCallHarness(page);
     await page.evaluate(() => __calls.start('audio', { id: 'chat-1', accepted_count: 8 }));
-    await expect(page.locator('[data-call-status]')).toHaveText('Waiting for an answer…');
+    await expect(page.locator('[data-call-status]')).toHaveText('Calling…');
     const join = (count, prefix) => page.evaluate(({ count, prefix }) => {
         for (let index = 0; index < count; index++) {
             const track = new __FakeTrack('audio');
@@ -1609,6 +1627,29 @@ test("active deadline belongs to a joined call and still cuts off stalled join c
     expect(await page.evaluate(() => __callLog.filter(([op]) => ["connect","microphone","leave","end"].includes(op)))).toEqual([]);
 });
 
+for (const told of [true, false]) test("a group call others answered stops ringing here once it is missed, " + (told ? "when the server says so" : "with no event"), async ({ page }) => {
+    await installCallHarness(page);
+    await page.clock.install({ time: new Date("2026-12-23T17:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-12-23T17:00:10Z"));
+    await measureClock(page, 0);
+    await page.evaluate(async () => {
+        window.__group = { id:"group", chat_id:"chat-1", initiated_by_user_id:"user-2", media_type:"audio", state:"active", caller_name:"Maya",
+            viewer_invitation_state:"invited", ringing_expires_at:new Date(__serverNow() + 20_000).toISOString(), max_ends_at:new Date(__serverNow() + 14_400_000).toISOString() };
+        __callAPI.getCall = async () => ({ ...__group });
+        await __calls.open("group");
+    });
+    await expect(page.locator("[data-call-accept]")).toBeVisible();
+    // Still ringing before its time is up, though others are talking.
+    await page.clock.fastForward(10_000);
+    await expect(page.locator("[data-call-accept]")).toBeVisible();
+    await page.evaluate(() => { __group.viewer_invitation_state = "missed"; });
+    if (told) await page.evaluate(() => __calls.handleRealtimeEvent({ type:"call_invitation_missed", call_id:"group" }));
+    else await page.clock.fastForward(11_000);
+    await expect.poll(() => page.evaluate(() => __calls.isActive())).toBe(false);
+    await expect(page.locator("[data-call-accept]")).toBeHidden();
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["accept","decline","leave","end"].includes(op)))).toEqual([]);
+});
+
 test("active deadline survives a delayed ringing snapshot after a realtime answer", async ({ page }) => {
     await installCallHarness(page);
     await page.clock.install();
@@ -1729,7 +1770,7 @@ for (const colorScheme of ["light", "dark"]) test("mute safety during delayed ca
     await expect(compact).toHaveAttribute("aria-label", "Unmute");
     await page.evaluate(async () => { finishCamera(); await starting; });
     await page.screenshot({ path: test.info().outputPath("call-mute-compact-" + colorScheme + ".png"), animations: "disabled", scale: "css" });
-    await page.locator("[data-call-restore]:visible").click();
+    await page.locator(".call-float").click();
     await expect(mute).toHaveAttribute("aria-label", "Unmute");
     expect(await micChanges(page)).toEqual([true, false, true, false]);
 });
@@ -2272,4 +2313,205 @@ for (const result of ["removed", "denied", "transient", "superseded"]) test("act
     expect(actions.filter(name => name === "deadline")).toHaveLength(result === "transient" ? 2 : 1);
     expect(actions).not.toContain("end");
     expect(actions).not.toContain("leave");
+});
+
+test("a voice call shows the other person's photo, then shrinks to the bar and goes away when it ends", async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        const photo = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>";
+        __callAPI.request = async (path, { body }) => { __callLog.push([path, JSON.parse(body).user_ids]); return { profiles: [{ user_id: "user-2", profile_picture_url_medium: photo }] }; };
+        const start = __callAPI.startCall;
+        __callAPI.startCall = async (...args) => Object.assign(await start(...args), { participant_user_ids: ["user-1", "user-2"] });
+        await __calls.start("audio", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+    });
+    await expect(page.locator(".call-identity img")).toBeVisible();
+    await expect(page.locator("[data-call-status]")).toHaveText("Calling…");
+    expect(await page.evaluate(() => __callLog.find(([name]) => name === "/users/profiles/lookup")[1])).toEqual(["user-1", "user-2"]);
+    await page.evaluate(() => { __fakeRoom.remoteParticipants.set("user-2", { identity: "user-2", name: "Maya", trackPublications: new Map() }); __fakeRoom.handlers.get("participantConnected")(); });
+    await expect(page.locator("[data-call-count]")).toHaveText("2 connected");
+    await expect(page.locator(".call-media-grid")).toBeHidden();
+    await page.locator("[data-call-minimize]").click();
+    await expect(page.locator(".call-compact-bar img")).toBeVisible();
+    await page.evaluate(async () => { __callAPI.getCall = async () => ({ id: "call-1", chat_id: "chat-1", state: "ended", viewer_invitation_state: "accepted" }); await __calls.handleRealtimeEvent({ type: "call_ended", call_id: "call-1" }); });
+    await expect(page.locator(".call-compact-bar")).toBeHidden();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+});
+
+test("a video call floats over the app, follows a drag to a corner and returns on a tap", async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+        await __calls.start("video", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+        __fakeRoom.remoteParticipants.set("user-2", { identity: "user-2", name: "Maya", trackPublications: new Map([["camera", { source: "camera", track: new __FakeTrack("video") }]]) });
+        __fakeRoom.handlers.get("participantConnected")();
+    });
+    await page.locator("[data-call-minimize]").click();
+    const float = page.locator(".call-float");
+    await expect(float.locator("video")).toBeVisible();
+    await expect(page.locator(".call-compact-bar")).toBeHidden();
+    const box = await float.boundingBox();
+    await page.mouse.move(box.x + 40, box.y + 40); await page.mouse.down();
+    await page.mouse.move(60, 120, { steps: 5 }); await page.mouse.up();
+    await expect(float).toHaveClass(/at-left/); await expect(float).toHaveClass(/at-top/);
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    // The last camera turns off: the picture becomes the bar.
+    await page.evaluate(() => { __fakeRoom.localParticipant.trackPublications.delete("camera"); __fakeRoom.remoteParticipants.get("user-2").trackPublications.delete("camera"); __fakeRoom.handlers.get("trackUnsubscribed")(); });
+    await expect(float).toBeHidden();
+    await page.locator("[data-call-restore]").click();
+    await expect(page.locator(".call-overlay")).toBeVisible();
+    await page.locator("[data-call-hangup]").click();
+});
+
+// The browser's side of the system's small window, which no headless browser
+// opens by itself. `asks`: Chrome's "enterpictureinpicture".
+async function fakeSystemWindow(page, { asks, android }) {
+    await page.addInitScript(({ asks, android }) => {
+        const agent = android ? "Mozilla/5.0 (Linux; Android 16; Pixel 7) Chrome/143.0 Mobile" : "Mozilla/5.0 (X11; Linux x86_64) Chrome/143.0";
+        Object.defineProperty(Navigator.prototype, "userAgent", { configurable: true, get: () => agent });
+        let shown = null;
+        const put = video => {
+            const before = shown;
+            shown = video;
+            if (before && before !== video) before.dispatchEvent(new Event("leavepictureinpicture"));
+        };
+        Object.defineProperty(document, "pictureInPictureEnabled", { configurable: true, get: () => true });
+        Object.defineProperty(document, "pictureInPictureElement", { configurable: true, get: () => shown });
+        document.exitPictureInPicture = async () => put(null);
+        HTMLVideoElement.prototype.requestPictureInPicture = async function () { put(this); };
+        window.__shutWindow = () => put(null);
+        window.__systemHandlers = {};
+        navigator.mediaSession.setActionHandler = (action, handler) => {
+            if (!asks) throw new TypeError("unknown action");
+            window.__systemHandlers[action] = handler;
+        };
+    }, { asks, android });
+}
+
+async function videoCallWithMaya(page) {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+        // A picture that has started, and an element that can show the next one.
+        const attach = __FakeTrack.prototype.attach;
+        __FakeTrack.prototype.attach = function (element) {
+            element ||= attach.call(this);
+            Object.defineProperty(element, "readyState", { configurable: true, value: 4 });
+            return element;
+        };
+        await __calls.start("video", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+        __fakeRoom.remoteParticipants.set("user-2", { identity: "user-2", name: "Maya", trackPublications: new Map([["camera", { source: "camera", track: new __FakeTrack("video") }]]) });
+        __fakeRoom.handlers.get("participantConnected")();
+    });
+    await expect(page.locator("[data-call-status]")).toHaveText("Connected");
+}
+
+const cameraChanges = page => page.evaluate(() => __callLog.filter(([name]) => name === "camera").map(([, enabled]) => enabled));
+const hidePage = (page, hidden) => page.evaluate(hidden => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    document.dispatchEvent(new Event("visibilitychange"));
+}, hidden);
+
+test("leaving the tab during a video call keeps the other person in a small window and your camera on", async ({ page }) => {
+    await fakeSystemWindow(page, { asks: true, android: false });
+    await videoCallWithMaya(page);
+    await hidePage(page, true);
+    await page.evaluate(() => __systemHandlers.enterpictureinpicture());
+    expect(await page.evaluate(() => document.pictureInPictureElement.closest(".call-participant").textContent)).toContain("Maya");
+    await page.waitForTimeout(900);
+    expect(await cameraChanges(page)).toEqual([true]);
+    // Closing the window there: the camera stops as it did without one.
+    await page.evaluate(() => __shutWindow());
+    await expect.poll(() => cameraChanges(page)).toEqual([true, false]);
+    await hidePage(page, false);
+    await expect.poll(() => cameraChanges(page)).toEqual([true, false, true]);
+    await expect(page.locator(".call-overlay")).toBeVisible();
+    await page.locator("[data-call-hangup]").click();
+    await expect.poll(() => page.evaluate(() => __systemHandlers.enterpictureinpicture)).toBeNull();
+});
+
+test("a browser without that window turns the camera off at once, as before", async ({ page }) => {
+    await fakeSystemWindow(page, { asks: false, android: false });
+    await videoCallWithMaya(page);
+    await hidePage(page, true);
+    expect(await cameraChanges(page)).toEqual([true, false]);
+    await hidePage(page, false);
+    await expect.poll(() => cameraChanges(page)).toEqual([true, false, true]);
+    await page.locator("[data-call-minimize]").click();
+    await expect(page.locator(".call-float video")).toBeVisible();
+    expect(await page.evaluate(() => document.pictureInPictureElement)).toBeNull();
+});
+
+test("on Android Minimize opens the system window; closing it brings the call back", async ({ page }) => {
+    await fakeSystemWindow(page, { asks: true, android: true });
+    await videoCallWithMaya(page);
+    await page.locator("[data-call-minimize]").click();
+    await expect.poll(() => page.evaluate(() => Boolean(document.pictureInPictureElement?.closest(".call-float")))).toBe(true);
+    await expect(page.locator(".call-float")).toBeHidden();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    // Over other apps the camera goes on.
+    await hidePage(page, true);
+    await hidePage(page, false);
+    expect(await cameraChanges(page)).toEqual([true]);
+    await page.evaluate(() => __shutWindow());
+    await expect(page.locator(".call-overlay")).toBeVisible();
+    await page.locator("[data-call-minimize]").click();
+    await expect.poll(() => page.evaluate(() => Boolean(document.pictureInPictureElement))).toBe(true);
+    // The last camera turns off: the window goes and the bar stands in.
+    await page.evaluate(() => { __fakeRoom.localParticipant.trackPublications.delete("camera"); __fakeRoom.remoteParticipants.get("user-2").trackPublications.delete("camera"); __fakeRoom.handlers.get("trackUnsubscribed")(); });
+    await expect.poll(() => page.evaluate(() => Boolean(document.pictureInPictureElement))).toBe(false);
+    await expect(page.locator(".call-compact-bar")).toBeVisible();
+    await page.locator("[data-call-compact-end]").click();
+    await expect(page.locator(".call-compact-bar")).toBeHidden();
+});
+
+test("on Android a tapped video call fills the screen, which its Home window needs, until it shrinks or ends", async ({ page }, info) => {
+    await fakeSystemWindow(page, { asks: true, android: true });
+    await installCallHarness(page);
+    await page.evaluate(() => {
+        document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+        const button = document.createElement("button");
+        button.id = "startVideo";
+        button.textContent = "Start video";
+        Object.assign(button.style, { position: "fixed", top: "80px", left: "80px", zIndex: 9999 });
+        button.addEventListener("click", () => { button.remove(); void __calls.start("video", { id: "chat-1", display_name: "Maya", accepted_count: 2 }); });
+        document.body.append(button);
+    });
+    const filled = () => page.evaluate(() => document.fullscreenElement?.className || "");
+    await page.locator("#startVideo").click();
+    await expect.poll(filled).toBe("call-card");
+    await expect(page.locator("[data-call-video]")).toHaveAttribute("aria-label", "Turn camera off");
+    await expect(page.locator("[data-call-hangup]")).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath("video-call-full-screen.png"), scale: "css", animations: "disabled" });
+    await page.locator("[data-call-minimize]").click();
+    await expect.poll(filled).toBe("");
+    await page.locator(".call-float").click();
+    await expect.poll(filled).toBe("call-card");
+    await page.locator("[data-call-hangup]").click();
+    await expect.poll(filled).toBe("");
+    await expect(page.locator(".call-overlay")).toBeHidden();
+});
+
+test("a phone whose clock is days ahead keeps its call: only the server ends it", async ({ page }) => {
+    await installCallHarness(page);
+    await page.clock.install();
+    await page.evaluate(async () => {
+        const start = __callAPI.startCall;
+        __callAPI.startCall = async (...args) => Object.assign(await start(...args), { state: "active", max_ends_at: new Date(Date.now() - 2 * 86_400_000).toISOString() });
+        await __calls.start("audio", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+    });
+    await page.clock.runFor(50_000);
+    await expect(page.locator(".call-overlay")).toBeVisible();
+    await expect(page.locator("[data-call-deadline]")).toBeHidden();
+    await page.evaluate(() => { const get = __callAPI.getCall; __callAPI.getCall = async (...args) => ({ ...await get(...args), state: "ended" }); });
+    await page.clock.runFor(15_000);
+    await expect(page.locator("[data-call-status]")).toHaveText("Call ended");
+    await page.clock.runFor(3000);
+    await expect(page.locator(".call-overlay")).toBeHidden();
+});
+
+test('answering or starting a call quiets the chat first', async ({ page }) => {
+    await installCallHarness(page);
+    await page.evaluate(() => { window.quiet = 0; addEventListener('valid:call-joining', () => { window.quiet++; }); return __calls.open('incoming-1', { answer: true }); });
+    await expect(page.locator('[data-call-active-actions]')).toBeVisible();
+    expect(await page.evaluate(() => window.quiet)).toBe(1);
 });

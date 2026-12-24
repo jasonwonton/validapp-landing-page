@@ -1,0 +1,35 @@
+import { test, expect } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
+
+// Every card and control in the feed shares one left and right edge, and the
+// games and classmates are spread evenly inside theirs.
+for (const width of [320, 376, 412]) test(`feed rows line up at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 915 });
+    await page.goto("/app/?demo=1&signin=1&recap=off&nominations=1&asks=mixed&games=3");
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const api = DemoAPI.prototype, config = api.getConfig;
+        api.getConfig = async function (...args) { return { ...await config.apply(this, args), enable_invite_friends_banner: true }; };
+        api.getSayHiSuggestions = async () => ({ items: [] });
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /^sign in$/i }).first().click();
+    const sides = selector => page.locator(selector).evaluateAll(nodes => nodes.filter(node => node.offsetWidth).map(node => {
+        const box = node.getBoundingClientRect();
+        return [Math.round(box.left), Math.round(innerWidth - box.right)];
+    }));
+    const even = items => { for (let i = 0; i < items.length; i++) expect(Math.abs(items[i][0] - items[items.length - 1 - i][1])).toBeLessThanOrEqual(1); };
+    await expect(page.locator(".weekly-game-tile")).toHaveCount(3);
+    // The feed slides in: measure it once it stands still.
+    const settled = () => page.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect?.getComputedTiming().iterations !== Infinity).map((one) => one.finished.catch(() => {}))));
+    await settled();
+    even(await sides(".weekly-game-tile"));
+    const [edge] = await sides(".feed-search");
+    expect(await sides(".weekly-game-row")).toEqual([edge]);
+    await page.locator('.segment[data-feed="school"]').click();
+    await expect(page.locator(".ask-preview-person").first()).toBeVisible();
+    await expect(page.locator("#feedList [data-school-invite]")).toBeVisible();
+    await settled();
+    even(await sides(".ask-preview-person"));
+    expect(await sides(".ask-preview-card, #feedList [data-school-invite], #feedList > .feed-card")).toEqual(expect.arrayContaining([edge]));
+    for (const side of await sides(".ask-preview-card, #feedList [data-school-invite], #feedList > .feed-card, .school-feed-controls")) expect(side).toEqual(edge);
+});

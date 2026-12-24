@@ -17,7 +17,7 @@ const MAX_LIBRARY_BYTES = 512 * 1024 * 1024;
 export function createProject(config, { reply = null, sound = null } = {}) {
     const supportsLong = config?.for_you_long_video_enabled === true;
     const project = {
-        model: new ClipModel({ length: supportsLong ? 180 : 60, supportsLong }),
+        model: new ClipModel({ supportsLong }),
         sources: new Map(),
         sound,
         // Texts already burned into a clip (a kept video that needs another sound): still sent to be checked.

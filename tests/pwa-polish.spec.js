@@ -11,14 +11,15 @@ test("initial shell parks inactive dialogs until first use", async ({ page }) =>
     await page.goto("/app/?demo=1&signin=1");
     // The signed-out root (age screen and sign-in sheet) is open, not parked.
     const shell = await page.evaluate(() => ({
-        // The release bundle's <link rel="modulepreload"> tags are not shell UI.
-        elements: [...document.querySelectorAll("*")].filter((element) => !element.closest("#signupDialog, #signInDialog") && !element.matches('link[rel="modulepreload"]')).length,
+        // Preload tags are not shell UI.
+        elements: [...document.querySelectorAll("*")].filter((element) => !element.closest("#signupDialog, #signInDialog") && !element.matches('link[rel="modulepreload"], link[rel="preload"]')).length,
         parked: document.querySelectorAll("dialog[data-ui-parked='true']").length,
     }));
     // v93 adds one reconnect button to the 450-node shell; the onboarding
     // parity release parks two more sheets (add school, friends) and the
     // session recovery card replaces the sign-in card.
-    expect(shell.elements).toBeLessThanOrEqual(454);
+    // 470 since the Play, Friends and Settings screens of December 2026.
+    expect(shell.elements).toBeLessThanOrEqual(470);
     expect(shell.parked).toBeGreaterThanOrEqual(20);
 
     // The age screen is the signed-out root, so sign-up is already mounted.
@@ -174,24 +175,24 @@ test("insufficient-aura purchase buttons are black and disabled", async ({ page 
     }
 });
 
-test("feed timestamps sit directly below the reaction control", async ({ page }) => {
+test("feed timestamps sit at the row's right, under the reaction", async ({ page }) => {
     await signInToDemo(page);
     const card = page.locator("[data-feed-detail='9001']");
     const geometry = await card.evaluate((element) => {
         const reaction = element.querySelector(".reaction-control").getBoundingClientRect();
         const time = element.querySelector("time").getBoundingClientRect();
         return {
-            reactionCenter: reaction.left + reaction.width / 2,
-            reactionBottom: reaction.bottom,
-            timeCenter: time.left + time.width / 2,
-            timeTop: time.top,
+            reaction: { left: reaction.left, right: reaction.right, bottom: reaction.bottom },
+            time: { left: time.left, right: time.right, top: time.top },
         };
     });
-    expect(Math.abs(geometry.reactionCenter - geometry.timeCenter)).toBeLessThan(2);
-    expect(geometry.timeTop).toBeGreaterThanOrEqual(geometry.reactionBottom);
+    // FeedItemRow.detailRow: the time ends 22 short of the row, whatever its words ("8m ago").
+    expect(geometry.time.left).toBeGreaterThan(geometry.reaction.left);
+    expect(geometry.time.right).toBeLessThanOrEqual(geometry.reaction.right);
+    expect(geometry.time.top).toBeGreaterThanOrEqual(geometry.reaction.bottom);
 });
 
-test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", async ({ page }) => {
+test("targeted boost and TBH share the iOS-style row; a classmate's row keeps its look and adds hearts and Add", async ({ page }) => {
     await signInToDemo(page);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
 
@@ -206,11 +207,14 @@ test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", 
         const style = getComputedStyle(element);
         return [style.minHeight, style.borderTopWidth, style.borderRadius, style.backgroundColor];
     });
-    const directoryStyles = await pickerStyles(directoryRow);
+    // ClassmateAddCard: the same card, with Add on its trailing edge.
+    await expect(directoryRow).toHaveCSS("min-height", "72px");
+    await expect(directoryRow).toHaveCSS("border-radius", "14px");
+    await expect(directoryRow).toHaveCSS("border-bottom-width", "1px");
+    await expect(directoryRow).toHaveCSS("background-color", "rgb(255, 255, 255)");
     const directorySearchStyles = await searchStyles(directory.locator(".classmate-picker-search"));
-    expect(directoryStyles).toEqual(["grid", "46px", "12px", "12px", "72px", "1px", "14px", "rgb(255, 255, 255)"]);
     expect(directorySearchStyles).toEqual(["44px", "1px", "12px", "rgb(255, 255, 255)"]);
-    await expect(directoryRow.getByText("this week", { exact: true })).toBeVisible();
+    await expect(directoryRow.getByRole("button", { name: /^Maya Chen, Senior, \d+ this week/ })).toBeVisible();
     await expect(directoryRow).not.toContainText("@maya_c");
     const askIndicator = directoryRow.locator(".classmate-ask-indicator");
     await expect(askIndicator.locator(".ask-me-symbol")).toBeVisible();
@@ -223,7 +227,7 @@ test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", 
     });
     expect(trailingAlignment).toBeLessThan(1);
 
-    await directoryRow.click();
+    await directoryRow.locator("[data-directory-classmate]").click();
     const classmateProfile = page.getByRole("dialog", { name: "Profile", exact: true });
     const askButton = classmateProfile.getByRole("link", { name: "Ask anonymously", exact: true });
     await expect(askButton).toHaveAttribute("href", "../a/demo-maya_c");
@@ -255,13 +259,13 @@ test("classmate browsing, targeted boost, and TBH use the same iOS-style rows", 
     const targeted = page.locator("#targetedBoostDialog .classmate-picker-row").first();
     const targetedStyles = await pickerStyles(targeted);
     const targetedSearchStyles = await searchStyles(page.locator("#targetedBoostDialog .classmate-picker-search"));
-    expect(targetedStyles).toEqual(directoryStyles);
+    expect(targetedStyles).toEqual(["grid", "46px", "12px", "12px", "72px", "1px", "14px", "rgb(255, 255, 255)"]);
     expect(targetedSearchStyles).toEqual(directorySearchStyles);
     await page.locator("#targetedBoostDialog [data-close-dialog]").click();
 
     await page.getByRole("button", { name: /Request a TBH for/ }).click();
     const tbh = page.locator("#tbhRequestDialog .classmate-picker-row").first();
-    expect(await pickerStyles(tbh)).toEqual(directoryStyles);
+    expect(await pickerStyles(tbh)).toEqual(targetedStyles);
     expect(await searchStyles(page.locator("#tbhRequestDialog .classmate-picker-search"))).toEqual(directorySearchStyles);
     const tbhMaya = page.getByRole("dialog", { name: "Request a TBH" }).getByRole("button", { name: "Maya Chen, Senior" });
     await expect(tbhMaya.locator("img")).toBeVisible();
@@ -281,22 +285,15 @@ test("an unavailable Ask Me target does not make a classmate profile look broken
     await expect(profile.getByRole("link", { name: "Ask anonymously", exact: true })).toHaveCount(0);
 });
 
-test("pick a couple friends stays compact and keeps every action reachable", async ({ page }) => {
+test("the Choose Friends sheet keeps every action reachable", async ({ page }) => {
     await signInToDemo(page);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("button", { name: "Contacts", exact: true }).click();
-    const dialog = page.locator("#classmatesDialog");
-    await expect(dialog.getByRole("heading", { name: "Pick a Couple Friends" })).toBeVisible();
-    await expect(dialog.locator(".contact-onboarding-main img")).toHaveCSS("max-width", "none");
-    await expect(dialog.locator("#skipContactsButton")).toBeInViewport();
-    const layout = await dialog.evaluate((element) => {
-        const main = element.querySelector(".contact-onboarding-main").getBoundingClientRect();
-        const actions = element.querySelector(".contact-onboarding-actions").getBoundingClientRect();
-        const logo = element.querySelector(".contact-onboarding-main img").getBoundingClientRect();
-        return { gap: actions.top - main.bottom, logoWidth: logo.width };
-    });
-    expect(layout.gap).toBeLessThanOrEqual(50);
-    expect(layout.logoWidth).toBeLessThanOrEqual(176);
+    await page.locator("#contactsScreen").getByRole("button", { name: "Choose Friends" }).click();
+    const sheet = page.locator("#contactsSheet");
+    await expect(sheet.getByRole("heading", { name: "Find your friends" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Choose Friends" })).toBeInViewport();
+    await expect(sheet.getByRole("button", { name: "Not now" })).toBeInViewport();
 });
 
 test("Ask Me link can be paused, resumed, and reset from Settings", async ({ page }) => {
@@ -461,17 +458,17 @@ test("Settings feedback form accepts a message and optional screenshot", async (
     await page.getByRole("button", { name: "Leave feedback" }).click();
     const dialog = page.getByRole("dialog", { name: "Feedback" });
     const formBox = await dialog.locator("form").boundingBox();
-    const textareaBox = await dialog.getByLabel("What should we improve?").boundingBox();
+    const textareaBox = await dialog.getByLabel("We read every note").boundingBox();
     expect(textareaBox.width).toBeGreaterThan(formBox.width - 50);
-    await dialog.getByLabel("What should we improve?").fill("Make the active tab easier to spot.");
-    await dialog.getByLabel("Add a screenshot (optional)").setInputFiles({
+    await dialog.getByLabel("We read every note").fill("Make the active tab easier to spot.");
+    await dialog.getByLabel("Add a photo").setInputFiles({
         name: "screen.png",
         mimeType: "image/png",
-        buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"),
     });
-    await dialog.getByRole("button", { name: "Send feedback" }).click();
+    await expect(dialog.getByText("Photo attached")).toBeVisible();
+    await dialog.getByRole("button", { name: "Send" }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.locator("#toast")).toContainText("Thanks — feedback sent");
 });
 
 test("school question artwork can be positioned and adjusted again", async ({ page }) => {

@@ -29,7 +29,18 @@ test("Discover: Challenges this week, Trending at your school / on Valid, Trendi
     await expect(discover(page).getByRole("heading", { name: "Popular sounds" })).toBeVisible();
     // An unnamed sound is "original sound".
     await expect(discover(page).getByText("original sound")).toBeVisible();
-    await expect(discover(page).getByRole("searchbox", { name: "Search" })).toHaveAttribute("placeholder", "Search For You profiles, tags and sounds");
+    // Longer than the field at this width: it fades out while the cursor is in it, and ends in "…" without; never mid-letter.
+    const field = discover(page).getByRole("searchbox", { name: "Search" });
+    await expect(field).toHaveAttribute("placeholder", "Search For You profiles, tags and sounds");
+    await expect(field).toBeFocused();
+    await expect(field).toHaveCSS("mask-image", /linear-gradient/);
+    await field.blur();
+    await expect(field).toHaveCSS("mask-image", "none");
+    expect(await field.evaluate((node) => getComputedStyle(node, "::placeholder").textOverflow)).toBe("ellipsis");
+    await field.focus();
+    // Once a search has answered, videos are in the hint (DiscoverSearchQuery.placeholder).
+    await field.fill("skate");
+    await expect(field).toHaveAttribute("placeholder", "Search profiles, tags and videos");
 });
 
 test("Discover's failed and empty states use the iPhone's words", async ({ page }) => {
@@ -180,11 +191,16 @@ test("video pages resume in the player and recover an expired cursor once", asyn
     const screen = await searchVideos(page, "expired");
     await screen.locator(".fy-tile").last().click();
     const player = page.locator(".fy-list-screen:not(.hidden)");
-    await expect.poll(async () => (await searchRequests(page)).length, { timeout: 2500 }).toBe(3);
+    await expect.poll(async () => (await searchRequests(page)).length, { timeout: 2500 }).toBeGreaterThanOrEqual(3);
     await player.locator("[data-fy-close]").click();
-    await screen.getByRole("button", { name: "Load more" }).click();
-    await expect(screen.locator(".fy-tile")).toHaveCount(6);
-    expect((await searchRequests(page)).at(-1).path).toContain("&cursor=new");
+    // Settling on the last video after the restart asks for the new page by itself; before it, Load more does.
+    const tiles = screen.locator(".fy-tile");
+    await expect(async () => {
+        if (await tiles.count() < 6) await screen.getByRole("button", { name: "Load more" }).click({ timeout: 500 });
+        await expect(tiles).toHaveCount(6, { timeout: 500 });
+    }).toPass();
+    // Either way each page is asked for once.
+    expect((await searchRequests(page)).map(r => new URLSearchParams(r.path.split("?")[1]).get("cursor"))).toEqual([null, "next", null, "new"]);
 });
 
 test("video pages discard a previous query’s late support reply", async ({ page }) => {

@@ -6,6 +6,8 @@
     "build": "node scripts/build-static.mjs",
     "start": "node scripts/serve-production.mjs",
     "start:staging": "node scripts/serve-staging.mjs",
+    "test:node": "node --test scripts/tests/*.test.mjs",
+    "test:release-files": "node scripts/check-release-files.mjs",
     "test:staging": "node --test scripts/tests/staging-origin.test.mjs",
     "test:static-origin": "node --test scripts/tests/static-origin.test.mjs scripts/tests/bundle-app.test.mjs",
     "test:votes-are-in": "node --test scripts/tests/votes-are-in.test.mjs",

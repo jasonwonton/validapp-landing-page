@@ -5,23 +5,12 @@ import { setRuntimeStyles, clearRuntimeStyles } from "../runtime-style.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
+import { voiceBars, voicePath } from "./voice-interaction.js";
+import { HOLD_MS } from "./message-lift.js";
 
 const VOICE_SPEEDS = [1, 1.5, 2];
 
 // Matches iOS RelativeDateTimeFormatter (.numeric, .abbreviated) for the swipe-to-reveal lane.
-export function relativeSentTime(value, now = Date.now()) {
-    const at = Date.parse(value);
-    if (!Number.isFinite(at)) return "";
-    const seconds = Math.round((at - now) / 1000);
-    const format = new Intl.RelativeTimeFormat(undefined, { numeric: "always", style: "short" });
-    const abs = Math.abs(seconds);
-    if (abs < 60) return format.format(seconds, "second");
-    if (abs < 3600) return format.format(Math.round(seconds / 60), "minute");
-    if (abs < 86_400) return format.format(Math.round(seconds / 3600), "hour");
-    if (abs < 7 * 86_400) return format.format(Math.round(seconds / 86_400), "day");
-    return format.format(Math.round(seconds / (7 * 86_400)), "week");
-}
-
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function formatClock(seconds) {
@@ -121,10 +110,7 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
                 if (g.x <= 24 || !g.actions?.reply) return finish();
                 g.mode = "reply";
                 g.row.classList.add("is-replying");
-            } else {
-                g.mode = "time";
-                for (const time of timeline.querySelectorAll(".chat-reveal-time[datetime]")) time.textContent = relativeSentTime(time.dateTime);
-            }
+            } else g.mode = "time";
             try { timeline.setPointerCapture(event.pointerId); } catch (_) { /* Already released. */ }
         }
         if (g.mode === "reply") setRuntimeStyles(g.row, { "--chat-reply-offset": Math.min(Math.max(0, dx * .72), 68) + "px" });
@@ -139,7 +125,7 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
         if (g.mode === "reply" && dx >= replyThreshold && dx > Math.abs(dy) * 1.25) return g.actions.reply();
         if (Math.hypot(dx, dy) > 10) return;
         if (g.mode === "hold" && elapsed <= press + 800) return g.actions.save();
-        if (g.mode || !g.allowed || elapsed >= press || !g.row.contains(event.target)) return;
+        if (g.mode || !g.allowed || elapsed >= HOLD_MS || !g.row.contains(event.target)) return;
         if (g.row.querySelector(".chat-message-media.sticker")) suppressClickUntil = performance.now() + 200;
         // Keep the second lift through a reaction repaint so a third tap
         // cannot start a new Save while the double tap is still settling.
@@ -166,7 +152,24 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
 
 // One small player for the composer preview and every voice bubble (iOS
 // ChatVoiceMessageViews): play/pause, scrub, "0:12 · −0:30", 1×/1.5×/2×.
-export function bindVoicePlayers(root, { composerAudio, showToast, onChange } = {}) {
+export function bindVoicePlayers(root, { composerAudio, onChange, renew = null } = {}) {
+    // The speed is one setting for every note, as on iPhone.
+    let rate = 1;
+    // Notes heard here: the bars of their real sound.
+    const waves = new Map();
+    async function readWave(container, audio) {
+        const id = container.dataset.voiceMessage;
+        if (!id || waves.has(id)) return;
+        waves.set(id, null);
+        try {
+            const sound = await fetch(audio.currentSrc || audio.src);
+            if (!sound.ok) return;
+            const context = new OfflineAudioContext(1, 1, 8000);
+            const data = (await context.decodeAudioData(await sound.arrayBuffer())).getChannelData(0);
+            waves.set(id, voicePath(voiceBars(data)));
+            if (container.isConnected) render(container);
+        } catch { /* The shape drawn from its id stays. */ }
+    }
     const containerOf = (node) => node?.closest?.(".chat-voice-player, [data-voice-message]");
     function parts(container) {
         const composer = container.classList.contains("chat-voice-player");
@@ -184,14 +187,17 @@ export function bindVoicePlayers(root, { composerAudio, showToast, onChange } = 
         if (!audio) return;
         const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number(clock?.dataset.duration) || 0;
         if (toggle) {
-            const icon = audio.paused ? "play" : "pause";
+            const icon = container.hasAttribute("data-failed") ? "retake" : audio.paused ? "play" : "pause";
             if (toggle.dataset.icon !== icon) { toggle.dataset.icon = icon; toggle.innerHTML = uiIcon(icon); }
             toggle.setAttribute("aria-label", `${audio.paused ? "Play" : "Pause"} ${label}`);
         }
         if (seek && !seek.matches(":active")) seek.value = duration ? String(audio.currentTime / duration * 100) : "0";
         seek?.setAttribute("aria-valuetext", `${formatClock(audio.currentTime)} of ${formatClock(duration)}`);
-        if (clock) clock.textContent = `${formatClock(audio.currentTime)} · −${formatClock(Math.max(0, duration - audio.currentTime))}`;
-        if (speed) speed.textContent = `${audio.playbackRate || 1}×`;
+        setRuntimeStyles(container, { "--played": `${duration ? Math.min(100, audio.currentTime / duration * 100) : 0}%` });
+        const wave = waves.get(container.dataset.voiceMessage);
+        if (wave) for (const path of container.querySelectorAll(".chat-voice-wave path")) if (path.getAttribute("d") !== wave) path.setAttribute("d", wave);
+        if (clock) clock.textContent = container.hasAttribute("data-failed") ? "Playback failed. Tap to retry." : `${formatClock(audio.currentTime)} · −${formatClock(Math.max(0, duration - audio.currentTime))}`;
+        if (speed) speed.textContent = `${rate}×`;
     }
     for (const type of ["play", "pause", "ended", "timeupdate", "loadedmetadata", "durationchange", "ratechange"]) {
         root.addEventListener(type, (event) => {
@@ -205,24 +211,75 @@ export function bindVoicePlayers(root, { composerAudio, showToast, onChange } = 
         const { audio } = parts(containerOf(event.target));
         if (audio && Number.isFinite(audio.duration)) audio.currentTime = Number(event.target.value) / 100 * audio.duration;
     });
+    let attempt = 0, renewing = null;
+    const row = (id) => [...root.querySelectorAll("[data-voice-message]")].find((node) => node.dataset.voiceMessage === id);
+    const setFailed = (container, failed) => { container.toggleAttribute("data-failed", failed); render(container); };
+    // A sound that stops loading halfway leaves the same retry as one that never started.
+    root.addEventListener("error", (event) => {
+        const audio = event.target;
+        const container = audio instanceof HTMLAudioElement && !audio.paused ? audio.closest("[data-voice-message]") : null;
+        if (container && !container.dataset.starting) setFailed(container, true);
+    }, true);
+    // A note that will not play gets one fresh link per tap, then says so.
+    async function play(container, run) {
+        const { audio } = parts(container);
+        const id = container.dataset.voiceMessage;
+        const current = () => run.attempt === attempt;
+        const at = audio.currentTime;
+        if (audio.error || container.hasAttribute("data-failed")) {
+            setFailed(container, false);
+            audio.load();
+        }
+        audio.playbackRate = audio.defaultPlaybackRate = rate;
+        container.dataset.starting = "true";
+        try {
+            await audio.play();
+            void readWave(container, audio);
+            return;
+        } catch (error) {
+            // Not a failure: paused or replaced meanwhile, or the browser wants one more tap.
+            if (!current() || error?.name === "AbortError" || error?.name === "NotAllowedError") return void render(container);
+        } finally { container.removeAttribute("data-starting"); }
+        if (id && renew && !run.fresh) {
+            renewing = id;
+            const renewed = await renew(id, current).catch(() => false);
+            if (!current()) return;
+            renewing = null;
+            const next = renewed ? row(id) : null;
+            if (next) {
+                if (at) parts(next).audio.currentTime = at;
+                return play(next, { ...run, fresh: true });
+            }
+        }
+        setFailed((id && row(id)) || container, true);
+    }
     return {
         toggle(node) {
             const container = containerOf(node);
             const { audio } = container ? parts(container) : {};
             if (!audio) return;
-            if (!audio.paused) return audio.pause();
+            const id = container.dataset.voiceMessage;
+            if (id && renewing === id) return;
+            attempt += 1; renewing = null;
+            if (!audio.paused && !audio.error) return audio.pause();
             for (const other of root.querySelectorAll("audio")) if (other !== audio) other.pause();
-            void audio.play().catch(() => showToast?.("Could not play this voice message."));
+            void play(container, { fresh: false, attempt });
+        },
+        /** Everything stops, and nothing still loading starts later. */
+        pauseAll() {
+            attempt += 1; renewing = null;
+            for (const audio of root.querySelectorAll("audio")) audio.pause();
         },
         cycleSpeed(node) {
             const container = containerOf(node);
             const { audio, speed } = container ? parts(container) : {};
             if (!audio || !speed) return;
-            const next = VOICE_SPEEDS[(VOICE_SPEEDS.indexOf(audio.playbackRate) + 1) % VOICE_SPEEDS.length] || 1;
-            audio.playbackRate = next;
-            audio.defaultPlaybackRate = next;
-            speed.textContent = `${next}×`;
-            speed.setAttribute("aria-label", `Playback speed ${next}×`);
+            rate = VOICE_SPEEDS[(VOICE_SPEEDS.indexOf(rate) + 1) % VOICE_SPEEDS.length];
+            for (const other of root.querySelectorAll("audio")) other.playbackRate = other.defaultPlaybackRate = rate;
+            for (const button of root.querySelectorAll("[data-voice-speed]")) {
+                button.textContent = `${rate}×`;
+                button.setAttribute("aria-label", `Playback speed ${rate}×`);
+            }
             onChange?.();
         },
     };

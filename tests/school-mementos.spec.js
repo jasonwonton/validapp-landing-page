@@ -134,7 +134,8 @@ for (const theme of ["light", "dark"]) test("Plan one copies only the activity, 
     await expect(dialog.locator('[data-plan="pick"][aria-pressed="true"]')).toHaveCount(0);
     await pick.click();
     await dialog.locator('[data-plan="edit"]').click();
-    await expect(dialog.locator('[data-plan="activity"][aria-pressed="true"]')).toHaveText(/Movie/);
+    // A seeded activity goes straight to When.
+    await expect(dialog).toContainText("🎬 Movie");
     await expect(dialog.locator('[name="where"]')).toHaveValue("");
     await expect(dialog.locator('[name="note"]')).toHaveValue("");
 });
@@ -146,14 +147,15 @@ for (const flag of ["viewer_in", "me"]) test("Plan one stays hidden for particip
     await expect(album.getByRole("button", { name: "Plan one" })).toHaveCount(0);
 });
 
-for (const [key, label] of [["football_game", "Football game"], ["constructor", "Just hang out"]]) {
+for (const [key, label] of [["football_game", "Football game"], ["constructor", "What do you want to do?"]]) {
     test("legacy Hangout offers a fresh plan with a safe activity for " + key, async ({ page }) => {
         await school(page, { hangout: { card: false, activity: { key, label: "Private details" } } });
         await card(page, ids.album).getByRole("button", { name: "Make plans with your friends" }).click();
         const dialog = page.locator("#plansScreen");
         await dialog.locator('[data-plan="pick"]:enabled').first().click();
         await dialog.locator('[data-plan="edit"]').click();
-        await expect(dialog.locator('[data-plan="activity"][aria-pressed="true"]')).toContainText(label);
+        await expect(dialog).toContainText(label);
+        if (key === "constructor") await expect(dialog.locator('[data-plan="activity"][aria-pressed="true"]')).toHaveCount(0);
         await expect(dialog).not.toContainText("Private details");
     });
 }

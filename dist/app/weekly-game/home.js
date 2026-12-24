@@ -1,14 +1,14 @@
-// The game home, ported from iOS EasterEggGameView: artwork, title, Best /
-// Rank, Play, then the Friend Leaderboard (medals, "(you)", your row pinned).
+// The game home, ported from iOS EasterEggGameView: artwork, title, Your best /
+// This week, Play, then the leaderboard (leaderboard.js).
 // Opening it never starts a round; Play does, and closing a round comes back
 // here with the leaderboard refreshed. A game this browser can't host shows
 // where to play it instead of Play.
 import { mediaImageMarkup } from '../media-url.js';
 import { userMessage } from '../user-message.js';
 import { uiIcon } from '../ui-icons.js';
+import { leaderboardMarkup } from './leaderboard.js';
 
 const APP_STORE_URL = 'https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062';
-const MEDALS = ['\u{1F947}', '\u{1F948}', '\u{1F949}'];
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const artwork = url => { try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'validappcdn.com' && u.pathname.startsWith('/games/art/') ? u.href : null; } catch (_) { return null; } };
 
@@ -69,7 +69,7 @@ export function createGameHome({ api, playable, onPlay, onClose = () => {} }) {
         else if (release?.score_validator === 'unranked-v1') { stats.hidden = false; stats.innerHTML = '<p class="weekly-game-home-note">Just for fun this week · No scores or leaderboard</p>'; }
         else if (board) {
             stats.hidden = false;
-            stats.innerHTML = `<div><strong>${Number(board.personal_best || 0).toLocaleString()}</strong><small>Best</small></div><div><strong>${board.me?.rank ? `#${board.me.rank}` : '—'}</strong><small>Rank</small></div>`;
+            stats.innerHTML = `<div><strong>${Number(board.personal_best || 0).toLocaleString()}</strong><small>Your best</small></div><div><strong>${board.me?.rank ? `#${board.me.rank}` : '—'}</strong><small>This week</small></div>`;
         } else stats.hidden = true;
         const play = el('[data-play]');
         play.hidden = !canPlay;
@@ -86,31 +86,7 @@ export function createGameHome({ api, playable, onPlay, onClose = () => {} }) {
         const section = el('[data-home-leaderboard]');
         section.hidden = !showsLeaderboard(release);
         if (section.hidden) return;
-        const list = el('[data-ranking-list]');
-        list.replaceChildren();
-        if (!board) return;
-        const me = String(api.user?.id || board.me?.user_id || '');
-        const row = (entry, pinned = false) => {
-            const li = document.createElement('li');
-            li.className = `weekly-game-rank-row${String(entry.user_id || '') === me && me ? ' me' : ''}${pinned ? ' pinned' : ''}`;
-            const rank = document.createElement('span'); rank.className = 'weekly-game-rank';
-            rank.textContent = entry.rank >= 1 && entry.rank <= 3 ? MEDALS[entry.rank - 1] : `#${entry.rank}`;
-            const name = document.createElement('span'); name.className = 'weekly-game-rank-name';
-            name.textContent = String(entry.user_id || '') === me && me ? `${entry.name} (you)` : String(entry.name || '');
-            const score = document.createElement('strong'); score.textContent = String(entry.score ?? 0);
-            li.append(rank, name, score);
-            return li;
-        };
-        const entries = (board.entries || []).slice(0, 100);
-        if (!entries.length) {
-            const empty = document.createElement('li'); empty.className = 'weekly-game-rank-empty'; empty.textContent = 'Set the first score.';
-            list.append(empty);
-        }
-        for (const entry of entries) list.append(row(entry));
-        if (board.me && !entries.some(entry => String(entry.user_id) === String(board.me.user_id))) {
-            const divider = document.createElement('li'); divider.className = 'weekly-game-rank-divider'; divider.setAttribute('aria-hidden', 'true');
-            list.append(divider, row(board.me, true));
-        }
+        el('[data-ranking-list]').innerHTML = board ? leaderboardMarkup(board, api.user?.id) : '';
     }
 
     async function refresh() {
@@ -165,9 +141,8 @@ export function createGameHome({ api, playable, onPlay, onClose = () => {} }) {
             <div class="weekly-game-home-app-only" data-app-only hidden><p></p><a class="primary-button" href="${APP_STORE_URL}" hidden>Open Valid in the App Store</a></div>
             <div class="weekly-game-home-error" data-home-error hidden><p></p><button type="button" data-home-retry>Retry leaderboard</button></div>
             <section class="weekly-game-home-leaderboard" data-home-leaderboard>
-                <h2>Friend Leaderboard</h2>
                 <span class="weekly-game-home-loading" data-home-loading role="status" aria-label="Loading leaderboard"></span>
-                <ol data-ranking-list></ol>
+                <div data-ranking-list></div>
             </section>
         </div>`;
         document.body.append(dialog); dialog.showModal();

@@ -56,11 +56,12 @@ test("Chats lazy-loads its feature bundle and shows unread conversations and inv
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await expect(page.locator(".chat-list").getByText("Weekend Crew", { exact: true })).toBeVisible();
-    // Invitations wait in Requests (ChatRequestsInboxRow); their buttons live there.
+    // Invitations wait in Requests (ChatRequestsInboxRow); their buttons live on the Friends page.
     await expect(page.locator("[data-open-requests]")).toContainText("Requests");
     await expect(page.locator(".chat-list").getByText("Maya Chen invited you · 6 people")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
-    await expect(page.locator("#chatsTabBadge")).toHaveText("2");
+    // Two unread messages and the two invitations.
+    await expect(page.locator("#chatsTabBadge")).toHaveText("4");
     for (const source of ["routes/chats.js", "chat/index.js", "chat/appearance.js", "chat/sticker-maker.js", "chat/message-window.js"]) {
         await expect.poll(chatResources).toContain(modulePath(source));
     }
@@ -70,11 +71,11 @@ test("declining an invitation removes it from the authoritative chat list", asyn
     await signInToDemo(page);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.locator("[data-open-requests]").click();
-    await page.locator('[data-chat-screen="requests"] article.friends-request').filter({ hasText: "Art Club" }).locator(".friends-request-person").click();
+    await page.locator('#friendsScreen article.friends-request').filter({ hasText: "Art Club" }).locator(".friends-request-person").click();
     // Decline is immediate on iOS: no confirmation, straight back to Chats.
     await page.getByRole("button", { name: "Decline" }).click();
-    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
-    await expect(page.locator('[data-chat-screen="requests"]').getByText("Art Club", { exact: true })).toHaveCount(0);
+    await expect(page.locator("#friendsScreen")).toBeVisible();
+    await expect(page.locator("#friendsScreen").getByText("Art Club", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
 });
 
@@ -101,7 +102,7 @@ test("a room never locks: friends' Mementos stay blurred until the viewer posts,
     await page.getByRole("textbox", { name: "Message" }).blur();
 
     const composer = await captureMemento(page);
-    await composer.getByRole("button", { name: /^Send to / }).click();
+    await composer.getByRole("button", { name: "Send to Weekend Crew", exact: true }).click();
     await expect(composer).toBeHidden();
     await expect(card).toBeHidden();
     await expect(hidden).toHaveCount(0);
@@ -124,7 +125,7 @@ test("a Memento stays scoped to the active chat like the released iOS contract",
     const composer = await captureMemento(page);
     await expect(composer.locator(".memento-publish")).toHaveText("Send to Weekend Crew");
     await expect(composer.getByRole("checkbox")).toHaveCount(0);
-    await composer.getByRole("button", { name: /^Send to / }).click();
+    await composer.getByRole("button", { name: "Send to Weekend Crew", exact: true }).click();
     await expect(composer).toBeHidden();
     await expect(page.locator(".chat-message.mine .memento-label")).toHaveCount(1);
     await page.getByRole("button", { name: "Back to chats" }).click();
@@ -148,7 +149,7 @@ test("a Memento in the chat can reply, react, and safely reshare its authoritati
     await expect(page.locator(".chat-reply-draft")).toContainText("Memento");
     await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
     await viewer.getByRole("button", { name: /React/ }).click();
-    await expect(page.locator('[data-message-id="msg-n2"] .chat-reaction-cluster')).toContainText("❤️");
+    await expect(page.locator('[data-message-id="msg-n2"] .chat-reaction-cluster [data-mark="love"]')).toBeVisible();
     await expect(page.locator('[data-message-id="msg-n2"] .chat-reaction-count')).toHaveText("2");
     const before = await page.locator(".memento-label").count();
     await page.locator('[data-message-id="msg-n2"] [data-view-memento]').click();
@@ -192,7 +193,8 @@ test("chat sends reconcile optimistic identity and support replies and reactions
     await message.getByRole("button", { name: "Message actions" }).click();
     await expect(message.locator(".chat-message-actions")).toBeVisible();
     await message.getByRole("button", { name: "React love" }).click();
-    await expect(message.locator(".chat-reaction-summary")).toContainText("❤️ 1");
+    await expect(message.locator('.chat-reaction-summary [data-mark="love"]')).toBeVisible();
+    await expect(message.locator(".chat-reaction-count")).toHaveText("1");
     await message.getByRole("button", { name: "View reactions" }).click();
     const reactors = page.getByRole("dialog", { name: "Message reactions" });
     await expect(reactors).toContainText("Maya Chen");
@@ -257,7 +259,8 @@ test("group owners can remove a member and refresh the authoritative roster", as
     await page.getByRole("button", { name: /Weekend Crew/ }).click();
     await page.getByRole("button", { name: "Chat details" }).click();
     const settings = page.getByRole("dialog", { name: "Chat settings" });
-    await settings.getByRole("button", { name: "Remove Maya Chen" }).click();
+    await settings.getByRole("button", { name: "Actions for Maya Chen" }).click();
+    await page.getByRole("dialog", { name: "Maya Chen", exact: true }).getByRole("button", { name: "Remove from group" }).click();
     await page.getByRole("dialog", { name: "Remove Maya Chen?" }).getByRole("button", { name: "Remove" }).click();
     await expect(settings.getByText("Maya Chen", { exact: true })).toHaveCount(0);
     await expect(page.locator(".chat-room-title")).toContainText("3 members");
@@ -293,8 +296,16 @@ test("group owners can prepare and replace the authoritative group photo", async
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Weekend Crew/ }).click();
     await page.getByRole("button", { name: "Chat details" }).click();
+    await page.evaluate(async module => {
+        const { DemoAPI } = await import(module);
+        const upload = DemoAPI.prototype.uploadChatPhoto;
+        window.photoUploads = 0;
+        DemoAPI.prototype.uploadChatPhoto = function (...args) { window.photoUploads++; return upload.apply(this, args); };
+    }, modulePath("demo-api.js"));
     await page.getByLabel("Choose group photo").setInputFiles("assets/AppIconV2.png");
-    await expect(page.getByText("Group photo updated", { exact: true })).toBeVisible();
+    // ChatDetailsView.savePhoto: "Saving…" while it uploads, then the new photo; no toast.
+    await expect.poll(() => page.evaluate(() => window.photoUploads)).toBe(1);
+    await expect(page.locator(".chat-details-profile")).not.toContainText("Saving…");
 });
 
 test("chat appearance matches iOS and stays private to the user and conversation", async ({ page }) => {
@@ -402,7 +413,8 @@ test("chat settings expose the authoritative account-wide block action", async (
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Weekend Crew/ }).click();
     await page.getByRole("button", { name: "Chat details" }).click();
-    await page.getByRole("button", { name: /Block Maya Chen/ }).click();
+    await page.getByRole("button", { name: "Actions for Maya Chen" }).click();
+    await page.getByRole("dialog", { name: "Maya Chen", exact: true }).getByRole("button", { name: "Block" }).click();
     await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
     await expect(page.getByText("Person blocked", { exact: true })).toBeVisible();
 });
@@ -497,10 +509,8 @@ test("chat media sends a prepared photo through upload, finalize, and message cr
     await expect(caption).toBeVisible();
     await caption.press("ArrowUp");
     for (let step = 0; step < 14; step++) await caption.press("ArrowUp");
-    // Chat camera sends start as View once; keep this one in the chat.
+    // A photo from the library stays in the chat.
     const delivery = dialog.getByRole("switch", { name: "View once" });
-    await expect(delivery).toHaveAttribute("aria-checked", "true");
-    await delivery.click();
     await expect(delivery).toHaveAttribute("aria-checked", "false");
     await expect(dialog.locator(".send-pill-subtitle")).toHaveText("Keep in chat");
     await dialog.getByRole("button", { name: "Send", exact: true }).click();
@@ -625,14 +635,13 @@ test("view-once media starts each server session only after reveal and stops aft
     await expect(message.getByRole("button", { name: /Photo · Opened/ })).toBeDisabled();
 });
 
-test("view-once senders can inspect authoritative recipient receipts", async ({ page }) => {
+test("view-once senders see who opened it and when", async ({ page }) => {
     await signInToDemo(page);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await page.getByRole("button", { name: /Noah Williams/ }).click();
-    await page.locator('[data-message-id="msg-n5"]').getByRole("button", { name: "View receipts" }).click();
-    const receipts = page.getByRole("dialog", { name: "Read receipts" });
-    await expect(receipts).toContainText("Noah Williams");
-    await expect(receipts).toContainText("1×");
+    const status = page.locator('[data-message-id="msg-n5"]').getByRole("group", { name: "Opened by Noah Williams" });
+    await expect(status).toContainText("Opened 5 min. ago");
+    await expect(page.getByRole("button", { name: "View receipts" })).toHaveCount(0);
 });
 
 test("saved stickers send through the authoritative chat message contract", async ({ page }) => {

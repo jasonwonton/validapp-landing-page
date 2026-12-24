@@ -116,7 +116,7 @@ test("a classmate's profile shows only the school the server sent: none when it 
     });
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Classmates", exact: true }).click();
-    await page.locator("#classmateDirectoryDialog .classmate-picker-row").first().click();
+    await page.locator("#classmateDirectoryDialog [data-directory-classmate]").first().click();
     const card = page.getByRole("dialog", { name: "Profile", exact: true }).locator("#classmateProfileCard");
     await expect(card.locator("h3")).not.toHaveText("");
     await expect(card.locator(".profile-stat-card").first()).toBeVisible();

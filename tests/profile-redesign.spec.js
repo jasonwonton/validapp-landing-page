@@ -102,7 +102,7 @@ for (const width of [320, 390]) test(`profile and navigation fit ${width}px with
     await profile(page);
     await expect(page.locator("#askLinkCard canvas")).toBeVisible();
     const targets = page.locator("#askLinkCard button, #bottomNav .nav-item:visible");
-    await expect(page.locator("#askLinkCard button")).toHaveCount(6);
+    await expect(page.locator("#askLinkCard button")).toHaveCount(7);
     expect(await targets.evaluateAll(nodes => nodes.filter(node => {
         const rect = node.getBoundingClientRect();
         return rect.width < 44 || rect.height < 44 || rect.left < 0 || rect.right > innerWidth;
@@ -145,7 +145,7 @@ test("iOS school ranks, Known for artwork and visitor disclosures stay readable 
     await expect(page.locator("#profileKnownFor .known-rank").first()).toHaveText("#1");
     await page.locator("[data-school-classmate]").first().click();
     await expect(page.locator(".visitor-cards")).toContainText("Maya sees your name");
-    await expect(page.locator(".visitor-cards")).toContainText("Grade and gender shown");
+    await expect(page.locator(".visitor-cards")).toContainText("Maya won’t see your name.");
     await expect(page.locator("#classmateAllTimePolls .known-rank").first()).toHaveText("#1");
     await expect.poll(() => page.locator("#classmateProfileDialog").evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
 });

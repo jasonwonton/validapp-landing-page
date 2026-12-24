@@ -9,7 +9,6 @@ import {
     formatContactPhone,
     selectPlayChoices,
     shouldExcludeContactName,
-    summarizeContactSync,
 } from "../../app/play-choices.js";
 
 const SELF = "00000000-0000-0000-0000-00000000000a";
@@ -180,28 +179,4 @@ test("upload rows: every number on a card, de-duplicated, filtered names left ou
     ]);
     assert.equal(result.filteredNames, 2);
     assert.equal(result.unusableNumbers, 1);
-});
-
-test("sync summary counts people, accounts and failures", () => {
-    const payload = contactUploadPayload([
-        { name: ["Riley Stone"], tel: ["4155550111", "4155550112"] },
-        { name: ["Casey Moore"], tel: ["4155550113"] },
-        { name: ["Jordan Fox"], tel: ["4155550114"] },
-        { name: ["Mom"], tel: ["4155550115"] },
-    ]);
-    const accepted = [
-        { phone_number: "4155550111", hashed_phone_number: hash("a") },
-        { phone_number: "4155550112", hashed_phone_number: hash("b") },
-        { phone_number: "4155550113", hashed_phone_number: hash("c") },
-    ];
-    const summary = summarizeContactSync({
-        ...payload,
-        accepted,
-        failedPhones: ["+14155550114"],
-        serverContacts: [{ phone_number: hash("b"), is_six7_user: true, user_id: "u1" }, { phone_number: hash("c"), is_six7_user: false }],
-    });
-    assert.equal(summary.synced, 2);
-    assert.equal(summary.onValid, 1);
-    assert.equal(summary.failed, 1);
-    assert.equal(summary.skipped, 1);
 });

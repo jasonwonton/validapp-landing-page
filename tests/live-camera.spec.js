@@ -60,22 +60,33 @@ test.describe('live Memento capture', () => {
         const dialog = page.locator('[data-memento-dialog]');
         const back = dialog.getByRole('button', { name: 'Take the back photo', exact: true });
         await expect(back).toBeEnabled();
-        // MementoSequentialCameraView: step chip, copy and an empty "You're next" slot.
+        // MementoSequentialCameraView: step chip, copy and an empty "Selfie next" slot.
         await expect(dialog.locator('.live-camera-step')).toHaveText('1 of 2 · Back camera');
         await expect(dialog.locator('.live-camera-hint')).toHaveText('Back camera first, then you');
-        await expect(dialog.getByLabel('Your photo goes here next')).toBeVisible();
-        // No lenses, no flip, no library on the Memento camera.
-        await expect(dialog.getByRole('button', { name: 'Switch front and rear camera' })).toBeHidden();
+        await expect(dialog.getByLabel('Your selfie goes here next')).toBeVisible();
+        // No lenses, no library on the Memento camera; its flip picks which camera goes first.
+        const order = dialog.getByRole('button', { name: 'Switch which camera goes first' });
+        await order.click();
+        await expect(dialog.locator('.live-camera-step')).toHaveText('1 of 2 · You');
+        await expect(dialog.getByRole('button', { name: 'Take the front photo', exact: true })).toBeEnabled();
+        await order.click();
+        await expect(back).toBeEnabled();
         await expect(dialog.getByRole('button', { name: 'Choose a photo instead' })).toBeHidden();
         await expect(dialog.locator('.lens-carousel')).toHaveCount(0);
-        const preview = await dialog.locator('.live-camera-stage').boundingBox();
-        expect(preview).toEqual(await dialog.boundingBox());
+        // What is saved is what is framed: 3:4, the phone's width less 8px a side.
+        const preview = await dialog.locator('.live-camera-frame').boundingBox();
+        expect(preview.width / preview.height).toBeCloseTo(3 / 4, 2);
+        expect(preview.width).toBeCloseTo(page.viewportSize().width - 16, 0);
         await back.click();
         // The second photo is its own tap.
         await expect(dialog.locator('.live-camera-step')).toHaveText('2 of 2 · Now you');
         await expect(dialog.locator('.live-camera-hint')).toHaveText('Now you, in the top corner');
         await expect(dialog.getByRole('button', { name: 'Retake the back photo' })).toBeVisible();
         await expect(page.locator('.memento-publish')).toBeDisabled();
+        // The back photo stays, still, in the frame; the selfie is live in the corner (356 of 1080 wide).
+        await expect(dialog.getByAltText('Memento preview')).toBeVisible();
+        const corner = await dialog.locator('.live-camera-frame video').boundingBox();
+        expect(corner.width / preview.width).toBeCloseTo(356 / 1080, 2);
         await dialog.getByRole('button', { name: 'Take the front photo', exact: true }).click();
         // The full-screen "Today's Memento" review: Retake, Save, Send.
         await expect(dialog.getByRole('heading', { name: "Today's Memento" }).or(dialog.getByText("Today's Memento", { exact: true }))).toBeVisible();

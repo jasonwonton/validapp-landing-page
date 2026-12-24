@@ -59,7 +59,7 @@ function others(count) {
  * "Someone", "3 people": parts, each emphasised (`bold`) or not.
  */
 export function who(item) {
-    const actors = Array.isArray(item?.actors) ? item.actors : [];
+    const actors = !item?.anonymous && Array.isArray(item?.actors) ? item.actors : [];
     const named = [];
     for (const actor of actors) {
         const name = actorName(actor);
@@ -366,7 +366,7 @@ function link(entries) {
  * What tapping a row opens, on the web's existing screens:
  * - `link`: the same in-app URL a web push opens (`params`);
  * - `inbox`: the Feed Inbox on `filter`;
- * - `chat`: a chat (`chatId`);
+ * - `chat`: a chat (`chatId`); `plan`: an invite before it has a chat;
  * - `hook`: a screen another module owns (`name`: `openPokes`, `openForYou`);
  * - `none`: stay on the list (iOS's rule for an unknown route).
  */
@@ -399,8 +399,9 @@ export function destinationAction(destination) {
     case "inbox":
         return INBOX_FILTERS.has(d.filter) ? { type: "inbox", filter: d.filter } : { type: "none" };
     case "plan":
-        // The plan's chat once there is one; the web has no plan screen.
-        return present(d.chat_id) ? { type: "chat", chatId: String(d.chat_id) } : { type: "none" };
+        // ActivityModels.swift:651: the chat after acceptance, otherwise the invite.
+        if (present(d.chat_id)) return { type: "chat", chatId: String(d.chat_id) };
+        return typeof d.plan_id === "string" && d.plan_id ? { type: "plan", planId: d.plan_id } : { type: "none" };
     case "pokes":
         return { type: "hook", name: "openPokes" };
     case "post": case "for_you_profile": case "for_you_follow_requests":

@@ -18,8 +18,10 @@ export function chatTarget(href) {
     try { url = new URL(href); } catch { return null; }
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
         !["validapp.lol", "www.validapp.lol"].includes(url.host)) return null;
-    if (url.origin === "https://validapp.lol" && /^\/quiz\/?$/.test(url.pathname)) {
-        const codes = url.searchParams.getAll("c");
+    // A challenge is /quiz/c/<id>, or /quiz/?c=<id> in older links.
+    const quiz = url.origin === "https://validapp.lol" && /^\/quiz(?:\/c\/([^/]+))?\/?$/.exec(url.pathname);
+    if (quiz) {
+        const codes = quiz[1] ? [quiz[1]] : url.searchParams.getAll("c");
         if (codes.length > 1 || (codes.length && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(codes[0]))) return null;
         return { kind: "quiz", value: codes[0] || null };
     }
@@ -115,20 +117,15 @@ export function createLinkHandler({ api, chatDestinations, getForYou, showToast,
     };
 }
 
-// ValidChatLinkKind's plain cards. No participant, share token or unpublished
-// content is fetched or persisted by rendering a message.
-const cards = {
-    quiz: [uiIcon("gamecontroller"), "Smartest School"],
-    poll: ["🗳️", "A poll on Valid"],
-    tbh: ["💌", "Someone got a TBH"],
-    ask: ["💬", "Send an anonymous message on Valid"],
-    add: ["👋", "Add me on Valid"],
-    post: [uiIcon("play"), "For You post"],
-    profile: [uiIcon("person"), "For You profile", "View profile"],
-};
+const QUIZ_CARD = [uiIcon("gamecontroller"), "Smartest School", "Open in Valid"];
 export function renderLinkCard(href) {
     const target = chatTarget(href);
     if (!target) return "";
-    const [icon, title, action = "Open in Valid"] = cards[target.kind];
+    // Its own card, filled by link-cards.js once the row is on screen.
+    if (target.kind !== "quiz") {
+        const shape = ["post", "profile"].includes(target.kind) ? target.kind : "link";
+        return `<span class="chat-link-card ${shape}" data-link-card="${target.kind}" data-link-value="${target.value}"></span>`;
+    }
+    const [icon, title, action] = QUIZ_CARD;
     return `<span aria-hidden="true">${icon}</span><span><strong>${title}</strong><small>${action}</small></span>${uiIcon("next")}`;
 }

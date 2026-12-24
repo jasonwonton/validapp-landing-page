@@ -19,6 +19,24 @@ function missingUpload(error) {
     return [400, 409].includes(Number(error?.status));
 }
 
+// Another finalize of this upload still runs (its answer was lost): ask again,
+// never send the bytes over it (iPhone MediaFinalizeRecovery).
+const FINALIZE_PAUSES_MS = [1000, 2000, 4000, 8000, 15000];
+
+async function finalizeChatUpload(api, userId, mediaAssetId, signal) {
+    for (let asked = 0; ; asked++) {
+        try {
+            return await api.finalizeChatMediaUpload(userId, mediaAssetId);
+        } catch (error) {
+            if (error?.detail?.code !== "chat_media_processing") throw error;
+            // Still not done: a later try may find it ready.
+            if (asked === FINALIZE_PAUSES_MS.length) throw Object.assign(new Error("Your media is still processing."), { status: 425 });
+            await new Promise((resolve) => setTimeout(resolve, FINALIZE_PAUSES_MS[asked]));
+            signal?.throwIfAborted();
+        }
+    }
+}
+
 async function uploadSmallChatMedia(api, userId, record, save, { onProgress, signal }) {
     const session = await api.createChatMediaUpload(userId, {
         contentType: record.content_type,
@@ -54,7 +72,7 @@ async function uploadSmallChatMedia(api, userId, record, save, { onProgress, sig
         }
     }
     try {
-        await api.finalizeChatMediaUpload(userId, session.media_asset_id);
+        await finalizeChatUpload(api, userId, session.media_asset_id, signal);
     } catch (error) {
         if (!skipped || !missingUpload(error)) throw error;
         await save({ file_uploaded: false, thumbnail_uploaded: false });
@@ -62,6 +80,65 @@ async function uploadSmallChatMedia(api, userId, record, save, { onProgress, sig
     }
     await save({ finalized_asset_id: session.media_asset_id });
     return session.media_asset_id;
+}
+
+const PHOTO_UPLOADS_AT_ONCE = 2;
+
+// The switch is off for this account or the server has no such route (a bare
+// 404), or some of these photos already went one by one: send each on its own.
+const sendsOneByOne = (error) => (error?.status === 404 && !error.detail?.code) || error?.detail?.code === "chat_idempotency_conflict";
+
+/**
+ * Photos sent together (iPhone ChatPhotoSendCoordinator): uploaded two at a
+ * time, then posted in one request. Every id is the record's own, so a retry
+ * of any step repeats nothing. Resolves to the sent messages, in order.
+ */
+export async function deliverPhotoGroup(api, userId, record, { onProgress, save, signal } = {}) {
+    const { photos, chat_id: chatId } = record;
+    const progress = photos.map((photo) => (photo.finalized_asset_id ? 1 : 0));
+    let next = 0, failure = null;
+    const upload = async () => {
+        while (next < photos.length && !failure) {
+            const index = next++, photo = photos[index];
+            if (photo.finalized_asset_id) continue;
+            try {
+                signal?.throwIfAborted();
+                await uploadSmallChatMedia(api, userId, Object.assign(photo, { content_type: "image/jpeg", view_once: false }), async (patch) => {
+                    Object.assign(photo, patch);
+                    if (patch.finalized_asset_id) await save?.();
+                }, {
+                    signal, onProgress: (value) => {
+                        progress[index] = Math.max(progress[index], value);
+                        onProgress?.(progress.reduce((sum, part) => sum + part, 0) / progress.length);
+                    },
+                });
+                progress[index] = 1;
+            } catch (error) { failure ||= error; }
+        }
+    };
+    // Both finish before a failure is reported, so a retry never overlaps one.
+    await Promise.all(Array.from({ length: PHOTO_UPLOADS_AT_ONCE }, upload));
+    if (failure) throw failure;
+    signal?.throwIfAborted();
+    try {
+        const response = await api.sendChatPhotos(userId, chatId, {
+            photo_group_id: record.photo_group_id,
+            photos: photos.map((photo) => ({ media_asset_id: photo.finalized_asset_id, client_request_id: photo.send_request_id })),
+            reply_to_message_id: record.reply_to_message_id || null,
+        });
+        return response.items || [];
+    } catch (error) {
+        if (!sendsOneByOne(error)) throw error;
+    }
+    const messages = [];
+    for (const [index, photo] of photos.entries()) {
+        signal?.throwIfAborted();
+        messages.push(await api.sendChatMessage(userId, chatId, {
+            media_asset_id: photo.finalized_asset_id, view_once: false,
+            reply_to_message_id: index ? null : record.reply_to_message_id || null, client_request_id: photo.send_request_id,
+        }));
+    }
+    return messages;
 }
 
 // Uploads an ingest (or resumes one) and waits until its segments are ready.
@@ -100,11 +177,13 @@ function segmentRequestIds(record, count, first) {
 }
 
 // Resolves to the sent message (small path) or every segment's message.
-export async function deliverChatMedia(api, userId, record, { onProgress, onStatus, signal } = {}) {
+export async function deliverChatMedia(api, userId, record, { onProgress, onStatus, signal, sendPlanClips } = {}) {
     const save = saver(record);
     if (!record.ingest) {
         const mediaAssetId = record.finalized_asset_id || await uploadSmallChatMedia(api, userId, record, save, { onProgress, signal });
+        signal?.throwIfAborted();
         return api.sendChatMessage(userId, record.chat_id, {
+            ...(record.plan_id ? { plan_id: record.plan_id } : {}),
             media_asset_id: mediaAssetId,
             view_once: record.view_once,
             media_text_overlay: record.overlay,
@@ -116,9 +195,20 @@ export async function deliverChatMedia(api, userId, record, { onProgress, onStat
     const segments = status.segments;
     const requestIds = segmentRequestIds(record, segments.length, record.send_request_id);
     if (requestIds !== record.segment_request_ids) await save({ segment_request_ids: requestIds });
+    // One Hangout recording consumes one spot. Only its first segment
+    // links to the plan, so the API must insert all clips atomically.
+    if (record.plan_id) {
+        signal?.throwIfAborted();
+        if (segments.length > 1) return sendPlanClips(segments, requestIds);
+        return api.sendChatMessage(userId, record.chat_id, {
+            plan_id: record.plan_id, media_asset_id: segments[0].media_asset_id,
+            view_once: false, client_request_id: requestIds[0],
+        });
+    }
     onStatus?.(segments.length > 1 ? `Sending ${segments.length} videos…` : "Sending video…");
     const messages = [];
     for (let index = Number(record.sent_segments || 0); index < segments.length; index++) {
+        signal?.throwIfAborted();
         const payload = {
             media_asset_id: segments[index].media_asset_id,
             view_once: record.view_once,
@@ -133,9 +223,17 @@ export async function deliverChatMedia(api, userId, record, { onProgress, onStat
     return messages;
 }
 
-export async function deliverMemento(api, userId, record, { onProgress, signal } = {}) {
+export async function deliverMemento(api, userId, record, options) {
+    const id = await uploadMemento(api, userId, record, options);
+    options?.signal?.throwIfAborted();
+    return api.publishDailyHighlight(userId, id, record.chat_ids, record.caption, record.request_id);
+}
+
+// A Who's Down cover uses the same two JPEG uploads, but belongs only to
+// the plan. Publishing a separate daily entry would share it twice.
+export async function uploadMemento(api, userId, record, { onProgress, signal } = {}) {
     const save = saver(record);
-    const session = await api.createDailyHighlightUpload(userId, record.file.size, record.request_id, record.secondary?.size ?? null);
+    const session = await api.createDailyHighlightUpload(userId, record.file.size, record.request_id, record.secondary?.size ?? null, signal, record.front_is_primary ?? null);
     if (record.media_asset_id !== session.media_asset_id) {
         await save({ media_asset_id: session.media_asset_id, primary_uploaded: false, secondary_uploaded: false });
     }
@@ -157,53 +255,86 @@ export async function deliverMemento(api, userId, record, { onProgress, signal }
         await save({ secondary_uploaded: true });
     }
     try {
-        await api.finalizeDailyHighlightUpload(userId, session.media_asset_id);
+        await api.finalizeDailyHighlightUpload(userId, session.media_asset_id, signal);
     } catch (error) {
+        // Never overwrite a claimed object while the previous finalize runs.
+        if (["daily_processing","daily_media_not_ready","daily_upload_expired"].includes(error?.detail?.code)) throw error;
         if (!skipped || !missingUpload(error)) throw error;
         await save({ primary_uploaded: false, secondary_uploaded: false });
-        return deliverMemento(api, userId, record, { onProgress, signal });
+        return uploadMemento(api, userId, record, { onProgress, signal });
     }
     onProgress?.(1);
-    return api.publishDailyHighlight(userId, session.media_asset_id, record.chat_ids, record.caption, record.request_id);
+    return session.media_asset_id;
+}
+
+// A photo or a short MP4 through the Story upload; resolves to its asset id.
+async function uploadSmallStory(api, userId, record, save, { onProgress, signal }) {
+    let mediaAssetId = record.finalized_asset_id;
+    // Only a video Story has a poster and a duration; the API refuses a
+    // photo Story that sends either (a camera photo carries a chat preview).
+    const isVideo = record.content_type === "video/mp4";
+    const thumbnail = isVideo ? record.thumbnail : null;
+    if (!mediaAssetId) {
+        const session = await api.createStoryUpload(userId, {
+            contentType: record.content_type,
+            sizeBytes: record.file.size,
+            thumbnailSizeBytes: thumbnail?.size ?? null,
+            durationMs: isVideo ? record.duration_ms : null,
+            clientRequestId: record.upload_request_id,
+        });
+        if (record.media_asset_id !== session.media_asset_id) await save({ media_asset_id: session.media_asset_id, file_uploaded: false, thumbnail_uploaded: false });
+        if (!record.file_uploaded) {
+            await api.putDirectUpload(record.file, session, { onProgress: (progress) => onProgress?.(progress * 0.88), signal });
+            if (!session.already_finalized) await save({ file_uploaded: true });
+        }
+        if (thumbnail && !session.already_finalized && !record.thumbnail_uploaded) {
+            await api.putDirectUpload(thumbnail, {
+                upload_url: session.thumbnail_upload_url,
+                upload_method: session.upload_method,
+                required_headers: session.thumbnail_required_headers,
+            }, { onProgress: (progress) => onProgress?.(0.88 + progress * 0.1), signal });
+            await save({ thumbnail_uploaded: true });
+        }
+        await api.finalizeStoryUpload(userId, session.media_asset_id);
+        mediaAssetId = session.media_asset_id;
+        await save({ finalized_asset_id: mediaAssetId });
+    }
+    return mediaAssetId;
+}
+
+// Kept in Memories instead of published (iOS VaultSaver). A long video's
+// clips are one recording, which Memories shows as one item.
+export async function deliverMemory(api, vault, userId, record, { signal } = {}) {
+    const save = saver(record);
+    const segments = record.ingest
+        ? (await readyIngest(api, userId, record, save, { purpose: "story", signal })).segments
+        : [{ media_asset_id: await uploadSmallStory(api, userId, record, save, { signal }) }];
+    const requestIds = segmentRequestIds(record, segments.length, record.save_request_id);
+    if (requestIds !== record.segment_request_ids) await save({ segment_request_ids: requestIds });
+    for (let index = Number(record.sent_segments || 0); index < segments.length; index++) {
+        signal?.throwIfAborted();
+        await vault.createVaultItem(userId, {
+            media_asset_id: segments[index].media_asset_id,
+            client_request_id: requestIds[index],
+            captured_at: record.captured_at,
+            ...(index === 0 && record.text_overlays?.length ? { text_overlays: record.text_overlays } : {}),
+            // A Save and a Story of the same capture make one Memory.
+            ...(segments.length === 1 && record.capture_id ? { capture_id: record.capture_id } : {}),
+            ...(segments.length > 1 ? { clip_group_id: record.save_request_id, clip_index: index, clip_count: segments.length } : {}),
+        });
+        await save({ sent_segments: index + 1 });
+    }
 }
 
 export async function deliverStory(api, userId, record, { onProgress, onStatus, signal } = {}) {
     const save = saver(record);
     if (!record.ingest) {
-        let mediaAssetId = record.finalized_asset_id;
-        // Only a video Story has a poster and a duration; the API refuses a
-        // photo Story that sends either (a camera photo carries a chat preview).
-        const isVideo = record.content_type === "video/mp4";
-        const thumbnail = isVideo ? record.thumbnail : null;
-        if (!mediaAssetId) {
-            const session = await api.createStoryUpload(userId, {
-                contentType: record.content_type,
-                sizeBytes: record.file.size,
-                thumbnailSizeBytes: thumbnail?.size ?? null,
-                durationMs: isVideo ? record.duration_ms : null,
-                clientRequestId: record.upload_request_id,
-            });
-            if (record.media_asset_id !== session.media_asset_id) await save({ media_asset_id: session.media_asset_id, file_uploaded: false, thumbnail_uploaded: false });
-            if (!record.file_uploaded) {
-                await api.putDirectUpload(record.file, session, { onProgress: (progress) => onProgress?.(progress * 0.88), signal });
-                if (!session.already_finalized) await save({ file_uploaded: true });
-            }
-            if (thumbnail && !session.already_finalized && !record.thumbnail_uploaded) {
-                await api.putDirectUpload(thumbnail, {
-                    upload_url: session.thumbnail_upload_url,
-                    upload_method: session.upload_method,
-                    required_headers: session.thumbnail_required_headers,
-                }, { onProgress: (progress) => onProgress?.(0.88 + progress * 0.1), signal });
-                await save({ thumbnail_uploaded: true });
-            }
-            await api.finalizeStoryUpload(userId, session.media_asset_id);
-            mediaAssetId = session.media_asset_id;
-            await save({ finalized_asset_id: mediaAssetId });
-        }
+        const mediaAssetId = await uploadSmallStory(api, userId, record, save, { onProgress, signal });
         return api.publishStory(userId, mediaAssetId, {
             caption: record.caption,
             overlay: record.overlay,
             clientRequestId: record.publish_request_id,
+            captureId: record.capture_id,
             taggedUserIds: record.tagged_user_ids || null,
         });
     }

@@ -49,7 +49,9 @@ function harness({ clients = [], userAgent = "Mozilla/5.0 (Linux; Android 14) Ch
             openWindow: async (url) => opened.push(url),
         },
     };
-    vm.runInNewContext(source, { self, URL, URLSearchParams, indexedDB, fetch, queueMicrotask, caches: { open: async () => ({}) } });
+    let time = null;
+    class WorkerDate extends Date { static now() { return time ?? Date.now(); } }
+    vm.runInNewContext(source, { self, URL, URLSearchParams, indexedDB, fetch, queueMicrotask, Date: WorkerDate, caches: { open: async () => ({}) } });
     const fire = async (name, event) => {
         const waits = [];
         for (const listener of listeners[name] || []) listener({ ...event, waitUntil: (promise) => waits.push(promise) });
@@ -57,9 +59,16 @@ function harness({ clients = [], userAgent = "Mozilla/5.0 (Linux; Android 14) Ch
     };
     return {
         shown, badges, opened,
+        setTime: (value) => { time = value; },
         push: (payload) => fire("push", { data: { json: () => payload, text: () => JSON.stringify(payload) } }),
         click: (notification, action = "") => fire("notificationclick", { action, notification: { ...notification, close() {} } }),
         message: (data, sourceId) => fire("message", { data, source: { id: sourceId } }),
+        // What a page of `path` hears back when it asks whether Answer was tapped for a call.
+        takeAnswer: async (callId, path = "/app/?tab=chats") => {
+            const replies = [];
+            await fire("message", { data: { type: "VALID_TAKE_CALL_ANSWER", callId }, source: { id: "p", type: "window", url: ORIGIN + path }, ports: [{ postMessage: (reply) => replies.push(reply) }] });
+            return replies[0];
+        },
     };
 }
 
@@ -168,22 +177,37 @@ test("call_ended with the app on screen just stops the ringing and tells the pag
     assert.deepEqual(plain(page.messages), [{ type: "VALID_CALL_ENDED", callId: "call-7", chatId: "c1", reason: "answered" }]);
 });
 
-test("Answer opens the call with answer=1; tapping the notification only opens the ringer", async () => {
+test("Answer with the app closed: the page may take it once, within a minute, for that call", async () => {
     const data = { url: `${ORIGIN}/app/?signin=1&tab=chats&chat=c1&call=call-7`, callId: "call-7", chatId: "c1" };
     const cold = harness();
     await cold.click({ data }, "answer");
     await cold.click({ data });
-    const [answered, tapped] = cold.opened.map((href) => new URL(href));
-    assert.equal(answered.searchParams.get("call"), "call-7");
-    assert.equal(answered.searchParams.get("answer"), "1");
-    assert.equal(tapped.searchParams.get("call"), "call-7");
-    assert.equal(tapped.searchParams.has("answer"), false);
+    for (const url of cold.opened.map((href) => new URL(href))) {
+        assert.equal(url.searchParams.get("call"), "call-7");
+        assert.equal(url.searchParams.has("answer"), false);
+    }
+    assert.equal(await cold.takeAnswer("another-call"), false);
+    assert.equal(await cold.takeAnswer("call-7", "/elsewhere/"), undefined);
+    assert.equal(await cold.takeAnswer("call-7"), true);
+    assert.equal(await cold.takeAnswer("call-7"), false);
+
+    const late = harness();
+    await late.click({ data }, "answer");
+    late.setTime(Date.now() + 61_000);
+    assert.equal(await late.takeAnswer("call-7"), false);
+
+    // A tap on the notification itself rings.
+    const rings = harness();
+    await rings.click({ data: { ...data, url: `${data.url}&answer=1` } });
+    assert.equal(new URL(rings.opened[0]).searchParams.has("answer"), false);
+    assert.equal(await rings.takeAnswer("call-7"), false);
 
     const page = client("a", "/app/?tab=feed", { visible: false, focused: false });
     const warm = harness({ clients: [page] });
     await warm.click({ data }, "answer");
-    assert.equal(page.messages[0].type, "VALID_NOTIFICATION_CLICK");
-    assert.equal(new URL(page.messages[0].url).searchParams.get("answer"), "1");
+    assert.deepEqual(plain(page.messages[0]), { type: "VALID_INCOMING_CALL", callId: "call-7", chatId: "c1", answer: true });
+    assert.equal(page.messages[1].type, "VALID_NOTIFICATION_CLICK");
+    assert.equal(new URL(page.messages[1].url).searchParams.has("answer"), false);
 });
 
 test("Decline asks an open page to decline; with no page it uses the session cookie", async () => {
@@ -278,10 +302,6 @@ test("a call tap in the running app rings (or answers) at once, then routes with
         assert.equal(routed.searchParams.get("call"), "call-7");
         assert.equal(routed.searchParams.has("answer"), false);
     }
-    // With no app open the Answer action still opens with answer=1.
-    const cold = harness();
-    await cold.click({ data }, "answer");
-    assert.equal(new URL(cold.opened[0]).searchParams.get("answer"), "1");
 });
 
 test("with no account signed in here, a push for the one that left shows a neutral notice: no sender, no text, no badge", async () => {
@@ -313,4 +333,64 @@ test("the page closes a call's system notification once it handled the call", as
     assert.equal(worker.shown.length, 1);
     await worker.message({ type: "VALID_CLOSE_CALL_NOTIFICATION", callId: "call-7" }, "page-1");
     assert.equal(worker.shown[0].closed, true);
+});
+
+test("a For You message alerts in the app, or as a notification whose tap keeps the server's link", async () => {
+    const push = { title: "@leo_on_keys", body: "New message", type: "profile_chat_message", tag: "valid-fy-chat-f1",
+        url: "/app/?signin=1&tab=feed&open=for_you_chat&for_you_chat_id=f1&identity_id=i1&r=0123456789ab", data: { for_you_chat_id: "f1", identity_id: "i1" } };
+    const page = client("a", "/app/?tab=feed");
+    const warm = harness({ clients: [page] });
+    await warm.push(push);
+    assert.equal(warm.shown.length, 0);
+    // The page skips it when that room is the one on screen.
+    assert.deepEqual(plain(page.messages), [{ type: "VALID_PUSH_FOREGROUND", payload: { title: push.title, body: push.body, type: push.type, url: ORIGIN + push.url, forYouChatId: "f1" } }]);
+
+    const cold = harness();
+    await cold.push(push);
+    assert.equal(cold.shown[0].tag, "valid-fy-chat-f1");
+    assert.equal(cold.shown[0].data.url, ORIGIN + push.url);
+});
+
+test("a friend request opens Friends; its accept opens the chat, quiet while that chat is on screen", async () => {
+    const request = { title: "Maya", body: "wants to add you", type: "people_request", url: "/app/?signin=1&tab=chats&r=0123456789ab", data: { user_id: "u2" } };
+    const worker = harness();
+    await worker.push(request);
+    assert.equal(worker.shown[0].data.url, `${ORIGIN}/app/?signin=1&tab=chats&r=0123456789ab&open=friend_requests`);
+    await worker.push({ ...request, url: "/app/?signin=1&tab=chats&chat=c1&r=0123456789ab" });
+    assert.equal(new URL(worker.shown[1].data.url).searchParams.has("open"), false);
+
+    const page = client("a", "/app/?tab=chats&chat=c1");
+    const viewing = harness({ clients: [page] });
+    await viewing.push({ title: "Maya", body: "added you back", type: "people_request_accepted", url: "/app/?signin=1&tab=chats&chat=c1", data: { chat_id: "c1" } });
+    assert.equal(viewing.shown.length, 0);
+    assert.equal(page.messages[0].type, "VALID_PUSH_IN_ACTIVE_CHAT");
+});
+
+test("a made filter that is ready opens the list that says so, over the Feed the server's link names", async () => {
+    const worker = harness();
+    const ready = { title: "Disco ball is ready ✨", body: "It's saved in My Filters.", type: "camera_filter_ready",
+        url: "/app/?signin=1&notification=feed&tab=feed&r=0123456789ab", data: { type: "camera_filter_ready", filter_id: "filter-1", filter_name: "Disco ball" } };
+    await worker.push(ready);
+    assert.equal(worker.shown[0].data.url, `${ORIGIN}/app/?signin=1&tab=feed&r=0123456789ab&open=activity`);
+    // One that failed has no row there: it stays as the server sent it.
+    await worker.push({ ...ready, type: "camera_filter_failed" });
+    assert.equal(worker.shown[1].data.url, ORIGIN + ready.url);
+});
+
+test("a broadcast's screen the link doesn't name is named here; one it names, or an unknown one, is left alone", async () => {
+    const worker = harness();
+    const link = async (destination, url) => {
+        await worker.push({ title: "t", type: "daily_blast", url, data: { destination } });
+        return worker.shown.at(-1).data.url.replace(`${ORIGIN}/app/?`, "");
+    };
+    assert.equal(await link("camera", "/app/?signin=1&tab=play&r=0123456789ab"), "signin=1&tab=feed&r=0123456789ab&open=camera");
+    assert.equal(await link("submit_question", "/app/?signin=1&tab=play"), "signin=1&tab=profile&open=submit_question");
+    assert.equal(await link("inbox", "/app/?signin=1&notification=inbox"), "signin=1&tab=feed&open=inbox");
+    assert.equal(await link("ask_me", "/app/?signin=1&notification=inbox"), "signin=1&notification=inbox");
+    assert.equal(await link("votes_are_in", "/app/?signin=1&notification=feed&tab=feed&open=votes_are_in"), "signin=1&notification=feed&tab=feed&open=votes_are_in");
+    // What the server's links name now.
+    for (const [destination, url] of Object.entries({
+        camera: "signin=1&tab=feed&open=camera", submit_question: "signin=1&tab=profile&open=submit_question", inbox: "signin=1&notification=inbox&open=inbox",
+    })) assert.equal(await link(destination, `/app/?${url}`), url);
+    for (const unknown of ["aura_card", "constructor", undefined]) assert.equal(await link(unknown, "/app/?signin=1&tab=play"), "signin=1&tab=play");
 });

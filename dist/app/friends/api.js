@@ -20,9 +20,22 @@ export function getFriends(request, userId, { limit = 100, cursor = null } = {})
     return request(`/users/${id(userId)}/friends?${params}`);
 }
 
+/** The server treats an empty list as everyone. Never broaden a stale selection. */
+export function addGroupFriends(request, userId, chatId, ids) {
+    if (!chatId || !ids.length || ids.length > 49) throw new RangeError("Invalid group selection");
+    return request(`/users/${id(userId)}/chats/${id(chatId)}/add-friends`, {
+        method: "POST", body: json({ timezone: timeZone(), user_ids: ids }),
+    });
+}
+
 /** GET /friends/suggestions → { enabled, suggestions[] } */
 export function getSuggestions(request, userId) {
     return request(`/users/${id(userId)}/friends/suggestions`);
+}
+
+/** GET /friends/mutual-contacts → { enabled, people[] }: in each other's contacts, not friends yet */
+export function getMutualContacts(request, userId) {
+    return request(`/users/${id(userId)}/friends/mutual-contacts`);
 }
 
 /** GET /people/add-quota → { daily_limit, remaining_today, resets_at, pending, pending_limit } (13+ only) */
@@ -109,4 +122,9 @@ export function getFollowing(request, userId, { before = null } = {}) {
 /** GET /people/fans?before= → { fans[], total, while_public, next_before }: a public account's fan adds */
 export function getFans(request, userId, { before = null } = {}) {
     return request(`/users/${id(userId)}/people/fans${page(before)}`);
+}
+
+/** POST /people/fans/ignore → { ignored, remaining }: a batch of them, silently; ask again until none remain */
+export function ignoreFans(request, userId) {
+    return request(`/users/${id(userId)}/people/fans/ignore`, { method: "POST" });
 }

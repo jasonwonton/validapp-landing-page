@@ -17,7 +17,8 @@ async function openFirstInboxPoll(page) {
 
 test.describe("tab bar", () => {
     test("is icons only, one ink, with the selected tab filled and iOS badges", async ({ page }) => {
-        await signIn(page);
+        // Play first: an Inbox that has been on screen leaves no count.
+        await signIn(page, "&tab=play");
         const nav = page.locator("#bottomNav");
         for (const name of ["Feed", "Play", "Chats", "Profile"]) {
             const tab = nav.getByRole("button", { name, exact: true });
@@ -27,6 +28,14 @@ test.describe("tab bar", () => {
         }
         const feed = nav.getByRole("button", { name: "Feed", exact: true });
         const play = nav.getByRole("button", { name: "Play", exact: true });
+        const badge = page.locator("#feedTabBadge");
+        await expect(badge).toBeVisible();
+        await expect(badge).toHaveCSS("background-color", "rgb(255, 59, 48)");
+        await expect(badge).toHaveCSS("border-top-width", "0px");
+        expect(await badge.evaluate((el) => getComputedStyle(el).fontFamily)).toContain("Jua");
+
+        await feed.click();
+        await expect(badge).toBeHidden();
         await expect(feed.locator('[data-ui-icon="tab-feed-filled"]')).toBeVisible();
         await expect(feed.locator('[data-ui-icon="tab-feed"]')).toBeHidden();
         await expect(play.locator('[data-ui-icon="tab-play"]')).toBeVisible();
@@ -36,11 +45,6 @@ test.describe("tab bar", () => {
         await expect(play.locator('[data-ui-icon="tab-play-filled"]')).toBeVisible();
         await expect(feed.locator('[data-ui-icon="tab-feed"]')).toBeVisible();
 
-        const badge = page.locator("#feedTabBadge");
-        await expect(badge).toBeVisible();
-        await expect(badge).toHaveCSS("background-color", "rgb(255, 59, 48)");
-        await expect(badge).toHaveCSS("border-top-width", "0px");
-        expect(await badge.evaluate((el) => getComputedStyle(el).fontFamily)).toContain("Jua");
         // The demo profile has a photo, so Profile shows no "!".
         await expect(page.locator("#profileTabBadge")).toBeHidden();
     });
@@ -66,6 +70,27 @@ test.describe("Feed", () => {
         await expect(page.getByText("No results found")).toHaveCount(0);
         await page.locator("#feedSearch").fill("zzzz");
         await expect(page.getByText("No results found")).toBeVisible();
+    });
+
+    test("School's filters leave while you search, and come back for a classmate you pick", async ({ page }) => {
+        await signIn(page);
+        await page.getByRole("button", { name: "School", exact: true }).click();
+        const filters = page.locator("#schoolFeedControls");
+        await expect(filters).toBeVisible();
+        await page.locator("#feedSearch").fill("maya");
+        await expect(filters).toBeHidden();
+        // Changing sides mid-search brings back neither side's filters.
+        await page.getByRole("button", { name: "Inbox", exact: true }).click();
+        await expect(page.locator("#personalInboxControls")).toBeHidden();
+        await page.getByRole("button", { name: "School", exact: true }).click();
+        await expect(filters).toBeHidden();
+        await page.locator("#feedSearch").fill("");
+        await expect(filters).toBeVisible();
+        await page.locator("#feedSearch").fill("maya");
+        await page.locator("#feedClassmateResults [data-feed-classmate]").first().click();
+        await expect(page.locator("#feedSearch")).toHaveValue("Maya Chen");
+        await expect(page.locator("[data-feed-detail='9003']")).toBeVisible();
+        await expect(filters).toBeVisible();
     });
 
     test("the vote lock counts unread votes like iOS", async ({ page }) => {

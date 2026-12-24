@@ -81,9 +81,10 @@ export async function openForYouChat({ stillOpen, ...options } = {}) {
     // still be eligible until the last read finishes, even if Back was tapped.
     const current = () => token === generation && owner === forYouUserId() && host === forYouScreens() &&
         host.chatEnabled() && !document.hidden && (!stillOpen || stillOpen());
-    const selection = await currentForYouSelection();
-    const actor = selection?.identity_id;
-    if (!current() || !actor || selection.for_you_mode !== "profile" || (options.identityId && options.identityId !== actor)) return false;
+    // `push`: a push for a profile Chats isn't showing opens as that profile and leaves the selected one alone.
+    const selection = options.push ? null : await currentForYouSelection();
+    const actor = options.push ? options.identityId : selection?.identity_id;
+    if (!current() || !actor || (!options.push && selection.for_you_mode !== "profile") || (options.identityId && options.identityId !== actor)) return false;
     try {
         const setup = await forYouSetupAPI();
         if (!current()) return false;
@@ -130,7 +131,7 @@ function start(host, owner, profile, options, ids) {
 
     // Each level needs its own detail entry for Android Back. Keep only
     // the active level subscribed, and rebuild its parent from fresh data.
-    function push({ chat, preview, group, searching = false }) {
+    function push({ chat, preview, group, searching = false }, covered = false) {
         const parent = stack.at(-1);
         if (parent) {
             dispose?.();
@@ -152,7 +153,7 @@ function start(host, owner, profile, options, ids) {
             parent.screen.classList.add("fy-dm");
             render(parent);
         });
-        render(entry);
+        if (!covered) render(entry);
     }
 
     function render({ screen, chat, preview, group, searching }) {
@@ -195,9 +196,13 @@ function start(host, owner, profile, options, ids) {
         const find = () => { if (valid()) push({ searching: true }); };
         const show = (room, initial) => { if (valid()) push({ chat: room, preview: initial }); };
         const back = () => host.closeScreen(screen);
-        screen.innerHTML = `<header class="fy-screen-bar">
-            <button type="button" class="fy-icon-button" aria-label="Back" data-dm-back>${ICONS.back}</button>
-            <strong><span data-title>${chat ? "@" + esc(chat.peerHandle || "…") : searching ? "New message" : "For You messages"}</span>
+        // ForYouChatPushRoomScreen, ForYouChatPushRequestsScreen: Done, over whatever was up.
+        const done = Boolean(options.push) && screen === stack[0]?.screen;
+        screen.dataset.forYouChat = chat?.chatId || "";
+        screen.innerHTML = `<header class="fy-screen-bar"${done ? " data-dm-done" : ""}>
+            ${done ? `<button type="button" data-dm-back>Done</button>`
+                : `<button type="button" class="fy-icon-button" aria-label="Back" data-dm-back>${ICONS.back}</button>`}
+            <strong><span data-title>${chat ? "@" + esc(chat.peerHandle || "…") : searching ? "New message" : done ? "Requests" : "For You messages"}</span>
             <small>As @${esc(profile.username)}</small></strong>
             <button type="button" class="fy-icon-button" aria-label="Chat options" data-options hidden>${ICONS.more}</button>
         </header><div class="dm-pane"></div>`;
@@ -207,7 +212,7 @@ function start(host, owner, profile, options, ids) {
             title.innerHTML = `<button type="button" data-dm-accounts data-haptic="selection" aria-haspopup="dialog" aria-description="Switches accounts"><span>For You</span><b>@${esc(profile.username)}</b></button>`;
             title.firstChild.onclick = () => void options.chooseAccount(actor, back, valid);
         }
-        const context = { actor, owner, screen, host, valid, read, write, block, drafts, back, show, request, base };
+        const context = { actor, owner, screen, host, valid, read, write, block, drafts, back, show, request, base, push: Boolean(options.push), done };
         if (searching) dispose = newMessage(context, search, profile.username);
         else if (group) dispose = activityList(context, group, profile.username);
         else if (chat) dispose = openRoom(context, chat, preview);
@@ -220,6 +225,8 @@ function start(host, owner, profile, options, ids) {
             dispose = () => { watcher?.stop(); stop(); };
         }
     }
+    // A push for the inbox Chats shows: the list waits under the room for Back.
+    if (direct && options.inboxBehind) push({ chat: null }, true);
     push({ chat: direct ? options : null });
     void host.api.request("/for-you/chats/opener-rules").then(updateOpeners).catch(() => {});
     return session;
@@ -234,14 +241,15 @@ function inbox(context, folder, select, find, openGroup) {
     const pane = screen.querySelector(".dm-pane");
     const received = folder === "requests";
     pane.innerHTML = `<div class="dm-scroll">
-        ${received ? `<div class="dm-folder-title"><button type="button" data-folder="inbox" data-haptic="selection">${ICONS.back}Chats</button><b>Requests</b></div>
+        ${received ? `${context.done ? "" : `<div class="dm-folder-title"><button type="button" data-folder="inbox" data-haptic="selection">${ICONS.back}Chats</button><b>Requests</b></div>`}
             <p><small>Messages from profiles that aren’t your mutuals. They won’t know you’ve read them until you accept.</small></p>`
-            : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}Search For You profiles</button>`}
+            : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}<span>Search For You profiles</span>${uiIcon("compose")}</button>`}
         <div data-pause></div><div data-groups></div>
         ${received ? "" : `<button type="button" class="dm-summary" hidden data-folder="requests" data-haptic="selection">
             <i>${uiIcon("chat")}</i><span><b>Requests</b><small></small></span>${ICONS.back}
         </button><h2>Messages</h2>`}
         <div data-list></div>
+        <span class="fy-spinner fy-spinner-dark dm-loading" role="img" aria-label="Loading" data-paging hidden></span>
         <p role="status"></p><button class="fy-follow-button" data-more hidden></button>
         ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.hand}Blocked profiles${ICONS.back}</button>`}
     </div>`;
@@ -282,7 +290,9 @@ function inbox(context, folder, select, find, openGroup) {
         };
     }
     const list = pane.querySelector("[data-list]");
+    // Only a failed page needs a tap; the next one loads near the list's end.
     const more = pane.querySelector("[data-more]");
+    const paging = pane.querySelector("[data-paging]");
     const status = pane.querySelector('[role="status"]');
     const scroll = pane.querySelector(".dm-scroll");
     let seen = new Map(), firstCount = 0;
@@ -360,6 +370,7 @@ function inbox(context, folder, select, find, openGroup) {
                 if (!activity.pending && activity.shortcut) activity.shortcut.disabled = false;
                 menu.removeAttribute("aria-busy");
                 if (dirty && valid()) refresh();
+                else loadNear();
             }
         }
         menu.onclick = manage;
@@ -420,7 +431,7 @@ function inbox(context, folder, select, find, openGroup) {
                 next = boundary.next_cursor;
                 for (const [id, room] of second) if (!incoming.has(id)) incoming.set(id, room);
             } else {
-                // Keep only the verified page. Show more retries its cursor.
+                // Keep only the verified page. The next page retries its cursor.
                 later = [];
             }
         }
@@ -457,10 +468,12 @@ function inbox(context, folder, select, find, openGroup) {
         loading = true;
         if (!replace || !seen.size) {
             more.hidden = true;
-            status.textContent = "Loading…";
+            paging.hidden = !seen.size;
+            status.textContent = seen.size ? "" : "Loading…";
         }
+        const asked = replace ? null : cursor;
         try {
-            const page = await read("", { folder, ...(!replace && cursor && { cursor }) });
+            const page = await read("", { folder, ...(asked && { cursor: asked }) });
             if (!valid()) return;
             if (acting || dirty) { dirty = true; return; }
             if (replace) {
@@ -473,12 +486,11 @@ function inbox(context, folder, select, find, openGroup) {
                     seen.set(id, entry);
                     list.append(entry);
                 }
-                cursor = page.next_cursor;
+                cursor = page.next_cursor === asked ? null : page.next_cursor;
             }
             status.textContent = seen.size ? "" : received ? "No message requests" : "No messages yet";
             retryRefresh = false;
-            more.textContent = "Show more";
-            more.hidden = !cursor;
+            more.hidden = true;
         } catch (_) {
             if (!valid() || dirty) return;
             retryRefresh = replace;
@@ -487,9 +499,17 @@ function inbox(context, folder, select, find, openGroup) {
             more.hidden = false;
         } finally {
             loading = false;
+            paging.hidden = true;
             if (dirty && valid()) refresh();
+            else loadNear();
         }
     }
+    // ForYouInboxView.rowAppeared: the last row coming near brings the next page.
+    function loadNear() {
+        if (!cursor || loading || acting || !more.hidden || !valid() || document.hidden) return;
+        if (scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 200) void load();
+    }
+    scroll.addEventListener("scroll", loadNear, { passive: true });
     pane.querySelectorAll("[data-folder]").forEach(tab => tab.onclick = () => select(tab.dataset.folder));
     more.onclick = () => load(retryRefresh);
     function refresh() {

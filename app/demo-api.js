@@ -1,4 +1,5 @@
 import { announceBlockChange } from "./api.js";
+import { COPY as CONTACTS_COPY } from "./contacts/model.js";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -46,14 +47,18 @@ export class DemoAPI {
     }
 
     async getWeeklyGameLeaderboard() {
+        const photo = n => `/tests/fixtures/for-you/photo${n}.jpg`;
+        const me = { user_id: 'demo-user', rank: 4, name: 'Jules Rivera', score: 31, picture_url: null };
         return {
-            unlocked: true, personal_best: 31,
+            unlocked: true, personal_best: 31, resets_at: new Date(Date.now() + 273_900_000).toISOString(),
             entries: [
-                { user_id: 'classmate-1', rank: 1, name: 'Maya Chen', score: 67 },
-                { user_id: 'classmate-2', rank: 2, name: 'Noah Williams', score: 52 },
-                { user_id: 'classmate-3', rank: 3, name: 'Ava Patel', score: 44 },
+                { user_id: 'classmate-1', rank: 1, name: 'Maya Chen', score: 67, picture_url: photo(1) },
+                { user_id: 'classmate-2', rank: 2, name: 'Noah Williams', score: 52, picture_url: photo(2) },
+                { user_id: 'classmate-3', rank: 3, name: 'Ava Patel', score: 44, picture_url: photo(3) },
+                me,
+                { user_id: 'classmate-4', rank: 5, name: 'Eli Brooks', score: 24, picture_url: null },
             ],
-            me: { user_id: 'demo-user', rank: 4, name: 'Jules Rivera', score: 31 },
+            me,
         };
     }
 
@@ -78,7 +83,7 @@ export class DemoAPI {
         this.demoCallsEnabled = demoParams.get("calls") === "1";
         this.demoCalls = new Map();
         // ?calls=1&incoming=1: Noah is ringing you, as a call push would open it
-        // (&tab=chats&chat=chat-noah&call=demo-incoming-call[&answer=1]).
+        // (&tab=chats&chat=chat-noah&call=demo-incoming-call).
         if (this.demoCallsEnabled && demoParams.get("incoming") === "1") {
             const now = Date.now();
             this.demoCalls.set("demo-incoming-call", {
@@ -97,6 +102,8 @@ export class DemoAPI {
             pixel_height: 256,
             created_at: new Date().toISOString(),
         }];
+        if (demoParams.has("ownreactions")) this.stickers = ["rocket", "crown", "aura", "magnifying_glass", "scroll", "lock", "setting-gear", "memento-camera", "invite-letter", "message"].slice(0, Number(demoParams.get("ownreactions")) || 0)
+            .map((name) => ({ id: `sticker-${name}`, image_url: `../assets/app/${name}.webp`, pixel_width: 256, pixel_height: 256, created_at: new Date().toISOString() }));
         this.passkeyCount = demoParams.get("passkeys") === "0" ? 0 : 1;
         this.feedVotesCast = demoParams.get("locked") === "1" ? 1 : 3;
         this.profile = {
@@ -516,6 +523,12 @@ export class DemoAPI {
                 { membership_id: "m-noah", role: "owner", status: "accepted", ...this.classmates[1], last_read_sequence: 3 },
             ],
         };
+        // ?calls=1&callpending=n: n people haven't accepted Weekend Crew yet (chat/pending-call.js).
+        const callPending = Math.min(3, Number(demoParams.get("callpending")) || 0);
+        if (this.demoCallsEnabled && callPending > 0) {
+            this.chats.find((chat) => chat.id === "chat-friends").pending_count = callPending;
+            this.chatMembers["chat-friends"].push(...this.classmates.slice(3, 3 + callPending).map((person) => ({ membership_id: `m-pending-${person.user_id}`, role: "member", status: "invited", ...person })));
+        }
         this.chatMessages = {
             "chat-wave": [
                 { id: "msg-w1", chat_id: "chat-wave", room_sequence: 1, sender_user_id: "classmate-3", sender_first_name: "Ava", kind: "text", body: "👋", status: "active", viewer_is_sender: false, reaction_count: 0, reaction_summary: {}, created_at: ago(2), updated_at: ago(2) },
@@ -534,9 +547,13 @@ export class DemoAPI {
                 { id: "msg-n2", chat_id: "chat-noah", room_sequence: 2, sender_user_id: "demo-user", sender_first_name: "Jules", kind: "memento", body: "Sent a Memento", daily_entry_id: "entry-jules", memento_image_url: "../assets/app/pencil-clipboard.webp", memento_swapped_image_url: "../assets/app/anonymous.webp", memento_ledger_date: ledgerDate, status: "active", viewer_is_sender: true, reaction_count: 1, reaction_summary: { funny: 1 }, created_at: ago(80), updated_at: ago(80) },
                 { id: "msg-n3", chat_id: "chat-noah", room_sequence: 3, sender_user_id: "demo-user", sender_first_name: "Jules", kind: "text", body: "That was hilarious 😂", status: "active", viewer_is_sender: true, reaction_count: 0, reaction_summary: {}, created_at: ago(70), updated_at: ago(70) },
                 { id: "msg-n4", chat_id: "chat-noah", room_sequence: 4, sender_user_id: "classmate-2", sender_first_name: "Noah", kind: "photo", body: null, photo_image_url: null, view_once: true, view_once_available: true, view_once_consumed: false, view_once_remaining_views: 2, view_once_opened_count: 0, view_once_recipient_count: 1, media_text_overlay: { text: "Game night", x: 0.5, y: 0.5 }, status: "active", viewer_is_sender: false, reaction_count: 0, reaction_summary: {}, created_at: ago(60), updated_at: ago(60) },
-                { id: "msg-n5", chat_id: "chat-noah", room_sequence: 5, sender_user_id: "demo-user", sender_first_name: "Jules", kind: "photo", body: null, photo_image_url: null, view_once: true, view_once_available: false, view_once_consumed: false, view_once_remaining_views: 0, view_once_opened_count: 1, view_once_recipient_count: 1, status: "active", viewer_is_sender: true, reaction_count: 0, reaction_summary: {}, created_at: ago(50), updated_at: ago(50) },
+                { id: "msg-n5", chat_id: "chat-noah", room_sequence: 5, sender_user_id: "demo-user", sender_first_name: "Jules", kind: "photo", body: null, photo_image_url: null, view_once: true, view_once_available: false, view_once_consumed: true, view_once_remaining_views: 0, view_once_opened_count: 1, view_once_first_opener_first_name: "Noah", view_once_opened_at: ago(5), view_once_opened_by: [this.classmates[1]], view_once_recipient_count: 1, status: "active", viewer_is_sender: true, reaction_count: 0, reaction_summary: {}, created_at: ago(50), updated_at: ago(50) },
             ],
         };
+        if (demoParams.has("ownreactions")) Object.assign(this.chatMessages["chat-noah"].find((item) => item.id === "msg-n2"), {
+            reaction_count: 2, reaction_summary: { funny: 1, love: 1 },
+            reaction_stickers: { count: 1, newest: [{ sticker_id: "sticker-friend", image_url: "../assets/app/message.webp" }], mine: null },
+        });
         this.chatMediaAssets = {};
         this.dailyMediaAssets = {};
         if (new URLSearchParams(location.search).get("plancard") === "1") {
@@ -578,6 +595,10 @@ export class DemoAPI {
         const school = { id: 1000 + (this.resolvedSchools?.length || 0), name: payload.school_name, city: payload.city || "Beverly Hills", state: payload.state || "CA", min_grade: payload.min_grade ?? 6, max_grade: payload.max_grade ?? 12 };
         this.resolvedSchools = [...(this.resolvedSchools || []), school];
         return { status: "created", school };
+    }
+
+    async searchSchools(query, limit = 20) {
+        return (await import("./signup/demo.js")).searchDemoSchools(this, query, limit);
     }
 
     async getNearbySchools(zipCode, limit = 50) {
@@ -671,7 +692,7 @@ export class DemoAPI {
         }
         if (userId !== "demo-user") {
             const classmate = this.classmates.find((candidate) => candidate.user_id === userId);
-            if (classmate) return { ...classmate };
+            if (classmate) return { school_id: this.profile.school_id, ...classmate };
         }
         return { ...this.profile };
     }
@@ -970,11 +991,13 @@ export class DemoAPI {
         const item = this.personalFeed.find((candidate) => candidate.question_answer_id === answerId);
         if (!this.demoGodMode || !item) throw new Error("God Mode subscription required for reveals.");
         item.voter_name = "Maya Chen";
+        item.voter_id = "classmate-1";
         item.voter_profile_picture_url = "../assets/app/anonymous.webp";
         if (this.profile.remaining_reveals > 0) this.profile.remaining_reveals -= 1;
         else this.profile.aura_points -= 1000;
         return {
             question_answer_id: answerId,
+            voter_user_id: item.voter_id,
             full_name: item.voter_name,
             profile_picture_url: item.voter_profile_picture_url,
             remaining_reveals: this.profile.remaining_reveals,
@@ -1068,6 +1091,7 @@ export class DemoAPI {
             }
             return structuredClone(data);
         }
+        if (/^\/users\/[^/]+\/link-previews\?/.test(path)) return (await import("./chat/link-cards-demo.js")).linkPreview(path);
         if (path === "/majors" || /^\/highschools\/\d+\/kind$/.test(path)) {
             this.schoolOptions ||= (await import("./signup/demo.js")).createDemo(this);
             return this.schoolOptions.request(path,options);
@@ -1077,6 +1101,10 @@ export class DemoAPI {
             return (await import("./plans/demo.js")).demoPlansRequest(this, path, options);
         // Privacy → Parent access (the under-13 approval keeps its own fixtures).
         if (path === "/parent-approvals/my-status" || path.startsWith("/parent-links/")) return (await import("./parents/demo.js")).demoLinkRequest(this, path, options);
+        if (path.startsWith("/auth/devices")) {
+            this.devices ||= (await import("./safety/devices-demo.js")).createDemo();
+            return this.devices.request(path, options);
+        }
         if (path.includes("/repeat-picks/")) {
             this.repeatDemo ||= (await import("./repeat-picks/demo.js")).createRepeatPickDemo();
             return this.repeatDemo(path, options);
@@ -1097,6 +1125,15 @@ export class DemoAPI {
             chat_photo_max_dimension: 2560, chat_photo_jpeg_quality: 0.92, chat_photo_target_bytes: 800_000,
             chat_photo_preview_max_dimension: 640, chat_photo_preview_jpeg_quality: 0.7,
             enable_web_media_ingest: ["1", "fail"].includes(query.get("ingest")),
+            // ?ownreactions=<how many stickers the viewer has>: chat/sticker-reactions.js.
+            ...(query.has("ownreactions") && { chat_sticker_reactions_enabled: true }),
+            // ?fyreply=: the first For You post is a video reply (for-you/demo.js).
+            ...(query.has("fyreply") && { for_you_video_replies_enabled: true }),
+            // ?devices=: Privacy > Devices; the states are in safety/devices-demo.js.
+            ...(query.has("devices") && { devices_page_enabled: true }),
+            // ?photogroups=1: several photos sent together (chat/photo-groups.js).
+            ...(query.get("photogroups") === "1" && { chat_photo_groups_enabled: true }),
+            contacts_upload_disclosure_text: CONTACTS_COPY.note,
             nomination_aura_cost: 100,
             tbh_request_aura_cost: 100,
             question_submission_aura_cost: 200,
@@ -1111,9 +1148,10 @@ export class DemoAPI {
             global_visibility_boost_cost: 400,
             targeted_visibility_boost_cost: 200,
             enable_tbh_requests: true,
-            // QuestionDetailShareRow reads these (?snapchatshare=0 shows the expanded Instagram/TikTok row).
+            // QuestionDetailShareRow reads these (?snapchatshare=0: no Snapchat, ?imessageshare=0: no Messages).
             enable_share_on_snapchat: new URLSearchParams(location.search).get("snapchatshare") !== "0",
             enable_share_on_tiktok: true,
+            enable_share_on_imessage: query.get("imessageshare") !== "0",
             enable_delete_account: true,
             // Report photos (user and chat reports): on in production; ?reportphotos=0 turns them off.
             enable_report_photos: query.get("reportphotos") !== "0",
@@ -1124,6 +1162,8 @@ export class DemoAPI {
                 { plans_enabled: true, plans_whos_down_enabled: true, plans_memento_enabled: true }),
             ...(["social", "fychat"].some(k => query.get(k) === "1") &&
                 { enable_web_for_you: true, for_you_enabled: true, for_you_chat_enabled: true }),
+            // ?postbell=1: a server that sends the For You bell to browsers (?push= fakes the permission).
+            ...(query.has("postbell") && { web_push_post_bell_enabled: true }),
             enable_chat_daily_ledger: true,
             enable_web_mementos: true,
             day1_memento_step_enabled: true,
@@ -1306,14 +1346,15 @@ export class DemoAPI {
         return { mode: this.chats.find(chat => chat.id === chatId)?.history_mode || 'save', next_after_sequence: null,
             items: (this.chatMessages[chatId] || []).filter(message => message.kind !== 'memento' && (message.saved_in_chat || message.history_expires_at || message.history_cleared_at)).map(message => ({
                 room_sequence: message.room_sequence, saved_in_chat: !!message.saved_in_chat, saved_by: message.saved_by,
-                history_expires_at: message.history_expires_at || null, cleared: !!message.history_cleared_at,
+                history_expires_at: message.history_expires_at || null, cleared: !!message.history_cleared_at, created_at: message.created_at,
             })) };
     }
     async setChatHistory(userId, chatId, mode) { this.chats.find(chat => chat.id === chatId).history_mode = mode; return this.getChatHistory(userId, chatId); }
     async recordChatHistoryViews() { return { ok: true, history_changed: false }; }
+    async recordChatCapture(_userId, chatId, body) { this.recordSafetyCall("recordChatCapture", { chatId, ...body }); }
     async saveChatMessage(_userId, chatId, messageId, saved) {
         const message = this.chatMessages[chatId].find(message => message.id === messageId);
-        Object.assign(message, { saved_in_chat: saved, saved_by: saved ? { user_id: 'demo-user', first_name: 'Jules' } : null });
+        for (const part of this.chatPhotoBlock(chatId, messageId)) Object.assign(part, { saved_in_chat: saved, saved_by: saved ? { user_id: 'demo-user', first_name: 'Jules' } : null });
         return structuredClone(message);
     }
     async getChatMessages(_userId, chatId, options = {}) { const items = this.chatMessages[chatId] || []; const filtered = options.afterSequence === null || options.afterSequence === undefined ? items : items.filter((item) => item.room_sequence > options.afterSequence); return { items: structuredClone(filtered), next_before_sequence: null, latest_sequence: items.at(-1)?.room_sequence || 0 }; }
@@ -1323,8 +1364,23 @@ export class DemoAPI {
         const messages = Object.entries(this.chatMessages).flatMap(([chatId, items]) => items.filter((message) => String(message.body || "").toLowerCase().includes(needle)).map((message) => ({ id: message.id, result_type: "message", title: this.chats.find((chat) => chat.id === chatId)?.display_name || "Chat", snippet: message.body, occurred_at: message.created_at, chat_id: chatId, room_sequence: message.room_sequence, source_context: "message" }))).slice(0, limitPerType);
         return { query: String(query).trim(), chats: { items: chats, next_cursor: null }, messages: { items: messages, next_cursor: null } };
     }
-    async sendChatMessage(_userId, chatId, payload) { const messages = this.chatMessages[chatId] || (this.chatMessages[chatId] = []); const prior = messages.find((item) => item.client_request_id === payload.client_request_id); if (prior) return structuredClone(prior); const asset = this.chatMediaAssets[payload.media_asset_id]; const kind = payload.story_id ? "story" : payload.daily_entry_id ? "memento" : payload.sticker_id ? "sticker" : asset?.kind || "text"; const story = payload.story_id ? this.storyAuthors().flatMap((author) => author.items.map((item) => ({ ...item, author }))).find((item) => item.id === payload.story_id) : null; const message = { id: `msg-${Date.now()}`, client_request_id: payload.client_request_id, chat_id: chatId, room_sequence: (messages.at(-1)?.room_sequence || 0) + 1, sender_user_id: "demo-user", sender_first_name: "Jules", kind, body: payload.body || (kind === "memento" ? "Sent a Memento" : null), story_id: payload.story_id || null, story_share_context: payload.story_share_context || null, story_is_available: Boolean(story), story_owner_user_id: story?.author.user_id || null, story_owner_first_name: story?.author.first_name || null, story_owner_username: story?.author.username || null, story_media_type: story?.media_type || null, story_media_url: story?.media_url || null, story_thumbnail_url: story?.thumbnail_url || null, story_video_duration_ms: story?.video_duration_ms || null, story_text_overlay: story?.text_overlay || null, story_text_overlay_x: story?.text_overlay_x || null, story_text_overlay_y: story?.text_overlay_y || null, story_published_at: story?.published_at || null, story_expires_at: story?.expires_at || null, daily_entry_id: payload.daily_entry_id || null, sticker_id: payload.sticker_id || null, sticker_image_url: kind === "sticker" ? "../assets/app/rocket.webp" : null, reply_to_message_id: payload.reply_to_message_id || null, photo_image_url: kind === "photo" && !payload.view_once ? "../assets/AppIconV2.png" : null, photo_thumbnail_url: kind === "photo" && !payload.view_once ? "../assets/AppIconV2.png" : null, video_url: kind === "video" && !payload.view_once ? "../assets/demo.mp4" : null, video_thumbnail_url: kind === "video" && !payload.view_once ? "../assets/AppIconV2.png" : null, audio_url: kind === "audio" ? "../assets/AppIconV2.png" : null, audio_duration_ms: kind === "audio" ? asset?.durationMs || 3_000 : null, view_once: Boolean(payload.view_once), view_once_available: Boolean(payload.view_once), view_once_consumed: false, view_once_remaining_views: payload.view_once ? 2 : 0, view_once_opened_count: 0, view_once_recipient_count: payload.view_once ? 1 : 0, media_text_overlay: payload.media_text_overlay || null, preview_hash: asset?.previewHash || (kind === "photo" && !payload.view_once ? "1QcSHQRnh493V4dIh4eXh1h4kJUI" : null), status: "active", viewer_is_sender: true, reaction_count: 0, reaction_summary: {}, current_user_reaction: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; messages.push(message); const chat = this.chats.find((item) => item.id === chatId); Object.assign(chat, { last_room_sequence: message.room_sequence, last_message_body: message.body, last_message_kind: message.kind, last_message_sender_first_name: "Jules", last_message_is_mine: true, last_message_at: message.created_at, updated_at: message.created_at }); return structuredClone(message); }
-    async createChatMediaUpload(_userId, options) { const id = `chat-media-${Date.now()}`; (this.chatMediaUploads ||= []).push(structuredClone(options)); this.chatMediaAssets[id] = { kind: options.contentType === "video/mp4" ? "video" : options.contentType === "audio/mp4" ? "audio" : "photo", view_once: options.viewOnce, durationMs: options.durationMs, previewHash: options.previewHash || null }; return { media_asset_id: id, upload_url: "", thumbnail_upload_url: "", upload_method: "PUT", required_headers: {}, thumbnail_required_headers: {}, already_finalized: true, expires_at: new Date(Date.now() + 900_000).toISOString() }; }
+    async sendChatMessage(_userId, chatId, payload) { const messages = this.chatMessages[chatId] || (this.chatMessages[chatId] = []); const prior = messages.find((item) => item.client_request_id === payload.client_request_id); if (prior) return structuredClone(prior); const asset = this.chatMediaAssets[payload.media_asset_id]; const kind = payload.story_id ? "story" : payload.daily_entry_id ? "memento" : payload.sticker_id ? "sticker" : asset?.kind || (payload.media_asset_id ? "photo" : "text"); const story = payload.story_id ? this.storyAuthors().flatMap((author) => author.items.map((item) => ({ ...item, author }))).find((item) => item.id === payload.story_id) : null; const message = { id: `msg-${Date.now()}-${messages.length}`, client_request_id: payload.client_request_id, chat_id: chatId, room_sequence: (messages.at(-1)?.room_sequence || 0) + 1, sender_user_id: "demo-user", sender_first_name: "Jules", kind, body: payload.body || (kind === "memento" ? "Sent a Memento" : null), story_id: payload.story_id || null, story_share_context: payload.story_share_context || null, story_is_available: Boolean(story), story_owner_user_id: story?.author.user_id || null, story_owner_first_name: story?.author.first_name || null, story_owner_username: story?.author.username || null, story_media_type: story?.media_type || null, story_media_url: story?.media_url || null, story_thumbnail_url: story?.thumbnail_url || null, story_video_duration_ms: story?.video_duration_ms || null, story_text_overlay: story?.text_overlay || null, story_text_overlay_x: story?.text_overlay_x || null, story_text_overlay_y: story?.text_overlay_y || null, story_published_at: story?.published_at || null, story_expires_at: story?.expires_at || null, daily_entry_id: payload.daily_entry_id || null, sticker_id: payload.sticker_id || null, sticker_image_url: kind === "sticker" ? "../assets/app/rocket.webp" : null, reply_to_message_id: payload.reply_to_message_id || null, photo_image_url: kind === "photo" && !payload.view_once ? "../assets/AppIconV2.png" : null, photo_thumbnail_url: kind === "photo" && !payload.view_once ? "../assets/AppIconV2.png" : null, video_url: kind === "video" && !payload.view_once ? "../assets/demo.mp4" : null, video_thumbnail_url: kind === "video" && !payload.view_once ? "../assets/AppIconV2.png" : null, audio_url: kind === "audio" ? "../assets/AppIconV2.png" : null, audio_duration_ms: kind === "audio" ? asset?.durationMs || 3_000 : null, view_once: Boolean(payload.view_once), view_once_available: Boolean(payload.view_once), view_once_consumed: false, view_once_remaining_views: payload.view_once ? 2 : 0, view_once_opened_count: 0, view_once_recipient_count: payload.view_once ? 1 : 0, media_text_overlay: payload.media_text_overlay || null, preview_hash: asset?.previewHash || (kind === "photo" && !payload.view_once ? "1QcSHQRnh493V4dIh4eXh1h4kJUI" : null), status: "active", viewer_is_sender: true, reaction_count: 0, reaction_summary: {}, current_user_reaction: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; messages.push(message); const chat = this.chats.find((item) => item.id === chatId); Object.assign(chat, { last_room_sequence: message.room_sequence, last_message_body: message.body, last_message_kind: message.kind, last_message_sender_first_name: "Jules", last_message_is_mine: true, last_message_at: message.created_at, updated_at: message.created_at }); return structuredClone(message); }
+    async sendChatPhotos(userId, chatId, payload) {
+        const items = [];
+        for (const [index, photo] of payload.photos.entries()) {
+            await this.sendChatMessage(userId, chatId, { ...photo, view_once: false, reply_to_message_id: index ? null : payload.reply_to_message_id });
+            const message = this.chatMessages[chatId].find((item) => item.client_request_id === photo.client_request_id);
+            items.push(structuredClone(Object.assign(message, { photo_group_id: payload.photo_group_id, photo_index: index, photo_count: payload.photos.length })));
+        }
+        Object.assign(this.chats.find((item) => item.id === chatId), { last_message_photo_count: items.length });
+        return { items };
+    }
+    // Unsend, save and delete-for-me take a whole block with any of its photos.
+    chatPhotoBlock(chatId, messageId) {
+        const message = this.chatMessages[chatId].find((item) => item.id === messageId);
+        return message?.photo_group_id ? this.chatMessages[chatId].filter((item) => item.photo_group_id === message.photo_group_id) : [message];
+    }
+    async createChatMediaUpload(_userId, options) { const id = `chat-media-${Date.now()}-${(this.chatMediaUploads ||= []).length}`; (this.chatMediaUploads ||= []).push(structuredClone(options)); this.chatMediaAssets[id] = { kind: options.contentType === "video/mp4" ? "video" : options.contentType === "audio/mp4" ? "audio" : "photo", view_once: options.viewOnce, durationMs: options.durationMs, previewHash: options.previewHash || null }; return { media_asset_id: id, upload_url: "", thumbnail_upload_url: "", upload_method: "PUT", required_headers: {}, thumbnail_required_headers: {}, already_finalized: true, expires_at: new Date(Date.now() + 900_000).toISOString() }; }
     async finalizeChatMediaUpload(_userId, mediaId) { return { media_asset_id: mediaId, state: "ready" }; }
     async beginChatMediaViewSession(_userId, chatId, options) { const message = this.chatMessages[chatId].find((item) => item.id === options.messageId) || this.chatMessages[chatId].find((item) => item.id === this.chatViewSessions[options.replayOfSessionId]?.message_id); if (!message || !message.view_once_available) throw new Error("This view-once message is no longer available."); const sessionId = `view-${Date.now()}`; this.chatViewSessions[sessionId] = { message_id: message.id, started: false }; return { session_id: sessionId, expires_at: new Date(Date.now() + 60_000).toISOString(), message: { ...structuredClone(message), photo_image_url: message.kind === "photo" ? "../assets/AppIconV2.png" : null, video_url: message.kind === "video" ? "../assets/demo.mp4" : null, video_thumbnail_url: message.kind === "video" ? "../assets/AppIconV2.png" : null } }; }
     async startChatMediaViewSession(_userId, chatId, sessionId) { const session = this.chatViewSessions[sessionId]; const message = this.chatMessages[chatId].find((item) => item.id === session.message_id); if (!session.started) { session.started = true; message.view_once_opened_count += 1; message.view_once_remaining_views = Math.max(0, message.view_once_remaining_views - 1); message.view_once_available = message.view_once_remaining_views > 0; } return { session_id: sessionId, started_at: new Date().toISOString(), newly_started: true, message_id: message.id }; }
@@ -1373,10 +1429,18 @@ export class DemoAPI {
             }],
         };
     }
-    async setChatMessageReaction(_userId, chatId, messageId, reaction) { const message = this.chatMessages[chatId].find((item) => item.id === messageId); const previous = message.current_user_reaction; if (previous) message.reaction_summary[previous] = Math.max(0, Number(message.reaction_summary[previous] || 0) - 1); if (reaction) message.reaction_summary[reaction] = Number(message.reaction_summary[reaction] || 0) + 1; message.current_user_reaction = reaction; message.reaction_count = Object.values(message.reaction_summary).reduce((sum, count) => sum + count, 0); return structuredClone(message); }
-    async getChatMessageReactors(_userId, chatId, messageId) { const message = this.chatMessages[chatId].find((item) => item.id === messageId); const reactions = Object.entries(message?.reaction_summary || {}).flatMap(([reaction_type, count]) => Array.from({ length: Number(count || 0) }, (_, index) => ({ user_id: `reactor-${reaction_type}-${index}`, first_name: index ? "Ava" : "Maya", last_name: index ? "Patel" : "Chen", reaction_type, reacted_at: new Date().toISOString() }))); return reactions; }
-    async unsendChatMessage(_userId, chatId, messageId) { const message = this.chatMessages[chatId].find((item) => item.id === messageId); Object.assign(message, { kind: "tombstone", body: null, status: "deleted_by_author", updated_at: new Date().toISOString() }); return structuredClone(message); }
-    async deleteChatMessageForMe(_userId, chatId, messageId) { this.chatMessages[chatId] = this.chatMessages[chatId].filter((item) => item.id !== messageId); }
+    async setChatMessageReaction(_userId, chatId, messageId, reaction, stickerId) {
+        const { withChoice } = await import("./chat/sticker-reactions.js");
+        const message = this.chatMessages[chatId].find((item) => item.id === messageId);
+        const sticker = stickerId && this.stickers.find((item) => item.id === stickerId);
+        if (stickerId && !sticker) throw Object.assign(new Error("Sticker is unavailable"), { status: 400 });
+        Object.assign(message, withChoice(message, sticker ? { sticker_id: sticker.id, image_url: sticker.image_url } : reaction || null));
+        if (!message.reaction_stickers) delete message.reaction_stickers;
+        return structuredClone(message);
+    }
+    async getChatMessageReactors(_userId, chatId, messageId) { const message = this.chatMessages[chatId].find((item) => item.id === messageId); const reactions = Object.entries(message?.reaction_summary || {}).flatMap(([reaction_type, count]) => Array.from({ length: Number(count || 0) }, (_, index) => ({ user_id: `reactor-${reaction_type}-${index}`, first_name: index ? "Ava" : "Maya", last_name: index ? "Patel" : "Chen", reaction_type, ...(reaction_type === "love" && message.reaction_stickers?.newest[index] && { sticker: message.reaction_stickers.newest[index] }), reacted_at: new Date().toISOString() }))); return reactions; }
+    async unsendChatMessage(_userId, chatId, messageId) { const message = this.chatMessages[chatId].find((item) => item.id === messageId); for (const part of this.chatPhotoBlock(chatId, messageId)) Object.assign(part, { kind: "tombstone", body: null, status: "deleted_by_author", updated_at: new Date().toISOString() }); return structuredClone(message); }
+    async deleteChatMessageForMe(_userId, chatId, messageId) { const gone = this.chatPhotoBlock(chatId, messageId); this.chatMessages[chatId] = this.chatMessages[chatId].filter((item) => !gone.includes(item)); }
     async markChatRead(_userId, chatId, sequence) { const chat = this.chats.find((item) => item.id === chatId); Object.assign(chat, { unread_count: 0, regular_unread_count: 0, last_read_sequence: sequence }); return { last_read_sequence: sequence }; }
     async setChatTyping() {}
     async updateChatNotificationLevel(_userId, chatId, level) { const chat = this.chats.find((item) => item.id === chatId); chat.notification_level = level; return structuredClone(chat); }
@@ -1394,6 +1458,14 @@ export class DemoAPI {
     async skipChatMemento(_userId, chatId) { const row = this.dailyRows[chatId]; row.viewer_has_skipped_today = true; row.view_gate_locked = false; const chat = this.chats.find((item) => item.id === chatId); chat.has_skipped_today_memento = true; return { chat_id: chatId, ledger_date: row.ledger_date, created: true }; }
     async createDailyHighlightUpload(_userId, _sizeBytes, _clientRequestId, secondarySizeBytes = null) { const id = `media-${Date.now()}`; this.dailyMediaAssets[id] = { hasSecondary: Number(secondarySizeBytes || 0) > 0 }; return { media_asset_id: id, upload_url: "", secondary_upload_url: this.dailyMediaAssets[id].hasSecondary ? "" : null, upload_method: "PUT", required_headers: {}, already_finalized: true }; }
     async putDirectUpload() {}
+    async getMementoWidgetFeed() {
+        const rows = Object.values(this.dailyRows);
+        return {
+            ledger_date: localLedgerDate(), viewer_has_posted_today: rows.some((row) => row.viewer_has_posted_today), locked_chats: [], classmates_posted_today: null,
+            entries: rows.flatMap((row) => row.entries.filter((entry) => entry.has_posted && entry.user_id !== "demo-user")
+                .map((entry) => ({ entry_id: entry.entry_id, chat_id: row.chat_id, author_user_id: entry.user_id, first_name: entry.first_name, ledger_date: row.ledger_date, published_at: entry.published_at }))),
+        };
+    }
     async finalizeDailyHighlightUpload(_userId, mediaId) { return { media_asset_id: mediaId, state: "ready" }; }
     async publishDailyHighlight(_userId, mediaId, chatIds, caption) {
         if (!Array.isArray(chatIds) || !chatIds.length) throw new Error("Choose a chat for your Memento.");
@@ -1843,9 +1915,9 @@ export class DemoAPI {
             provider: pastDue ? "none" : this.demoGodMode ? this.demoGodModeProvider : "none",
             expires_at: this.demoGodMode ? ago(-4 * 24 * 60) : null,
             stripe_status: pastDue ? "past_due" : stripe ? "active" : null,
-            cancel_at_period_end: false,
-            manage: pastDue ? "stripe_portal" : null,
-            web_checkout: this.demoWebCheckout(),
+            cancel_at_period_end: stripe && this.demoGodModeCancelled === true,
+            manage: pastDue || stripe ? "stripe_portal" : this.demoGodMode && this.demoGodModeProvider === "apple" ? "app_store" : null,
+            web_checkout: pastDue ? { available: false, reason: "stripe_billing" } : this.demoWebCheckout(),
         };
     }
 
@@ -1908,6 +1980,7 @@ export class DemoAPI {
     }
 
     async unsubscribeFromGodMode() {
+        this.demoGodModeCancelled = true;
         return {
             provider: "stripe",
             cancel_at_period_end: true,
@@ -1978,6 +2051,8 @@ export class DemoAPI {
         question.opened_at ||= new Date().toISOString();
         return { ...question };
     }
+
+    async recordAnonymousReplyShare() {}
 
     async answerAnonymousQuestion(_userId, questionId, answerText) {
         const question = this.anonymousInbox.questions.find((item) => item.id === questionId);

@@ -59,7 +59,9 @@ test("leave unrelated destinations, unsafe authorities and other feature handler
 test("Smartest School opens only canonical quiz links and one valid challenge code", () => {
     assert.deepEqual(chatTarget(site + "/quiz"), { kind: "quiz", value: null });
     assert.deepEqual(chatTarget(site + "/quiz/?c=" + uuid + "&post=" + uuid), { kind: "quiz", value: uuid });
-    for (const href of ["https://www.validapp.lol/quiz/", "http://validapp.lol/quiz/", site + "/quiz/?c=",
+    assert.deepEqual(chatTarget(site + "/quiz/c/" + uuid), { kind: "quiz", value: uuid });
+    for (const href of [site + "/quiz/c/", site + "/quiz/c/" + compact, site + "/quiz/c/" + uuid + "/more",
+        "https://www.validapp.lol/quiz/", "http://validapp.lol/quiz/", site + "/quiz/?c=",
         site + "/quiz/?c=" + uuid + "&c=" + uuid, site + "/quiz/open", site + "/quiz/?c=" + compact]) {
         assert.equal(chatTarget(href), null);
     }

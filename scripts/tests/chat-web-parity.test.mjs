@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chatDayLabel, chatSeparatorBefore, linkifyChatText, messageDateTime } from "../../app/chat/models.js";
+import { chatDayLabel, dayHeaderMarkup, startsNewDay, linkifyChatText, messageDateTime } from "../../app/chat/models.js";
 import { base64Bytes, thumbHashAspectRatio, thumbHashToRGBA } from "../../app/chat/thumbhash.js";
 import { createIngest, uploadIngest, waitForIngest } from "../../app/media-ingest.js";
 import { createChatRealtime } from "../../app/chat/realtime.js";
@@ -16,17 +16,23 @@ test("links: only http(s) and www become anchors, text stays escaped", () => {
     assert.match(linkifyChatText("https://en.wikipedia.org/wiki/Foo_(bar)"), />https:\/\/en\.wikipedia\.org\/wiki\/Foo_\(bar\)</);
 });
 
-test("separators: first message, new local day, and gaps of an hour or more", () => {
+test("day headers: a new local day only, and the oldest message only when nothing older exists", () => {
     const now = new Date();
-    const at = (hoursAgo) => new Date(now.getTime() - hoursAgo * 3_600_000).toISOString();
+    const noon = (daysAgo) => { const day = new Date(now); day.setDate(day.getDate() - daysAgo); day.setHours(12, 0, 0, 0); return day; };
+    const sent = (date) => ({ created_at: date.toISOString() });
+    const words = (markup) => markup.replace(/<[^>]*>/g, "");
     assert.equal(chatDayLabel(now, now), "Today");
-    assert.equal(chatDayLabel(new Date(now.getTime() - 86_400_000), now), "Yesterday");
-    assert.ok(chatSeparatorBefore({ created_at: at(0) }, null));
-    const noon = new Date(now); noon.setHours(12, 0, 0, 0);
-    const later = (minutes) => ({ created_at: new Date(noon.getTime() + minutes * 60_000).toISOString() });
-    assert.equal(chatSeparatorBefore(later(59), later(0)), null);
-    assert.ok(chatSeparatorBefore(later(60), later(0)));
-    assert.equal(chatSeparatorBefore({ ...later(120), delivery_state: "sending" }, later(0)), null);
+    assert.equal(words(dayHeaderMarkup(sent(noon(1)), sent(noon(2)))), "Yesterday");
+    assert.equal(words(dayHeaderMarkup(sent(noon(3)), sent(noon(4)))), new Intl.DateTimeFormat(undefined, { weekday: "long" }).format(noon(3)));
+    assert.equal(chatDayLabel(new Date(2026, 10, 3), new Date(2026, 11, 23), "long"), "Nov 3");
+    assert.equal(dayHeaderMarkup(sent(noon(0)), null, false), "", "older messages exist");
+    assert.equal(words(dayHeaderMarkup(sent(noon(0)), null, true)), "Today");
+    // Hours apart on one day is no header; two minutes across midnight is.
+    const late = noon(2); late.setHours(23, 59);
+    assert.equal(dayHeaderMarkup(sent(late), sent(noon(2))), "");
+    const after = new Date(late.getTime() + 120_000);
+    assert.ok(startsNewDay(after.toISOString(), late.toISOString()));
+    assert.ok(!startsNewDay(late.toISOString(), after.toISOString()), "clocks that disagree");
     assert.match(messageDateTime(now.toISOString(), now), /^Today at /);
 });
 

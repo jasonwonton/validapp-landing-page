@@ -10,6 +10,8 @@
 
 import { NOT_MINE, createSetupDemo } from "./setup-demo.js";
 
+import { createChatDemo } from "../for-you-chat/demo.js";
+import { createOwnerDemo } from "./owner-actions-demo.js";
 import { createCommentsDemo } from "./comments-demo.js";
 
 const FIXTURES = "/tests/fixtures/for-you";
@@ -56,6 +58,12 @@ function photoMedia(start, count) {
     });
 }
 
+// ?fyschool=1: the second creator holds the school email badge.
+const schoolMark = (id) => id === CREATORS[1].id && /[?&]fyschool=1/.test(location.search);
+
+// ?fyphotos=8: every carousel has eight photos, each with its own address.
+const LONG_CAROUSEL = Number(new URLSearchParams(globalThis.location?.search).get("fyphotos")) || 0;
+
 function makePosts() {
     const posts = [];
     for (let n = 1; n <= 22; n += 1) {
@@ -65,27 +73,33 @@ function makePosts() {
         const owner = main ? { ...MAIN_OWNER, follow: null, has_avatar: false, is_mine: false } : {
             user_id: creator.id, identity_kind: "alt", username: creator.username, has_avatar: true,
             avatar_url: `${FIXTURES}/photo${(n % 6) + 1}.jpg`, avatar_request_headers: {}, is_mine: false,
-            creator_badge: Boolean(creator.creator_badge), school_email_verified: false,
+            creator_badge: Boolean(creator.creator_badge), school_email_verified: schoolMark(creator.id),
             follow: { follower_identity_id: null, following: n % 5 === 0, requested: false, is_private: Boolean(creator.is_private), can_follow: true, follows_you: n % 7 === 0 },
         };
         posts.push({
             id: uuid(n),
             kind: carousel ? "carousel" : "video",
+            audience: "everyone",
             caption: CAPTIONS[n % CAPTIONS.length],
             hashtags: (CAPTIONS[n % CAPTIONS.length].match(/#\w+/g) || []).map((tag) => tag.slice(1)),
             caption_mentions: CAPTIONS[n % CAPTIONS.length].includes("@maya.makes") ? [{ username: "maya.makes", identity_id: "a1000000-0000-4000-8000-000000000001" }] : [],
             created_at: new Date(Date.now() - n * 3_600_000).toISOString(),
             owner,
-            media: carousel ? photoMedia(n, n % 3 === 0 ? 1 : 3) : videoMedia((n % 5) + 1),
+            media: carousel && LONG_CAROUSEL ? photoMedia(n, LONG_CAROUSEL).map((photo, at) => ({ ...photo, url: `${photo.url}?photo=${n}-${at}` }))
+                : carousel ? photoMedia(n, n % 3 === 0 ? 1 : 3) : videoMedia((n % 5) + 1),
             counts: { views: 1200 * n + 37, likes: n * 41 + (n === 2 ? 1180 : 0), comments: n % 3 === 0 ? 0 : n * 2, shares: n, tries: 0, saves: 0 },
             liked_by_me: n === 4,
             saved_by_me: false,
             feed_source: n % 6 === 1 ? "friends" : n % 6 === 2 ? "following" : "global",
-            liked_by_friends: n === 1 ? [{ user_id: "f1", first_name: "Maya", username: "maya" }, { user_id: "f2", first_name: "Leo", username: "leo" }] : [],
-            liked_by_friends_count: n === 1 ? 4 : 0,
+            liked_by_friends: n === 5 ? [
+                { user_id: "classmate-1", first_name: "Maya", username: "maya_c", profile_picture_url: `${FIXTURES}/photo1.jpg` },
+                { user_id: "classmate-2", first_name: "Noah", username: "noahw", profile_picture_url: `${FIXTURES}/photo2.jpg` },
+                { user_id: "classmate-3", first_name: "Ava", username: "avap", profile_picture_url: `${FIXTURES}/photo3.jpg` },
+            ] : [],
+            liked_by_friends_count: n === 5 ? 4 : 0,
             recommendation: { impression_id: `imp-${n}`, token: `demo-token-${n}`, source: "global", stage: "proven" },
             music_credit: n === 6 ? { title: "Golden Hour", artist: "JVKE" } : null,
-            sound: n % 3 === 1 ? { id: "e1000000-0000-4000-8000-000000000003", title: "Valid theme", source: "user", owner_username: null } : null,
+            sound: n % 3 === 1 ? { id: "e1000000-0000-4000-8000-000000000003", title: "Valid theme", source: "user", owner_username: null, start_ms: carousel ? 1000 : 0 } : null,
         });
     }
     return posts;
@@ -105,12 +119,22 @@ export function createDemoBackend({ getUserId }) {
         ? { identity_id: null, for_you_mode: "watch_only", for_you_mode_reason: "age" }
         : state === "noprofile" ? { identity_id: null, for_you_mode: "profile" }
             : { identity_id: "d4000000-0000-4000-8000-000000000001", for_you_mode: "profile" };
+    const initialActor = selection.identity_id;
+    let failRefresh = params.get("fyrefresh") === "failonce";
+    const hearts = new Map([[selection.identity_id, new Set(posts.filter(p => p.liked_by_me).map(p => p.id))]]);
     const setupDemo = createSetupDemo({
-        params, getSelection: () => selection, setSelection: (next) => { selection = next; },
+        params, getSelection: () => selection, setSelection: (next) => {
+            selection = next;
+            if (!hearts.has(next.identity_id)) hearts.set(next.identity_id, new Set());
+            for (const post of posts) post.liked_by_me = hearts.get(next.identity_id).has(post.id);
+        },
         owns: (id, identities) => identities.some((item) => item.id === id),
     });
     if (["mine", "private"].includes(params.get("fysetup")) && selection.identity_id) {
         posts[0].owner = { user_id: selection.identity_id, identity_kind: "alt", username: "jules.fy", has_avatar: true, avatar_url: `${FIXTURES}/photo2.jpg`, avatar_request_headers: {}, is_mine: true, creator_badge: false, follow: null };
+    }
+    if (params.get("fysetup") === "mainowner") {
+        posts[0].owner = { ...MAIN_OWNER, user_id: getUserId(), is_mine: false, follow: null };
     }
     let failedOnce = false;
     // The switch turned off on the server while this tab is open: the reads
@@ -119,20 +143,74 @@ export function createDemoBackend({ getUserId }) {
     const blocked = new Set();
     const bells = new Map();
     const savedSounds = new Set();
+    // The signed-in person's own sound, not named yet.
+    const mySound = { id: "e1000000-0000-4000-8000-000000000004", title: "original sound", owner_username: "demo.creates", posts_count: 3, duration_ms: 11000, is_mine: true };
     const removedSaves = new Set();
     let failSave = params.get("fysave") === "fail";
+    // ?fysuggest=1 | empty | none: People to follow (the server names people once a session); ?fysuggestfollow=fail | gone.
+    const suggested = [
+        { username: CREATORS[1].username, private_profile: false, ticket: "demo-ticket-1", profile_id: CREATORS[1].id },
+        { username: "a.much.longer.handle.for.wraps", private_profile: true, ticket: "demo-ticket-2", profile_id: CREATORS[3].id },
+    ];
+    let failFollow = params.get("fysuggestfollow") === "fail";
+    // ?fysavevideo=1 | slow | failed | gone | private: the badged copy, made on the first ask.
+    const savedCopies = new Map();
+    let searchFailed = false;
     let watchCleared = false;
     const feedSettings = { enabled: true, available: true, locked_by_parent: state === "parentlocked" };
-    const visible = () => posts.filter((post) => !blocked.has(post.owner.user_id));
+    const visible = () => posts.filter((post) => !post.deleted && !blocked.has(post.owner.user_id));
     const delay = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
+    const chatDemo = createChatDemo(CREATORS, params, error);
     const commentsDemo = createCommentsDemo({ posts, selection: () => selection, error });
+    // ?fyreply=chip | card | comment | fixed: the first post is a video reply (reply-source.js).
+    const answers = params.get("fyreply");
+    if (["chip", "card"].includes(answers)) {
+        const original = posts[answers === "chip" ? 2 : 3];
+        posts[0].reply_to = { post_id: original.id, username: original.owner.username, identity_id: original.owner.user_id, kind: original.kind,
+            ...(answers === "card" && { native_sticker: true, sticker_placement: { x: .2, y: .3, scale: 1.1 } }) };
+    } else if (["comment", "fixed"].includes(answers)) {
+        commentsDemo.controls.scenario(posts[1].id, { count: 8 });
+        const { id, post_id, body, author } = commentsDemo.controls.thread(posts[1].id)[6];
+        posts[0].reply_to_comment = {
+            comment_id: id, post_id, root_comment_id: null, body, author: { user_id: author.user_id, username: author.username },
+            native_sticker: answers === "comment", sticker_placement: answers === "comment" ? { x: 12 / 402, y: 160 / 874, scale: 1 } : null,
+        };
+    }
+    // The minute the server gives a video reply (alt_presenter.py), from each read.
+    // ?fyreplyttl=3: that many seconds. ?fyreplysave=0: what it answers says no to a saved copy.
+    const replySeconds = Number(params.get("fyreplyttl")) || 60;
+    if (answers) Object.defineProperties(posts[0], {
+        requires_online_access: { value: true, enumerable: true },
+        reply_source_allows_export: { value: params.get("fyreplysave") !== "0", enumerable: true },
+        reply_access_expires_at: { get: () => Date.now() / 1000 + replySeconds, enumerable: true },
+    });
+    const ownerDemo = createOwnerDemo({ posts, params, commentsDemo, error });
 
     async function request(path, { method = "GET", body, headers = {} } = {}) {
         const url = new URL(path, location.origin);
-        requests.push({ method, path, body: body ?? null, version: headers["X-Client-Version"] || null });
+        // The profile a like or public repost names is logged beside its path.
+        const acting = url.searchParams.get("acting_identity_id");
+        requests.push({ method, path: acting ? path.replace(/[?&]acting_identity_id=[^&]*/, "") : path, body: body ?? null, version: headers["X-Client-Version"] || null, ...(acting ? { acting } : {}) });
         await delay(Number(params.get("foryoudelay") || 60));
         const p = url.pathname;
+        // ?fyacting=1: the server that checks it, once it is live.
+        if (acting && params.has("fyacting") && acting !== selection.identity_id) throw error(409, { code: "for_you_profile_changed", message: "This profile isn't available." });
+        if (p.endsWith("/activity/for-you")) return { enabled: true, profiles: [], groups: [] };
+        if (p.endsWith("/for-you-profiles/search") || p.includes("/for-you-chats") || p.includes("/for-you-messaging-pause")) {
+            // As the server: any of this account's own profiles may act, not only the selected one.
+            const asked = body?.identity_id ?? url.searchParams.get("identity_id");
+            const other = Boolean(selection.identity_id) && asked?.startsWith("d4000000-") && asked !== selection.identity_id;
+            const answer = chatDemo(url, method, body, other ? asked : selection.identity_id);
+            // Nothing new waits for the profiles not on screen, or each would light the account dot.
+            if (other && answer?.requests) answer.requests.unread = 0;
+            return answer;
+        }
+        if (p === "/for-you/chats/opener-rules") return null;
         let match;
+        if ((match = p.match(/\/posts\/([^/]+)\/insight$/))) {
+            const mine = posts.some((post) => post.id === match[1] && post.owner.is_mine);
+            return { insight: mine ? { kind: "stayed_to_end", headline: "40% more people stayed to the end than on similar posts", detail: "A strong opening helped", highlights: ["Shared 12 times"] } : null };
+        }
         if (switchedOff && (p.endsWith("/for-you") || p.endsWith("/for-you-profile-posts/refresh") || (method === "GET" && /\/posting-identities\/|\/posts\/[^/]+$|\/hashtags\/|\/sounds\/|\/discover/.test(p)))) {
             throw error(404, { code: "for_you_web_off", message: "Not found" });
         }
@@ -147,8 +225,17 @@ export function createDemoBackend({ getUserId }) {
             else if (tiktok) tiktok.state = tiktok.state === "resolving" ? "ready" : tiktok.state;
             return structuredClone(tiktok);
         }
+        if (p.endsWith("/for-you-friend-suggestions")) {
+            const suggestions = [CREATORS[0], CREATORS[3]].map(({id, username, is_private, creator_badge}, i) =>
+                ({id, username, is_private, creator_badge, friend_first_name: i ? "Priya" : "Maya"}));
+            return { suggestions, next_cursor: null };
+        }
+        const alerts = ownerDemo.alerts(p, method, body);
+        if (alerts) return alerts;
+        if (ownerDemo.write(p, method, body)) return null;
         const answered = await setupDemo.request(p, url, { method, body });
         if (answered !== NOT_MINE) {
+            if (answered?.posts && p.endsWith("/posts") && !url.searchParams.get("tab")) ownerDemo.grid(answered);
             if (url.searchParams.get("tab") === "reposts" || p.endsWith("/saved-posts")) {
                 const saved = posts.filter((post) => post.saved_by_me).map((post) => structuredClone(post));
                 answered.posts = [...saved, ...answered.posts.filter((post) => !removedSaves.has(post.id))];
@@ -156,6 +243,8 @@ export function createDemoBackend({ getUserId }) {
             return answered;
         }
         if ((match = p.match(/\/posts\/([^/]+)\/save$/))) {
+            if (method === "PUT" && params.get("fysave") === "removed") throw error(404, { code: "post_unavailable", message: "That post isn't available." });
+            if (method === "PUT" && params.get("fysave") === "limited") throw error(429, { code: "posts_rate_limited" });
             if (failSave) { failSave = false; throw error(503, "Unavailable"); }
             const post = posts.find((item) => item.id === match[1]);
             const saved = method === "PUT";
@@ -174,18 +263,46 @@ export function createDemoBackend({ getUserId }) {
             // The next pages fail (a 503 asking for 30 s), the first one works.
             if (state === "failmore" && url.searchParams.get("cursor")) throw Object.assign(error(503, "Recommendations are temporarily unavailable. Please retry.", "Recommendations are temporarily unavailable. Please retry."), { retryAfterSeconds: 30 });
             const start = Number(url.searchParams.get("cursor") || 0);
-            const all = visible();
+            // As the server: a client that doesn't promise to keep their minute gets no video replies.
+            const all = visible().filter((post) => !post.requires_online_access || headers["X-Valid-Online-Replies"] === "1");
             const size = state === "short" ? all.length : PAGE_SIZE;
             const page = all.slice(start, start + size).map((post) => structuredClone(post));
+            if (params.get("fycards") === "popular") for (const post of page) post.feed_source = "global";
+            if (params.get("fycards") === "mixed" && start === 0 && page[3]) page[3].feed_source = "replay";
+            if (params.get("fycards") === "replay" && start === 0 && page[0]) page[0].feed_source = "replay";
+            // The live owner.follow describes the viewer at page-read time.
+            for (const post of page) if (post.owner.follow) post.owner.follow.follower_identity_id = selection.identity_id;
             const next = start + size < all.length && state !== "short" ? String(start + size) : null;
             return { posts: page, next_cursor: next };
         }
         if (p.endsWith("/for-you-profile-posts/refresh")) {
-            return { posts: visible().filter((post) => body?.post_ids?.includes(post.id)).map((post) => structuredClone(post)) };
+            if (failRefresh) { failRefresh = false; throw error(503, "Unavailable"); }
+            if (navigator.onLine === false) throw error(0, null, "Offline");
+            return { posts: visible().filter((post) => post.owner.identity_kind === "alt" && body?.post_ids?.includes(post.id)).map((post) => structuredClone(post)) };
         }
         if (p.endsWith("/post-shares")) {
             shares.push(...(body?.shares || []));
             return { accepted: body?.shares?.length || 0, results: [] };
+        }
+        if ((match = p.match(/\/posts\/([^/]+)\/saved-video$/)) && params.has("fysavevideo")) {
+            const mode = params.get("fysavevideo");
+            const post = posts.find((item) => item.id === match[1]);
+            if (mode === "gone" || !post) throw error(404, { code: "video_unavailable", message: "This video is no longer available." });
+            if (mode === "private") throw error(403, { code: "video_private", message: "Only public videos can be downloaded by others." });
+            const asks = (savedCopies.get(post.id) || 0) + 1;
+            savedCopies.set(post.id, asks);
+            if (mode === "slow" || asks === 1) return { state: "processing", retry_after_ms: 500 };
+            if (mode === "failed") return { state: "failed" };
+            return { state: "ready", url: post.media[0].variants[0].url, request_headers: { "x-valid-media-key": "demo" }, filename: `valid-${post.owner.username}.mp4` };
+        }
+        if ((match = p.match(/\/for-you-follow-suggest\/(card|follow|dismiss)$/)) && params.has("fysuggest")) {
+            const mode = params.get("fysuggest");
+            if (match[1] === "dismiss") return null;
+            if (match[1] === "card") return { ready: mode !== "none", profiles: body.show && mode === "1" ? structuredClone(suggested) : [] };
+            if (failFollow) { failFollow = false; throw error(503, "Unavailable"); }
+            const person = suggested.find((item) => item.ticket === body.ticket);
+            if (params.get("fysuggestfollow") === "gone" || !person) throw error(404, "Unavailable");
+            return { following: !person.private_profile, requested: person.private_profile };
         }
         if (p.endsWith("/post-events")) {
             sent.push(...(body?.events || []));
@@ -193,7 +310,21 @@ export function createDemoBackend({ getUserId }) {
         }
         if ((match = p.match(/\/posts\/([^/]+)\/like$/))) {
             const post = posts.find((item) => item.id === match[1]);
-            if (post) post.liked_by_me = method === "PUT";
+            if (post) {
+                const author = post.owner.identity_kind === "alt" ? post.owner.user_id : null;
+                if ((p.match(/\/posting-identities\/([^/]+)\//)?.[1] ?? null) !== author) throw error(404, "Post not found");
+                const refusal = params.get("fylike");
+                if (method === "PUT" && (refusal === "followers" || (refusal === "selected" && selection.identity_id === initialActor && !post.owner.follow?.following))) {
+                    throw error(403, { code: "for_you_profile_not_follower", message: "Switch to a profile that follows @demo_sentinel to do this." });
+                }
+                if (method === "PUT" && refusal === "removed") throw error(404, "This post isn't available.");
+                if (method === "PUT" && refusal === "parent") throw error(403, { code: "for_you_profile_parent_off" });
+                if (method === "PUT" && refusal === "fail") throw error(503, "Try again");
+                const liked = method === "PUT";
+                post.counts.likes += Number(liked) - Number(post.liked_by_me);
+                post.liked_by_me = liked;
+                hearts.get(selection.identity_id)?.[liked ? "add" : "delete"](post.id);
+            }
             return null;
         }
         if (/\/posts\/[^/]+\/reports$/.test(p)) return { post_id: p.split("/").at(-2), reported: true };
@@ -224,10 +355,26 @@ export function createDemoBackend({ getUserId }) {
         if (p.endsWith("/discover/search")) {
             const q = (url.searchParams.get("q") || "").toLowerCase();
             if (q.includes("hurt myself")) return { search_id: "s-1", query: q, mode: "serve", top: { accounts: [], tags: [], sounds: [] }, videos: [], support: { kind: "self_harm" } };
-            const accounts = CREATORS.filter((creator) => creator.username.includes(q)).map((creator, index) => ({ id: creator.id, username: creator.username, bio: creator.bio, has_avatar: true, avatar_url: `${FIXTURES}/photo${index + 1}.jpg`, avatar_request_headers: {} }));
+            const accounts = CREATORS.filter((creator) => creator.username.includes(q)).map((creator, index) => ({ id: creator.id, username: creator.username, bio: creator.bio, has_avatar: true, avatar_url: `${FIXTURES}/photo${index + 1}.jpg`, avatar_request_headers: {}, school_email_verified: schoolMark(creator.id) }));
             const tags = ["skate", "sunset", "piano"].filter((tag) => tag.includes(q)).map((tag) => ({ tag, posts_count: 3 }));
             const found = sounds.filter((item) => `${item.title} ${item.owner_username}`.toLowerCase().includes(q));
             const videos = visible().filter((post) => String(post.caption).toLowerCase().includes(q)).map((post) => structuredClone(post));
+            const scenario = params.get("fysearch");
+            if (scenario && q === "late") {
+                const cursor = url.searchParams.get("cursor");
+                const top = { accounts, tags, sounds: found };
+                if (!cursor) return { search_id: "s-1", query: q, top, videos: videos.slice(0, 3),
+                    videos_next_cursor: scenario === "expired" && searchFailed ? "new" : "next" };
+                if (!searchFailed && (scenario === "retry" || scenario === "expired")) {
+                    searchFailed = true;
+                    if (scenario === "expired") throw error(400, { code: "invalid_cursor" });
+                    throw error(503, "Try again");
+                }
+                if (scenario === "slow") await delay(750);
+                if (scenario === "support" || scenario === "slow") return { support: { kind: "self_harm" } };
+                return { search_id: "s-2", query: q, top, videos: [videos[2], ...videos.slice(3, 6), videos[4], { ...videos[6], media: [] }],
+                    videos_next_cursor: cursor };
+            }
             return { search_id: "s-1", query: q, mode: "serve", top: { accounts, tags, sounds: found }, videos, videos_next_cursor: null };
         }
         if ((match = p.match(/\/hashtags\/([^/]+)\/posts$/))) {
@@ -242,9 +389,18 @@ export function createDemoBackend({ getUserId }) {
         }
         if ((match = p.match(/\/sounds\/([^/]+)\/posts$/))) return { posts: visible().slice(0, 4).map((post) => structuredClone(post)), next_cursor: null };
         if ((match = p.match(/\/sounds\/([^/]+)$/))) {
-            const found = sounds.find((item) => item.id === match[1]);
+            const found = [...sounds, mySound].find((item) => item.id === match[1]);
             if (!found) throw error(404, { code: "sound_unavailable" });
-            return { ...found, status: "live", audio_url: null, audio_request_headers: {}, saved: savedSounds.has(found.id), is_mine: false };
+            if (method === "PATCH") {
+                if (!found.is_mine) throw error(404, "Not found");
+                const refuse = (code, message) => { throw error(422, { code, message }, message); };
+                const title = String(body?.title || "").trim();
+                if (!title) refuse("sound_title_empty", "Give your sound a name.");
+                if (/refused/i.test(title)) refuse("sound_title_not_allowed", "Try a different name.");
+                found.title = title;
+                return { id: found.id, title };
+            }
+            return { is_mine: false, ...found, status: "live", audio_url: null, audio_request_headers: {}, saved: savedSounds.has(found.id) };
         }
         if ((match = p.match(/\/saved-sounds\/([^/]+)$/))) {
             if (method === "PUT") savedSounds.add(match[1]); else savedSounds.delete(match[1]);
@@ -263,7 +419,7 @@ export function createDemoBackend({ getUserId }) {
             if (method === "PUT" && params.get("foryoufeed") === "lockonsave") throw error(403, { code: "for_you_feed_locked_by_parent", message: "Turned off by your parent." });
             if (method === "PUT" && params.get("foryoufeed") === "failmarkup") throw error(500, { code: "server_error" }, "<img src=x data-injected>");
             if (method === "PUT") feedSettings.enabled = body?.enabled !== false;
-            return structuredClone(feedSettings);
+            return structuredClone(url.searchParams.has("play_end_card") ? { ...feedSettings, play_end_card: params.get("foryoufeed") !== "noendcard" } : feedSettings);
         }
         if (p.endsWith("/for-you-refresh")) {
             if (params.get("foryourefresh") === "limited") throw error(429, { code: "for_you_refresh_limited", message: "You've refreshed For You a few times today. Try again tomorrow." });
@@ -293,11 +449,12 @@ export function createDemoBackend({ getUserId }) {
             }
             return {
                 id: creator.id, username: creator.username, bio: creator.bio, followers: creator.followers, following: creator.following,
-                likes: creator.likes, posts: creator.posts, is_following: following, is_mutual_follow: false, follows_you: false, can_follow: true,
+                likes: creator.likes, posts: creator.posts, is_following: following, is_mutual_follow: false, follows_you: false, can_follow: true, messages_everyone: true,
                 is_private: Boolean(creator.is_private), can_view_posts: !creator.is_private || following, requested: false,
                 post_notifications: following ? (bells.get(creator.id) ?? false) : null,
                 bio_mentions: creator.bio_mentions || [], favorite_song: creator.favorite_song || null,
                 has_avatar: true, avatar_url: `${FIXTURES}/photo${(CREATORS.indexOf(creator) % 6) + 1}.jpg`, avatar_request_headers: {}, creator_badge: Boolean(creator.creator_badge),
+                school_email_verified: schoolMark(creator.id),
             };
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/(?:public\/)?follow$/))) {

@@ -7,11 +7,12 @@ import { actionSheetMarkup } from "./action-sheet-view.js";
 import { ensureSafetyStylesheet } from "./report.js";
 
 /**
- * @param {{ title: string, message?: string, actions: { value: string, label: string, destructive?: boolean, icon?: string }[], cancelLabel?: string, className?: string }} options
+ * @param {{ title: string, message?: string, actions: { value: string, label: string, destructive?: boolean, icon?: string, divider?: boolean }[], cancelLabel?: string, className?: string, signal?: AbortSignal }} options
  * @returns {Promise<string|null>}
  */
-export async function actionSheet({ title, message = "", actions = [], cancelLabel = "Cancel", className = "" }) {
+export async function actionSheet({ title, message = "", actions = [], cancelLabel = "Cancel", className = "", signal }) {
     await ensureSafetyStylesheet();
+    if (signal?.aborted) return null;
     const previousFocus = document.activeElement;
     const dialog = document.createElement("dialog");
     dialog.className = `ui-sheet safety-action-sheet ${className}`.trim();
@@ -33,13 +34,18 @@ export async function actionSheet({ title, message = "", actions = [], cancelLab
                 if (outside) dialog.close();
             }
         });
-        dialog.addEventListener("close", () => {
-            dialog.remove();
-            if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
-            resolve(choice);
-        }, { once: true });
+        const dismiss = () => dialog.close();
+        signal?.addEventListener("abort", dismiss, { once: true });
         document.body.append(dialog);
         dialog.showModal();
+        // After showModal: the sheet's own Back entry is taken away first, so what the
+        // choice opens (a confirmation) or closes (the screen) never lands on it.
+        dialog.addEventListener("close", () => {
+            signal?.removeEventListener("abort", dismiss);
+            dialog.remove();
+            if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+            resolve(signal?.aborted ? null : choice);
+        }, { once: true });
         dialog.querySelector("#safetyActionSheetTitle")?.focus({ preventScroll: true });
     });
 }

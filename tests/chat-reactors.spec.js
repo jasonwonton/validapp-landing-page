@@ -42,13 +42,13 @@ async function room(page, mode = "people") {
 test("chat reactors show avatars, times and open the right person's profile", async ({ page }, info) => {
     await room(page);
     const list = sheet(page);
-    const row = list.getByRole("button", { name: /Maya Chen/ });
+    const row = list.getByRole("button", { name: /^Maya Chen/ });
     await expect(row).toContainText("3m");
-    await expect(row).toContainText("😂");
-    await expect.poll(() => row.locator("img").evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
-    await expect(list.getByRole("button", { name: /Noah Williams/ })).toContainText("2h");
-    await expect(list.getByRole("button", { name: /Ava Patel/ })).toContainText("1d");
-    await expect(list.locator("img")).toHaveCount(1);
+    await expect(list.locator(".chat-reactor-row").filter({ hasText: "Maya Chen" }).locator("b")).toHaveText("😂");
+    await expect.poll(() => row.locator(".chat-avatar img").evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(list.getByRole("button", { name: /^Noah Williams/ })).toContainText("2h");
+    await expect(list.getByRole("button", { name: /^Ava Patel/ })).toContainText("1d");
+    await expect(list.locator(".chat-avatar img")).toHaveCount(1);
     for (const colorScheme of ["light", "dark"]) {
         await page.emulateMedia({ colorScheme });
         await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
@@ -128,7 +128,7 @@ test("returning to the chat list clears a pending reaction request", async ({ pa
 test("large groups can reach the last reaction and Done on a short screen", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 480 });
     await room(page, "many");
-    const last = sheet(page).getByRole("button", { name: /Classmate 59/ });
+    const last = sheet(page).getByRole("button", { name: /^Classmate 59/ });
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport();
     await expect(sheet(page).getByRole("button", { name: "Done" })).toBeInViewport();

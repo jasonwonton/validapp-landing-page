@@ -78,7 +78,7 @@ async function enter(api, app, token) {
     if (session.start(token)) await openView(api, app);
 }
 
-const borrowed = ([endWebSession, feedVoterLine, withSignOutLock]) => ({ endWebSession, feedVoterLine, withSignOutLock });
+const borrowed = ([endWebSession, feedVoterLine, withSignOutLock, botCheck]) => ({ endWebSession, feedVoterLine, withSignOutLock, botCheck });
 
 /** The sign-in sheet’s entry, once the server says parent sign-in is on. */
 export const offer = (api, functions) => offerEntry(api, borrowed(functions)).catch(() => null);
@@ -90,7 +90,7 @@ async function offerEntry(api, app) {
     const parents = clientFor(api);
     const signIn = async (message = "") => {
         const { openParentSignIn } = await import("./sign-in.js");
-        await openParentSignIn({ client: parents, message, onOpen: (token) => enter(api, app, token).catch(() => showToast(UNREACHABLE)) });
+        await openParentSignIn({ client: parents, botCheck: app.botCheck, message, onOpen: (token) => enter(api, app, token).catch(() => showToast(UNREACHABLE)) });
     };
     // Its files couldn't be read: say so, never a silent tap.
     const start = (message) => signIn(message).catch(() => showToast(UNREACHABLE));

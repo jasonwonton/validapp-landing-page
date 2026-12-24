@@ -20,7 +20,7 @@
 /* The post shows whole above the comments (controller.js stagePost): no dimming over it. */
 .fy-comments-sheet::backdrop { background: transparent; }
 .fy-page .fy-media { transform-origin: 50% 0; transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
-.fy-page.fy-commenting :is(.fy-info, .fy-rail, .fy-progress, .fy-sound-hint, .fy-paused, .fy-pill) { opacity: 0; pointer-events: none; transition: opacity .2s; }
+.fy-page.fy-commenting :is(.fy-info, .fy-rail, .fy-reply-hit, .fy-progress, .fy-sound-hint, .fy-paused, .fy-pill) { opacity: 0; pointer-events: none; transition: opacity .2s; }
 body:has(.fy-comments-sheet[open]) .fy-layer .fy-header { opacity: 0; transition: opacity .2s; }
 .fy-comments-sheet [hidden] { display: none; }
 :where(.fy-comments-sheet) button { font: inherit; color: inherit; }
@@ -57,9 +57,8 @@ button.fy-c-handle::before { content: ""; position: absolute; inset: -14px -4px 
 .fy-c-handle { display: inline-flex; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
 .fy-c-handle-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 span.fy-c-handle { cursor: default; }
-.fy-c-school-mark { display: inline-grid; flex: none; }
 .fy-c-meta .fy-creator-star .fy-icon { width: 11px; height: 11px; }
-.fy-c-school-mark .fy-icon { width: 14px; height: 11px; }
+.fy-c-meta .fy-c-school-mark .fy-icon { width: 14px; height: 11px; }
 .fy-c-whom { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fy-c-whom i { display: inline-grid; color: var(--fy-c-tertiary); font-style: normal; }
 .fy-c-whom i .fy-icon { width: 7px; height: 7px; }

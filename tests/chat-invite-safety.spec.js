@@ -47,9 +47,9 @@ async function openChatsWithRequest(page, { card = null, chat = {}, failBlock = 
     await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
 }
 
-// Chats → Requests → the request (ChatRequestsView).
+// Chats → Requests opens Friends, then the request (FriendRequestsSection).
 async function openRequestRow(page, name) {
-    const requests = page.locator('[data-chat-screen="requests"]');
+    const requests = page.locator("#friendsScreen");
     if (!await requests.isVisible()) await page.locator("[data-open-requests]").click();
     await requests.locator("article.friends-request").filter({ hasText: name }).first().locator(".friends-request-person").click();
 }
@@ -87,8 +87,8 @@ test("Block from the …: confirms, blocks, closes the request and drops its row
     const confirm = page.getByRole("dialog", { name: "Block Riley?" });
     await expect(confirm).toBeVisible();
     await confirm.getByRole("button", { name: "Block" }).click();
-    // Back to Requests, where it came from.
-    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
+    // Back to Friends, where it came from.
+    await expect(page.locator("#friendsScreen")).toBeVisible();
     await expect(page.locator('[data-list-key="chat-request"]')).toHaveCount(0);
     expect(await page.evaluate(() => window.demoCalls)).toEqual([["blockUser", ["stranger-1"]]]);
     expect(await page.evaluate(() => window.blockEvents)).toEqual([expect.objectContaining({ personId: "stranger-1", blocked: true })]);
@@ -104,8 +104,8 @@ test("Report from the …: the report steps, then the request is gone", async ({
     await sheet.getByRole("button", { name: "Spam or scam" }).click();
     await sheet.getByRole("button", { name: "Report & Block" }).click();
     await expect(sheet).toBeHidden();
-    // Back to Requests, where it came from.
-    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
+    // Back to Friends, where it came from.
+    await expect(page.locator("#friendsScreen")).toBeVisible();
     await expect(page.locator('[data-list-key="chat-request"]')).toHaveCount(0);
     expect((await page.evaluate(() => window.demoCalls)).map(([name]) => name)).toContain("reportUser");
 });
@@ -119,13 +119,13 @@ test("cancelling the … changes nothing; a group invite and a friend's wave hav
     await expect(screen).toBeVisible();
     await expect(screen.locator("[data-invite-title]")).toHaveText("Friend request");
     expect(await page.evaluate(() => window.demoCalls)).toEqual([]);
-    await screen.getByRole("button", { name: "Back to chats" }).click();
+    await screen.getByRole("button", { name: "Back to Friends" }).click();
     await openRequestRow(page, "Art Club");
     await expect(screen.locator("[data-invite-title]")).toHaveText("Chat invite");
     await expect(screen.getByRole("button", { name: "More" })).toBeHidden();
     await expect(screen.getByRole("button", { name: "Decline" })).toBeVisible();
     await expect(screen.getByRole("button", { name: "Join" })).toBeVisible();
-    await screen.getByRole("button", { name: "Back to chats" }).click();
+    await screen.getByRole("button", { name: "Back to Friends" }).click();
     await openRequestRow(page, "Ava");
     await expect(screen.locator("[data-invite-title]")).toHaveText("Chat invite");
     await expect(screen.getByRole("button", { name: "More" })).toBeHidden();
@@ -206,8 +206,8 @@ test("a failed block (offline) keeps the confirm sheet open with the iPhone's er
     // Back online: the same sheet blocks, announces it and closes the request.
     await page.evaluate(() => { window.failBlock = false; });
     await confirm.getByRole("button", { name: "Block" }).click();
-    // Back to Requests, where it came from.
-    await expect(page.locator('[data-chat-screen="requests"]')).toBeVisible();
+    // Back to Friends, where it came from.
+    await expect(page.locator("#friendsScreen")).toBeVisible();
     expect(await page.evaluate(() => window.blockEvents)).toEqual([expect.objectContaining({ personId: "stranger-1", blocked: true })]);
 });
 
@@ -360,8 +360,8 @@ for (const [name, response] of [
 test("request timeline cannot reopen the invitation after Back", async ({ page }) => {
     const screen = await requestTimeline(page, { delay: true });
     await expect.poll(() => reads(page)).toEqual([["GET", previewPath]]);
-    await screen.getByRole("button", { name: "Back to chats" }).click();
-    const requests = page.locator('[data-chat-screen="requests"]');
+    await screen.getByRole("button", { name: "Back to Friends" }).click();
+    const requests = page.locator("#friendsScreen");
     await expect(requests).toBeVisible();
     await page.evaluate(async () => {
         window.releasePreview();
@@ -393,6 +393,27 @@ test("request timeline keeps adult warnings and Remove available during a slow r
     await expect(screen).toBeHidden();
     await page.evaluate(() => window.releasePreview());
     await expect(screen).not.toContainText(firstMessage);
+});
+
+test("Follow back comes back by itself after failed reads of who is blocked", async ({ page }) => {
+    const screen = await requestTimeline(page);
+    await page.evaluate(async demo => {
+        const { DemoAPI } = await import(demo);
+        const read = DemoAPI.prototype.getBlockedUsers;
+        window.blockReads = 0;
+        DemoAPI.prototype.getBlockedUsers = async function (...args) {
+            if (++window.blockReads < 3) throw new TypeError("offline");
+            return read.apply(this, args);
+        };
+        window.dispatchEvent(new CustomEvent("valid:block-change", { detail: { viewerId: "demo-user", personId: null } }));
+    }, modulePath("demo-api.js"));
+    const accept = screen.locator("[data-invite-accept]");
+    await expect(accept).toBeDisabled();
+    await expect(accept).toBeEnabled({ timeout: 15_000 });
+    await expect(timeline(page)).toContainText(firstMessage);
+    // Answered: nothing keeps asking.
+    await page.waitForTimeout(6_000);
+    expect(await page.evaluate(() => window.blockReads)).toBe(3);
 });
 
 test("request timeline stays closed on a failed block check and recovers online", async ({ page }) => {

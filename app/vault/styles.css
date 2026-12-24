@@ -15,6 +15,10 @@
 .vault-entry-thumb:first-child { margin-left: 0; }
 .vault-entry-chevron { color: var(--muted); font-size: 2rem; line-height: 1; }
 
+/* Over a camera, and the newest Memory on its Library button. */
+.vault-sheet { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; overflow: hidden; border: 0; border-radius: 0; background: var(--aqua); }
+.vault-camera-thumb { width: 50px; height: 50px; border-radius: 14px; object-fit: cover; }
+
 /* Full-screen Memories / Vault. */
 .vault-screen:not(.hidden) { display: flex; flex-direction: column; overflow: hidden; }
 .vault-header { flex: 0 0 auto; }
@@ -24,9 +28,19 @@
 .vault-icon-button:active { opacity: .65; }
 .vault-icon-button .ui-icon { width: 22px; height: 22px; }
 .vault-icon-button.is-spinning .vault-glyph { animation: vault-spin .8s linear infinite; }
-.vault-tabs { flex: 0 0 auto; width: min(560px, calc(100% - 32px)); margin: 4px auto 8px; }
+.vault-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 0 0 auto; width: min(560px, calc(100% - 32px)); margin: 4px auto 8px; }
 .vault-tabs .segment { min-height: 44px; color: var(--ink); font: inherit; font-size: 1.05rem; }
 .vault-tabs .segment.active { color: var(--on-peach); }
+.vault-tabs .segment { padding-inline: 4px; }
+.vault-tablist { display: contents; }
+/* Saves on their way into Memories (iOS VaultGrid.savingStatus). */
+.vault-saving { display: flex; align-items: center; gap: 8px; max-width: 720px; margin: 0 auto; padding: 8px 16px; color: var(--ink); font-size: .875rem; }
+.vault-saving .vault-spinner { width: 20px; height: 20px; }
+.vault-saving.is-failed { gap: 12px; }
+.vault-saving.is-failed .vault-glyph { color: var(--peach); }
+.vault-saving.is-failed span { flex: 1; }
+.vault-saving button { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--ink); cursor: pointer; font: inherit; font-weight: 700; }
+.vault-saving button.is-destructive { color: var(--danger-text); font-weight: 400; }
 .vault-body { position: relative; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom, 0px); }
 
 .vault-menu { position: absolute; z-index: 4; top: calc(100% + 4px); left: 0; min-width: 210px; display: grid; padding: 6px; border: var(--line); border-radius: 16px; background: var(--white); box-shadow: var(--shadow); }

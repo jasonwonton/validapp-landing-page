@@ -545,8 +545,8 @@ test("the header row: a slot each side of the switch; with all three buttons in 
     }
     // The Feed page: the switch sits where it did on For You.
     await page.locator(".fy-layer [data-fy-mode=feed]").click();
-    const feed = await page.locator(".fy-switch-host .fy-mode-switch").boundingBox();
-    expect(Math.abs(feed.x - after.x)).toBeLessThan(1.5);
+    // Measured once the slide between the two has finished.
+    await expect.poll(async () => Math.abs((await page.locator(".fy-switch-host .fy-mode-switch").boundingBox()).x - after.x)).toBeLessThan(1.5);
 });
 
 test("double-tap to like gives one medium pulse, never a generic pair or a watch-only like pulse", async ({ page }) => {

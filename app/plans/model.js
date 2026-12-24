@@ -1,6 +1,6 @@
 import { times } from "./when.js";
 import { timeZone } from "../friends/model.js";
-export { times, whenText } from "./when.js";
+export { times, shortWhen, whenText } from "./when.js";
 
 // six7 app/config/plans_rules.py. The server still screens text and rechecks
 // every invitation and join against the whole group.
@@ -37,11 +37,11 @@ export function schoolChoice(answer) {
 }
 
 export function sentNotice(body,plan) {
-    if (!body.post_hangout_to_school) return "Sent! We'll ping you when someone's in.";
+    if (!body.post_hangout_to_school) return "Posted to your friends";
     const shared = plan.whos_down?.post_hangout_to_school;
-    if (shared === true) return "Sent! School sharing is on for you.";
-    if (shared === false) return "Sent! School sharing is off for you.";
-    return "Sent! We couldn't confirm your School sharing setting.";
+    if (shared === true) return "Posted to your friends. School sharing is on for you.";
+    if (shared === false) return "Posted to your friends. School sharing is off for you.";
+    return "Posted to your friends. We couldn't confirm your School sharing setting.";
 }
 
 export function createPayload(draft) {
@@ -66,6 +66,17 @@ export function actions(plan) {
         && (!plan.invite_expires_at || Date.parse(plan.invite_expires_at) > Date.now());
     return { answer, cancel:organizer, leave:member, manage:member || organizer,
         invite:(member || organizer) && plan.spots_left !== 0 };
+}
+
+// HangoutStoryOffer.ownPhotoURL: a Story card is only ever made from the
+// viewer's own photo: marked theirs, taken by them, and not a video.
+export const ownPhoto = (pic,viewer) => pic?.mine === true && !!viewer && pic.user_id === viewer && (pic.kind || "photo") === "photo" && !!pic.image_url;
+// HangoutStoryOffer.title: the activity as Valid names it. Typed words and
+// people's names never leave the Hangout.
+export function storyTitle(activity,when) {
+    const [emoji,label] = Object.hasOwn(activities,activity?.key ?? "") ? activities[activity.key] : activities.other;
+    const what = activity && !activity.text?.trim() ? (activity.emoji || emoji)+" "+label : "📸 Hangout";
+    return what+(when?.trim() ? " · "+when.trim() : "");
 }
 
 export function selectionLimit(eligibility) {

@@ -193,7 +193,7 @@ test("a row opens the person over the list; a block there takes the row away", a
     await expect(profile(page).locator(".classmate-profile-card h3")).toHaveText("Ava Patel");
     // Drawn on top: its buttons take the tap.
     await profile(page).getByRole("button", { name: "More profile actions" }).click();
-    await profile(page).getByRole("menuitem", { name: "Block" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     await page.getByRole("dialog", { name: "Block Ava?" }).getByRole("button", { name: "Block" }).click();
     await expect(profile(page)).toBeHidden();
     await expect(pokesScreen(page)).toBeVisible();

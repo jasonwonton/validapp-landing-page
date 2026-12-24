@@ -95,8 +95,8 @@ export function activityEntry(item, id, index, api, at, isUnread, line, canOpen 
  * @param {(destination: object) => boolean} options.bannerAllowed
  */
 export function createActivityInbox({
-    getAPI, demoMode = false, getUserId, getConfig, openScreen, closeScreen, routeTo, openChat, openInboxFilter,
-    openPokes, openForYou, getForYou, showChats, notificationReach, bannerAllowed, storage = globalThis.localStorage, now = () => new Date(),
+    getAPI, demoMode = false, contactsHost, getUserId, getConfig, openScreen, closeScreen, routeTo, openChat, openInboxFilter,
+    openPokes, openForYou, getForYou, showChats, notificationReach, notifications, bannerAllowed, storage = globalThis.localStorage, now = () => new Date(),
 }) {
     let people, forYou;
     const canOpen = (id, writing) => Boolean(forYou?.activityActor(id, writing));
@@ -589,7 +589,7 @@ export function createActivityInbox({
         try {
             const { createPlans } = await import("../plans/index.js");
             if (!isCurrent()) return;
-            plans ||= createPlans({ getAPI, getUserId, getConfig, demoMode, openChat, closeScreen,
+            plans ||= createPlans({ getAPI, getUserId, getConfig, demoMode, contactsHost, openChat, closeScreen,
                 openScreen: next => { leave(); openScreen(next); } });
             await plans.open({ activityPlanId: planId, isCurrent });
             // A session change while loading discards the read. Retire its loading screen too.
@@ -671,8 +671,16 @@ export function createActivityInbox({
         if (document.hidden) banner.reset();
         if (document.hidden || !currentUser()) return;
         // Back in the foreground: the summary (30 s reuse) and recent friendships.
-        void refreshSummary();
+        void refreshSummary().then(offerReprompt);
         void loadFriends();
+    }
+
+    /** About weekly: what was missed while notifications can't reach them (./reprompt.js). */
+    async function offerReprompt() {
+        const { summary, userId, generation } = store;
+        if (!summary || !notifications?.canShow()) return;
+        const current = () => generation === store.generation && userId === getUserId?.();
+        try { await (await import("./reprompt.js")).offerReprompt({ summary, userId, current, notifications }); } catch (_) { /* The next foreground tries again. */ }
     }
 
     /** Right after sign-in: the count, then the friendships 3 s later, and live updates. */
@@ -726,7 +734,7 @@ export function createActivityInbox({
                 sync();
             } catch (_) { /* No live stream: the foreground and 30 s rule still hold. */ }
         }
-        void refreshSummary();
+        void refreshSummary().then(offerReprompt);
         clearTimeout(launchFriendsTimer);
         launchFriendsTimer = setTimeout(() => void loadFriends(), LAUNCH_FRIENDS_DELAY_MS);
     }

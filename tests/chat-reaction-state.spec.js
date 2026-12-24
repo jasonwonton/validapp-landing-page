@@ -2,10 +2,23 @@ import { test, expect } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
 const row = page => page.locator('[data-message-id="msg-n3"]');
+const tap = (node, options) => test.info().project.use.hasTouch ? node.tap(options) : node.click(options);
 const cluster = page => row(page).locator(".chat-reaction-cluster");
 async function pick(page, type) {
     await row(page).locator("[data-message-menu]").evaluate(button => button.click());
     await page.getByRole("button", { name: "React " + type, exact: true }).click({ timeout: 2200 });
+}
+// Answers the reaction that is waiting, then picks the next one before the app's
+// own retry (0.4 s) can come first on a slow machine.
+async function replyThenPick(page, status, type) {
+    await expect.poll(() => page.evaluate(() => window.responses.length), { timeout: 2000 }).toBeGreaterThan(0);
+    await row(page).locator("[data-message-menu]").evaluate(button => button.click());
+    const next = page.getByRole("button", { name: "React " + type, exact: true });
+    await expect(next).toBeVisible();
+    await next.evaluate((button, code) => new Promise(done => {
+        window.responses.shift()(code);
+        setTimeout(() => { button.click(); done(); });
+    }), status);
 }
 async function open(page) {
     await page.goto("/app/?demo=1&signin=1&tab=chats&chat=chat-noah");
@@ -66,8 +79,7 @@ for (const theme of ["light", "dark"]) test("last reaction appears immediately a
 test("only the latest reaction retries after an uncertain response", async ({ page }) => {
     await open(page);
     await pick(page, "love");
-    await reply(page, 408);
-    await pick(page, "eyes");
+    await replyThenPick(page, 408, "eyes");
     await reply(page, 502);
     await reply(page);
     await expect(cluster(page)).toHaveText("👀");
@@ -94,7 +106,7 @@ test("late save response never undoes a more recent heart", async ({ page }) => 
             return new Promise(resolve => { window.confirmSave = () => resolve(snapshot); });
         };
     }, modulePath("demo-api.js"));
-    await row(page).locator(".chat-bubble p").first().tap();
+    await tap(row(page).locator(".chat-bubble p").first());
     await page.waitForFunction(() => !!window.confirmSave);
     await pick(page, "love");
     await reply(page);
@@ -124,8 +136,7 @@ test("a server cooldown applies to later picks and only sends the final choice",
     await open(page);
     await pick(page, "love");
     await pick(page, "eyes");
-    await reply(page, 429);
-    await pick(page, "fire");
+    await replyThenPick(page, 429, "fire");
     await expect(cluster(page)).toHaveText("🔥");
     await page.waitForTimeout(350);
     expect(await writes(page)).toEqual(["love"]);

@@ -7,14 +7,14 @@ import { serverClock } from "../server-clock.js";
 
 const services = new WeakMap();
 
-export function callService({ api, getUser, getConfig, showToast }) {
+export function callService({ api, getUser, getConfig, getFriends, showToast }) {
     let service = services.get(api);
     if (service) return service;
     const historyListeners = new Set();
     let controller = null, loading = null;
     const load = () => loading ||= import("./index.js").then(({ createCallsController }) => {
         controller = createCallsController({
-            api, getUser, getConfig, showToast,
+            api, getUser, getConfig, getFriends, showToast,
             onCallChanged: (call) => { for (const listener of [...historyListeners]) listener(call); },
         });
         return controller;
@@ -77,25 +77,40 @@ export function callService({ api, getUser, getConfig, showToast }) {
     return service;
 }
 
+// Whether Answer was tapped on this call's notification, which the worker saw.
+// Asked once per page, so the listener and the Chats route get one reply.
+let notificationTap = null;
+export function answeredOnNotification(callId) {
+    if (notificationTap?.callId !== callId) notificationTap = { callId, answer: askWorker(callId).catch(() => false) };
+    return notificationTap.answer;
+}
+
+async function askWorker(callId) {
+    const workers = navigator.serviceWorker;
+    const worker = workers?.controller || (await workers?.getRegistration())?.active;
+    if (!worker) return false;
+    return new Promise((resolve) => {
+        const { port1, port2 } = new MessageChannel();
+        // An older worker does not know the question: ring.
+        const timer = setTimeout(() => resolve(false), 1_000);
+        port1.onmessage = ({ data }) => { clearTimeout(timer); resolve(data === true); };
+        worker.postMessage({ type: "VALID_TAKE_CALL_ANSWER", callId }, [port2]);
+    });
+}
+
 /** Starts the lightweight listener at sign-in when web calls are enabled. */
 export function startCallListener(context) {
     const service = callService(context);
     if (!service.calls.enabled()) return service;
     service.realtime.start();
     service.setListening(true);
-    // Opened from a call notification (?call=, &answer=1 from its Answer):
-    // ring or answer now, alongside the Chats route, which opens the same
-    // call after its room loads (the controller ignores the second open).
+    // Opened from a call notification (?call=): ring now, or join if its Answer
+    // was tapped, alongside the Chats route, which opens the same call after
+    // its room loads (the controller ignores the second open).
     const params = new URLSearchParams(location.search);
     const callId = params.get("call");
     if (callId) {
-        const answer = params.get("answer") === "1";
-        if (answer) {
-            // Answer once: a reload or Back must not answer again.
-            params.delete("answer");
-            history.replaceState(history.state, "", `${location.pathname}?${params}${location.hash}`);
-        }
-        void service.calls.open(callId, { answer })?.catch?.(() => null);
+        void answeredOnNotification(callId).then((answer) => service.calls.open(callId, { answer })).catch(() => null);
     } else void service.catchUp().catch(() => null);
     return service;
 }

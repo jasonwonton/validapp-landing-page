@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { START, openPlans, openStart } from "./fixtures/plans.js";
 import { modulePath } from "./fixtures/app-modules.js";
 
 async function chats(page,mode = "") {
@@ -60,7 +61,6 @@ async function chats(page,mode = "") {
         window.planRequests = [];
         DemoAPI.prototype.request = async function (route,options = {}) {
             if (route.endsWith("/whos-down") && window.restrictPlans) {
-                if (mode === "shot-refresh") await new Promise(resolve=>window.finishCapacity = resolve);
                 return {plans:[],open_plans_left:0};
             }
             if (route.includes("/memento-school-posts/eligibility")) {
@@ -100,10 +100,29 @@ async function chats(page,mode = "") {
     },[modulePath("demo-api.js"),mode]);
     await page.getByRole("button",{name:/^sign in$/i}).first().click();
     await page.getByRole("button",{name:"Chats",exact:true}).click();
-    await expect(page.locator("[data-plans]")).toBeVisible();
+    await expect(page.locator(START)).toBeVisible();
     return page.locator("#plansScreen");
 }
-const tap = (root,key) => root.locator('[data-plan="'+key+'"]').first().click({timeout:3500});
+// A plan with a chat opens that chat from the list. Tests of the plan's own
+// page take the room off the list row; the plan's own answer still has it.
+const listWithoutRooms = page => page.evaluate(async path => {
+    const {DemoAPI} = await import(path);
+    const request = DemoAPI.prototype.request;
+    DemoAPI.prototype.request = async function(route,options) {
+        const result = await request.call(this,route,options);
+        return route.endsWith("/plans") && result?.plans ? {plans:result.plans.map(({chat_id,...plan})=>plan)} : result;
+    };
+},modulePath("demo-api.js"));
+// Previous and Next are for a keyboard: a finger swipes the pics.
+const tap = (root,key) => {
+    const button = root.locator('[data-plan="'+key+'"]').first();
+    return ["prev","next"].includes(key) ? button.press("Enter",{timeout:3500}) : button.click({timeout:3500});
+};
+// Who's down closes on Send and says so over Chats.
+const posted = async (page,message = "Posted to your friends") => {
+    await expect(page.locator("#toast")).toHaveText(message);
+    await expect(page.locator("#plansScreen")).toHaveCount(0);
+};
 const calls = page => page.evaluate(() => window.planRequests);
 const yes = page => page.locator(".ui-sheet-confirm").click();
 for (const width of [320,390]) for (const theme of ["light","dark"]) {
@@ -116,34 +135,41 @@ for (const width of [320,390]) for (const theme of ["light","dark"]) {
             expect(await screen.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
             await page.screenshot({path:info.outputPath(key+".png")});
         };
-        await page.locator("[data-plans]").click();
+        await openPlans(page);
         await expect(screen).toContainText("Get boba");
         await capture("plans");
         await tap(screen,"compose");
         await screen.getByText(/Noah Williams/).click();
         await expect(screen.getByText("Can't join this one")).toBeVisible();
         await capture("people");
+        await expect(screen.locator("[data-plan=edit]")).toHaveText("Invite Noah");
         await tap(screen,"edit");
         await screen.getByText(/Get food/).click();
+        await expect(screen.locator("[data-plan=send]")).toBeDisabled();
+        await screen.getByText("This weekend").click();
         await capture("make");
         await tap(screen,"send");
-        await expect(screen).toContainText("Sent!");
-        await tap(screen,"back");
-        await tap(screen,"hangouts");
-        await tap(screen,"more-history");
+        await expect(screen).toContainText("We'll ping you when someone's in.");
+        await tap(screen,"done");
+        await expect(screen).toHaveCount(0);
+        await openPlans(page);
+        await expect(screen).toContainText("You invited Noah · This weekend");
         await expect(screen.locator("[data-plan=hangout]")).toHaveCount(2);
         await capture("history");
         await tap(screen,"hangout");
         const choice = screen.getByRole("switch");
-        await expect(choice).toHaveAttribute("aria-checked","false");
         await capture("album");
+        await screen.locator(".pl-sharing summary").click();
+        await expect(choice).toHaveAttribute("aria-checked","false");
         await choice.click();
         await yes(page);
+        await screen.locator(".pl-sharing summary").click();
         await expect(choice).toHaveAttribute("aria-checked","true");
         await tap(screen,"photo");
-        await tap(screen,"next");
+        await page.keyboard.press("ArrowRight");
         await expect(screen.locator(".pl-viewer img")).toHaveAttribute("alt","Noah");
         await tap(screen,"back");
+        await screen.locator(".pl-sharing summary").click();
         await tap(screen,"remove");
         await yes(page);
         await expect(screen.locator("[data-plan=remove]")).toHaveCount(0);
@@ -157,7 +183,10 @@ test("room creation uses only chosen people, and a lost reply reuses the request
     await page.locator("[data-chat-plan]").click();
     await screen.getByText(/Ava Patel/).click({timeout:4000});
     await tap(screen,"edit");
-    await screen.locator("[name=where]").fill("School");
+    await screen.locator("[data-plan=activity][data-id=hang_out]").click();
+    await screen.getByText("After school").click();
+    await screen.locator("[data-plan=place][data-id=School]").click();
+    await expect(screen.locator("[name=where]")).toHaveValue("School");
     await tap(screen,"send");
     await expect(screen.locator("[role=status]")).not.toHaveText("Sending…");
     await tap(screen,"send");
@@ -169,33 +198,33 @@ test("room creation uses only chosen people, and a lost reply reuses the request
     expect(creates).toHaveLength(2);
     expect(creates[1].body).toEqual(creates[0].body);
     expect(creates[0].body).toMatchObject({recipient_user_ids:["classmate-3"],where:"School",post_hangout_to_school:false,whos_down:false});
-    await tap(screen,"cancel");
-    await yes(page);
-    await expect(screen.locator("[data-plan=compose]")).toBeVisible();
+    await tap(screen,"done");
+    await expect(screen).toHaveCount(0);
 });
 
 test("Not now is private, Another time accepts, leaving keeps chat",async ({page})=>{
     const screen = await chats(page);
-    await page.locator("[data-plans]").click();
+    await openPlans(page);
     await tap(screen,"plan");
-    await tap(screen,"pass");
-    await page.locator(".ui-sheet-cancel").click();
-    expect((await calls(page)).some(r=>r.route.endsWith("/pass"))).toBe(false);
     await tap(screen,"another");
+    await screen.getByText("This weekend").click();
     await tap(screen,"save");
     await expect(page).toHaveURL(/chat=chat-friends/);
     await expect(screen).toHaveCount(0);
     await page.getByRole("button",{name:"Back to chats"}).click();
-    await page.locator("[data-plans]").click();
+    await listWithoutRooms(page);
+    await openPlans(page);
     await screen.locator("[data-plan=plan][data-id=invite]").click();
     await expect(screen.locator("[data-plan=cancel]")).toHaveCount(0);
     await tap(screen,"leave");
     await expect(page.locator(".ui-sheet")).toContainText("You stay in the chat.");
     await yes(page);
-    await tap(screen,"friend");
-    await tap(screen,"pass");
-    await yes(page);
     await expect(screen.locator("[data-plan=compose]")).toBeVisible();
+    await tap(screen,"back");
+    await page.locator(".chat-recent-rail [data-down=friend]").click();
+    // One tap, never told: no question first.
+    await tap(screen,"pass");
+    await expect(screen).toHaveCount(0);
     const requests = await calls(page);
     expect(requests.find(r=>r.route.endsWith("/invite/accept")).body.suggested_when.kind).toBe("this_weekend");
     expect(requests.some(r=>r.route.endsWith("/invite/leave"))).toBe(true);
@@ -204,8 +233,7 @@ test("Not now is private, Another time accepts, leaving keeps chat",async ({page
 
 test("School pages never offer private album actions even with stale add fields",async ({page})=>{
     const screen = await chats(page,"school");
-    await page.locator("[data-plans]").click();
-    await page.locator("#plansScreen [data-plan=hangouts]").click();
+    await openPlans(page);
     await tap(screen,"hangout");
     await expect(screen.locator(".pl-album")).toBeVisible();
     await expect(screen.locator("input,[role=switch],[data-plan=chat],[data-plan=remove]")).toHaveCount(0);
@@ -213,30 +241,30 @@ test("School pages never offer private album actions even with stale add fields"
 
 test("a server without Hangout and Who's down routes keeps direct invitations usable",async ({page})=>{
     const screen = await chats(page,"old");
-    await page.locator("[data-plans]").click();
-    await page.locator("#plansScreen [data-plan=hangouts]").click();
+    await expect(page.locator(".chat-recent-rail [data-plans]")).toBeVisible();
+    await openPlans(page);
     await expect(screen.locator("[data-plan=compose]")).toBeVisible();
-    await expect(screen.locator("[data-plan=hangouts],[data-plan=open-plan]")).toHaveCount(0);
+    await expect(screen.locator("[data-plan=hangout]")).toHaveCount(0);
     await tap(screen,"plan");
     await tap(screen,"pass");
-    await yes(page);
     await expect(screen.locator("[data-plan=compose]")).toBeVisible();
     expect((await calls(page)).some(r=>r.route.endsWith("/invite/pass"))).toBe(true);
 });
 
 test("open plans allow no pings, membership changes require server confirmation",async ({page})=>{
     const screen = await chats(page);
-    await page.locator("[data-plans]").click();
-    await tap(screen,"open-plan");
+    await openStart(page);
     await tap(screen,"plan-later");
     await expect(screen.locator("[name=school]")).not.toBeChecked();
     await tap(screen,"send");
+    await posted(page);
+    await page.locator(".chat-recent-rail [data-down=plan]").click();
     await tap(screen,"invite");
     await screen.getByText(/Noah Williams/).click();
     await tap(screen,"send-invite");
-    await expect(screen).toContainText("Invited · Noah");
+    await expect(screen.locator(".pl-invited")).toContainText("Noah");
     await tap(screen,"back");
-    await tap(screen,"friend");
+    await page.locator(".chat-recent-rail [data-down=friend]").click();
     await tap(screen,"accept");
     await expect(page).toHaveURL(/chat=chat-friends/);
     await expect(screen).toHaveCount(0);
@@ -256,8 +284,7 @@ test("a photo preview sends only after confirmation, bound to the plan and the c
             return send.call(this,viewer,room,payload);
         };
     },modulePath("demo-api.js"));
-    await page.locator("[data-plans]").click();
-    await page.locator("#plansScreen [data-plan=hangouts]").click();
+    await openPlans(page);
     await tap(screen,"hangout");
     await screen.locator("[name=library]").setInputFiles("assets/app/rocket.png");
     await expect(screen.locator(".pl-viewer img")).toBeVisible();
@@ -270,13 +297,14 @@ test("a photo preview sends only after confirmation, bound to the plan and the c
 
 test("organizer can change the time and place, then prepare a link without sharing private details",async ({page})=>{
     const screen = await chats(page);
-    await page.locator("[data-plans]").click();
+    await listWithoutRooms(page);
+    await openPlans(page);
     await screen.locator('[data-plan=plan][data-id=movie]').click();
     await tap(screen,"time");
     await screen.locator("[data-id=exact]").click();
     await screen.locator("[name=exact]").fill("2020-01-01T09:00");
     await tap(screen,"save");
-    await expect(screen).toContainText("Pick a time in the next two months.");
+    await expect(screen).toContainText("Pick a time in the next 60 days.");
     await screen.locator("[data-id=next_week]").click();
     await tap(screen,"save");
     await tap(screen,"where");
@@ -295,7 +323,7 @@ test("organizer can change the time and place, then prepare a link without shari
 
 test("an invitation lost to a cancellation race removes the old response buttons",async ({page})=>{
     const screen = await chats(page,"conflict");
-    await page.locator("[data-plans]").click();
+    await openPlans(page);
     await tap(screen,"plan");
     await tap(screen,"accept");
     await expect(screen.locator("[data-plan=retry]")).toBeVisible();
@@ -307,22 +335,20 @@ test("an invitation lost to a cancellation race removes the old response buttons
 
 test("closing a slow album releases it and ignores the late reply",async ({page})=>{
     const screen = await chats(page,"slow");
-    await page.locator("[data-plans]").click();
-    await page.locator("#plansScreen [data-plan=hangouts]").click();
+    await openPlans(page);
     await tap(screen,"hangout");
     await page.waitForFunction(()=>!!window.finishPlanRead);
-    await screen.getByRole("button",{name:"Close"}).click();
+    await tap(screen,"back");
     await page.evaluate(()=>window.finishPlanRead());
     await expect(screen).toHaveCount(0);
-    await page.locator("[data-plans]").click();
+    await openPlans(page);
     await expect(screen.locator("[data-plan=compose]")).toBeVisible();
     await expect(screen.locator(".pl-album")).toHaveCount(0);
 });
 
 async function reviewOpenPlan(page, mode) {
     const screen = await chats(page, mode);
-    await page.locator("[data-plans]").click();
-    await tap(screen,"open-plan");
+    await openStart(page);
     await tap(screen,"plan-later");
     await expect(screen.locator("[data-plan=send]")).toBeVisible();
     return screen;
@@ -342,7 +368,7 @@ for (const theme of ["light","dark"]) test(`School eligibility explains a restri
     expect(await screen.evaluate(node=>node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({path:info.outputPath("school-"+theme+".png"),scale:"css"});
     await tap(screen,"send");
-    await expect(screen).toContainText("Sent!");
+    await posted(page);
     const requests = await calls(page);
     expect(schoolChecks(requests)).toEqual([{method:"GET",route:"/users/demo-user/memento-school-posts/eligibility?account_only=true"}]);
     expect(created(requests)[0].body.post_hangout_to_school).toBe(false);
@@ -352,28 +378,28 @@ test("School eligibility leaves the form usable and respects a late restriction"
     const screen = await reviewOpenPlan(page,"school-slow");
     const choice = screen.locator("[name=school]");
     await expect(choice).toBeDisabled();
-    await screen.locator("[name=note]").fill("Bring snacks");
+    await screen.locator("[name=where]").fill("The park");
     await page.waitForFunction(()=>typeof window.finishSchool === "function");
     await page.evaluate(()=>window.finishSchool());
     await expect(choice).toHaveAccessibleDescription("School posting is paused.");
     await expect(choice).toBeDisabled();
-    await expect(screen.locator("[name=note]")).toHaveValue("Bring snacks");
+    await expect(screen.locator("[name=where]")).toHaveValue("The park");
 });
 
 test("School eligibility off skips the route and always sends false", async ({page})=>{
     const screen = await reviewOpenPlan(page,"school-off");
     await expect(screen.locator("[name=school]")).toHaveCount(0);
     await tap(screen,"send");
-    await expect(screen).toContainText("Sent!");
+    await posted(page);
     const requests = await calls(page);
     expect(schoolChecks(requests)).toEqual([]);
     expect(created(requests)[0].body.post_hangout_to_school).toBe(false);
 });
 
 for (const [mode, message] of [
-    ["school-ready","Sent! School sharing is on for you."],
-    ["school-changed","Sent! School sharing is off for you."],
-    ["school-unreachable","Sent! We couldn't confirm your School sharing setting."],
+    ["school-ready","Posted to your friends. School sharing is on for you."],
+    ["school-changed","Posted to your friends. School sharing is off for you."],
+    ["school-unreachable","Posted to your friends. We couldn't confirm your School sharing setting."],
 ]) test(`School sharing receipt uses the server decision in ${mode}`, async ({page})=>{
     const screen = await reviewOpenPlan(page,mode);
     const choice = screen.locator("[name=school]");
@@ -382,7 +408,7 @@ for (const [mode, message] of [
     await choice.click();
     await expect(choice).toBeChecked();
     await tap(screen,"send");
-    await expect(screen.getByRole("status")).toHaveText(message);
+    await posted(page,message);
     const requests = await calls(page);
     expect(created(requests)).toHaveLength(1);
     expect(created(requests)[0].body.post_hangout_to_school).toBe(true);
@@ -390,18 +416,17 @@ for (const [mode, message] of [
 
 test("School eligibility route missing leaves posting to friends available", async ({page})=>{
     const screen = await reviewOpenPlan(page,"school-missing");
-    const choice = screen.getByRole("switch",{name:"Post the Hangout to School"});
+    const choice = screen.getByRole("switch",{name:"Post the hangout to School"});
     await expect(choice).toBeDisabled();
     await expect(choice).toHaveAccessibleDescription("Posting to School isn't available right now.");
     await tap(screen,"send");
-    await expect(screen).toContainText("Sent!");
+    await posted(page);
     expect(created(await calls(page))[0].body.post_hangout_to_school).toBe(false);
 });
 
 test("camera-first open plan can skip a denied camera without exposing Now",async ({page})=>{
     const screen = await chats(page);
-    await page.locator("[data-plans]").click();
-    await tap(screen,"open-plan");
+    await openStart(page);
     await expect(screen.locator("[data-camera-retry]")).toBeVisible();
     await expect(screen.locator("[data-camera-library]")).toBeHidden();
     await expect(screen).toContainText("Camera access is off.");
@@ -409,7 +434,7 @@ test("camera-first open plan can skip a denied camera without exposing Now",asyn
     await expect(screen.locator('[data-plan=kind][aria-pressed=true]')).toHaveText("Later today");
     await expect(screen.locator('[data-plan=kind][data-id=now]')).toHaveCount(0);
     await tap(screen,"send");
-    await expect(screen).toContainText("Sent!");
+    await posted(page);
     expect(created(await calls(page))[0].body).toMatchObject({source:"whos_down",shot_media_asset_id:null,when:{kind:"later_today"}});
 });
 
@@ -417,8 +442,7 @@ for (const theme of ["light","dark"]) test("camera-first open plan sends only th
     await page.setViewportSize({width:320,height:640});
     await page.emulateMedia({colorScheme:theme});
     const screen = await chats(page,"shot-retry");
-    await page.locator("[data-plans]").click();
-    await tap(screen,"open-plan");
+    await openStart(page);
     const shutter=screen.locator(".camera-shutter");
     await expect(shutter).toBeEnabled();
     await page.screenshot({path:info.outputPath("capture-"+theme+".png"),scale:"css"});
@@ -433,7 +457,7 @@ for (const theme of ["light","dark"]) test("camera-first open plan sends only th
     await tap(screen,"send");
     await expect(screen.getByRole("status")).not.toHaveText("Sending…");
     await tap(screen,"send");
-    await expect(screen).toContainText("Sent!");
+    await posted(page);
     const uploads=await page.evaluate(()=>shotLog);
     expect(uploads.map(x=>x.step)).toEqual(["create","one","two","finalize"]);
     expect(uploads[0].secondary).toBeGreaterThan(0);
@@ -446,8 +470,7 @@ for (const theme of ["light","dark"]) test("camera-first open plan sends only th
 
 test("skipping a pending permission request releases the late camera",async ({page})=>{
     const screen = await chats(page,"shot-late");
-    await page.locator("[data-plans]").click();
-    await tap(screen,"open-plan");
+    await openStart(page);
     await page.waitForFunction(()=>!!window.allowShot);
     await tap(screen,"plan-later");
     await page.evaluate(()=>window.allowShot());
@@ -468,10 +491,10 @@ test("Recent audience and optional pings remain distinct and keep the draft",asy
     const first = screen.locator("[data-plan=pick]:enabled").first();
     const id = await first.getAttribute("data-id");
     await first.click();
-    await tap(screen,"edit");
+    await expect(screen.locator("[data-plan=ping]")).toContainText("Done");
     await expect(screen.locator("[name=where]")).toHaveValue("Rink");
     await tap(screen,"send");
-    await expect(screen).toContainText("Sent!");
+    await posted(page);
     const callsMade = await calls(page);
     expect(callsMade.filter(x=>x.route.endsWith("/plans/eligibility"))).toHaveLength(1);
     expect(created(callsMade)[0].body).toMatchObject({recipient_user_ids:[id],activity_key:"boba",where:"Rink"});
@@ -479,8 +502,7 @@ test("Recent audience and optional pings remain distinct and keep the draft",asy
 
 test("retake then plan for later never sends a discarded photo or Now",async ({page})=>{
     const screen = await chats(page,"shot-discard");
-    await page.locator("[data-plans]").click();
-    await tap(screen,"open-plan");
+    await openStart(page);
     const shutter = screen.locator(".camera-shutter");
     await shutter.click();
     await page.waitForFunction(()=>cameraTracks.length===2);
@@ -492,15 +514,14 @@ test("retake then plan for later never sends a discarded photo or Now",async ({p
     await expect(screen.locator("[name=where]")).toHaveValue("Rink");
     await expect(screen.locator("[data-plan=kind][data-id=now]")).toHaveCount(0);
     await tap(screen,"send");
-    await expect(screen).toContainText("Sent!");
+    await posted(page);
     expect(created(await calls(page))[0].body).toMatchObject({shot_media_asset_id:null,when:{kind:"later_today"}});
     expect(await page.evaluate(()=>shotLog)).toEqual([]);
 });
 
 for (const mode of ["ledger-off","shot-off"]) test("text-only Who's Down with "+mode,async ({page})=>{
     const screen = await chats(page,mode);
-    await page.locator("[data-plans]").click();
-    await tap(screen,"open-plan");
+    await openStart(page);
     await expect(screen.locator("[data-plan=send]")).toBeVisible({timeout:1700});
     await expect(screen.locator("[data-plan=shot],.live-camera")).toHaveCount(0);
     expect(await page.evaluate(()=>cameraTracks.length)).toBe(0);
@@ -508,8 +529,7 @@ for (const mode of ["ledger-off","shot-off"]) test("text-only Who's Down with "+
 
 test("hiding during camera startup releases even a late grant",async ({page})=>{
     const screen = await chats(page,"shot-hide");
-    await page.locator("[data-plans]").click();
-    await tap(screen,"open-plan");
+    await openStart(page);
     await page.waitForFunction(()=>window.allowShot !== undefined);
     await page.evaluate(()=>window.allowShot());
     await page.waitForFunction(()=>cameraTracks[0]?.readyState==="ended",null,{timeout:2000});
@@ -518,8 +538,7 @@ test("hiding during camera startup releases even a late grant",async ({page})=>{
 
 for (const mode of ["shot-delay","shot-expired"]) test("cover upload lifecycle "+mode,async ({page})=>{
     const screen = await chats(page,mode);
-    await page.locator("[data-plans]").click();
-    await tap(screen,"open-plan");
+    await openStart(page);
     const shutter = screen.locator(".camera-shutter");
     await shutter.click();
     await page.waitForFunction(()=>cameraTracks.length===2);
@@ -528,17 +547,17 @@ for (const mode of ["shot-delay","shot-expired"]) test("cover upload lifecycle "
     await page.waitForFunction(()=>shotLog.length>=4);
     expect(created(await calls(page))).toHaveLength(0);
     if (mode === "shot-delay") {
-        for (const key of ["exit","send","back"]) await expect(screen.locator("[data-plan="+key+"]")).toBeDisabled({timeout:1000});
+        for (const key of ["send","back"]) await expect(screen.locator("[data-plan="+key+"]")).toBeDisabled({timeout:1000});
         await page.evaluate(()=>window.finishUpload());
     } else {
         await expect(screen.getByRole("img",{name:"Your photo"})).toBeVisible({timeout:1200});
         await expect(screen.getByRole("status")).toContainText("That upload expired.");
         await tap(screen,"send");
-        await expect(screen).toContainText("Sent!");
+        await posted(page);
         const ids = await page.evaluate(()=>shotLog.filter(x=>x.step==="create").map(x=>x.id));
         expect(new Set(ids).size).toBe(2);
     }
-    await expect(screen).toContainText("Sent!");
+    await posted(page);
     expect(created(await calls(page))).toHaveLength(1);
 });
 
@@ -580,19 +599,18 @@ async function restrictPlans(page) {
         document.dispatchEvent(new Event("visibilitychange"));
     });
 }
-test("a pending capacity refresh takes precedence over stale Chats start",async ({page})=>{
-    const screen = await chats(page,"shot-refresh");
+test("the start circle stays with no open plans left, and Send says why",async ({page})=>{
+    const screen = await chats(page,"text-off");
     const button = page.locator(".chat-recent-rail [data-down=start]");
-    await expect(button).toBeVisible();
+    const friend = page.locator(".chat-recent-rail [data-down=friend]");
+    await expect(friend).toHaveCount(1);
     await restrictPlans(page);
-    await page.waitForFunction(()=>!!window.finishCapacity,null,{timeout:2000});
+    await expect(friend).toHaveCount(0);
     await button.click();
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    expect(await page.evaluate(()=>cameraTracks.length)).toBe(0);
-    await page.evaluate(()=>window.finishCapacity());
-    await expect(button).toHaveCount(0);
-    await expect(screen.locator(".live-camera")).toHaveCount(0,{timeout:1300});
-    expect(await page.evaluate(()=>cameraTracks.length)).toBe(0);
+    await tap(screen,"plan-later");
+    await tap(screen,"send");
+    await expect(screen.getByRole("status")).toContainText("You have no open plans left");
+    expect(created(await calls(page))).toHaveLength(0);
 });
 
 for (const mode of ["shot-capacity","shot-processing"]) test("manual Send rechecks "+mode,async ({page})=>{
@@ -616,7 +634,7 @@ for (const mode of ["shot-capacity","shot-processing"]) test("manual Send rechec
             await expect(screen.getByRole("img",{name:"Your photo"})).toBeVisible();
         }
         await tap(screen,"send");
-        await expect(screen).toContainText("Sent!");
+        await posted(page);
         expect(await page.evaluate(()=>shotLog.filter(x=>x.type==="image/jpeg"))).toHaveLength(2);
         expect(created(await calls(page))).toHaveLength(1);
     }
@@ -655,8 +673,7 @@ async function pagedAlbum(page,mode = "") {
             return data;
         };
     },[modulePath("demo-api.js"),mode]);
-    await page.locator("[data-plans]").click();
-    await page.locator("#plansScreen [data-plan=hangouts]").click();
+    await openPlans(page);
     await tap(screen,"hangout");
     await tap(screen,"photo");
     return screen;
@@ -895,7 +912,8 @@ test("A failed camera swap keeps the original and a late swap cannot replace a n
 
 test("photo safety targets the photographer without offering a plan mute", async ({page})=>{
     const screen = await chats(page);
-    await page.locator("[data-plans]").click();
+    await listWithoutRooms(page);
+    await openPlans(page);
     await screen.locator("[data-plan=plan][data-id=movie]").click();
     await expect(screen.locator("[data-plan=safety]")).toHaveCount(0);
     await tap(screen,"hangout");

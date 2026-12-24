@@ -77,7 +77,7 @@ async function patchDemo(page, patch) {
     await expect(page.getByRole('button', { name: 'Feed', exact: true })).toHaveAttribute('aria-current', 'page');
 }
 
-test('play vote selects instantly, holds 1.2 s even with a fast API, and never double-answers', async ({ page }) => {
+test('play vote selects instantly, holds 0.6 s even with a fast API, and never double-answers', async ({ page }) => {
     await patchDemo(page, async () => {
         const { DemoAPI } = await import('/app/demo-api.js');
         const original = DemoAPI.prototype.answerQuestion;
@@ -88,20 +88,26 @@ test('play vote selects instantly, holds 1.2 s even with a fast API, and never d
     await expect(page.getByText('Who would survive longest on a deserted island?')).toBeVisible();
     const first = page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').first();
     const started = await page.evaluate(() => performance.now());
-    await first.click();
-    await expect(first).toHaveClass(/selected/);
-    await expect(page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').nth(1)).toBeDisabled();
-    await expect(page.getByRole('button', { name: /Skip \(3\)/ })).toBeDisabled();
+    // The tap locks the card and shows the pick in its own task; the actions leave once the
+    // vote is on the device (play-votes/). Read in the page: the hold is shorter than a round trip on a busy machine.
     // The API resolves at once; a second tap during the hold is ignored.
-    await page.locator('#playCard [data-choice]').nth(1).dispatchEvent('click');
+    expect(await first.evaluate(async (button) => {
+        button.click();
+        const [, second] = document.querySelectorAll('#playCard .play-card:not(.play-card-leaving) [data-choice]');
+        const locked = second.disabled && button.classList.contains('selected');
+        second.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const tapped = performance.now();
+        while (!document.querySelector('#playCard .play-actions.answered') && performance.now() - tapped < 400) await new Promise((resolve) => setTimeout(resolve, 5));
+        return [button.classList.contains('selected'), locked, getComputedStyle(document.querySelector('#playCard [data-skip]')).visibility];
+    })).toEqual([true, true, 'hidden']);
     await expect(page.getByText('Who should plan the senior trip?')).toBeVisible();
     const elapsed = await page.evaluate((start) => performance.now() - start, started);
-    expect(elapsed).toBeGreaterThanOrEqual(1100);
+    expect(elapsed).toBeGreaterThanOrEqual(550);
     expect(await page.evaluate(() => window.__answers.length)).toBe(1);
     await expect(page.locator('#auraCount')).toHaveText('1,285');
 });
 
-test('play keeps moving when a vote fails and takes back only its aura', async ({ page }) => {
+test('play keeps moving when a vote fails, and keeps its aura while it waits', async ({ page }) => {
     await patchDemo(page, async () => {
         const { DemoAPI } = await import('/app/demo-api.js');
         DemoAPI.prototype.answerQuestion = async function () {
@@ -117,11 +123,11 @@ test('play keeps moving when a vote fails and takes back only its aura', async (
     await expect(banner).toContainText("Your vote didn't go through");
     await expect(banner.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(page.getByText('Who should plan the senior trip?')).toBeVisible();
-    await expect(page.locator('#auraCount')).toHaveText('1,280');
+    await expect(page.locator('#auraCount')).toHaveText('1,287');
     await expect(page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').first()).toBeEnabled();
 });
 
-test('play skip waits 0.5 s, shakes the aura counter, and retries failed skips', async ({ page }) => {
+test('play skip waits 0.35 s, shakes the aura counter, and retries failed skips', async ({ page }) => {
     await patchDemo(page, async () => {
         const { DemoAPI } = await import('/app/demo-api.js');
         window.__skipAttempts = 0;
@@ -136,7 +142,7 @@ test('play skip waits 0.5 s, shakes the aura counter, and retries failed skips',
     await page.getByRole('button', { name: 'Skip (3)' }).click();
     await expect(page.locator('.play-aura-chip')).toHaveClass(/aura-shake/);
     await expect(page.getByRole('button', { name: 'Skip (2)' })).toBeVisible();
-    expect(await page.evaluate((start) => performance.now() - start, started)).toBeGreaterThanOrEqual(450);
+    expect(await page.evaluate((start) => performance.now() - start, started)).toBeGreaterThanOrEqual(300);
     await expect(page.locator('#toast')).toContainText("Skipped. We'll save it when your connection is back.");
     await expect.poll(() => page.evaluate(() => window.__skipAttempts), { timeout: 5000 }).toBe(2);
 });
@@ -152,6 +158,7 @@ test('play lock countdown uses hours and minutes like PlayLockedView', async ({ 
         await page.locator('#playCard .play-card:not(.play-card-leaving) [data-choice]').first().click();
     }
     await page.getByRole('button', { name: 'w aura' }).click();
+    await page.locator('#contactsSheet').getByRole('button', { name: 'Not now' }).click();
     await expect(page.locator('#playLockMessage')).toHaveText(/^Unlocks in 1h 5m$/);
 });
 
@@ -239,7 +246,8 @@ test('feed rows use short iOS timestamps that stay inside their cards', async ({
             return { text: node.textContent, inside: box.left >= cardBox.left - 0.5 && box.right <= cardBox.right + 0.5, clipped: node.scrollWidth > node.clientWidth + 1 };
         }));
         for (const result of results) {
-            expect(result.text).toMatch(/^(now|\d+[mhd]|[A-Z][a-z]{2} \d{1,2})$/);
+            // RelativeTimeText.abbreviated: "8m ago".
+            expect(result.text).toMatch(/^\d+(s|m|h|d|w|mo|y) ago$/);
             expect(result.inside, result.text).toBe(true);
             expect(result.clipped, result.text).toBe(false);
         }
@@ -286,7 +294,7 @@ test('feed controls answer to 44px hit areas without changing their drawing', as
     });
     for (const [name, result] of Object.entries(hits)) expect(result.hit, name).toBe(true);
     expect(hits.reactionCountAbove.size).toEqual([26, 32]);
-    const tbhMenu = await page.locator('.tbh-row-menu summary').first().boundingBox();
+    const tbhMenu = await page.locator('.tbh-row-menu').first().boundingBox();
     expect(tbhMenu.width).toBeGreaterThanOrEqual(MIN_TARGET);
     expect(tbhMenu.height).toBeGreaterThanOrEqual(MIN_TARGET);
     // Like iOS FeedItemRow, rows carry no comment button: comments open from the detail.

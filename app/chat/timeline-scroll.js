@@ -7,7 +7,8 @@ export function createTimelineScroll(timeline, { onEdge, onPosition } = {}) {
     let following = true;
     let suppressedTop = null;
     const rows = () => [...timeline.querySelectorAll(':scope > [data-list-key]')];
-    const atBottom = () => timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop < 48;
+    const gap = () => timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop;
+    const atBottom = () => gap() < 48;
     function capture() {
         const top = timeline.getBoundingClientRect().top;
         // Anchor on messages only: history edges and day separators come and go.
@@ -64,7 +65,7 @@ export function createTimelineScroll(timeline, { onEdge, onPosition } = {}) {
         remember();
     }
     return {
-        capture, restore, observe, atBottom,
+        capture, restore, observe, atBottom, gap,
         reset() { observer.disconnect(); cancelAnimationFrame(frame); frame = 0; following = true; snapshot = null; suppressedTop = null; lastTop = timeline.scrollTop; },
         disconnect() { observer.disconnect(); cancelAnimationFrame(frame); timeline.removeEventListener('scroll', handleScroll); },
     };

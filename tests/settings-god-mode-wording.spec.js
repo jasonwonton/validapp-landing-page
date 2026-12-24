@@ -37,7 +37,7 @@ test("the God Mode card says the iPhone's four lines, in order, with the server'
     const card = page.locator("#godModeCard");
     await expect(card.locator("li")).toHaveText(LINES);
     await expect(card).toContainText("God Mode");
-    await expect(card).toContainText("$6.99/week");
+    await expect(card).toContainText("$79.99/year");
     await expect(card).toContainText("Go legendary with:");
     await expect(card).not.toContainText(MEMIFY);
 });

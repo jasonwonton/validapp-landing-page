@@ -5,35 +5,26 @@ checkout of `six7` beside this repository.
 
 ```text
 your-workspace/
-├── validapp-landing-page/  # the live web branch (see below), never main
-└── six7/                   # the commit production runs
+├── validapp-landing-page/
+└── six7/
 ```
 
-**`main` is not the live web app.** On 2026-12-16 `main` was web-v89, more than
-300 commits behind what users get. The live app is built by the DigitalOcean
-static-site component (`validapp-landing-page`, `source_dir: /dist`) from the
-branch the live production app spec names; on 2026-12-16 that was
-`deploy/web-paid-users-20261213a` (web-v125). Read the live spec
-(`doctl apps spec get`), not only `.do/app.production.yaml` in `six7`: the
-committed copy can lag (it still named `codex/parental-controls-faq-20261023`). Work for
-the next web release lands on the integration branch
-`web/parity-20261216`. Check before you branch: the old
-`validapp-webapp` / `validapp-webapp-backend-changes` pair is long retired.
+`main` can be behind the live site. Compare `valid-app-version` in
+`app/index.html` with the one at <https://validapp.lol/app/> before you start a
+change, and ask which branch the next web release is built from when they differ.
 
 The web app uses passkeys for authentication. Signup verifies the phone number
 with an SMS code behind a Turnstile check; demo mode never sends one. Nothing in
 this guide requires production credentials.
 
-## Get the matching branches
+## Get both repositories up to date
 
 ```bash
 cd /path/to/validapp-landing-page
-git fetch origin
-git switch web/parity-20261216   # or the branch the production spec builds
+git switch main && git pull --ff-only
 
 cd ../six7
-git fetch origin
-git switch --detach <the commit production runs>
+git switch main && git pull --ff-only
 ```
 
 ## Fastest option: safe UI demo
@@ -60,10 +51,12 @@ Stop the server with `Ctrl+C`.
 ```bash
 cd /path/to/validapp-landing-page
 npm ci
-npm run test:e2e
+npx playwright test --project=android tests/core-flows.spec.js   # one spec
+npm run test:node                                                # every node test, about a minute
 ```
 
-The config uses Playwright's own Chromium when it is installed
+`npm run test:e2e` is the whole suite in four browsers and takes hours on one
+machine; CI splits it. The config uses Playwright's own Chromium when it is installed
 (`npx playwright install chromium`) and the installed Google Chrome otherwise;
 Firefox and WebKit run only where Playwright's builds are installed. When
 another checkout may already serve port 4173, give this one its own:
@@ -125,6 +118,6 @@ Do not use a production `DATABASE_URL`, Redis URL, APNs key, or messaging
 credential locally. `make dev` provides notification safety defaults, but the
 database boundary is still your responsibility.
 
-For the full device checklist, see [WEBAPP_TESTING.md](WEBAPP_TESTING.md). For
-release order and iOS compatibility gates, see
+For the full device checklist, see [WEBAPP_TESTING.md](WEBAPP_TESTING.md). To
+build, check and undo a release, see
 [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md).

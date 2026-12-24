@@ -1,5 +1,5 @@
 import { demoError } from "../feature-request.js";
-import { activities } from "./model.js";
+import { activities, shortWhen } from "./model.js";
 
 const states = new WeakMap();
 const activity = (key, text) => ({ key, text, emoji:activities[key][0], label:activities[key][1] });
@@ -33,7 +33,7 @@ export async function demoPlansRequest(api,path,options = {}) {
     if (!states.has(api) || states.get(api).me.user_id !== api.user.id) states.set(api,fixtures(api));
     const s = states.get(api);
     const url = new URL(path,location.origin);
-    const [route,id,sub] = url.pathname.split("/").slice(3);
+    const [route,id,sub,invite] = url.pathname.split("/").slice(3);
     const b = JSON.parse(options.body || "{}");
     const method = options.method || "GET";
     const copy = structuredClone;
@@ -102,6 +102,12 @@ export async function demoPlansRequest(api,path,options = {}) {
     if (sub === "invite-link") {
         if (b.reset || !p.link) p.link = "https://validapp.lol/hangout/pl." + crypto.randomUUID().replaceAll("-","").slice(0,22);
         return {text:"You got invited to a plan",url:p.link};
+    }
+    if (sub === "contact-invites") {
+        if (invite) return null;
+        const link = "https://validapp.lol/hangout/pi." + crypto.randomUUID().replaceAll("-","").slice(0,22);
+        return {invite_id:crypto.randomUUID(),url:link,expires_at:new Date(Date.now()+86400000).toISOString(),
+            message:`You got invited to a plan: ${p.activity.emoji} ${p.activity.text || p.activity.label} · ${shortWhen(p.when)} — join on Valid: ${link}`};
     }
     if (sub === "hangout") {
         if (!album) return {plan_id:id,title:"Hangout",activity:p.activity,people:p.participants,view:"member",role:p.viewer_role,pics:[],videos:[],chat_id:p.chat_id};

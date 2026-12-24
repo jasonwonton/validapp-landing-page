@@ -61,7 +61,6 @@ test("inbox and requests page independently, accept, read, reply and handle serv
     await start(page);
     await inbox(page);
     const dm = page.locator(".fy-dm");
-    await button(page, "Show more").click();
     await expect(dm.locator(".dm-row")).toHaveCount(3);
     await dm.getByRole("button", { name: /@sunny.days/ }).click();
     await expect(dm).toContainText("no longer send");
@@ -72,7 +71,6 @@ test("inbox and requests page independently, accept, read, reply and handle serv
     await expect(dm.locator("textarea")).toBeHidden();
     await button(page, "Accept").click();
     await expect(dm.locator("textarea")).toBeVisible();
-    await button(page, "Earlier messages").click();
     await button(page, "Look at this").click();
     await button(page, "Reply").click();
     await dm.locator("textarea").fill("nudge fixture");
@@ -167,10 +165,10 @@ test("reaction toggles and delete for me use the sender query on DELETE", async 
     const last = page.locator(".fy-dm .dm-line button").last();
     await last.click();
     await button(page, "🔥").click();
-    await expect(last).toContainText("🔥");
+    await expect(last.locator("em")).toHaveText("🔥");
     await last.click();
     await button(page, "🔥").click();
-    await expect(last).not.toContainText("🔥");
+    await expect(last.locator("em")).toHaveCount(0);
     await last.click();
     await button(page, "Delete for me").click();
     await page.locator("dialog[open] .ui-sheet-confirm").click();
@@ -187,7 +185,7 @@ test("switching profiles drops an outstanding room load before read or send", as
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("valid:for-you-profiles")));
     await expect(page.locator(".fy-dm")).toHaveCount(0);
     await inbox(page);
-    await expect(page.locator(".fy-dm .dm-row")).toHaveCount(2);
+    await expect(page.locator(".fy-dm .dm-row")).toHaveCount(3);
     expect((await calls(page)).filter(r => /\/(read|messages)(\?|$)/.test(r.path))).toEqual([]);
 });
 

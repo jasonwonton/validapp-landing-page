@@ -16,12 +16,17 @@ import { followersOnlySheet, friendsLikedSheet } from "./sheets.js";
 import { reactionNotice } from "./reposts.js";
 import { endPageMarkup, followBadgeMarkup, friendsLikedMarkup, onAvatarError } from "./view.js";
 import { profileRequired, requireForYouProfile } from "./profile-gate.js";
+import { readCards } from "./api.js";
+import { accessUntil, announce, isCovered, keepAsking, needsAccess, onReplyAccess, renewReply, replyNow } from "./reply-access.js";
 import { showToast } from "../toast.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
 
 const TICK_MS = 250;
 const DOUBLE_TAP_MS = 350;
 const REFRESH_BEFORE_MS = 60_000;
+// ForYouMediaFreshness.isStale: a video reply has only a minute to begin with.
+const REFRESH_REPLY_BEFORE_MS = 10_000;
+const PHOTOS_AHEAD = 2;
 
 /**
  * @param {object} options
@@ -62,11 +67,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         root, feedCards,
         soundOn: () => sound.on,
         isShown: () => shown && !covered && !document.hidden,
-        pageOptions: post => ({ likes: likers(post), watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true }),
+        pageOptions: post => ({ likes: likers(post), watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true, covered: isCovered(post) }),
         onActive: ({ post, previous }) => {
             if (!shown) return;
             if (previous && previous.id !== post?.id) endShowing({ pagedAway: true });
+            if (place?.post !== post) place = null;
             if (post && current?.post.id !== post.id) beginShowing(post);
+            void askAgain(true);
             hooks.nearEnd?.(pager.activeIndex(), posts.length);
         },
         onSettled: ({ index }) => {
@@ -80,8 +87,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (caption) clampObserver.unobserve(caption);
         },
         onFilled: (page, post) => {
+            if (isCovered(post)) return;
             if (post === current?.post) current.music?.paint();
             paintRepost(post, hooks.reposts.preview(post.id), page);
+            if (post.reply_to || post.reply_to_comment) void paintReplySource(page, post);
             const caption = page.querySelector("[data-fy-caption]");
             if (caption) clampObserver.observe(caption);
         },
@@ -119,17 +128,23 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!shown || document.hidden) return;
         current = { post, session: measured(post) ? sessionFor(post) : null, commentsOpen: false };
         current.session?.shown(now());
-        if (post.kind === "carousel" && post.sound?.id) {
+        if (post.kind === "carousel" && post.sound?.id && !isCovered(post)) {
             current.music = carouselSound({
                 post, page: () => pager.page(post.id), api, mediaKeys, sound, turnOff: hooks.turnOff,
                 pauses, covered: () => covered,
             });
         }
+        showInsight(post);
         void refreshFollow(post);
         void refreshHearts(post);
+        void loadPhotos(post.id);
         measures.get(post.id)?.discontinuity();
         const video = pager.videoFor(post.id);
         if (video && !video.paused && video.readyState >= 2) markFirstFrame(post.id, video);
+    }
+
+    function showInsight(post) {
+        if (post.owner?.is_mine) void import("./post-insight.js").then(m => m.showInsight({ api, post, page: () => pager.page(post.id) })).catch(() => null);
     }
 
     function endShowing({ pagedAway = false, leftApp = false } = {}) {
@@ -191,13 +206,20 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             const page = pager.page(post.id);
             const index = carouselIndex(page);
             const photo = page?.querySelector(`[data-fy-photo="${index}"]`);
+            if (photo?.complete && photo.naturalWidth > 0) hooks.postShown?.();
             if (!current.music?.paused && photo?.complete && photo.naturalWidth > 0) session.dwell(Math.min(1000, elapsed), index, at);
         }
         if (session.checkpointDue) record(session.event("playback", at));
     }
 
     function markFirstFrame(postId, video) {
-        const done = () => { if (current?.post.id === postId && video.dataset.postId === postId) current.session?.firstFrame(now()); };
+        const done = () => { 
+            if (current?.post.id !== postId || video.dataset.postId !== postId) return;
+            current.session?.firstFrame(now());
+            // Once a clip, as the iPhone's ready-for-display: a resume is not a new post.
+            if (video.__shownSrc !== video.currentSrc) hooks.postShown?.();
+            video.__shownSrc = video.currentSrc;
+        };
         if (typeof video.requestVideoFrameCallback !== "function") return done();
         if (video.__frame != null) video.cancelVideoFrameCallback?.(video.__frame);
         video.__frame = video.requestVideoFrameCallback(() => {
@@ -234,26 +256,14 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     // ---- media links (contract §2/§3) -----------------------------------------
-    // The batch endpoint deliberately excludes main-account posts. Only
-    // request the current window, never one request per post in the feed.
-    async function readCards(items) {
-        const ids = items.filter(isAltOwner).map(item => item.id);
-        const main = items.filter(item => !isAltOwner(item));
-        const { signal } = reads;
-        const [page, ...singles] = await Promise.all([
-            ids.length ? api.refreshPosts(ids, { signal }) : { posts: [] },
-            ...main.map(post => api.post(post.id, { signal })),
-        ]);
-        return new Map([...page.posts, ...singles].map(post => [post.id, post]));
-    }
-
+    // Only the current window is asked for, never every post in the feed.
     async function refreshPosts(ids, recover = false) {
         const wanted = ids.map(id => posts.find(item => item.id === id)).filter(item => item && !refreshing.has(item));
         if (!wanted.length) return [];
         wanted.forEach(item => refreshing.add(item));
         const viewer = api.userId();
         try {
-            const fresh = await readCards(wanted);
+            const fresh = await readCards(api, wanted, reads.signal);
             const updated = [];
             for (const target of wanted) {
                 if (viewer !== api.userId() || !posts.includes(target)) continue;
@@ -264,11 +274,15 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                     await mediaKeys.ready();
                     if (!posts.includes(target) || viewer !== api.userId()) continue;
                 }
-                target.media = post.media;
-                if (post.owner?.avatar_url) target.owner = { ...target.owner, avatar_url: post.owner.avatar_url };
+                if (needsAccess(target) || needsAccess(post)) renewReply(target, post);
+                else {
+                    target.media = post.media;
+                    if (post.owner?.avatar_url) target.owner = { ...target.owner, avatar_url: post.owner.avatar_url };
+                }
                 if (!sessions.has(target.id) && post.recommendation) target.recommendation = post.recommendation;
                 updated.push(target.id);
             }
+            if (wanted.some(needsAccess)) announce();
             return updated;
         } catch (error) {
             if (!signal.aborted && viewer === api.userId() && wanted.some(post => posts.includes(post)) && isWebOff(error)) hooks.turnOff();
@@ -290,20 +304,88 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         setPill(pager.page(postId), COPY.couldntPlay);
     }
 
+    function expiring(post) {
+        if (needsAccess(post)) return isCovered(post) || accessUntil(post) - replyNow() < REFRESH_REPLY_BEFORE_MS;
+        const expiry = linkExpiry(post.media?.[0]?.url || post.media?.[0]?.thumbnail_url);
+        return Boolean(expiry) && expiry - Date.now() < REFRESH_BEFORE_MS;
+    }
+
     function refreshExpiring(index) {
         const soon = [posts[index], posts[index + 1]]
-            .filter((post) => post && needsMediaKey(post))
-            .filter((post) => {
-                const expiry = linkExpiry(post.media?.[0]?.url || post.media?.[0]?.thumbnail_url);
-                return expiry && expiry - Date.now() < REFRESH_BEFORE_MS;
-            })
-            .map((post) => post.id);
+            .filter((post) => post && (needsAccess(post) || needsMediaKey(post)) && expiring(post));
         if (!soon.length) return;
-        void refreshPosts(soon).then((ids) => ids.forEach((id) => {
+        // A covered one is drawn again by syncReplies as its answer lands.
+        const black = new Set(soon.filter(isCovered));
+        void refreshPosts(soon.map((post) => post.id)).then((ids) => ids.forEach((id) => {
             const post = posts.find((item) => item.id === id);
-            if (post) pager.reloadVideo(post, { keepTime: true, restore: playback.beforeScrub(id) });
+            if (post && !black.has(post)) pager.reloadVideo(post, { keepTime: true, restore: playback.beforeScrub(id) });
         }));
     }
+
+    // ---- video replies (reply-access.js) ---------------------------------------
+    // The one on screen when its minute ended: where it was, and whether it was playing.
+    let place = null;
+    const askAgain = keepAsking({
+        signal,
+        wanted() {
+            const post = shown && !covered && !document.hidden && pager.activePost();
+            return post && isCovered(post) ? [post] : [];
+        },
+        ask: ([post]) => refreshPosts([post.id]),
+    });
+
+    /** Every page as its post may show now, then a fresh answer for the one on screen. */
+    function syncReplies(fresh) {
+        for (const post of posts) {
+            const page = needsAccess(post) && pager.page(post.id);
+            // A page out of reach is an empty shell; it is filled by this rule when it comes near.
+            if (!page?.childElementCount) continue;
+            const black = Boolean(page.querySelector("[data-fy-covered]"));
+            if (!isCovered(post)) { if (black) showReply(post); }
+            else if (!black || pager.videoFor(post.id)) coverReply(post, page);
+        }
+        void askAgain(fresh);
+    }
+
+    function redrawReply(post) {
+        pager.replacePage(post);
+        // Under open comments it stays in the space above them.
+        if (stage?.post === post) stagePost(post, stage.covered);
+    }
+
+    function coverReply(post, page) {
+        const video = pager.videoFor(post.id);
+        if (current?.post === post) {
+            sample();
+            current.music?.stop();
+            current.music = null;
+        }
+        if (video && pager.activePost() === post) {
+            const { time = video.currentTime, playing = page.querySelector("[data-fy-paused]")?.hidden !== false } = playback.beforeScrub(post.id) || {};
+            // Off screen, or in another app, it stopped by itself. It plays again on return, as any post does.
+            place = { post, time, playing: playing || !shown || document.hidden };
+        }
+        if (page.contains(document.activeElement)) root.focus({ preventScroll: true });
+        // Its links are gone, so this lets go of the video and loads nothing.
+        if (video) pager.reloadVideo(post, { keepTime: true });
+        redrawReply(post);
+    }
+
+    /** ForYouPostPage: it goes on from the same moment, or stays paused there. */
+    function showReply(post) {
+        redrawReply(post);
+        if (!shown || covered || pager.activePost() !== post) return;
+        measures.get(post.id)?.discontinuity();
+        const at = place?.post === post ? place : null;
+        place = null;
+        pager.resume();
+        showInsight(post);
+        void loadPhotos(post.id);
+        if (!at || !pager.videoFor(post.id)) return;
+        pager.reloadVideo(post, { keepTime: true, restore: at });
+        if (!at.playing) pager.page(post.id).querySelector("[data-fy-paused]")?.removeAttribute("hidden");
+    }
+    onReplyAccess(syncReplies, { signal });
 
     // ---- page UI -----------------------------------------------------------------
     function setPill(page, text) {
@@ -316,6 +398,35 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     function carouselIndex(page) {
         const carousel = page?.querySelector("[data-fy-carousel]");
         return carousel ? Number(carousel.dataset.index || 0) : 0;
+    }
+
+    /**
+     * The photos up to two past the one on screen (view.js leaves the rest
+     * unloaded). Their links can have run out since the page was built: read
+     * the post again first, and once more if a photo still fails.
+     */
+    async function loadPhotos(postId) {
+        const post = posts.find(item => item.id === postId);
+        const strip = pager.page(postId)?.querySelector("[data-fy-carousel]");
+        if (!post || !strip?.querySelector("[data-fy-later]")) return;
+        const last = Math.ceil(strip.scrollLeft / (strip.clientWidth || 1) - .02) + PHOTOS_AHEAD;
+        const due = [...strip.querySelectorAll("[data-fy-later]")].filter(image => Number(image.dataset.fyPhoto) <= last);
+        if (!due.length) return;
+        for (const image of due) image.removeAttribute("data-fy-later");
+        const load = image => {
+            const photo = post.media?.[image.dataset.fyPhoto];
+            const url = photo?.url || photo?.thumbnail_url;
+            if (url) image.src = url;
+        };
+        for (const image of due) image.addEventListener("error", async () => {
+            await refreshPosts([postId], true);
+            if (!image.isConnected) return;
+            // Still nothing: the next swipe asks again.
+            image.addEventListener("error", () => { image.dataset.fyLater = ""; }, { once: true });
+            load(image);
+        }, { once: true });
+        if (expiring(post)) await refreshPosts([postId]);
+        due.forEach(load);
     }
 
     // Observe the native pan without taking it over. A swipe *to* the last
@@ -394,6 +505,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const carousel = event.target;
         if (!(carousel instanceof HTMLElement) || !carousel.matches("[data-fy-carousel]")) return;
         cancelTapPair();
+        void loadPhotos(carousel.closest("[data-fy-page]")?.dataset.fyPage);
         clearTimeout(carouselTimer);
         carouselTimer = setTimeout(() => settleCarousel(carousel), 90);
     }, { capture: true, passive: true, signal });
@@ -526,7 +638,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const read = (async () => {
             const check = hooks.actorCheck(reconnect);
             if ((check && !await check) || !valid()) return;
-            const cards = await readCards(items);
+            const cards = await readCards(api, items, reads.signal);
             if (!valid()) return;
             // A successful batch omits unavailable profile posts. Retire the
             // neighbours first so advancing cannot play another denied card.
@@ -703,6 +815,26 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         try { return await run(); } finally { if (wasShown && !document.hidden) instance.show(); }
     }
 
+    // A video reply names what it answers (reply-source.js); a tap opens that
+    // post over this one, its comments on the comment. Back is on the tap's control.
+    async function paintReplySource(page, post) {
+        const { paintReply } = await import("./reply-source.js");
+        if (signal.aborted || !posts.includes(post) || pager.page(post.id) !== page || isCovered(post)) return;
+        paintReply({
+            page, post, config: hooks.config?.(),
+            async profile(identityId, commentId) {
+                const found = await api.profile(identityId, { sourceCommentId: commentId, prefetch: true });
+                if (found?.avatar_url) mediaKeys.handHeaders(found.avatar_url, found.avatar_request_headers);
+                return found;
+            },
+            async open({ postId, commentId, rootCommentId }, control) {
+                if (!shown || sheetsOpen || current?.post !== post) return;
+                await withSheet(() => underScreen(() => hooks.openPost(postId, { commentId, rootCommentId })));
+                if (shown && current?.post === post && control.isConnected) control.focus({ preventScroll: true });
+            },
+        });
+    }
+
     // Only a full screen interrupts a photo's music. Resuming on dismissal
     // of the friends sheet would re-arm the timeout on an audible track.
     async function withCover(open, active) {
@@ -712,10 +844,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         finally {
             covered = false;
             if (active()) current.music?.sync();
+            syncReplies(true);
         }
     }
 
     function resumePage() {
+        // Its minute can have ended, or begun again on another screen, meanwhile.
+        syncReplies(true);
         pager.resume();
         const post = pager.activePost();
         if (post && current?.post.id !== post.id) beginShowing(post);
@@ -806,7 +941,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     // space above them, whole and still playing, and its header, rail and
     // caption fade; it grows back as they close. `covered`: the comments'
     // height from the bottom of the window (null: closed).
+    let stage = null;
     function stagePost(post, covered) {
+        stage = covered == null ? null : { post, covered };
         const page = pager.page(post.id);
         const media = page?.querySelector(".fy-media");
         if (!media) return;

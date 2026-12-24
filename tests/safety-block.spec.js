@@ -20,7 +20,7 @@ test("blocking from a profile says what it does, as iOS", async ({ page }) => {
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
     const profile = page.locator("#classmateProfileDialog");
     await profile.getByRole("button", { name: "More profile actions" }).click();
-    await profile.getByRole("menuitem", { name: "Block" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     const confirm = page.getByRole("dialog", { name: "Block Maya?" });
     await expect(confirm).toContainText(BLOCK_MESSAGE);
     await confirm.getByRole("button", { name: "Block" }).click();
@@ -100,8 +100,8 @@ test("a Story's author can be blocked from its menu, which closes the viewer", a
     await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await expect(viewer.getByRole("menuitem")).toHaveText(["Send Story", "Report this Story", "Report", "Block", "Cancel"]);
-    await viewer.getByRole("menuitem", { name: "Block" }).click();
+    await expect(page.locator("dialog.story-options-sheet").getByRole("button")).toHaveText(["Send Story", "Report this Story", "Report", "Block", "Cancel"]);
+    await page.locator("dialog.story-options-sheet").getByRole("button", { name: "Block" }).click();
     await page.getByRole("dialog", { name: "Block Noah?" }).getByRole("button", { name: "Block" }).click();
     await expect(viewer).toBeHidden();
     expect(await calls(page)).toContainEqual({ kind: "blockUser", blockedUserId: expect.any(String) });
@@ -113,9 +113,12 @@ test("a chat member can be reported or blocked, and a group says what leaving do
     await page.getByRole("button", { name: /Noah Williams/ }).first().click();
     await page.getByRole("button", { name: "Chat details" }).click();
     const settings = page.getByRole("dialog", { name: "Chat settings" });
-    await expect(settings.getByRole("button", { name: "Report Noah Williams" })).toBeVisible();
     await expect(settings).toContainText("This setting applies to your account, not the other people in this chat.");
-    await settings.getByRole("button", { name: "Block Noah Williams" }).click();
+    // The person's own sheet holds Report and Block (PersonActionsSheet).
+    await settings.getByRole("button", { name: "Actions for Noah Williams" }).click();
+    const person = page.getByRole("dialog", { name: "Noah Williams", exact: true });
+    await expect(person.getByRole("button", { name: "Report", exact: true })).toBeVisible();
+    await person.getByRole("button", { name: "Block", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Block Noah?" })).toContainText(BLOCK_MESSAGE);
     await page.getByRole("dialog", { name: "Block Noah?" }).getByRole("button", { name: "Cancel" }).click();
     await expect(settings.getByRole("button", { name: "Leave and delete chat" })).toBeVisible();

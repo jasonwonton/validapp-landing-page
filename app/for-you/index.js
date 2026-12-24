@@ -9,6 +9,7 @@ import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { showToast } from "../toast.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { installModePager } from "./mode-pager.js";
+import { createOpeningPage } from "./opening-page.js";
 import { createForYouAPI } from "./api.js";
 import { createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, needsMediaKey, pickVideo } from "./contract.js";
 import { ProfileDwell, Visits } from "./measure.js";
@@ -18,6 +19,7 @@ import { createHearts } from "./hearts.js";
 import { createReposts } from "./reposts.js";
 import { createOutbox } from "./outbox.js";
 import { createFeedRows } from "./feed-rows.js";
+import { holdReply, onReplyAccess } from "./reply-access.js";
 import { createPostPlayer } from "./controller.js";
 import { connectProfileGate, profileRequired, profilesChanged, requireForYouProfile, resetProfileGate } from "./profile-gate.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
@@ -54,6 +56,8 @@ function ensureStylesheet() {
  * @param {() => boolean} context.feedTabActive
  * @param {(screen: HTMLElement) => void} context.openScreen app.js openDetailScreen
  * @param {(screen: HTMLElement) => void} context.closeScreen app.js closeDetailScreen
+ * @param {() => number} [context.feedUnread] the Feed tab's count (FeedTabBadge)
+ * @param {() => void} [context.feedPageChanged] the Feed page came on screen, or left it
  * @param {(userId: string) => void} [context.onAccountBlocked]
  */
 export async function createForYou(context) {
@@ -71,7 +75,7 @@ export async function createForYou(context) {
     listenForSupportPrompts();
     // Settings' For You feed switch and Refresh your For You (settings.js).
     const settings = createForYouSettings({
-        host: document.getElementById("forYouSettings"), api, getUserId,
+        host: document.getElementById("forYouSettings"), activityHost: document.getElementById("forYouActivity"), api, getUserId,
         onFeedChanged: (on) => { if (on) { off = false; renderSwitch(); sync(); } else turnOff(); },
         onRefreshed: () => { if (shown) void loadFirst("feed"); else resetFeed(); },
         openWatchHistory: historyOn() ? () => void openWatchHistory() : null,
@@ -169,7 +173,10 @@ export async function createForYou(context) {
         },
     });
     const hooks = {
+        postShown: () => opening.postShown(),
         hearts, reposts, actorCheck, refreshActor: () => recheckSelection(true),
+        // The browser's notification permission, for the bell.
+        notifications: () => context.notifications?.() || null,
         // Posting (post.js), for the comments' Reply with video.
         loadPostFlow: () => import("./post.js"),
         openPost,
@@ -213,22 +220,39 @@ export async function createForYou(context) {
          * `openPost` shows the post, its comments open on that comment, its thread open.
          */
         openCommentsFor: (post, { commentId = null, rootCommentId = null } = {}) => {
-            const player = players().find((item) => item.posts.some((shown) => String(shown.id) === String(post?.id))) || feed;
+            // The one on screen first: the feed under it may have the same post.
+            const having = players().filter((item) => item.posts.some((shown) => String(shown.id) === String(post?.id)));
+            const player = having.find((item) => item.isShown()) || having[0] || feed;
             return player.openComments(post, { commentId, rootCommentId });
         },
         nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadPages(); },
         retryEnd: retryFeed,
     };
     const feed = createPostPlayer({
-        root: pagerRoot, feedCards: () => list.cards, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
+        root: pagerRoot, feedCards: () => suggest?.cards(list.cards) || list.cards, api, mediaKeys, outbox: () => outbox, selection: () => selection, visits, hooks, sound,
         openFeed: () => setMode("feed"),
     });
-    let pickedFromFeed;
+    // People to follow after the first post (follow-suggest.js), loaded only
+    // once /config offers it and For You is on screen.
+    let suggest = null, suggestLoad = null;
+    const suggestOn = () => shown && enabled() && getConfig()?.for_you_follow_suggest_enabled === true;
+    function syncSuggest() {
+        if (suggest) return suggest.sync();
+        if (suggestLoad || !suggestOn()) return;
+        suggestLoad = import("./follow-suggest.js").then(({ createFollowSuggest }) => {
+            suggest = createFollowSuggest({
+                api, player: feed, root: pagerRoot, posts: () => list.posts, selection: () => selection, on: suggestOn, followed: followChanged,
+            });
+            suggest.sync();
+        }).catch(() => { suggestLoad = null; });
+    }
+    let pickedFromFeed, pickedEntry;
     const rows = createFeedRows({
         player: feed, viewer: getUserId, config: getConfig,
         active: () => enabled() && mode === "feed" && context.feedTabActive() && !document.hidden,
         open(id) { pickedFromFeed = id; setMode("for-you"); },
     });
+    onReplyAccess(() => rows.render());
     const players = () => [feed, ...(profiles?.players() || []), ...(postRoute?.players() || []), ...(discover?.players() || []), ...(watchHistory?.players() || [])];
 
     // ---- mode and visibility --------------------------------------------------
@@ -245,11 +269,12 @@ export async function createForYou(context) {
     }
     async function openChat(options = {}) {
         const account = getUserId();
-        if (!await canChat()) return false;
-        const actor = selection?.identity_id;
+        // A push opens as the profile it was sent to, whichever is selected.
+        if (options.push ? !chatEnabled() : !await canChat()) return false;
+        const actor = options.push ? options.identityId : selection?.identity_id;
         if (!actor) return false;
         chat = await import("../for-you-chat/index.js");
-        if (!chatEnabled() || account !== getUserId() || actor !== selection?.identity_id) return false;
+        if (!chatEnabled() || account !== getUserId() || (!options.push && actor !== selection?.identity_id)) return false;
         return chat.openForYouChat({ identityId: actor, ...options });
     }
 
@@ -263,7 +288,29 @@ export async function createForYou(context) {
         if (!on) switchElement.remove();
         switchElement.innerHTML = on ? headerRowMarkup("feed", { slots: false }) : "";
         document.body.classList.toggle("fy-enabled", on);
+        paintFeedBadge();
     }
+
+    // FeedModeSwitch's CountBadge, on the Feed label of both headers.
+    const feedUnread = () => context.feedUnread?.() || 0;
+    function paintFeedBadge() {
+        const count = feedUnread();
+        for (const badge of document.querySelectorAll("[data-fy-feed-badge]")) {
+            badge.textContent = count || "";
+            if (count) badge.setAttribute("aria-label", `${count} new`);
+            else badge.removeAttribute("aria-label");
+        }
+    }
+
+    // The page the tab opens on (opening-page.js). The demo's Inbox is always
+    // new, so there it runs only with ?fyopening=1.
+    let launched = Boolean(demo) && !/[?&]fyopening=1/.test(location.search);
+    const opensByItself = !launched;
+    const opening = createOpeningPage({
+        unread: feedUnread, userId: getUserId, openFeed: () => setMode("feed", { remember: false }),
+        atRest: () => enabled() && mode === "for-you" && context.feedTabActive() && !feed.covered()
+            && !document.body.classList.contains("detail-screen-open") && !document.querySelector("dialog[open]"),
+    });
 
     /** Call when the Feed tab shows or hides, config changes, or the app returns. */
     function sync() {
@@ -281,17 +328,24 @@ export async function createForYou(context) {
         if (want && !shown) show();
         else if (!want && shown) hide();
         rows.render();
+        const feedShown = context.feedTabActive() && !document.hidden && (!enabled() || mode === "feed");
+        if (opening.feedShown(feedShown)) context.feedPageChanged?.();
+        if (launched || !enabled() || !context.feedTabActive()) return;
+        launched = true;
+        // A link or a notification is opening something of its own.
+        if (!new URLSearchParams(location.search).has("open")) opening.launched();
     }
 
     const modePager = installModePager({
         layer, panel: switchHost, current: () => mode, active: () => enabled() && context.feedTabActive(), commit: setMode,
     });
 
-    function setMode(next) {
+    function setMode(next, { remember = true } = {}) {
         modePager.reset();
+        opening.cancel();
         if (mode === next) return;
         mode = next;
-        try { sessionStorage.setItem(MODE_KEY, mode); } catch (_) { /* memory only */ }
+        if (remember) try { sessionStorage.setItem(MODE_KEY, mode); } catch (_) { /* memory only */ }
         sync();
     }
 
@@ -307,17 +361,21 @@ export async function createForYou(context) {
         document.body.classList.add("fy-showing");
         if (pickedFromFeed) feed.pager.selectWhileHidden(pickedFromFeed);
         pickedFromFeed = null;
+        const entry = pickedEntry || "feed";
+        pickedEntry = null;
         outbox ||= outboxFor(getUserId());
         void posting.then((post) => post.shown()).catch(() => null);
         if (document.hidden) return;
-        const fresh = visits.playing(now(), "feed");
+        const fresh = visits.playing(now(), entry);
         if (!list.loadedOnce || (fresh && !list.posts.length && !loading)) void loadFirst("feed");
         else feed.show();
         pagerRoot.focus({ preventScroll: true });
+        syncSuggest();
     }
 
     function hide() {
         feed.hide();
+        suggest?.leave();
         visits.stopped(now());
         shown = false;
         layer.hidden = true;
@@ -337,9 +395,15 @@ export async function createForYou(context) {
     }
 
     function onVisibility() {
+        suggest?.visibility(document.hidden);
         rows.render();
         recheckSelection(document.hidden);
-        if (document.hidden) return pausePlayers();
+        if (document.hidden) {
+            opening.left();
+            opening.feedShown(false);
+            return pausePlayers();
+        }
+        if (opensByItself) opening.returned();
         // Resume the list that owned playback, never the feed underneath it.
         const resumed = players().filter(player => player.wasShown);
         for (const player of resumed) {
@@ -354,6 +418,7 @@ export async function createForYou(context) {
         }
         profiles?.resume();
         sync();
+        syncSuggest();
     }
 
     function onPageHide() {
@@ -474,6 +539,7 @@ export async function createForYou(context) {
         watchHistory?.selectionChanged();
         reposts.sync();
         for (const player of players()) player.selectionChanged(previous);
+        syncSuggest();
         // Already rendered hearts are rechecked above. A page still in
         // flight belongs to the former profile and must be read again.
         if (loading && previous) {
@@ -538,6 +604,7 @@ export async function createForYou(context) {
         if (mediaKeys.controlled() || !worker) return mediaKeys.controlled();
         // One listener even when multiple lists open on a cold install. A
         // browser without a controller might never fire controllerchange.
+        dispatchEvent(new Event("valid:worker-needed"));
         waitingForWorker ||= new Promise(resolve => {
             function finish() {
                 clearTimeout(timer);
@@ -560,9 +627,14 @@ export async function createForYou(context) {
             for (const post of keyed) mediaKeys.hand(post);
             await mediaKeys.ready();
         }
-        return (post) => Boolean(post?.media?.length)
-            && (!isVideoPost(post) || Boolean(pickVideo(post.media[0])))
-            && (!needsMediaKey(post) || (sameAccount(owner) && mediaKeys.controlled()));
+        return (post) => {
+            const shows = Boolean(post?.media?.length)
+                && (!isVideoPost(post) || Boolean(pickVideo(post.media[0])))
+                && (!needsMediaKey(post) || (sameAccount(owner) && mediaKeys.controlled()));
+            // Even one dropped here: a chat card still says whose it is.
+            holdReply(post);
+            return shows;
+        };
     }
 
     function turnOff() {
@@ -597,6 +669,7 @@ export async function createForYou(context) {
         pausedAtEmptyPages = false;
         list = new FeedList();
         rows.reset();
+        suggest?.leave();
         feed.reset();
         // A fast replacement can arrive before WebKit or Firefox lays out
         // the empty pager, leaving the old end card's scroll position intact.
@@ -668,6 +741,7 @@ export async function createForYou(context) {
         render();
         if (empty && shown && !document.hidden && !document.body.classList.contains("detail-screen-open")) feed.show();
         if (empty && list.posts.length && !mediaKeys.controlled() && list.posts.every(needsMediaKey)) turnOff();
+        syncSuggest();
     }
 
     function render() {
@@ -895,7 +969,7 @@ export async function createForYou(context) {
     }
 
     /**
-     * A push's destination (app.js handleForYouLinkRoute, after it checked
+     * A push's destination (routes/push-links.js, after it checked
      * the link is this account's): `for_you_profile` opens that profile,
      * `for_you_follow_requests` your private profile's requests (the
      * iPhone's ForYouFollowRequestsSheet, with Done), and `for_you_post`
@@ -987,9 +1061,22 @@ export async function createForYou(context) {
         },
         sync,
         renderFeedRows: rows.render,
+        /** The Feed tab's count changed (app.js renderTabBadges). */
+        unreadChanged() { paintFeedBadge(); opening.unreadChanged(); },
         enabled,
         isShown: () => shown,
         showFeed: () => setMode("feed"),
+        /** Play's end card: three posts this tab already holds, or null (server switch FOR_YOU_PLAY_END_CARD). */
+        async playCard() {
+            const owner = getUserId();
+            if (!enabled() || rows.playPicks().length < 3) return null;
+            const answer = await api.feedSettings({ playEndCard: true });
+            if (!enabled() || !sameAccount(owner) || answer?.play_end_card !== true || answer.enabled !== true || answer.locked_by_parent !== false) return null;
+            const previews = rows.playPicks();
+            return { previews, until: Math.min(...previews.map((post) => post.until)), valid: () => enabled() && previews.every((post) => rows.playable(post.id)) };
+        },
+        /** The end card's post, on the Feed tab the caller opens next. */
+        watchFromPlay(id) { pickedFromFeed = id; pickedEntry = "play_end_card"; setMode("for-you"); },
         async mountProfileSwitch(slot) {
             if (!enabled()) return;
             const { mountProfileSwitch } = await import("./profile-switcher.js");
@@ -1001,6 +1088,31 @@ export async function createForYou(context) {
         activityPhoto: path => api.raw(path),
         /** A main account blocked elsewhere in the app: its posts go at once. */
         accountBlocked(userId) { blockOwner(userId, { alt: false }); },
+        /**
+         * What a post or profile link's card in chat shows (chat/link-cards.js):
+         * null when it can't be seen. Reading it is not a view.
+         */
+        async linkPreview(kind, id) {
+            const owner = getUserId();
+            try {
+                if (kind === "post") {
+                    const post = await api.post(id);
+                    if (!post?.id || list.denies(post)) return null;
+                    return { post, shows: (await playable({ posts: [post] }))(post) };
+                }
+                if (list.blockedProfiles.has(id)) return null;
+                const profile = await api.profile(id, { prefetch: true });
+                const keyed = { owner: profile };
+                if (needsMediaKey(keyed) && await waitForWorker() && sameAccount(owner)) {
+                    mediaKeys.hand(keyed);
+                    await mediaKeys.ready();
+                }
+                return { profile, shows: !needsMediaKey(keyed) || mediaKeys.controlled() };
+            } catch (error) {
+                if ([404, 410].includes(error?.status)) return null;
+                throw error;
+            }
+        },
         /** Opens a For You profile by id (a comment's author, a link, a list). */
         openProfile: openProfileById,
         /** Opens one post by id (the link route `open=for_you_post&post_id=…` calls this). */
@@ -1015,6 +1127,8 @@ export async function createForYou(context) {
         /** Sign-out: stop, send what is queued, forget everything. */
         reset() {
             modePager.reset();
+            opening.reset();
+            launched = !opensByItself;
             if (shown) hide();
             profiles?.closeAll();
             discover?.stopPreview();

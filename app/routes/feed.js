@@ -2,6 +2,7 @@ import { createSayHi, dismissSayHiButton } from "../chat/say-hi.js";
 import { uiIcon } from "../ui-icons.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { createStoriesView } from "../stories/index.js";
+import { askSender } from "../feed-sender.js";
 
 export async function activate({ isCurrent, refreshGate, isLocked, hasItems, isStale, load }) {
     await refreshGate();
@@ -59,7 +60,7 @@ export function createFeedView(context) {
     }
     const ensureStoriesView = () => {
         if (!storiesView && state.config?.enable_stories === true && state.config?.enable_web_stories === true) {
-            storiesView = createStoriesView({ root: $("#storiesRoot"), api, getUser: () => api.user, getProfile: () => state.profile, getConfig: () => state.config, escapeHTML, showToast, onCreate: context.openStoryCamera, openProfile: context.openPersonProfile });
+            storiesView = createStoriesView({ root: $("#storiesRoot"), api, getUser: () => api.user, getProfile: () => state.profile, getConfig: () => state.config, escapeHTML, showToast, onCreate: context.openStoryCamera, openProfile: context.openPersonProfile, offerAdds: context.offerAdds });
         }
         return storiesView;
     };
@@ -87,11 +88,20 @@ export function createFeedView(context) {
             ? `<button class="feed-profile-button" type="button" data-feed-profile="${escapeHTML(item.contact_user_id)}" aria-label="Open ${escapeHTML(schoolName(item))}’s profile.">${avatar}</button>`
             : `<span class="feed-profile-button">${avatar}</span>`;
     };
+    // FeedItemRow.revealedVoterProfileId: "by …" opens the voter in the Inbox, and
+    // only once they are revealed to you. School's line is never a button.
+    const voterLine = (item) => {
+        const detail = context.formatVoterHint(item);
+        if (!detail) return "<span></span>";
+        const line = `<span class="feed-answer">${escapeHTML(detail)}</span>`;
+        return state.feedType === "personal" && item.voter_name && !item.current_user_voted
+            ? context.personLink({ id: item.voter_id, name: item.voter_name, picture: item.voter_profile_picture_url }, line) : line;
+    };
     const crown = `<img class="feed-nomination-icon" src="../assets/app/crown.webp" alt="" width="22" height="22" decoding="async"> `;
 
     function pendingTbhRows() {
         if (state.feedType !== "personal" || !tbhRequestsEnabled() || state.feedSearch.trim()) return [];
-        return state.tbhPendingRequests.map((request) => ({ key: `tbh-request:${request.id}`, timestamp: request.created_at, html: `<article class="tbh-row tbh-request-row ${request.opened_at ? "" : "unread"}"><button class="tbh-row-main" type="button" data-tbh-request="${escapeHTML(request.id)}">${tbhAvatarMarkup({ first_name: request.requester_first_name, last_name: request.requester_last_name, profile_picture_url: request.requester_profile_picture_url }, true)}<span class="tbh-row-copy"><span><strong>${escapeHTML(request.requester_first_name)} wants a TBH</strong>${request.opened_at ? "" : `<i aria-label="Unread"></i>`}</span><small>${escapeHTML(promptForKey(request.prompt_key).title)}</small></span></button><details class="tbh-row-menu"><summary aria-label="More options for ${escapeHTML(request.requester_first_name)}'s TBH request">•••</summary><span><button type="button" data-tbh-dismiss="${escapeHTML(request.id)}">Dismiss request</button><button type="button" data-tbh-suppress="${escapeHTML(request.requester_user_id)}">Stop requests from ${escapeHTML(request.requester_first_name)}</button></span></details></article>` }));
+        return state.tbhPendingRequests.map((request) => ({ key: `tbh-request:${request.id}`, timestamp: request.created_at, html: `<article class="tbh-row tbh-request-row ${request.opened_at ? "" : "unread"}"><button class="tbh-row-main" type="button" data-tbh-request="${escapeHTML(request.id)}">${tbhAvatarMarkup({ first_name: request.requester_first_name, last_name: request.requester_last_name, profile_picture_url: request.requester_profile_picture_url }, true)}<span class="tbh-row-copy"><span><strong>${escapeHTML(request.requester_first_name)} wants a TBH</strong>${request.opened_at ? "" : `<i aria-label="Unread"></i>`}</span><small>${escapeHTML(promptForKey(request.prompt_key).title)}</small></span></button><button class="tbh-row-menu" type="button" data-tbh-menu="${escapeHTML(request.id)}" aria-haspopup="dialog" aria-label="More options for ${escapeHTML(request.requester_first_name)}'s TBH request">${uiIcon("ellipsis")}</button></article>` }));
     }
 
     function tbhFeedRows(items, kind) {
@@ -101,7 +111,7 @@ export function createFeedView(context) {
             const firstName = received ? item.author_first_name : item.subject_first_name;
             const lastName = received ? item.author_last_name : item.subject_last_name;
             const picture = received ? item.author_profile_picture_url : item.subject_profile_picture_url;
-            const title = received ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> sent you a TBH` : school ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> got a TBH` : `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> got your TBH`;
+            const title = received ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> sent you a TBH` : school ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> got a TBH` : `You sent <strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> a TBH`;
             const detail = school ? tbhAuthorLine(item) : promptForKey(item.prompt_key).title;
             return { key: `tbh-${kind}:${item.id}`, timestamp: item.created_at, item, html: `<article class="feed-card tbh-row tbh-feed-row tbh-${kind}" data-tbh-detail="${escapeHTML(`${kind}:${item.id}`)}">${cardOpenButton("Open TBH details")}${tbhAvatarMarkup({ first_name: firstName, last_name: lastName, profile_picture_url: picture })}<div class="tbh-feed-copy"><div class="tbh-feed-title">${title}</div><div class="tbh-feed-body">${escapeHTML(item.body)}</div><div class="tbh-feed-meta"><span>${escapeHTML(detail)}</span><time>${escapeHTML(relativeTime(item.created_at))}</time></div></div>${reactionControlMarkup(item, "activity", item.activity_id)}</article>` };
         });
@@ -122,16 +132,17 @@ export function createFeedView(context) {
         // Ask Me's Received | Sent (app/asks/): All shows both; the Ask Me filter one side.
         const segment = state.personalInboxFilter === "ask_me" ? context.askInbox?.()?.segment() : null;
         const answers = segment === "received" ? [] : context.askInbox?.()?.sentRows() || [];
-        const questions = (segment === "sent" ? [] : state.anonymousInbox.questions || []).map((question) => ({ key: `ask-question:${question.id}`, timestamp: question.created_at, html: `<button class="anonymous-question-row ${question.opened_at ? "" : "unread"} ${question.status === "answered" ? "answered" : ""}" type="button" data-anonymous-question="${escapeHTML(question.id)}">${inboxAvatar('<span class="anonymous-row-icon" aria-hidden="true">?</span>', "ask")}<span class="anonymous-row-copy"><span class="anonymous-row-title"><strong>${escapeHTML(question.provenance_label)}</strong>${question.opened_at ? "" : `<span class="anonymous-new-pill">New</span>`}</span><span class="anonymous-row-message">${escapeHTML(question.body)}</span><span class="anonymous-row-meta"><span>${escapeHTML(question.source_platform ? `From ${question.source_platform[0].toUpperCase()}${question.source_platform.slice(1)}` : "Anonymous")}</span><time>${escapeHTML(relativeTime(question.created_at))}</time></span></span><span class="anonymous-row-state" aria-hidden="true">›</span></button>` }));
+        // AnonymousQuestionFeedRow: the message first, then who it is from and when. The Ask Me list itself needs no ASK ME tag.
+        const mark = '<span class="anonymous-row-icon" aria-hidden="true">?</span>';
+        const avatar = state.personalInboxFilter === "ask_me" ? `<span class="inbox-avatar-shell">${mark}</span>` : inboxAvatar(mark, "ask");
+        const questions = (segment === "sent" ? [] : state.anonymousInbox.questions || []).map((question) => ({ key: `ask-question:${question.id}`, timestamp: question.created_at, html: `<button class="anonymous-question-row ${question.opened_at ? "" : "unread"} ${question.status === "answered" ? "answered" : ""}" type="button" data-anonymous-question="${escapeHTML(question.id)}">${avatar}<span class="anonymous-row-copy"><span class="anonymous-row-message">${escapeHTML(question.body)}</span><span class="anonymous-row-meta">${question.opened_at ? "" : `<i role="img" aria-label="New"></i>`}<span>${escapeHTML(askSender(question))} · <time>${escapeHTML(relativeTime(question.created_at))}</time></span></span></span><span class="anonymous-row-state" aria-hidden="true">›</span></button>` }));
         return [...answers, ...questions];
     }
 
 
     function renderPersonalInboxControls() {
-        const controls = $("#personalInboxControls");
-        const visible = state.feedType === "personal" && !state.feedSearch.trim();
-        controls.classList.toggle("hidden", !visible);
-        if (!visible) return;
+        context.renderFeedFilters();
+        if (state.feedType !== "personal" || state.feedSearch.trim()) return;
         // FeedInboxEntries: TBHs and Ask Me leave when their server switches are off.
         const hiddenFilters = new Set([
             ...(tbhRequestsEnabled() ? [] : ["tbhs"]),
@@ -206,7 +217,6 @@ export function createFeedView(context) {
         $("#feedSearch").placeholder = state.feedType === "personal" ? "Search your inbox..." : "Search your school...";
         const query = state.feedSearch.trim().toLowerCase();
         renderPersonalInboxControls();
-        context.askInbox?.()?.renderChrome();
         renderFeedClassmateResults();
         const unblocked = context.hidesBlockedFeedRow ? state.feedItems.filter((item) => !context.hidesBlockedFeedRow(item)) : state.feedItems;
         const visible = query ? unblocked.filter((item) => [item.question_text, item.voted_for_name, item.contact_name, item.voter_name].some((value) => String(value || "").toLowerCase().includes(query))) : unblocked;
@@ -224,7 +234,9 @@ export function createFeedView(context) {
         const searchModel = query ? context.searchModel?.() : null;
         const search = searchModel ? currentInboxSearch(searchModel) : null;
         const searchRows = search ? searchResultRows(searchModel, search, filteredVotes) : [];
-        if (!posts.length && !filteredVotes.length && !anonymousRows.length && !personalTbhRows.length && !schoolTbhRows.length && !searchRows.length) {
+        const empty = !posts.length && !filteredVotes.length && !anonymousRows.length && !personalTbhRows.length && !schoolTbhRows.length && !searchRows.length;
+        context.askInbox?.()?.renderChrome({ empty });
+        if (empty) {
             // A search that matched classmates is not empty: their section above is the result.
             // Nor is one still loading: "No results" waits for the answer to this query.
             const searchPending = query && !search?.submitted && !search?.error && state.feedSearch.trim() !== (state.feedAppliedSearch || "");
@@ -256,8 +268,7 @@ export function createFeedView(context) {
                 : item.contact_user_id ? `<button class="feed-profile-name" type="button" data-feed-profile="${escapeHTML(item.contact_user_id)}">${escapeHTML(schoolName(item))}</button>`
                 : `<strong>${escapeHTML(schoolName(item))}</strong>`;
             const title = `${item.is_nomination ? crown : ""}${name} got ${item.is_nomination ? "nominated" : "voted"}`;
-            const detail = context.formatVoterHint(item);
-            return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row" data-answer-id="${item.question_answer_id}" data-feed-detail="${item.question_answer_id}">${cardOpenButton(`Open poll details: ${item.question_text}`)}${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${title}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${detail ? `<span class="feed-answer">${escapeHTML(detail)}</span>` : "<span></span>"}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div>${reactionControlMarkup(item, "poll", item.question_answer_id)}</article>` };
+            return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row" data-answer-id="${item.question_answer_id}" data-feed-detail="${item.question_answer_id}">${cardOpenButton(`Open poll details: ${item.question_text}`)}${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${title}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${voterLine(item)}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div>${reactionControlMarkup(item, "poll", item.question_answer_id)}</article>` };
         });
         const rows = [...anonymousRows, ...personalTbhRows, ...schoolTbhRows, ...posts, ...voteRows, ...searchRows];
         const sortedRows = rows.sort((left, right) => state.feedType === "school" && state.schoolFeedSort === "hottest" ? schoolHotScore(right) - schoolHotScore(left) : (Date.parse(right.timestamp) || 0) - (Date.parse(left.timestamp) || 0));
@@ -316,9 +327,8 @@ export function createFeedView(context) {
 
     function searchPollRow(item) {
         normalizeReactionState(item);
-        const detail = context.formatVoterHint(item);
         const subject = state.feedType === "personal" ? "<strong>You</strong>" : `<strong>${escapeHTML(schoolName(item))}</strong>`;
-        return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row search-result-row" data-search-result="poll" data-search-key="${escapeHTML(item.question_answer_id)}"><button class="feed-card-open" type="button" aria-label="${escapeHTML(`Open poll details: ${item.question_text}`)}"></button>${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${item.is_nomination ? crown : ""}${subject} got ${item.is_nomination ? "nominated" : "voted"}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${detail ? `<span class="feed-answer">${escapeHTML(detail)}</span>` : "<span></span>"}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div></article>` };
+        return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row search-result-row" data-search-result="poll" data-search-key="${escapeHTML(item.question_answer_id)}"><button class="feed-card-open" type="button" aria-label="${escapeHTML(`Open poll details: ${item.question_text}`)}"></button>${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${item.is_nomination ? crown : ""}${subject} got ${item.is_nomination ? "nominated" : "voted"}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${voterLine(item)}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div></article>` };
     }
 
     function searchContentRow(item) {

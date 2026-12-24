@@ -55,6 +55,7 @@ test("watch latest reply opens the correct video and Back restores the comments"
 
 test("a video reply opened over a post on its own stops the video under it, and Back plays it again", async ({ page }) => {
     const id = await start(page);
+    await expect(sheet(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(sheet(page)).toHaveCount(0);
     await page.evaluate(id => void window.__validForYou.openPost(id), id);

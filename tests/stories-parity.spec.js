@@ -154,7 +154,7 @@ test("tags show under the Story, mentions are marked, and a tag opens the profil
     await page.clock.runFor(8_000);
     await page.locator("#backToClassmatesButton").click();
     await expect(viewer).toBeVisible();
-    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah");
 });
 
 test("the author's name opens their profile; your own name does not", async ({ page }) => {
@@ -206,9 +206,41 @@ test("a recording posted in segments plays as one Story and is viewed and report
     await expect.poll(() => page.evaluate(() => window.storyCalls)).toEqual([["batch", ["seg-1", "seg-2"]]]);
     await expect(viewer.locator(".story-video")).toHaveAttribute("src", /demo\.mp4/);
     await viewer.getByRole("button", { name: "Story options" }).click();
-    await viewer.getByRole("menuitem", { name: "Report this Story" }).click();
+    await page.locator("dialog.story-options-sheet").getByRole("button", { name: "Report this Story" }).click();
     await expect(viewer).toBeHidden();
     expect(await page.evaluate(() => window.storyCalls.filter((call) => call[0] === "report").map((call) => call[1]))).toEqual(["seg-1", "seg-2"]);
+});
+
+test("a Story and a sheet over it closing at the same moment go back once each, never out of the app", async ({ page }) => {
+    // Registered before the app's own popstate handler, so it runs first.
+    await page.addInitScript(() => addEventListener("popstate", () => window.beforeBack?.(), true));
+    await signIn(page);
+    const open = page.getByRole("button", { name: /^Noah Williams's Story/ });
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await open.click();
+    await viewer.getByRole("button", { name: "Story options" }).click();
+    await expect(page.locator("dialog.story-options-sheet")).toBeVisible();
+    // The Story closes just before the app hears the sheet's step back; its close event comes after.
+    await page.evaluate(() => {
+        window.stayed = true;
+        window.steps = 0;
+        const back = history.back.bind(history);
+        // As on a busy phone: a step back lands after the events already waiting.
+        history.back = () => { window.steps += 1; setTimeout(back, 80); };
+        const story = document.querySelector("dialog.story-viewer");
+        window.beforeBack = () => { window.beforeBack = null; story.close(); };
+        document.querySelector("dialog.story-options-sheet").close();
+    });
+    await expect(viewer).toBeHidden();
+    await page.waitForTimeout(600);
+    // One step for the sheet, one for the Story. A third could leave the app.
+    expect(await page.evaluate(() => ({ stayed: window.stayed, steps: window.steps, sheet: history.state?.sheet ?? null }))).toEqual({ stayed: true, steps: 2, sheet: null });
+    // And the next Story still owns its own step back.
+    await open.click();
+    await expect(viewer).toBeVisible();
+    await page.goBack();
+    await expect(viewer).toBeHidden();
+    expect(await page.evaluate(() => ({ stayed: window.stayed, sheet: history.state?.sheet ?? null }))).toEqual({ stayed: true, sheet: null });
 });
 
 const MESSAGE = (extra = {}) => ({
@@ -223,7 +255,7 @@ test("a Story message from a chat opens in its person's run", async ({ page }) =
     expect(handled).toBe(true);
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
     await expect(viewer.getByRole("img", { name: /Story/ })).toBeVisible();
-    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah");
 });
 
 test("a chat's Story that is gone, with nothing else of theirs, says Story unavailable", async ({ page }) => {
@@ -242,7 +274,7 @@ test("a chat's Story that is gone opens the person's other Stories", async ({ pa
     await page.evaluate((message) => window.dispatchEvent(new CustomEvent("valid:open-story-message", { cancelable: true, detail: { message } })),
         MESSAGE({ story_id: "story-old", story_is_available: false }));
     const viewer = page.getByRole("dialog", { name: "Story viewer" });
-    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah Williams");
+    await expect(viewer.locator(".story-author-link strong")).toHaveText("Noah");
     await expect(page.locator("dialog.story-sequence-placeholder")).toBeHidden();
 });
 
@@ -341,4 +373,95 @@ test("Story forwarding stops before delivery if the signed-in session changes wh
     await share.getByRole("button", { name: "Send to 2" }).click();
     await expect(share).toBeHidden();
     expect(await page.evaluate(() => window.shareActions)).toEqual(["create"]);
+});
+
+test("a 9:16 Story and its caption sit in the camera's window; a wide photo is whole over a blurred copy", async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    const picture = (width, height) => ({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="teal"/></svg>` });
+    await page.route("**/tall.svg", (route) => route.fulfill(picture(900, 1600)));
+    await page.route("**/wide.svg", (route) => route.fulfill(picture(1200, 900)));
+    await signIn(page, "", async module => {
+        const { DemoAPI } = await import(module);
+        const original = DemoAPI.prototype.getStories;
+        DemoAPI.prototype.getStories = async function (...args) {
+            const result = await original.apply(this, args);
+            const noah = result.authors.find((author) => author.user_id === "classmate-2");
+            noah.items = [{ ...noah.items[0], media_url: "/tall.svg", text_overlays: [{ text: "game night", x: 0.5, y: 0.75 }] }, { ...noah.items[0], id: "story-noah-wide", media_url: "/wide.svg" }];
+            return result;
+        };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await expect(viewer.locator(".story-photo")).toBeVisible();
+    const box = await viewer.locator(".story-window").boundingBox();
+    expect(box.y).toBe(0);
+    expect(box.height).toBeCloseTo(412 * 16 / 9, 0);
+    const caption = await viewer.locator(".story-text-overlay").boundingBox();
+    expect(caption.y + caption.height / 2).toBeCloseTo(box.height * 0.75, 0);
+    await expect(viewer.locator(".story-backdrop")).toBeHidden();
+    // The keyboard takes room from the reply bar, not from the picture.
+    await viewer.locator(".story-reply input").focus();
+    await page.setViewportSize({ width: 412, height: 560 });
+    expect((await viewer.locator(".story-window").boundingBox()).height).toBeCloseTo(box.height, 0);
+    await page.setViewportSize({ width: 412, height: 915 });
+    await viewer.locator(".story-reply input").blur();
+    await page.mouse.click(300, 400);
+    await expect(viewer.locator(".story-backdrop")).toBeVisible({ timeout: 3000 });
+    expect((await viewer.locator(".story-window").boundingBox()).height).toBe(915);
+});
+
+test("Back closes a Story and the sheets over it, one at a time, and ?story= goes with it", async ({ page }) => {
+    await signIn(page);
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    const viewers = page.getByRole("dialog", { name: "Story viewers" });
+    const share = page.getByRole("dialog", { name: "Share Story" });
+    const noStory = () => expect.poll(() => page.evaluate(() => [new URLSearchParams(location.search).has("story"), Boolean(history.state?.sheet)])).toEqual([false, false]);
+    await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
+    await expect(page).toHaveURL(/story=story-jules/);
+    await viewer.locator("[data-story-viewers]").click();
+    await expect(viewers).toBeVisible();
+    await page.goBack();
+    await expect(viewers).toBeHidden();
+    await expect(viewer).toBeVisible();
+    await viewer.locator(".story-owner-bar [data-share-story]").click();
+    await expect(share).toBeVisible();
+    await page.goBack();
+    await expect(share).toBeHidden();
+    await expect(viewer).toBeVisible();
+    await page.goBack();
+    await expect(viewer).toBeHidden();
+    await noStory();
+    // The close button takes its own entry along.
+    await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
+    await viewer.getByRole("button", { name: "Close Story" }).click();
+    await expect(viewer).toBeHidden();
+    await noStory();
+    // A link's own ?story= goes too.
+    await page.evaluate(() => history.replaceState(history.state, "", `${location.pathname}?demo=1&stories=1&story=story-noah`));
+    await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
+    await page.goBack();
+    await expect(viewer).toBeHidden();
+    await noStory();
+});
+
+test("a profile over a Story, then a chat from its viewers, leave no Story entry behind", async ({ page }) => {
+    await signIn(page);
+    const viewer = page.getByRole("dialog", { name: "Story viewer" });
+    await page.getByRole("button", { name: "Noah Williams's Story, new" }).click();
+    await viewer.locator("[data-story-author-profile]").click();
+    await expect(page.locator("#classmateProfileDialog")).toBeVisible();
+    await expect(viewer).toBeHidden();
+    await page.goBack();
+    await expect(viewer).toBeVisible();
+    await page.goBack();
+    await expect(viewer).toBeHidden();
+    await expect(page.locator("#classmateProfileDialog")).toBeHidden();
+    await expect(page).not.toHaveURL(/story=/);
+    await page.getByRole("button", { name: "Open Your Story", exact: true }).click();
+    await viewer.locator("[data-story-viewers]").click();
+    await page.getByRole("button", { name: "Chat with Noah Williams" }).click();
+    await expect(page.locator(".chat-room-screen")).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(page.locator(".chat-room-screen")).toBeVisible();
+    expect(await page.evaluate(() => [location.search.includes("story="), Boolean(history.state?.sheet)])).toEqual([false, false]);
 });

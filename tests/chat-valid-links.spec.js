@@ -171,10 +171,10 @@ test("a modifier or non-primary click on a poll keeps native link behavior", asy
     await expect(page.locator(".chat-composer textarea")).toBeVisible();
 });
 
-test("an in-app link shows a compact card in both themes without crediting a tap", async ({ page }, info) => {
+test("an in-app link shows its card in both themes without crediting a tap", async ({ page }, info) => {
     const link = await sendLink(page, pollURL);
-    await expect(link).toContainText("A poll on Valid", { timeout: 1100 });
-    await expect(link).toContainText("Open in Valid");
+    await expect(link).toContainText("Most likely to win a dance battle");
+    await expect(link).toContainText("See poll");
     await expect(link).not.toContainText(pollToken);
     expect((await link.boundingBox()).height).toBeGreaterThanOrEqual(44);
     for (const colorScheme of ["light", "dark"]) {
@@ -183,6 +183,43 @@ test("an in-app link shows a compact card in both themes without crediting a tap
         await page.screenshot({ path: info.outputPath("chat-share-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
     }
     expect(await page.evaluate(() => window.linkOpens)).toEqual([]);
+});
+
+test("a card keeps its size from loading to loaded, and says when the link opens nothing", async ({ page }) => {
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const request = DemoAPI.prototype.request;
+        const wait = new Promise(done => { window.answerPreviews = done; });
+        DemoAPI.prototype.request = async function(route, ...rest) {
+            if (route.includes("/link-previews")) await wait;
+            return request.call(this, route, ...rest);
+        };
+    }, modulePath("demo-api.js"));
+    const link = await sendLink(page, "https://validapp.lol/p/demo-gone-1");
+    await expect(link.locator(".is-loading")).toBeVisible();
+    const before = await link.boundingBox();
+    await page.evaluate(() => window.answerPreviews());
+    await expect(link).toContainText("This link isn't available");
+    await expect(link).toContainText("Not available");
+    const after = await link.boundingBox();
+    expect([after.width, after.height]).toEqual([before.width, before.height]);
+    await expect(link).toHaveCSS("pointer-events", "none");
+});
+
+test("a card whose details can't load still opens its link", async ({ page }) => {
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const request = DemoAPI.prototype.request;
+        DemoAPI.prototype.request = async function(route, ...rest) {
+            if (route.includes("/link-previews")) throw new Error("offline");
+            return request.call(this, route, ...rest);
+        };
+    }, modulePath("demo-api.js"));
+    const link = await sendLink(page, pollURL);
+    await expect(link).toContainText("A poll on Valid");
+    await expect(link).toContainText("Open in Valid");
+    await link.click();
+    await expect(page.locator("#feedDetailDialog")).toBeVisible();
 });
 
 for (const [kind, url, screen, body] of [
@@ -211,8 +248,7 @@ async function quizFixture(page) {
             window.linkOpens.push(action);
             if (action.op === "rating") {
                 if (window.legacy && action.challenge) throw { status: 422 };
-                return { rating: 1288, challenger: { name: "Maya", profile_picture_url: "/quiz/brain.svg",
-                    ...(window.hiddenRating ? {} : { rating: 1364 }) } };
+                return { rating: 1288, challenger: { name: "Maya", profile_picture_url: "/quiz/brain.svg", rating: 1364 } };
             }
             if (window.legacy && action.challenge) throw { status: 404 };
             return { phase: "result", mode: "friend", match: "ticket", score: 410, rival_score: 320, correct: 4 };
@@ -226,21 +262,22 @@ test("Smartest School opens the permitted challenge preview and returns to chat"
     const link = await sendLink(page, "https://validapp.lol/quiz/?c=" + challengeCode);
     await link.click();
     await expect(game.getByText("Beat Maya’s score")).toBeVisible();
-    await expect(game.locator(".sq-current")).toHaveText("Your Elo 1288 · Maya’s Elo 1364");
+    // An older server sends no score to beat. The rating never takes its place.
+    await expect(game).not.toContainText("Elo");
     await expect(game.locator(".sq-hero .sq-avatar img")).toHaveAttribute("src", /brain.svg/);
     for (const colorScheme of ["light", "dark"]) {
         await page.emulateMedia({ colorScheme });
         await page.screenshot({ path: info.outputPath("member-quiz-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
     }
     expect(await page.evaluate(() => window.linkOpens)).toEqual([{ op: "rating", challenge: challengeCode }]);
-    await game.getByRole("button", { name: "Play challenge" }).click();
+    await game.getByRole("button", { name: "Play", exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.linkOpens.at(-1))).toEqual({ op: "join", challenge: challengeCode });
     await game.getByRole("button", { name: "Close" }).click();
     await expect(page.locator(".chat-room-title strong")).toHaveText("Noah Williams");
-    await page.evaluate(() => { window.hiddenRating = true; });
-    await link.click();
+    // The picture page's address opens the same challenge.
+    await (await sendLink(page, "https://validapp.lol/quiz/c/" + challengeCode)).click();
     await expect(game.getByText("Beat Maya’s score")).toBeVisible();
-    await expect(game.locator(".sq-current")).toHaveText("Your Elo 1288");
+    expect(await page.evaluate(() => window.linkOpens.at(-1))).toEqual({ op: "rating", challenge: challengeCode });
     await game.getByRole("button", { name: "Close" }).click();
     await page.locator(".chat-composer textarea").fill("validapp.lol/quiz");
     await page.getByRole("button", { name: "Send message", exact: true }).click();
@@ -256,8 +293,7 @@ test("Smartest School still plays on legacy servers and leaves an expired challe
     await page.evaluate(() => { window.legacy = true; });
     await (await sendLink(page, "https://validapp.lol/quiz/?c=" + challengeCode)).click();
     await expect(game.getByText("Beat my score")).toBeVisible();
-    await expect(game.locator(".sq-current")).toHaveText("Your Elo 1288");
-    await game.getByRole("button", { name: "Play challenge" }).click();
+    await game.getByRole("button", { name: "Play", exact: true }).click();
     await game.getByRole("button", { name: "New match" }).click();
     await expect.poll(() => page.evaluate(() => window.linkOpens.at(-1))).toEqual({ op: "join" });
     expect(page.context().pages()).toHaveLength(1);

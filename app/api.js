@@ -100,6 +100,11 @@ export class ValidAPI {
         globalThis.navigator?.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
     }
 
+    /** A request failed at or after `time` (performance.now()), and none has been answered since. */
+    failingSince(time) {
+        return this.lastFailureAt >= time && !(this.lastAnswerAt > this.lastFailureAt);
+    }
+
     async request(path, options = {}) {
         // Which device this account is used on: the hashed installation id, as
         // iOS sends it. Detection only. Without it the request goes as before;
@@ -114,6 +119,7 @@ export class ValidAPI {
         delete fetchOptions.retryAfterOnUnavailable;
         delete fetchOptions.silentAuthFailure;
         delete fetchOptions.validationOnly;
+        delete fetchOptions.earlyAnswer;
         // An early challenge (fetched before the tap) is not the person's
         // attempt: its failure is not reported; the tap's own fetch reports.
         const reportFailure = options.quietDiagnostics !== true;
@@ -139,9 +145,19 @@ export class ValidAPI {
         try {
             const recover = permitsAuthRouteRecovery(path, options, this.baseURL, window.location.origin);
             // Each response also measures the server's clock (server-clock.js).
-            const fetcher = measuringFetch(recover
+            let fetcher = measuringFetch(recover
                 ? (url, init) => fetchAuthWithRecovery(url, init, { signal: init.signal, timeoutMs: options.timeoutMs || 10000 })
                 : fetch);
+            if (options.earlyAnswer) {
+                // First try: the request already on its way. It failed: this one asks itself.
+                const ask = fetcher;
+                let early = options.earlyAnswer;
+                fetcher = (url, init) => {
+                    const answer = early?.catch(() => ask(url, init)) || ask(url, init);
+                    early = null;
+                    return answer;
+                };
+            }
             // Only safe first-party reads retry. Consumed assertions, SMS, votes,
             // uploads and other writes are sent once, even if the response is lost.
             const retry = !recover && this.baseURL === `${window.location.origin}/api/v1`
@@ -151,6 +167,7 @@ export class ValidAPI {
             }, { fetcher, retry, signal: options.signal, timeoutMs: options.timeoutMs || 15000 }));
         } catch (error) {
             if (options.signal?.aborted) throw error;
+            this.lastFailureAt = performance.now();
             const failure = ['AbortError', 'TimeoutError'].includes(error.name)
                 ? new APIError('That request took too long. Check your connection and try again.', 408)
                 : new APIError(navigator.onLine === false ? 'You’re offline. Reconnect, then try again.' : 'Could not reach Valid. Check your connection and try again.', 0);
@@ -164,6 +181,8 @@ export class ValidAPI {
             throw failure;
         }
 
+        // Any status below 500 is an answer (ConnectionIndicatorSource).
+        this[response.status < 500 ? "lastAnswerAt" : "lastFailureAt"] = performance.now();
         const contentType = response.headers.get("content-type") || "";
         if (!response.ok) {
             let sessionInvalid = false;
@@ -189,7 +208,7 @@ export class ValidAPI {
                 sessionInvalid = sessionInvalid && requestRevision === this.sessionRevision;
                 if (sessionInvalid && !options.validationOnly) {
                     this.clearSession();
-                    if (!silentAuthFailure) window.dispatchEvent(new CustomEvent("valid:session-expired"));
+                    if (!silentAuthFailure) window.dispatchEvent(new CustomEvent("valid:session-expired", { detail: payload.detail }));
                 }
             }
             const detail = payload?.detail ?? payload;
@@ -378,6 +397,10 @@ export class ValidAPI {
         });
     }
 
+    searchSchools(query, limit = 20) {
+        return this.request(`/highschools/search?${new URLSearchParams({ q: query, limit: String(limit) })}`, { auth: false });
+    }
+
     getNearbySchools(zipCode, limit = 50) {
         const params = new URLSearchParams({ zip_code: zipCode, limit: String(Math.min(50, Math.max(1, limit))) });
         return this.request(`/highschools/nearby?${params}`, { auth: false });
@@ -388,7 +411,11 @@ export class ValidAPI {
     }
 
     restoreSession() {
-        return this.request("/auth/session", { auth: false, silentAuthFailure: true });
+        // The answer preferences.js already asked for, once and only while fresh.
+        const early = window.ValidEarlySession;
+        window.ValidEarlySession = null;
+        const usable = early && this.baseURL === `${window.location.origin}/api/v1` && performance.now() - early.at < 10_000;
+        return this.request("/auth/session", { auth: false, silentAuthFailure: true, ...(usable ? { earlyAnswer: early.answer } : {}) });
     }
 
     getAppTheme(userId) {
@@ -880,7 +907,7 @@ export class ValidAPI {
 
     answerQuestion(userId, payload) {
         return this.request(`/users/${userId}/question-answers`, {
-            method: "POST",
+            method: "POST", retryAfterOnUnavailable: true,
             body: JSON.stringify(payload),
         });
     }
@@ -925,10 +952,10 @@ export class ValidAPI {
     // A completed share (the share sheet resolved, or the link was copied).
     // The server credits a signup to an invite only once its send is
     // recorded; the same sendEventId makes a retry a no-op.
-    recordInviteSent(userId, inviteId, { sendEventId = crypto.randomUUID(), recipientCount = 1 } = {}) {
+    recordInviteSent(userId, inviteId, { sendEventId = crypto.randomUUID(), recipients = [] } = {}) {
         return this.request(`/users/${userId}/invites/${inviteId}/sent`, {
             method: "POST", keepalive: true,
-            body: JSON.stringify({ send_event_id: sendEventId, recipient_count: recipientCount, recipient_phone_numbers: [] }),
+            body: JSON.stringify({ send_event_id: sendEventId, recipient_count: Math.max(1, recipients.length), recipient_phone_numbers: recipients }),
         });
     }
 
@@ -1057,6 +1084,12 @@ export class ValidAPI {
         return this.request(`/users/${userId}/votes-are-in/reveal`, { method: "POST" });
     }
 
+    // The Memento camera's header: who posted today (memento/camera-prompt.js).
+    getMementoWidgetFeed(userId) {
+        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        return this.request(`/users/${userId}/memento-widget-feed?timezone=${encodeURIComponent(timezone)}`);
+    }
+
     // The Memento share card's link (POST /memento-shares; MementoTimeAPI.swift).
     createMementoShare(userId, { destination, timezone, ledger_date = null, owner_user_id = null }) {
         const body = { destination, timezone };
@@ -1180,6 +1213,10 @@ export class ValidAPI {
 
     openAnonymousQuestion(userId, questionId) {
         return this.request(`/users/${userId}/anonymous-questions/${questionId}/open`, { method: "POST" });
+    }
+
+    recordAnonymousReplyShare(userId, questionId, body) {
+        return this.request(`/users/${userId}/anonymous-questions/${questionId}/reply-share-events`, { method: "POST", body: JSON.stringify(body) });
     }
 
     answerAnonymousQuestion(userId, questionId, answerText) {
@@ -1392,6 +1429,11 @@ export class ValidAPI {
             body: JSON.stringify({ sequences, ended, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }) });
     }
 
+    /** Tells the chat a photo or video was saved: { capture_kind, target_message_id, client_request_id }. */
+    recordChatCapture(userId, chatId, body) {
+        return this.request(`/users/${userId}/chats/${chatId}/captures`, { method: "POST", body: JSON.stringify(body) });
+    }
+
     saveChatMessage(userId, chatId, messageId, saved) {
         return this.request(`/users/${userId}/chats/${chatId}/messages/${messageId}/saved`, { method: "PUT",
             body: JSON.stringify({ saved, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }) });
@@ -1428,6 +1470,14 @@ export class ValidAPI {
                 client_request_id: payload.client_request_id || crypto.randomUUID(),
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
             }),
+        });
+    }
+
+    // 2 to 8 finalized photos as one block (chat_photo_groups_enabled).
+    sendChatPhotos(userId, chatId, payload) {
+        return this.request(`/users/${userId}/chats/${chatId}/photo-messages`, {
+            method: "POST",
+            body: JSON.stringify({ ...payload, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }),
         });
     }
 
@@ -1497,11 +1547,12 @@ export class ValidAPI {
         return this.request("/camera-filters/featured");
     }
 
-    setChatMessageReaction(userId, chatId, messageId, reactionType) {
+    setChatMessageReaction(userId, chatId, messageId, reactionType, stickerId) {
         return this.request(`/users/${userId}/chats/${chatId}/messages/${messageId}/reaction`, {
             method: "PUT", retryAfterOnUnavailable: true,
             body: JSON.stringify({
                 reaction_type: reactionType || null,
+                sticker_id: stickerId || undefined,
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
             }),
         });
@@ -1606,13 +1657,14 @@ export class ValidAPI {
         });
     }
 
-    createDailyHighlightUpload(userId, sizeBytes, clientRequestId = crypto.randomUUID(), secondarySizeBytes = null, signal) {
+    createDailyHighlightUpload(userId, sizeBytes, clientRequestId = crypto.randomUUID(), secondarySizeBytes = null, signal, frontIsPrimary = null) {
         const body = {
             content_type: "image/jpeg",
             size_bytes: sizeBytes,
             client_request_id: clientRequestId,
         };
         if (secondarySizeBytes !== null && secondarySizeBytes !== undefined) body.secondary_size_bytes = secondarySizeBytes;
+        if (frontIsPrimary !== null) body.front_is_primary = frontIsPrimary;
         // Direct to storage; each part also gets a same-origin relay URL
         // (proxy_*) that putDirectUpload falls back to when R2 is unreachable.
         return this.request(`/users/${userId}/daily-highlight-uploads`, {

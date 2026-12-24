@@ -57,7 +57,8 @@ for (const colorScheme of ['light', 'dark']) test(`switch thumbs stay distinct i
 
     await page.goto('/app/?demo=1&signin=1&recap=off');
     await page.getByRole('button', { name: /^sign in$/i }).click();
-    await checkSwitch('[data-ask-card-toggle]', 'inbox');
+    await page.locator('[data-inbox-filter="ask_me"]').click();
+    await checkSwitch('[data-ask-card] [role=switch]', 'inbox');
 });
 
 test('manual appearance overrides the system, survives reload and returns to System', async ({ page }) => {

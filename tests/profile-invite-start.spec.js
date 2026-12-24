@@ -143,7 +143,7 @@ for (const [mode, theme] of [["aura-only", "light"], ["inactive", "dark"]]) test
         await open(page, mode);
         await page.locator("#findContactsButton").click();
         await expect(page.locator("#inviteRewardCard")).toContainText("1 / 3 qualifying");
-        await page.locator("#skipContactsButton").click();
+        await page.locator("#contactsScreen").getByRole("button", { name: "Back" }).click();
         await expect(card(page)).toContainText("Bring your friends in to unlock more polls", { timeout: 1500 });
         await expect(card(page).locator(".invite-counts, .profile-invite-progress")).toHaveCount(0);
         await card(page).screenshot({ path: info.outputPath("ordinary-" + theme + ".png"), animations: "disabled", scale: "css" });

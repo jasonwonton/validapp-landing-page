@@ -122,7 +122,7 @@ test("a failed text says Not sent · Tap to retry with no Delete beside it", asy
     await page.evaluate(async () => {
         const { DemoAPI } = await import("/app/demo-api.js");
         const { APIError } = await import("/app/api.js");
-        DemoAPI.prototype.sendChatMessage = async function () { throw new APIError("Bad", 400, { code: "nope", message: "Bad" }); };
+        DemoAPI.prototype.sendChatMessage = async function () { throw new APIError("Unavailable", 503); };
     });
     await type(page, "hello there");
     const bubble = page.locator(".chat-message.mine").filter({ hasText: "hello there" });

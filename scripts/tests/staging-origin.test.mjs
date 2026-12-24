@@ -25,11 +25,11 @@ before(async () => {
             req.once('end', () => { res.writeHead(200); res.end('uploaded'); });
             return;
         }
-        res.writeHead(200, { 'content-type': 'application/json', 'x-active-classmates-this-week': '12', 'set-cookie': [
+        res.writeHead(200, { 'content-type': 'application/json', 'x-active-classmates-this-week': '12', 'x-server-now': '1766500000', 'set-cookie': [
             '__Host-valid_web_session=test-session; Secure; HttpOnly; Path=/; SameSite=Lax',
             'unrelated=never-forward', '__Host-valid_web_session=bad; Domain=six7.lol',
         ] });
-        res.end(JSON.stringify({ enable_chats: true, enable_chat_daily_ledger: true, enable_calls: nativeCallsEnabled, enable_web_calls: true }));
+        res.end(JSON.stringify({ enable_chats: true, enable_chat_daily_ledger: true, enable_calls: nativeCallsEnabled, enable_web_calls: true, enable_web_stories: true, enable_web_comments: false }));
     });
     await new Promise(r => backend.listen(0, '127.0.0.1', r));
     server = await createStagingOrigin({ secret, logAuth: event => authLogs.push(event), upstreamRequest(options, callback) {
@@ -40,8 +40,8 @@ before(async () => {
     await new Promise(r => server.listen(0, '127.0.0.1', r));
 });
 after(async () => {
-    server.closeAllConnections(); backend.closeAllConnections();
-    await Promise.all([new Promise(r => server.close(r)), new Promise(r => backend.close(r))]);
+    // No `server` when dist/ couldn't be read: close the rest all the same, or the run never ends.
+    for (const running of [server, backend].filter(Boolean)) { running.closeAllConnections(); await new Promise(r => running.close(r)); }
 });
 function send(path, { method = 'GET', headers = {}, body } = {}) {
     return new Promise((resolve, reject) => {
@@ -81,13 +81,14 @@ test('only intended API, cookies and exact origins reach backend', async () => {
     assert.equal(response.headers['set-cookie'].length, 1);
     assert.equal(response.headers['cache-control'], 'no-store');
     assert.equal(response.headers['x-active-classmates-this-week'], '12');
+    assert.equal(response.headers['x-server-now'], '1766500000');
 });
-test('private config admits call smoke testing but not Stories or comments', async () => {
+test('private config admits call smoke testing and keeps the live Stories and comments switches', async () => {
     const response = await send('/api/v1/config');
     const config = JSON.parse(response.body);
     assert.equal(config.enable_web_chats, true); assert.equal(config.enable_web_mementos, true);
     assert.equal(config.enable_calls, true); assert.equal(config.enable_web_calls, true);
-    assert.equal(config.enable_web_stories, false); assert.equal(config.enable_web_comments, false);
+    assert.equal(config.enable_web_stories, true); assert.equal(config.enable_web_comments, false);
 });
 
 test('the native call gate and independent staging kill switch both disable web calls', async () => {

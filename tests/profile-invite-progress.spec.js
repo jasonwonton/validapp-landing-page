@@ -154,7 +154,7 @@ for (const source of ["pitch", "Contacts", "Play"]) test(`a delayed ${source} co
     if (source === "pitch") await page.locator("#godModeCard button").click();
     await page.waitForFunction(() => !!invites.release);
     if (source === "Play") await profile(page);
-    if (source === "Contacts") await page.locator("#skipContactsButton").click();
+    if (source === "Contacts") await page.locator("#contactsScreen").getByRole("button", { name: "Back" }).click();
     await page.evaluate(() => { invites.joined = 3; });
     if (source !== "pitch") await page.locator("#godModeCard button").click();
     await page.locator("[data-earn-god-mode]").click();

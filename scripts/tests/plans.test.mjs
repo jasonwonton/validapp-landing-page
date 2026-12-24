@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { actions, acceptedRoom, safetyPeople, createPayload, selectionLimit, mergePage, schoolChoice, whenPayload, canShowHangout } from "../../app/plans/model.js";
+import { actions, acceptedRoom, ownPhoto, storyTitle, safetyPeople, createPayload, selectionLimit, mergePage, schoolChoice, whenPayload, canShowHangout } from "../../app/plans/model.js";
 
 test("no stale invite, passed invite, or expired plan can be accepted", () => {
     const pending = { viewer_role: "invitee", viewer_invite_state: "pending", status: "active" };
@@ -191,4 +191,25 @@ test("plan acceptance requires matching chat and plan plus active membership", (
     for (const change of [{status:"expired"},{viewer_role:"invitee"},{viewer_invite_state:"left"},{chat_id:null},{participants:null}]) {
         assert.equal(acceptedRoom({plan:{...plan,...change},chat_id:"room"},"a","me"),null);
     }
+});
+
+test("a Story card is only ever offered for the viewer's own photo", () => {
+    const pic = {item_id:"1",user_id:"me",mine:true,kind:"photo",image_url:"/me.jpg"};
+    assert.equal(ownPhoto(pic,"me"),true);
+    for (const change of [{mine:false},{user_id:"friend"},{kind:"video"},{image_url:null},{image_url:""}]) {
+        assert.equal(ownPhoto({...pic,...change},"me"),false,JSON.stringify(change));
+    }
+    assert.equal(ownPhoto(pic,null),false);
+    assert.equal(ownPhoto({...pic,user_id:undefined},undefined),false);
+    assert.equal(ownPhoto(undefined,"me"),false);
+});
+
+test("a Story card's title names the activity and the day, never typed words", () => {
+    assert.equal(storyTitle({key:"basketball_game",emoji:"🏀",label:"Basketball game"},"Sat"),"🏀 Basketball game · Sat");
+    assert.equal(storyTitle({key:"basketball_game",emoji:"🏀",text:"Ask Sam out"},"Sat"),"📸 Hangout · Sat");
+    assert.equal(storyTitle({key:"other",text:"  "},""),"✨ Other");
+    // The server's label can be what somebody typed; the app's own name is used.
+    assert.equal(storyTitle({key:"boba",label:"Sam's birthday"},null),"🧋 Get boba");
+    assert.equal(storyTitle({key:"new_one",emoji:"🎳",label:"Sam's birthday"}," Fri "),"🎳 Other · Fri");
+    assert.equal(storyTitle(null," "),"📸 Hangout");
 });

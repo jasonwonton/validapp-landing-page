@@ -61,11 +61,19 @@ and push-worker coverage. WebKit is not branded Safari and does not replace the
 installed-iPhone gate below. The localhost-only demo never calls production and
 cannot be enabled on a public host.
 
-Hosted CI runs each spec file in its own deterministic fresh-browser process
-with retries disabled. Keep that isolation: long-lived headless browser
-processes have produced engine-level GPU/worker crashes after otherwise passing
-contexts, while the same affected specs pass independently. A process crash is
-still a failed gate; never hide it with Playwright retries.
+Hosted CI (`.github/workflows/webapp.yml`) runs, on every pull request and push
+to `main`, in parallel:
+
+- **quick-checks**: the release-file check, the build, every node test, and the
+  size budgets.
+- **android**: the whole browser suite on Android Chromium, in ten shards.
+- **packaged-app**: sign-in, the shell, Chats, Feed and sign-up on the bundle
+  people get.
+
+Desktop Chrome, Firefox and WebKit run every night, and when someone starts the
+workflow by hand. Each test gets one retry. A test that passes only on the retry
+doesn't stop a merge, but the run lists it as flaky, by name: fix it. When a
+shard nears 15 minutes, add a number to the `shard` list.
 
 `tests/service-worker-update.spec.js` creates a private ephemeral instance of
 the production-style origin and exercises a real Chromium worker lifecycle. It
@@ -115,14 +123,12 @@ The final passkey check is intentionally not performed on a random preview
 hostname. Serve the candidate at `https://validapp.lol/app/` behind an edge
 access policy or IP allowlist so the test team sees the exact production origin
 while the public still sees the existing site. Do not broaden the WebAuthn or
-CORS allowlists for a temporary hostname. Details and rollback order are in
-`PRODUCTION_DEPLOYMENT.md`.
+CORS allowlists for a temporary hostname.
 
 Begin with `WEB_RATE_LIMIT_MODE=observe`, validate an ordinary iOS peak-traffic
 window, and only then switch to `enforce`. `off` is the compatibility rollback.
 
-The complete production order, routing boundaries, edge-header requirements,
-and rollback gate are in `PRODUCTION_DEPLOYMENT.md`.
+How to build, check and undo a release is in `PRODUCTION_DEPLOYMENT.md`.
 
 Verify these public files and routes before creating a test account:
 

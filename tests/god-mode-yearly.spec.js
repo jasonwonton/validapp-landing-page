@@ -5,10 +5,14 @@ import { modulePath } from "./fixtures/app-modules.js";
 // and pre-selected, the price on Start God Mode, one savings badge. Shown only
 // when /god-mode/billing lists web_checkout.plans (demo: default on, ?plans=0 off).
 
-async function openPitch(page, query = "") {
+async function openPitch(page, query = "", checkout = null) {
     // Checkout opens in a new tab; a stand-in keeps this page (and its record) here.
     await page.addInitScript(() => { window.open = () => ({ location: {}, close() {} }); });
     await page.goto(`/app/?demo=1&signin=1${query}`);
+    if (checkout) await page.evaluate(async ({ path, reply }) => {
+        const { DemoAPI } = await import(path);
+        DemoAPI.prototype.demoWebCheckout = () => reply;
+    }, { path: modulePath("demo-api.js"), reply: checkout });
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.locator("#godModeCard").getByRole("button", { name: "Start God Mode" }).click();
@@ -35,6 +39,30 @@ test("the server's yearly shows Yearly | Weekly with yearly first and its price 
     await expect(start).toContainText("$9.99/week");
     await expect(start).not.toContainText("·");
     await expect(pitch).toContainText("renews every week until you cancel");
+});
+
+// The server's own reply (six7 web_checkout_plans_payload), not the demo's.
+const WEEKLY = { plan: "weekly", price_label: "$9.99/week", price_cents: 999, price_interval: "week" };
+const YEARLY = { plan: "yearly", price_label: "$79.99/year", price_cents: 7999, price_interval: "year" };
+for (const [sent, plans, shown] of [
+    ["both plans", [YEARLY, WEEKLY], [/^Yearly/, "Weekly"]],
+    ["both plans, weekly first", [WEEKLY, YEARLY], [/^Yearly/, "Weekly"]],
+    ["only the weekly", [WEEKLY], []],
+    ["no plans at all", undefined, []],
+]) test(`a server that sends ${sent} shows ${shown.length ? "both, at its prices" : "the weekly alone"}`, async ({ page }) => {
+    const pitch = await openPitch(page, "", { available: true, reason: null, price_label: "$9.99/week", price_cents: 999, price_interval: "week", plans });
+    const start = pitch.getByRole("button", { name: /Start God Mode/ });
+    await expect(start).toBeVisible();
+    const radios = pitch.getByRole("radiogroup", { name: "God Mode plan" }).getByRole("radio");
+    if (!shown.length) {
+        await expect(radios).toHaveCount(0);
+        await expect(start).toContainText("$9.99 per week");
+        return;
+    }
+    await expect(radios).toHaveText(shown);
+    await expect(start).toContainText("$79.99/year");
+    await radios.filter({ hasText: "Weekly" }).click();
+    await expect(start).toContainText("$9.99/week");
 });
 
 test("checkout sends the picked plan, and a weekly-only server gets the old request", async ({ page }) => {

@@ -46,6 +46,8 @@ export const ICONS = {
 
 // CreatorBadgeMark is the same fixed blue on surfaces and over media.
 export const CREATOR_MARK = `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>`;
+// SchoolEmailRowMark: the server sends the yes/no only while the badge is on for the viewer.
+export const SCHOOL_MARK = `<span class="fy-c-school-mark" role="img" aria-label="School email verified"><svg class="fy-icon" viewBox="0 0 25 20" aria-hidden="true" focusable="false"><path d="M12.5 4Q7.5 .4 1.5 2V16Q7.5 14.4 12.5 18ZM12.5 4Q17.5 .4 23.5 2V16Q17.5 14.4 12.5 18Z" fill="var(--fy-c-school-pages)" stroke="var(--dark-teal)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M15 10 17.25 12 21.25 7.2" fill="none" stroke="var(--dark-teal)" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
 
 // Image errors do not bubble. Capture only avatar failures so a bad thumbnail
 // cannot interfere with video or poster recovery, or replace a later photo.
@@ -112,6 +114,10 @@ function fillsPortrait(media) {
     return Boolean(size) && size.height / size.width >= 1.6;
 }
 
+// A carousel near the screen brings its first two photos. The rest follow two
+// ahead of the one on screen (controller.js loadPhotos), never all 40 at once.
+const PHOTOS_AT_FIRST = 2;
+
 function mediaMarkup(post) {
     if (isVideoPost(post)) {
         const media = post.media[0];
@@ -122,7 +128,7 @@ function mediaMarkup(post) {
     const photos = post.media || [];
     const counter = photos.length > 1 ? `<span class="fy-counter" data-fy-counter aria-label="Photo 1 of ${photos.length}">1/${photos.length}</span>` : "";
     return `<div class="fy-media fy-media-photos" data-fy-media>
-        <div class="fy-carousel" data-fy-carousel>${photos.map((photo, index) => `<div class="fy-photo-frame"><img class="fy-photo" data-fy-photo="${index}" data-src="${esc(photo.url || photo.thumbnail_url || "")}" alt="" decoding="async" width="${Number(photo.width) || 720}" height="${Number(photo.height) || 960}"></div>`).join("")}</div>
+        <div class="fy-carousel" data-fy-carousel>${photos.map((photo, index) => `<div class="fy-photo-frame"><img class="fy-photo" data-fy-photo="${index}" ${index < PHOTOS_AT_FIRST ? `data-src="${esc(photo.url || photo.thumbnail_url || "")}"` : "data-fy-later"} alt="" decoding="async" width="${Number(photo.width) || 720}" height="${Number(photo.height) || 960}"></div>`).join("")}</div>
         ${counter}
     </div>`;
 }
@@ -134,8 +140,13 @@ export function friendsLikedMarkup(likes) {
         aria-label="${esc(likedByLine(friends, total, true))}" aria-description="Shows the friends who liked it"><span class="fy-liker-faces">${friends.map(friend => avatarMarkup(friend, { size: "liker" })).join("")}</span>${ICONS.heart}<span>${esc(likedByLine(friends, total))}</span></button>`;
 }
 
-/** One post page. `watchOnlyLine`: the iOS watch-only line, when the viewer can't interact. */
-export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true, likes = null } = {}) {
+/**
+ * One post page. `watchOnlyLine`: the iOS watch-only line, when the viewer can't
+ * interact. `covered`: a video reply whose minute is over (reply-access.js), so
+ * the page is black and says nothing of it (ForYouReplyAccessView).
+ */
+export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true, likes = null, covered = false } = {}) {
+    if (covered) return `<article class="fy-page" data-fy-page="${esc(post.id)}" aria-roledescription="post" aria-label="Post"><div class="fy-media" data-fy-media data-fy-covered></div></article>`;
     const owner = post.owner || {};
     const handle = ownerLine(owner);
     const tag = owner.is_mine ? null : relationTag(post.feed_source);
@@ -157,7 +168,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
             ${friendsLikedMarkup(likes)}
             <div class="fy-owner-row">
                 ${opensProfile ? `<button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>` : `<span class="fy-owner">${esc(handle)}</span>`}
-                ${owner.identity_kind === "alt" && owner.creator_badge ? CREATOR_MARK : ""}
+                ${owner.identity_kind === "alt" && owner.creator_badge ? CREATOR_MARK : ""}${owner.identity_kind === "alt" && owner.school_email_verified ? SCHOOL_MARK : ""}
                 ${tag ? `<span class="fy-relation">${esc(tag)}</span>` : ""}
             </div>
             ${captionMarkup(post, { tags: discover })}
@@ -205,6 +216,16 @@ export function stateMarkup(state, { watchOnly = false } = {}) {
 }
 
 export function feedCardMarkup(kind) {
+    // People to follow (follow-suggest.js fills it). It has no "Keep watching"
+    // on the iPhone; the pager wires that button on every card.
+    if (kind === "follow-suggest") return `<section class="fy-page fy-suggest" data-fy-card="${kind}" aria-labelledby="fySuggestTitle">
+        <div class="fy-suggest-card">
+            <h2 id="fySuggestTitle">People to follow</h2>
+            <div class="fy-suggest-list" data-fy-suggest-list></div>
+            <button class="fy-suggest-dismiss" type="button" data-fy-suggest-dismiss>Don’t show again</button>
+        </div>
+        <button type="button" data-fy-continue hidden></button>
+    </section>`;
     const caughtUp = kind === "caught-up";
     const star = svg('<path fill="currentColor" d="m12 1.7 3.16 6.42 7.08 1.02-5.12 5 1.2 7.04L12 17.85l-6.33 3.33 1.21-7.04-5.12-5 7.08-1.02Z"/>');
     return `<section class="fy-page fy-feed-card" data-fy-card="${kind}">
@@ -245,6 +266,6 @@ export function headerRowMarkup(mode, { slots = true } = {}) {
 }
 
 export function modeSwitchMarkup(mode) {
-    const item = (value, label) => `<button class="fy-mode${mode === value ? " is-selected" : ""}" type="button" data-haptic="selection" data-fy-mode="${value}" aria-pressed="${mode === value}">${label}</button>`;
+    const item = (value, label) => `<button class="fy-mode${mode === value ? " is-selected" : ""}" type="button" data-haptic="selection" data-fy-mode="${value}" aria-pressed="${mode === value}">${label}${value === "feed" ? '<span class="fy-mode-badge" data-fy-feed-badge></span>' : ""}</button>`;
     return `<div class="fy-mode-switch" role="group" aria-label="${COPY.forYou} or ${COPY.feed}">${item("for-you", COPY.forYou)}${item("feed", COPY.feed)}</div>`;
 }

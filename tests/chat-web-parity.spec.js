@@ -96,7 +96,7 @@ test("day separators, swipe-left time reveal and dated long-press footer", async
     }));
     expect(revealed.transform).toContain("-86");
     expect(revealed.opacity).toBe(1);
-    expect(revealed.text).toMatch(/ago|min|hr/);
+    expect(revealed.text).toMatch(/^\d{1,2}:\d{2}\s[AP]M$/);
     await page.screenshot({ path: test.info().outputPath("time-reveal.png") });
     await page.mouse.up();
     await expect(timeline).not.toHaveClass(/is-revealing-times/);
@@ -246,7 +246,7 @@ test("the user event stream closes while hidden and repairs on return", async ({
         const root = document.createElement("div");
         document.body.append(root);
         const view = createChatsView({ root, api, getUser: () => ({ id: "sse-user" }), getConfig: () => ({ enable_chats: true, enable_web_chats: true }) });
-        await view.activate({});
+        await view.activate({ isCurrent: () => true });
         const openedFirst = sources.length === 1 && !sources[0].closed;
         hidden = true;
         document.dispatchEvent(new Event("visibilitychange"));

@@ -410,16 +410,21 @@ test("small phones and the keyboard", async ({ page }) => {
     await expect(view.getByRole("button", { name: /^Ava/ })).toBeFocused();
 });
 
-test("under-13 sign-up stays off: the parent sign-in asks only whether it is on", async ({ page }) => {
+test("as shipped, parents can't sign in and under-13 sign-up is off: neither is offered nor asked about", async ({ page }) => {
     const seen = await server(page);
     await page.goto("/app/?signin=1&under13=1");
-    await expect(page.getByRole("button", { name: "Sign in as a parent" })).toBeVisible();
-    await page.locator("#signInDialog").getByRole("button", { name: "Cancel" }).click();
+    const sheet = page.locator("#signInDialog");
+    await expect(sheet.getByRole("button", { name: "Cancel" })).toBeVisible();
+    // The sheet has read the server's settings by now, and would have asked about parents.
+    await expect.poll(() => seen.some((call) => call.path === "/config")).toBe(true);
+    await page.waitForTimeout(500);
+    await expect(page.getByRole("button", { name: "Sign in as a parent" })).toHaveCount(0);
+    await sheet.getByRole("button", { name: "Cancel" }).click();
     const signup = page.locator("#signupDialog");
     await expect(signup.getByRole("button", { name: "Get Started!" })).toBeVisible();
     await expect(signup.locator('[data-signup-age="12"]')).toHaveCount(0);
     await expect(page.locator("#parentApprovalDialog")).toHaveCount(0);
-    expect(seen.filter((call) => /parent-/.test(call.path)).map((call) => [call.method, call.path])).toEqual([["GET", "/parent-approvals/policy"]]);
+    expect(seen.filter((call) => /parent-/.test(call.path))).toEqual([]);
 });
 
 // Against a server ---------------------------------------------------------------------------
@@ -466,7 +471,7 @@ async function server(page, state = {}) {
 }
 
 async function signInForReal(page) {
-    await page.goto("/app/?signin=1");
+    await page.goto("/app/?signin=1&parents=1");
     await page.getByRole("button", { name: "Sign in as a parent" }).click();
     const dialog = page.locator("#parentSignInDialog");
     await enterCode(dialog, "4155550142");
@@ -634,7 +639,7 @@ test("an account and a parent never share a browser: the newer sign-in wins", as
 
     // The other way round: opening the parent view signs that account out first.
     seen.length = 0;
-    await page.goto("/app/?signin=1");
+    await page.goto("/app/?signin=1&parents=1");
     await expect(page.locator("#signInDialog")).toBeVisible();
     await page.evaluate((key) => { localStorage.setItem(key, "someone"); localStorage.setItem("valid:pwa:v1:someone:profile", "{}"); }, HINT_KEY);
     await page.getByRole("button", { name: "Sign in as a parent" }).click();
@@ -650,7 +655,7 @@ test("an account and a parent never share a browser: the newer sign-in wins", as
 
 test("the service worker holds none of the parent's answers", async ({ page }) => {
     const seen = await server(page);
-    await page.goto("/app/?signin=1");
+    await page.goto("/app/?signin=1&parents=1");
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => new Promise((resolve) => { if (navigator.serviceWorker.controller) resolve(); else navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }); })));
     const view = await signInForReal(page);
     await view.getByRole("button", { name: /onerror/ }).click();

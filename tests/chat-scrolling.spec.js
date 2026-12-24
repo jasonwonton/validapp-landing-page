@@ -17,7 +17,7 @@ async function mount(page, total = 750) {
         }
         window.EventSource = Source;
         const api = {
-            assetURL: value => value, chatEventsURL: () => '/unused',
+            assetURL: value => value, chatEventsURL: () => '/unused', setChatTyping: async () => {},
             getChats: async () => ({ items: [chat] }), getChat: async () => ({ chat, members: [] }), markChatRead: async (_, id, sequence) => { window.scrollFixture.reads.push({ id, sequence }); return {}; },
             getChatMessages: async (_, id, options) => {
                 requests.push({ id, ...options });
@@ -35,8 +35,8 @@ async function mount(page, total = 750) {
         };
         const root = document.createElement('div'); root.id = 'scroll-fixture'; document.body.replaceChildren(root);
         const view = createChatsView({ root, api, getUser: () => ({ id: 'scroll-user' }), getConfig: () => ({ enable_chats: true, enable_web_chats: true, enable_chat_daily_ledger: false }) });
-        Object.assign(window.scrollFixture, { view, root });
-        await view.activate({}); await view.openChat(chat.id, { updateHistory: false });
+        Object.assign(window.scrollFixture, { view, root, api });
+        await view.activate({ isCurrent: () => true }); await view.openChat(chat.id, { updateHistory: false });
     }, total);
     await expect.poll(() => page.locator('.chat-timeline').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
 }
@@ -127,7 +127,7 @@ test('history failure pauses automatic retry and stale pages cannot enter anothe
 test('realtime and refresh preserve reading position; Latest returns to the newest messages', async ({ page }) => {
     await mount(page, 90);
     await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 600; });
-    await expect(page.getByRole('button', { name: 'Jump to latest messages' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Jump to the latest message' })).toBeVisible();
     const anchor = await page.locator('.chat-timeline').evaluate(el => {
         const row = [...el.querySelectorAll('[data-message-id]')].find(row => row.getBoundingClientRect().bottom > el.getBoundingClientRect().top);
         return { id: row.dataset.messageId, offset: row.getBoundingClientRect().top - el.getBoundingClientRect().top };
@@ -139,7 +139,7 @@ test('realtime and refresh preserve reading position; Latest returns to the newe
     expect(await page.evaluate(() => scrollFixture.reads.at(-1).sequence)).toBe(90);
     await page.evaluate(() => scrollFixture.view.refresh());
     await expect.poll(offset).toBeLessThan(2);
-    await page.getByRole('button', { name: 'Jump to latest messages' }).click();
+    await page.getByRole('button', { name: 'One new message. Jump to latest.' }).click();
     await expect.poll(() => page.locator('.chat-timeline').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
     expect(await page.evaluate(() => scrollFixture.reads.at(-1).sequence)).toBe(91);
 });
@@ -163,14 +163,14 @@ test('the final forward window preserves its overlap instead of skipping to the 
 test('delayed row growth preserves a reader and follows the bottom only when already there', async ({ page }) => {
     await mount(page, 60);
     await page.locator('.chat-timeline').evaluate(el => { el.scrollTop = 1100; });
-    await expect(page.getByRole('button', { name: 'Jump to latest messages' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Jump to the latest message' })).toBeVisible();
     const anchor = await page.locator('.chat-timeline').evaluate(el => {
         const row = [...el.querySelectorAll('[data-message-id]')].find(row => row.getBoundingClientRect().bottom > el.getBoundingClientRect().top);
         return { id: row.dataset.messageId, offset: row.getBoundingClientRect().top - el.getBoundingClientRect().top };
     });
     await page.locator('[data-message-id]').first().locator('p').evaluate(el => { el.textContent += ' A media caption expanding after loading.'.repeat(30); });
     await expect.poll(() => page.locator('.chat-timeline').evaluate((el, anchor) => Math.abs(el.querySelector(`[data-message-id="${anchor.id}"]`).getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset), anchor)).toBeLessThan(2);
-    await page.getByRole('button', { name: 'Jump to latest messages' }).click();
+    await page.getByRole('button', { name: 'Jump to the latest message' }).click();
     await page.evaluate(() => { scrollFixture.messages.push({ ...scrollFixture.messages.at(-1), id: 'm-61', room_sequence: 61 }); scrollFixture.emit({ type: 'message_created' }); });
     await expect(page.locator('[data-message-id="m-61"]')).toHaveCount(1);
     await expect.poll(() => page.locator('.chat-timeline').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
@@ -419,4 +419,177 @@ test('typing in the composer while a retried page loads keeps the focus there', 
     expect(await page.evaluate(() => document.activeElement === document.querySelector('.chat-composer textarea'))).toBe(true);
     await page.keyboard.type(' typing');
     await expect(composer).toHaveValue('still here typing');
+});
+
+// Sends that fail stay in the room as "Not sent" bubbles after its newest message.
+async function failSends(page, ...texts) {
+    await page.evaluate(() => { scrollFixture.api.sendChatMessage = async () => { throw Object.assign(new Error('Offline'), { status: 503 }); }; });
+    for (const text of texts) {
+        await page.locator('.chat-composer textarea').fill(text);
+        await page.locator('.chat-composer').evaluate(form => form.requestSubmit());
+        await expect(page.locator('.chat-message.failed').filter({ hasText: text })).toHaveCount(1);
+    }
+}
+const friendSays = (page, sequence, body, event) => page.evaluate(([sequence, body, event]) => {
+    scrollFixture.messages.push({ id: `m-${sequence}`, chat_id: 'scroll-chat', room_sequence: sequence, sender_user_id: 'peer',
+        sender_first_name: 'Maya', kind: 'text', status: 'active', body, created_at: new Date(2e12 + sequence * 600000).toISOString() });
+    scrollFixture.emit(event);
+}, [sequence, body, event]);
+const lastRows = page => page.locator('.chat-message').evaluateAll(rows => rows.slice(-3).map(row => row.querySelector('.chat-bubble').textContent.match(/first|second|from Maya/)?.[0]));
+
+test('a friend\'s message is neither skipped nor marked read behind unsent ones', async ({ page }) => {
+    await mount(page, 10);
+    await failSends(page, 'first', 'second');
+    await expect.poll(() => lastRows(page)).toEqual([undefined, 'first', 'second']);
+    await page.evaluate(() => { scrollFixture.requests.length = 0; });
+    await page.evaluate(() => scrollFixture.emit({ type: 'message_created' }));
+    await expect.poll(() => page.evaluate(() => scrollFixture.requests.at(-1)?.afterSequence)).toBe(10);
+    expect(await page.evaluate(() => Math.max(...scrollFixture.reads.map(read => read.sequence)))).toBe(10);
+    await friendSays(page, 11, 'from Maya', { type: 'message_created' });
+    await expect(page.getByText('from Maya')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollFixture.reads.at(-1).sequence)).toBe(11);
+});
+
+test('unsent messages stay through a resync, and one the server has by then shows once', async ({ page }) => {
+    await mount(page, 10);
+    await failSends(page, 'first', 'second');
+    await page.evaluate(() => {
+        scrollFixture.messages.splice(scrollFixture.messages.findIndex(item => item.id === 'm-9'), 1);
+        scrollFixture.emit({ type: 'message_deleted' });
+    });
+    await expect(page.locator('[data-message-id="m-9"]')).toHaveCount(0);
+    expect(await lastRows(page)).toEqual([undefined, 'first', 'second']);
+    await expect(page.locator('.chat-message.failed')).toHaveCount(2);
+    await page.evaluate(() => {
+        const { id, ...unsent } = scrollFixture.view.store.messages().find(item => item.body === 'second');
+        scrollFixture.messages.push({ ...unsent, id: 'm-11', room_sequence: 11, delivery_state: undefined });
+        scrollFixture.emit({ type: 'message_updated' });
+    });
+    await expect(page.locator('[data-message-id="m-11"]')).toHaveCount(1);
+    await expect(page.locator('.chat-message').filter({ hasText: 'second' })).toHaveCount(1);
+    await expect(page.locator('.chat-message.failed')).toHaveCount(1);
+});
+
+test('a friend\'s reaction shows in the open room, beside unsent messages', async ({ page }) => {
+    await mount(page, 10);
+    await failSends(page, 'first');
+    await page.evaluate(() => {
+        Object.assign(scrollFixture.messages.at(-1), { reaction_count: 1, reaction_summary: { love: 1 } });
+        for (let i = 0; i < 10; i++) scrollFixture.emit({ type: 'message_reaction_changed', message_id: 'm-10', room_sequence: 10, actor_user_id: 'peer' });
+    });
+    await expect(page.locator('[data-message-id="m-10"] .chat-reaction-summary')).toBeVisible();
+    await expect(page.locator('.chat-message.failed')).toHaveCount(1);
+    expect(await page.evaluate(() => scrollFixture.maxActive)).toBe(1);
+});
+
+test('a quote stops saying Loading… when the room is read again under its search', async ({ page }) => {
+    await mount(page, 750);
+    await page.evaluate(async () => {
+        scrollFixture.messages[748].reply_to_message_id = 'm-400';
+        const read = scrollFixture.api.getChatMessages;
+        scrollFixture.api.getChatMessages = async (...args) => {
+            const page = await read(...args);
+            if (args[2].beforeSequence) await new Promise(resolve => setTimeout(resolve, 600));
+            return page;
+        };
+        await scrollFixture.view.openChat('scroll-chat', { updateHistory: false, force: true });
+    });
+    const quote = page.locator('[data-message-id="m-749"] .chat-reply-preview');
+    await quote.click();
+    await expect(quote).toContainText('Loading…');
+    await page.evaluate(() => void scrollFixture.view.refresh());
+    await expect(quote).toContainText('Tap to view');
+});
+
+const react = (page, sequence) => page.evaluate(sequence => {
+    Object.assign(scrollFixture.messages[sequence - 1], { reaction_count: 1, reaction_summary: { love: 1 } });
+    scrollFixture.emit({ type: 'message_reaction_changed', message_id: `m-${sequence}`, room_sequence: sequence, actor_user_id: 'peer' });
+}, sequence);
+const marks = (page, sequence) => page.locator(`[data-message-id="m-${sequence}"] .chat-reaction-summary`);
+
+test('a reaction reads its own message only, and nothing loaded is lost', async ({ page }) => {
+    await mount(page);
+    for (let i = 0; i < 3; i++) {
+        const first = await page.locator('[data-message-id]').first().getAttribute('data-message-id');
+        await top(page);
+        await expect(page.locator('[data-message-id]').first()).not.toHaveAttribute('data-message-id', first);
+    }
+    const before = await page.evaluate(() => {
+        const list = document.querySelector('.chat-timeline'), edge = list.getBoundingClientRect().top;
+        const row = [...list.querySelectorAll('[data-message-id]')].find(item => item.getBoundingClientRect().top >= edge);
+        scrollFixture.requests.length = scrollFixture.reads.length = 0;
+        return { loaded: scrollFixture.view.store.messages().length, id: row.dataset.messageId, top: row.getBoundingClientRect().top };
+    });
+    const seen = Number(before.id.slice(2));
+    // Three in view, one loaded but off screen, one never loaded.
+    for (const sequence of [seen + 1, seen + 2, seen + 3, 745, 2]) await react(page, sequence);
+    for (const sequence of [seen + 1, seen + 2, seen + 3]) await expect(marks(page, sequence)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollFixture.view.store.messages().find(item => item.id === 'm-745').reaction_count)).toBe(1);
+    const after = await page.evaluate(id => ({
+        loaded: scrollFixture.view.store.messages().length, top: document.querySelector(`[data-message-id="${id}"]`).getBoundingClientRect().top,
+        limits: scrollFixture.requests.map(request => request.limit), reads: scrollFixture.reads.length,
+    }), before.id);
+    expect(after.loaded).toBe(before.loaded);
+    expect(after.limits).toEqual([1, 1, 1, 1]);
+    expect(after.reads).toBe(0);
+    expect(Math.abs(after.top - before.top)).toBeLessThan(2);
+});
+
+test('reactions during a slow read or a repair end on the newest one', async ({ page }) => {
+    await mount(page, 60);
+    const hold = () => page.evaluate(() => { scrollFixture.requests.length = 0; scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; }); });
+    const release = () => page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await hold();
+    for (let i = 0; i < 10; i++) await react(page, 59);
+    expect(await page.evaluate(() => scrollFixture.requests.length)).toBe(1);
+    await release();
+    await expect(marks(page, 59)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollFixture.requests.map(request => request.limit))).toEqual([1, 1]);
+
+    // A repair may have read the room just before the reaction: ask again after it.
+    await hold();
+    await page.evaluate(() => scrollFixture.emit({ type: 'message_updated', message_id: 'm-1' }));
+    for (let i = 0; i < 10; i++) await react(page, 60);
+    expect(await page.evaluate(() => scrollFixture.requests.length)).toBe(1);
+    await release();
+    await expect(marks(page, 60)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollFixture.requests.map(request => request.limit))).toEqual([100, 1]);
+    // At the bottom the room stays there, though the pill makes the last row taller.
+    await expect.poll(() => page.locator('.chat-timeline').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
+});
+
+test('a reaction leaves a running load of older messages alone', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => {
+        scrollFixture.holdHistoryOnly = true;
+        scrollFixture.hold = new Promise(resolve => { scrollFixture.release = resolve; });
+    });
+    await top(page);
+    const older = () => page.evaluate(() => scrollFixture.requests.filter(request => request.beforeSequence).length);
+    await expect.poll(older).toBe(1);
+    await react(page, 702);
+    await expect(marks(page, 702)).toBeVisible();
+    await page.evaluate(() => { scrollFixture.hold = null; scrollFixture.release(); });
+    await expect.poll(() => page.evaluate(() => scrollFixture.view.store.messages().length)).toBe(100);
+    await expect(marks(page, 702)).toHaveCount(1);
+    expect(await older()).toBe(1);
+});
+
+test('a quote jump still lands when someone reacts on the way', async ({ page }) => {
+    await mount(page, 750);
+    await page.evaluate(async () => {
+        scrollFixture.messages[748].reply_to_message_id = 'm-400';
+        const read = scrollFixture.api.getChatMessages;
+        scrollFixture.api.getChatMessages = async (...args) => {
+            const page = await read(...args);
+            if (args[2].beforeSequence) await new Promise(resolve => setTimeout(resolve, 150));
+            return page;
+        };
+        await scrollFixture.view.openChat('scroll-chat', { updateHistory: false, force: true });
+    });
+    const quote = page.locator('[data-message-id="m-749"] .chat-reply-preview');
+    await quote.click();
+    await expect(quote).toContainText('Loading…');
+    for (let i = 0; i < 3; i++) await react(page, 748);
+    await expect(page.locator('[data-message-id="m-400"]')).toBeInViewport({ timeout: 15_000 });
 });

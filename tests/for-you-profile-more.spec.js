@@ -48,8 +48,9 @@ test("Share profile opens the Share sheet with the profile's link and no post ac
     expect((await debug(page)).shares).toEqual([]);
 });
 
+// What the browser is asked, and what a refusal says: for-you-bell.spec.js.
 test("the bell shows only on a followed profile; a tap turns it on and says so", async ({ page }) => {
-    await openForYou(page);
+    await openForYou(page, { query: "foryou=1&postbell=1&push=granted" });
     await openProfileOf(page, LEO);
     await expect(profileScreen(page).locator("[data-fy-bell]")).toHaveCount(0);
     await profileScreen(page).locator("[data-fy-follow-action=follow]").click();

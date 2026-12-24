@@ -269,3 +269,14 @@
     .activity-live-close { margin-right: 4px; }
     .activity-live-copy strong { font-size: 15px; }
 }
+
+/* NotificationRepromptSheet (./reprompt.js). */
+.notification-reprompt .notification-reprompt-content { justify-items: center; gap: 14px; padding: 10px 24px 28px; text-align: center; }
+.notification-reprompt-bell { font-size: 40px; line-height: 1.2; }
+.notification-reprompt h2 { margin: 0; font-size: 22px; font-weight: 400; line-height: 1.2; }
+.notification-reprompt-content > strong { font-size: 18px; }
+.notification-reprompt p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.35; }
+.notification-reprompt .primary-button { width: 100%; }
+.notification-reprompt-later { min-height: 44px; padding: 0 20px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 15px; cursor: pointer; }
+.ui-sheet.notification-reprompt { width: 100%; max-width: 640px; margin: auto auto 0; padding: 0; border: 0; border-radius: 24px 24px 0 0; background: var(--aqua); }
+.notification-reprompt .notification-reprompt-content { padding-bottom: max(28px, env(safe-area-inset-bottom)); border: 0; background: none; }

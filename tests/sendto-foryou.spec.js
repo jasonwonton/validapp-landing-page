@@ -95,6 +95,8 @@ test.describe("Post to For You in Send To", () => {
         expect(post.size).toBeGreaterThan(0);
         expect(post.keys).toEqual(["blob", "kind"]);
         await expect.poll(() => page.evaluate(() => sends.chats.length)).toBe(1);
+        // The Story is its own post, and may follow the chat's.
+        await expect.poll(() => page.evaluate(() => sends.stories.length)).toBe(1);
         const sent = await page.evaluate(() => window.sends);
         expect(sent.chats[0].overlay).toMatchObject({ text: "After practice" });
         expect(sent.stories.join("")).toContain("After practice");

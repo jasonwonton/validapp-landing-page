@@ -12,7 +12,8 @@
 // /media-ingests profile_post), ingestoff (that route answers 422, as before
 // #2409 is deployed), ingestfail (the conversion fails media_unreadable),
 // soundfail (a sound's bytes can't be read), soundgone (409 sound_unavailable
-// on create), nosounds (no sound anywhere).
+// on create), soundsearchfail (searching sounds answers 503), nosounds (no
+// sound anywhere).
 
 const FIXTURES = "/tests/fixtures/for-you";
 const MAIN = "d4000000-0000-4000-8000-000000000001";
@@ -96,6 +97,7 @@ export function createPostDemo({ getUserId }) {
         if (p.endsWith("/sound-catalog")) return { sounds: listed.filter((sound) => sound.library), next_cursor: null };
         if (p.endsWith("/saved-sounds")) return { sounds: listed.slice(1, 2) };
         if (p.endsWith("/sounds")) {
+            if (cases.has("soundsearchfail") && url.searchParams.get("q")) throw error(503);
             const q = (url.searchParams.get("q") || "").toLowerCase().replace(/^[@#]/, "");
             return { sounds: listed.filter((sound) => `${sound.title} ${sound.owner_username || ""} ${sound.tags.join(" ")}`.toLowerCase().includes(q)) };
         }

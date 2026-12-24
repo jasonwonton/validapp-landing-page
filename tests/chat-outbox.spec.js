@@ -80,7 +80,7 @@ test("private media recovery is bounded, survives refresh, and clears all user c
         const outbox = await import("/app/chat/outbox.js");
         await outbox.clearChatOutboxes("media-user-a");
         await outbox.clearChatOutboxes("media-user-b");
-        for (let index = 0; index < 5; index += 1) {
+        for (let index = 0; index < 14; index += 1) {
             await outbox.putChatMediaOutbox({
                 id: `media-user-a:chat-media:upload-${index}`,
                 user_id: "media-user-a",
@@ -137,7 +137,7 @@ test("private media recovery is bounded, survives refresh, and clears all user c
         };
     });
 
-    expect(result.userACount).toBe(3);
+    expect(result.userACount).toBe(12);
     expect(result.userBCount).toBe(1);
     expect(result.file).toEqual({ size: 9, type: "image/jpeg" });
     expect(result.secondary).toEqual({ size: 17, type: "image/jpeg", name: "private-b-swapped.jpg" });
@@ -176,6 +176,48 @@ test("a saved media upload resumes idempotently when the app is reopened", async
         const outbox = await import("/app/chat/outbox.js");
         return (await outbox.listChatMediaOutbox("demo-user")).length;
     })).toBe(0);
+});
+
+test("saved uploads stop when someone else signs in: the rest wait for their owner", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&tab=chats");
+    await page.evaluate(async (source) => {
+        const { DemoAPI } = await import(source);
+        window.uploads = [];
+        DemoAPI.prototype.createChatMediaUpload = async function (user, options) {
+            window.api = this;
+            window.uploads.push([user, options.clientRequestId]);
+            await new Promise((resolve) => { window.release = resolve; });
+            throw Object.assign(new Error("gone"), { status: 422 });
+        };
+        DemoAPI.prototype.sendChatPhotos = async function (user) { window.uploads.push([user, "block"]); return { items: [] }; };
+    }, modulePath("demo-api.js"));
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(page.locator(".chat-list .chat-row").first()).toBeVisible();
+    const saved = () => page.evaluate(async () => {
+        const { listChatMediaOutbox } = await import("/app/chat/outbox.js");
+        return (await listChatMediaOutbox("demo-user")).map((record) => record.id).sort();
+    });
+    await page.evaluate(async () => {
+        const { putChatMediaOutbox } = await import("/app/chat/outbox.js");
+        const file = new File(["photo"], "photo.jpg", { type: "image/jpeg" });
+        for (const name of ["one", "two"]) {
+            await putChatMediaOutbox({
+                id: `demo-user:chat-media:${name}`, user_id: "demo-user", kind: "chat_media", chat_id: "chat-noah", file,
+                content_type: "image/jpeg", view_once: true, upload_request_id: name, send_request_id: `send-${name}`, attempts: 0, next_attempt_at: 0,
+            });
+        }
+        dispatchEvent(new Event("online"));
+    });
+    await expect.poll(() => page.evaluate(() => window.uploads)).toEqual([["demo-user", "one"]]);
+    await page.evaluate(() => {
+        window.api.user = { ...window.api.user, id: "someone-else" };
+        window.api.sessionRevision += 1;
+        window.release();
+    });
+    await page.waitForTimeout(600);
+    expect(await page.evaluate(() => window.uploads)).toEqual([["demo-user", "one"]]);
+    // Neither was sent as them, and neither was thrown away.
+    expect(await saved()).toEqual(["demo-user:chat-media:one", "demo-user:chat-media:two"]);
 });
 
 test("a Memento recovery expires instead of publishing on a later day", async ({ page }) => {

@@ -1,42 +1,46 @@
 import { createSayHi, dismissSayHiButton } from "./say-hi.js";
 import { createChatReactions } from "./reactions.js";
-import { cardFromDetail, planCards, planCardMarkup } from "./plan-card.js";
+import { createStickerReactions, withServerReactions } from "./sticker-reactions.js";
+import { addedPics, cardFromDetail, planCards, planCardMarkup } from "./plan-card.js";
 import { recapAvailable, recapButton } from "./plan-recap-card.js";
 import { appendPage, requestBody } from "../search/paging.js";
 import { cameraStreamRequest, releaseStreamRequest } from "../camera/stream-request.js";
 import { planTokenFromURL } from "../routes/plan-link.js";
 import { bindMessageActions, messageActionsMarkup } from './actions.js';
-import { HISTORY_MODES, canSaveMessage, historyVisible, createHistoryReceipts } from './history.js';
+import { HISTORY_MODES, canSaveMessage, historyVisible, createClearedHistory, createHistoryReceipts } from './history.js';
 import { viewOncePresentation } from './view-once.js';
+import { bindOpenedTimes, createRoomClock, openedStatusMarkup, quoteAuthor, quoteMarkup, readStatusMarkup, sendingStatusMarkup, withViewOnceReceipts } from "./message-status.js";
 import { presenceLabel } from "./presence.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { ingestEnabled, ingestSegmentCount, photoPipeline, prepareChatMedia, prepareMementoImages } from "./media.js";
-import { bindMessagePeople } from './reactors.js';
 import { bindPhotoPaste } from './photo-paste.js';
+import { displayRow, groupMarkup, groupOf, groupStatusMarkup, photoGroupsEnabled, reactedPhoto, reactionTarget, roomRows, rowFor, rowKey, rowSequence } from './photo-groups.js';
 import { createPhotoStickers } from './photo-stickers.js';
-import { bindVoiceGesture, createVoiceWaveform, VOICE_LOCKED_HINT } from './voice-interaction.js';
+import { bindVoiceGesture, createVoiceWaveform, voicePath, voicePlaceholder, voiceWaveMarkup, VOICE_GLYPH, VOICE_LOCKED_HINT } from './voice-interaction.js';
 import {
-    CHAT_REACTIONS, chatAttentionPriority, chatInboxStatus, chatSeparatorBefore, displayMember, escapeChatHTML,
-    friendInvitationOpener, invitedByDisplayName, isGroupChatSummary, KNOWN_MESSAGE_KINDS, linkifyChatText, mementoIsHidden,
-    messageTime, normalizeMessage, recentConversations, requestEntries, requestsRowSubtitle, closePhoneNumberWarning, isPhoneNumberHeld, isPhoneNumberWarning, PHONE_HELD_REASON, phoneNumberNoticeMarkup, safeMediaURL, SAY_HI_WAVE, streakAtRisk, streakBroken,
+    chatAttentionPriority, chatInboxStatus, dayHeaderMarkup, displayMember, escapeChatHTML,
+    invitedByDisplayName, isGroupChatSummary, KNOWN_MESSAGE_KINDS, linkifyChatText, mementoIsHidden,
+    messageTime, normalizeMessage, quotePreview, startsNewDay, recentConversations, requestEntries, requestsRowSubtitle, newFollowersLine, closePhoneNumberWarning, isPhoneNumberHeld, isPhoneNumberWarning, PHONE_HELD_REASON, phoneNumberNoticeMarkup, safeMediaURL, SAY_HI_WAVE, streakAtRisk, streakBroken,
     streakCountdown, streakAccessibilityLabel, streakIsFinalHour, streakTimeLeft,
     VIDEO_PROCESSING_MESSAGE, VIDEO_UNAVAILABLE_MESSAGE, videoPlaybackState, videoRefreshDelay,
 } from "./models.js";
 import { hourglassMarkup, inboxStatusLineMarkup, roomTypingText, streakLabelMarkup, typingPreviewText, typingRowMarkup } from "./inbox-status.js";
 import { thumbHashDataURL } from "./thumbhash.js";
 import { confirmSheet } from "../ui-dialogs.js";
-import { SAFETY_FLOWS_UNAVAILABLE, confirmUnblock } from "../safety/person-safety.js";
+import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { createChatStore, createHiddenChats } from "./store.js";
 import {
     MAX_AUTOMATIC_ATTEMPTS,
     MAX_MEDIA_AUTOMATIC_ATTEMPTS,
+    chatTextSendIsRefused,
     chatTextSendIsRetryable,
     deliveringMediaRecords,
     listChatMediaOutbox,
     listChatTextOutbox,
     markChatMediaOutboxAttempt,
     markChatTextOutboxAttempt,
+    patchChatMediaOutbox,
     putChatMediaOutbox,
     putChatTextOutbox,
     queueSeparateText,
@@ -44,19 +48,19 @@ import {
     removeChatTextOutbox,
     holdChatTextOutbox,
 } from "./outbox.js";
-import { callService } from "../calls/service.js";
+import { createDrafts, latestSequence, pendingMediaId, refusedSendsStay, unsentPlace, withUnsent } from "./unsent.js";
+import { answeredOnNotification, callService } from "../calls/service.js";
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
+import { createMementoSide, mementoLineMarkup, mementoSideMarkup, SIDE_LOAD_LIMIT_MS } from "./memento-side.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import {
-    CHAT_COLOR_STYLES,
-    CHAT_FONT_STYLES,
     loadChatAppearance,
     saveChatAppearance,
 } from "./appearance.js";
-import { createStickerMaker } from "./sticker-maker.js";
 const loadSendTo = () => import("../camera/send-to.js");
 const loadCaptureQueue = () => import("../camera/capture-queue.js");
+const loadReviewSound = () => import("../camera/review-sound.js");
 import { createNotificationNudge } from "./notification-nudge.js";
 import { createMessageWindow } from "./message-window.js";
 import { createTimelineScroll } from "./timeline-scroll.js";
@@ -69,9 +73,11 @@ const SEPARATE_MESSAGE_PLACEHOLDER = `Add a message, or we\u2019ll send ${SAY_HI
 const MAX_VOICE_RECORDING_MS = 300_000;
 const TIME_REVEAL_WIDTH = 86;
 
-export async function deliverMementoRecord(api, userId, record, { onProgress } = {}) {
+const connectingWords = '<span class="network-banner-spinner" aria-hidden="true"></span><span aria-hidden="true">Connecting…</span>';
+
+export async function deliverMementoRecord(api, userId, record, { onProgress, signal } = {}) {
     const { deliverMemento } = await import("../media-delivery.js");
-    return deliverMemento(api, userId, record, { onProgress });
+    return deliverMemento(api, userId, record, { onProgress, signal });
 }
 
 // Camera, review editing and uploads load on first use (outside the app shell).
@@ -101,7 +107,7 @@ function localLedgerDate(date = new Date()) {
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 
-export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, openProfile = null, safety = null }) {
+export function createChatsView({ chatDestinations, demoMode, contactsHost, memories, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, offerAdds = null, openProfile = null, safety = null }) {
     const feedback = (kind) => (haptic || globalThis.ValidPreferences?.haptic)?.(kind);
     const attentionPriority = chat => chatAttentionPriority(chat, {
         dailyLedgerEnabled: dailyLedgerEnabled(),
@@ -109,24 +115,28 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     });
     const store = createChatStore();
     const hiddenChats = createHiddenChats();
+    const clearedHistory = createClearedHistory();
+    const drafts = createDrafts();
     const messageWindow = createMessageWindow();
-    const callsService = callService({ api, getUser, getConfig, showToast });
+    const callsService = callService({ api, getUser, getConfig, getFriends, showToast });
     const calls = callsService.calls;
     const realtime = callsService.realtime;
     callsService.onCallChanged((call) => handleRealtimeEvent({ type: 'call_history_changed', chat_id: call.chat_id }));
     realtime.subscribe((event) => { if (activation) void handleRealtimeEvent(event); });
     let lastListLoad = 0;
     let activation = null;
-    let linkHandler, linkCard;
+    let linkHandler, linkCard, storyCard;
     let selectedMementoFile = null;
     let selectedMementoSecondaryFile = null;
     let selectedMementoSourceFile = null;
     let selectedMementoSecondarySourceFile = null;
     let selectedMementoPreview = null;
-    let mementoFrontIsPrimary = false;
+    let mementoFrontIsPrimary = false; // the two views were swapped: the second photo is big
+    let mementoFirstSide = null;
     let mementoPreparationGeneration = 0;
     let mementoRequestId = null;
     let selectedChatMedia = null;
+    let phoneCameraSince = 0; // when the phone's own menu began standing in for our camera
     let selectedChatMediaSourceFile = null;
     let selectedChatMediaPreview = null;
     let chatMediaPreparationGeneration = 0;
@@ -135,7 +145,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let chatMediaSendRequestId = null;
     let voiceRecorder = null;
     let voiceMode = false;
+    let voicePermissionPending = false;
     let photoStickerMode = false;
+    let stickerReactionFor = null; // the message the sticker library picks a reaction for
     let voiceRecordingStartedAt = 0;
     let voiceRecordingTimer = null;
     let discardVoiceRecording = false;
@@ -185,6 +197,45 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!getConfig()?.plans_enabled || chat?.id !== store.state.activeChatId) return;
         return planCards(items, chat, viewer, id => isBlocked(viewer, id), visible, planVersionAllowed);
     }
+    // HangoutExplainedGate: what a Hangout is, said once per account on this
+    // device, until the person closes it or leaves the room.
+    let explainedIn = null;
+    function explainsHangout() {
+        const key = `valid:hangout-explained:${userId()}`;
+        try {
+            if (!localStorage.getItem(key)) {
+                localStorage.setItem(key, "1");
+                explainedIn = roomGeneration;
+            }
+        } catch { /* Without storage the usual tip shows. */ }
+        return explainedIn === roomGeneration;
+    }
+    const cardHangout = planId => getConfig()?.plans_memento_enabled === true
+        ? { pics: addedPics(store.messages(), planId, userId()), explains: explainsHangout } : null;
+
+    // "It's time" above the message box, once a room has a plan (plan-prompt.js).
+    let planPrompt = null;
+    function renderPlanPrompt() {
+        if (planPrompt) return planPrompt();
+        const enabled = () => getConfig()?.plans_memento_enabled === true;
+        if (!enabled() || !store.messages().some(m => m.plan_message_role)) return;
+        planPrompt = () => {};
+        void import("./plan-prompt.js").then(({ createPlanPrompt }) => {
+            planPrompt = createPlanPrompt({ slot: $(".chat-plan-prompt-slot"), messages: () => store.messages(), cards: roomPlanCards, userId, enabled, add: addToHangout });
+            planPrompt();
+        }).catch(() => { planPrompt = null; });
+    }
+    // The Hangout's page has both ways to add: the camera and the camera roll.
+    async function addToHangout(planId) {
+        if (openingCard) return;
+        const visit = activation, viewer = userId(), generation = roomGeneration;
+        openingCard = true;
+        try {
+            await syncSocial();
+            await social?.openPlans({ hangoutId: planId, fromRoom: true, isCurrent: () => visit && visit === activation && visit.isCurrent() &&
+                userId() === viewer && generation === roomGeneration && !document.hidden });
+        } finally { openingCard = false; }
+    }
     let openingCard = false;
     async function openChatPlan(target) {
         if (openingCard || !target.isConnected) return;
@@ -197,6 +248,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         };
         const card = live();
         if (!card?.plan) return;
+        if (target.dataset.chatPlanAction === "hangout") return addToHangout(card.plan.id);
         let snapshot = card.plan;
         const sameVisit = () => visit && visit === activation && visit.isCurrent() && userId() === viewer &&
             api.sessionRevision === revision && generation === roomGeneration && store.state.activeChatId === chatId;
@@ -271,6 +323,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let messagesRevision = 0;
     let realtimeRefreshing = false;
     let pendingRealtimeEvent = null;
+    const lateReactions = new Set(), reactionReads = new Map();
     let readWatermark = { chatId: null, sequence: 0 };
     let inviteMode = false;
     let outboxRetrying = null;
@@ -304,7 +357,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let creation = null;
     // The shoot-first camera (CameraFirstFlowView: Camera tab, Story rail +)
     // and the Camera tab's Memento camera; null while the camera belongs to
-    // the open chat. { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent }
+    // the open chat. { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent }
     let shootFirst = null;
     let mementoFromTab = null;
 
@@ -315,16 +368,16 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         <div class="chat-shell">
             <button class="chat-compose-float" type="button" data-new-chat aria-label="New chat">${uiIcon('compose')}</button>
             <section class="chat-list-screen" data-chat-screen="list">
-                <header class="chat-page-header"><div class="chat-header-side"><button class="chat-icon-button" type="button" data-focus-chat-search aria-label="Search chats" aria-expanded="false">${uiIcon('search')}</button></div><h1>Chats</h1><div class="chat-header-side chat-header-actions" data-chat-header-actions></div></header>
+                <header class="chat-page-header"><div class="chat-header-side"><button class="chat-icon-button" type="button" data-focus-chat-search aria-label="Search chats" aria-expanded="false">${uiIcon('search')}</button></div><h1>Chats</h1><div class="connecting-label" role="heading" aria-level="1" aria-label="Connecting">${connectingWords}</div><div class="chat-header-side chat-header-actions" data-chat-header-actions></div></header>
                 <form class="chat-search-form hidden" role="search"><label><span aria-hidden="true">${uiIcon('search')}</span><input type="search" maxlength="100" placeholder="Search chats &amp; messages" aria-label="Search chats &amp; messages" autocomplete="off" enterkeyhint="search"><button type="button" class="chat-search-clear" data-clear-chat-search aria-label="Clear search" hidden>${uiIcon('close')}</button></label><button type="button" data-cancel-chat-search>Cancel</button></form>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="inbox" hidden></div>
                 <div class="chat-list-status" role="status"></div>
                 <section class="chat-search-people hidden" aria-label="People"></section>
                 <div class="chat-search-results hidden" aria-label="Chat search results"></div>
                 <div class="chat-requests-slot"></div>
-                <section class="chat-repeat-picks hidden" aria-live="polite"></section>
                 <section class="chat-say-hi hidden" aria-labelledby="chatSayHiTitle"></section>
-                <section class="chat-recent hidden" aria-label="Recent conversations"><div class="chat-recent-title"><h2>Recent</h2><button type="button" class="chat-plans-link" hidden>Plans</button></div><div class="chat-recent-rail"></div><div class="pl-inbox" hidden></div></section>
+                <section class="chat-repeat-picks hidden" aria-live="polite"></section>
+                <section class="chat-recent hidden" aria-label="Recent conversations"><h2>Recent</h2><div class="chat-recent-rail"></div><div class="pl-inbox" hidden></div></section>
                 <div class="chat-list" aria-label="Conversations"></div>
                 <div class="chat-list-page" hidden><span role="status"></span><button type="button" data-more-chats>Show more chats</button></div>
             </section>
@@ -351,7 +404,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <div class="chat-invite-body"></div>
             </section>
             <section class="chat-room-screen hidden" data-chat-screen="room">
-                <header class="chat-room-header"><button class="chat-back" type="button" data-chat-list aria-label="Back to chats">${uiIcon("back")}</button><button class="chat-room-title" type="button" data-room-title><strong>Chat</strong><small>Loading…</small></button><div class="chat-room-tools"><span class="chat-call-actions hidden"><button class="chat-icon-button" type="button" data-start-call="audio" aria-label="Start voice call">${uiIcon("phone")}</button></span><button class="chat-memento-toolbar hidden" type="button" data-open-memento-gallery aria-label="Mementos"></button><button class="chat-icon-button" type="button" data-chat-settings aria-label="Chat details">${uiIcon("ellipsis-circle")}</button></div></header>
+                <header class="chat-room-header"><button class="chat-back" type="button" data-chat-list aria-label="Back to chats">${uiIcon("back")}</button><button class="chat-room-title" type="button" data-room-title><strong>Chat</strong><small>Loading…</small><span class="connecting-label"><span class="visually-hidden">Connecting</span>${connectingWords}</span></button><div class="chat-room-tools"><span class="chat-call-actions hidden"><button class="chat-icon-button" type="button" data-start-call="audio" aria-label="Start voice call">${uiIcon("phone")}</button></span><button class="chat-memento-toolbar hidden" type="button" data-open-memento-gallery aria-label="Mementos"></button><button class="chat-icon-button" type="button" data-chat-settings aria-label="Chat details">${uiIcon("ellipsis-circle")}</button></div></header>
                 <div class="chat-active-call" data-active-chat-call hidden>
                     <i aria-hidden="true"></i><div><strong>Call in progress</strong><small hidden>Leave your other call to join</small></div>
                     <button type="button">Join call</button>
@@ -360,9 +413,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <div class="group-friends-slot" hidden aria-live="polite"></div>
                 <div class="chat-room-status" role="status"></div>
                 <div class="chat-timeline" role="list" aria-live="polite" aria-label="Messages"></div>
-                <button class="chat-jump-latest hidden" type="button" data-jump-latest aria-label="Jump to latest messages"><span>Latest</span>${uiIcon('down')}</button>
+                <button class="chat-jump-latest hidden" type="button" data-jump-latest aria-label="Jump to the latest message"><span></span>${uiIcon('down')}</button>
                 <div class="chat-typing hidden" aria-live="polite"><span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="chat-typing-text"></span></div>
+                <div class="chat-notification-nudge-slot" data-pending-call-slot hidden></div>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="conversation" hidden></div>
+                <div class="chat-plan-prompt-slot"></div>
                 <div class="chat-memento-capture hidden"><button type="button" class="chat-memento-capture-button" data-open-memento aria-describedby="chatMementoCaptureHint"><img src="${MEMENTO_CAMERA_ART}" alt="" width="28" height="28" decoding="async"><span>Take a Memento</span></button><span class="visually-hidden" id="chatMementoCaptureHint">Opens the camera to share a photo with this chat</span></div>
                 <div class="chat-reply-draft hidden"><div><strong></strong><span></span></div><button type="button" data-cancel-reply aria-label="Cancel reply">${uiIcon('close')}</button></div>
                 <div class="chat-friendship-line hidden" role="note"></div>
@@ -375,9 +430,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     </div>
                     <button class="chat-camera-button" type="button" data-open-chat-media aria-label="Open camera"><img src="${MEMENTO_CAMERA_ART}" alt="" width="30" height="30" decoding="async"></button>
                     <button class="chat-attachment-button" type="button" data-open-stickers aria-label="Send a sticker"><span class="native-sticker-icon" aria-hidden="true"></span></button>
-                    <div class="chat-input-wrap"><textarea rows="1" maxlength="2000" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea><button type="button" class="chat-mic-button" data-record-voice aria-label="Record voice message" aria-description="Hold to record, slide left to cancel, or slide up to lock">${uiIcon('mic')}</button></div>
+                    <div class="chat-input-wrap"><textarea rows="1" maxlength="2000" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea><button type="button" class="chat-mic-button" data-record-voice aria-label="Record voice message" aria-description="Hold to record, slide left to cancel, or slide up to lock">${VOICE_GLYPH}</button></div>
                     <button class="chat-send-button" type="submit" aria-label="Send message">${uiIcon('send')}</button>
-                    <section class="chat-voice-inline hidden" aria-label="Voice message"><button type="button" data-cancel-voice aria-label="Discard voice message">${uiIcon('trash')}</button><div class="chat-voice-body"><p class="chat-voice-status" role="status"></p><canvas class="chat-voice-waveform" width="192" height="28" aria-hidden="true"></canvas><p class="chat-voice-hint"></p><audio class="chat-inline-audio" aria-label="Voice message preview" hidden></audio><div class="chat-voice-player" hidden><button type="button" data-voice-play aria-label="Play voice preview">${uiIcon('play')}</button><input type="range" min="0" max="100" value="0" step="0.1" aria-label="Voice preview position"><small class="chat-voice-clock" aria-hidden="true">0:00</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button></div><div class="chat-voice-preview-actions" hidden><button type="button" class="chat-voice-delete" data-delete-voice>${uiIcon('trash')}<span>Delete</span></button><button type="button" data-record-again>${uiIcon('retake')}<span>Record again</span></button><button type="button" class="chat-voice-send" data-send-voice aria-label="Send voice message">${uiIcon('send')}<span>Send</span></button></div></div><button type="button" data-stop-voice aria-label="Stop recording and preview">${uiIcon('stop')}</button></section>
+                    <section class="chat-voice-inline hidden" aria-label="Voice message"><button type="button" data-cancel-voice aria-label="Discard voice message">${uiIcon('trash')}</button><div class="chat-voice-body"><p class="chat-voice-status" role="status"></p><canvas class="chat-voice-waveform" width="476" height="72" aria-hidden="true"></canvas><p class="chat-voice-hint"></p><audio class="chat-inline-audio" aria-label="Voice message preview" hidden></audio><div class="chat-voice-player" hidden><button type="button" data-voice-play aria-label="Play voice preview">${uiIcon('play')}</button>${voiceWaveMarkup([], '<input type="range" min="0" max="100" value="0" step="0.1" aria-label="Voice preview position">')}<small class="chat-voice-clock" aria-hidden="true">0:00</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button></div><div class="chat-voice-preview-actions" hidden><button type="button" class="chat-voice-delete" data-delete-voice>${uiIcon('trash')}<span>Delete</span></button><button type="button" data-record-again>${uiIcon('retake')}<span>Record again</span></button><button type="button" class="chat-voice-send" data-send-voice aria-label="Send voice message">${uiIcon('send')}<span>Send</span></button></div></div><button type="button" data-stop-voice aria-label="Stop recording and preview">${uiIcon('stop')}${uiIcon('mic')}</button></section>
                 </form>
             </section>
         </div>
@@ -398,6 +453,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     <button class="review-save" type="button" data-save-memento aria-label="Save"><span class="review-save-circle">${uiIcon('save-down')}</span><small>Save</small></button>
                     <button class="primary-button memento-publish send-pill" type="submit" disabled><span class="send-pill-title">Send</span>${uiIcon('send')}</button>
                 </div>
+                <button class="memento-more" type="button" data-memento-more aria-description="Choose more chats and friends for this Memento" hidden disabled>Send to more…</button>
             </form>
             <div class="camera-mode-bar" role="group" aria-label="Camera mode" hidden><button type="button" data-camera-mode="memento" aria-label="Memento">MEMENTO</button><button type="button" data-camera-mode="snap" aria-label="Camera">CAMERA</button></div>
         </dialog>
@@ -408,7 +464,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <section class="chat-media-editor">
                 <div class="chat-photo-tools"><button type="button" data-retake-chat-photo>${uiIcon('retake')} Retake</button><span></span><button type="button" data-close-chat-media aria-label="Close camera">${uiIcon('close')}</button></div>
                 <div class="chat-media-preview"><span aria-hidden="true">${uiIcon("plus")}</span><p>Choose a photo or video.</p></div>
-                <div class="chat-review-tools" data-review-tools hidden><button type="button" data-photo-cutout aria-label="Make a sticker from this photo">${uiIcon('scissors')}</button><button type="button" data-photo-stickers aria-label="Open My Stickers"><span class="native-sticker-icon" aria-hidden="true"></span></button><button type="button" data-photo-text aria-label="Add or edit caption">Aa</button><button type="button" data-photo-draw aria-label="Draw on this" aria-pressed="false"></button><button type="button" class="review-view-once" data-chat-view-once role="switch" aria-checked="true" aria-label="View once"><span class="view-once-glyph" aria-hidden="true"></span></button><div class="review-draw-tools" hidden></div><button type="button" data-undo-zoom aria-label="Undo zoom" hidden>${uiIcon('back')}</button></div>
+                <div class="chat-review-tools" data-review-tools hidden><button type="button" data-photo-cutout aria-label="Make a sticker from this photo">${uiIcon('scissors')}</button><button type="button" data-photo-stickers aria-label="Open My Stickers"><span class="native-sticker-icon" aria-hidden="true"></span></button><button type="button" data-photo-text aria-label="Add or edit caption">Aa</button><button type="button" data-photo-draw aria-label="Draw on this" aria-pressed="false"></button><button type="button" data-photo-sound hidden></button><button type="button" class="review-view-once" data-chat-view-once role="switch" aria-checked="true" aria-label="View once"><span class="view-once-glyph" aria-hidden="true"></span></button><div class="review-draw-tools" hidden></div><button type="button" data-undo-zoom aria-label="Undo zoom" hidden>${uiIcon('back')}</button></div>
                 <div class="view-once-hint" role="status" hidden></div>
                 <p class="chat-media-send-count" hidden></p>
                 <div class="chat-media-progress hidden"><span></span></div>
@@ -419,7 +475,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             </form>
             <div class="camera-mode-bar" role="group" aria-label="Camera mode" hidden><button type="button" data-camera-mode="memento" aria-label="Memento">MEMENTO</button><button type="button" data-camera-mode="snap" aria-label="Camera">CAMERA</button></div>
         </dialog>
-        <dialog class="chat-sheet chat-stickers-sheet" data-sticker-library-dialog aria-label="Send a sticker"><section class="chat-stickers-content"><header><button type="button" data-close-stickers>Close</button><strong>Send a Sticker</strong><button type="button" data-edit-stickers aria-pressed="false">Edit</button></header><p>Tap a sticker to send it.</p><p class="chat-sticker-status" role="status"></p><section class="chat-sticker-library"><input class="chat-sticker-file-input visually-hidden" type="file" accept="image/*" capture="environment"><div><small>Loading…</small></div></section></section></dialog>
+        <dialog class="chat-sheet chat-stickers-sheet" data-sticker-library-dialog aria-label="Send a sticker"><section class="chat-stickers-content"><header><button type="button" data-close-stickers>Close</button><strong>Send a Sticker</strong><button type="button" data-edit-stickers aria-pressed="false">Edit</button></header><p>Tap a sticker to send it in this chat.</p><p class="chat-sticker-status" role="status"></p><section class="chat-sticker-library"><input class="chat-sticker-file-input visually-hidden" type="file" accept="image/*" capture="environment"><div><small>Loading…</small></div></section></section></dialog>
         <dialog class="memento-days-sheet" data-memento-gallery-dialog aria-label="Mementos"></dialog>
         <dialog class="chat-sticker-maker" data-sticker-maker-dialog aria-label="Make a sticker">
             <form class="chat-sticker-maker-form">
@@ -438,7 +494,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         <dialog class="chat-sheet" data-chat-settings-dialog aria-label="Chat settings"><div class="chat-settings-content"></div></dialog>
         <dialog class="chat-sheet" data-chat-reactors-dialog aria-label="Message reactions"></dialog>
         <dialog class="chat-sheet" data-chat-readers-dialog aria-label="Read receipts"></dialog>
-        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><button type="button" data-viewer-save hidden>${uiIcon("bookmark")}<span></span></button><small data-viewer-save-error role="alert" hidden></small><div class="chat-viewer-stage"><div class="chat-photo-track"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video><div class="chat-viewer-overlay" hidden></div></div></div></div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-memento-retry" role="status" hidden>${uiIcon("photo")}<strong>Photo unavailable</strong><button type="button" data-retry-viewed-memento>Retry</button></div><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
+        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><button type="button" data-viewer-save hidden>${uiIcon("bookmark")}<span></span></button><button type="button" data-viewer-phone hidden></button><small data-viewer-save-error role="alert" hidden></small><div class="chat-viewer-stage"><div class="chat-photo-track"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video>${mementoSideMarkup}<div class="chat-viewer-overlay" hidden></div></div></div>${mementoLineMarkup}</div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
 
     // The camera, Memento and viewer sheets open over any tab (the Camera tab,
     // the Story rail's +), so they live outside the hidden Chats panel.
@@ -448,10 +504,33 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     document.body.append(overlayHost);
     const $ = (selector) => root.querySelector(selector) || overlayHost.querySelector(selector);
     const $$ = (selector) => [...root.querySelectorAll(selector), ...overlayHost.querySelectorAll(selector)];
-    const messageReactors = bindMessagePeople({
-        dialog: $("[data-chat-reactors-dialog]"), api, ensureBlocks, isBlocked, openProfile,
+    const stickerReactions = createStickerReactions({
+        api, userId: () => getUser()?.id, emptyIcon: uiIcon("plus"),
+        enabled: () => getConfig()?.chat_sticker_reactions_enabled === true,
+        message: id => reactionTarget(groupOf(store.messages(), id).map(reactions.display)),
     });
-    const messageReaders = bindMessagePeople({
+    // Who reacted and who has seen a message (reactors.js), loaded ahead (warmSheets).
+    const loadMessagePeople = () => import("./reactors.js");
+    function messagePeople(options) {
+        let people = null, turn = 0;
+        return {
+            close() { turn++; people?.close(); },
+            sync() { people?.sync(); },
+            show(scope) {
+                if (people) return people.show(scope);
+                const wanted = ++turn;
+                void loadMessagePeople().then(({ bindMessagePeople }) => {
+                    people ||= bindMessagePeople(options);
+                    if (wanted === turn) people.show(scope);
+                }).catch((error) => { if (wanted === turn && scope.current()) showToast?.(userMessage(error)); });
+            },
+        };
+    }
+    const messageReactors = messagePeople({
+        dialog: $("[data-chat-reactors-dialog]"), api, ensureBlocks, isBlocked, openProfile, offerAdds,
+        mark: stickerReactions.personMark, onDrawn: () => stickerReactions.paint(),
+    });
+    const messageReaders = messagePeople({
         dialog: $("[data-chat-readers-dialog]"), api, ensureBlocks, isBlocked, openProfile,
     });
     const notificationNudge = createNotificationNudge({
@@ -478,7 +557,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             maxDimension: 1600,
             haptic: cameraHaptic,
             memento: true,
-            onCapture: async ([first, second]) => {
+            onCapture: async ([first, second], [side]) => {
+                mementoFirstSide = side;
                 $('[data-memento-dialog]').classList.remove('is-capturing');
                 mementoFromTab?.day1?.phase?.("review", $('[data-memento-dialog]'));
                 selectedMementoSourceFile = first;
@@ -516,7 +596,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         canStart: () => !voiceMode && !chatMediaPublishing && !requestBlocksMedia() && !chatAccessUnavailable() && !calls.isActive() && Boolean(voiceRecordingFormat(ingestEnabled(getConfig()))),
         begin: () => toggleVoiceRecording(), recording: () => Boolean(voiceRecorder),
         stop: () => stopVoiceRecorder(), discard: () => resetChatMediaComposer(),
-        hint: (value, danger = false) => { $('.chat-voice-hint').textContent = value; $('.chat-voice-hint').classList.toggle('is-danger', danger); },
+        hint: (value, danger = false) => { $('.chat-voice-hint').textContent = value; $('.chat-voice-hint').classList.toggle('is-danger', danger); $('.chat-voice-inline').classList.toggle('is-held', Boolean(value) && value !== VOICE_LOCKED_HINT); },
         haptic: feedback,
     });
     const voiceAudio = $('.chat-inline-audio');
@@ -762,14 +842,87 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         composer: $(".chat-composer"), scope: pasteScope, getConfig, showToast,
         preview: url => showMediaViewer(url, { label: "Preview selected photo" }),
         publish: sendPastedPhoto, sendText: () => !store.state.replyToMessageId && sendMessage(),
+        keepText: () => {
+            const owner = userId(), chatId = store.state.activeChatId;
+            return text => {
+                if (userId() === owner && store.state.activeChatId !== chatId && !drafts.get(owner, chatId)?.text) drafts.set(owner, chatId, { text });
+            };
+        },
+        claim: file => Boolean(photoGroups?.active()) && (void photoGroups.add([file]), true),
     });
+
+    // Several photos at once. The room draws a block that arrives either way;
+    // choosing and sending one loads only where /config allows it.
+    let photoGroups = null, photoGroupsLoading = null;
+    function groupScope() {
+        const owner = userId(), revision = api.sessionRevision, visit = activation, chatId = store.state.activeChatId;
+        return () => {
+            const chat = store.state.detail?.chat || store.state.chats.find(item => item.id === chatId);
+            return Boolean(owner && chatId && userId() === owner && api.sessionRevision === revision && activation === visit && visit?.isCurrent()
+                && store.state.activeChatId === chatId && !roomScreen.classList.contains("hidden") && !chatAccessUnavailable()
+                && chat?.membership_status === "accepted" && !requestBlocksMedia(chat));
+        };
+    }
+    function loadPhotoGroups() {
+        photoGroupsLoading ||= import("./photo-group-send.js").then(({ createPhotoGroups }) => photoGroups = createPhotoGroups({
+            api, store, userId, getUser, getConfig, showToast, composer: $(".chat-composer"),
+            room: {
+                scope: groupScope,
+                render: () => renderMessages(false),
+                progress: (groupId, value) => $(`[data-group-progress="${CSS.escape(groupId)}"]`)?.setAttribute("aria-valuenow", String(Math.round(value * 100))),
+                sending: bumpSending,
+                // The words and the reply leave the composer with the photos.
+                takeComposer() {
+                    const textarea = $(".chat-composer textarea"), body = textarea.value.trim(), replyId = store.state.replyToMessageId || null;
+                    textarea.value = "";
+                    resizeComposer();
+                    stopTyping();
+                    store.state.replyToMessageId = null;
+                    if (draftRoom) draftRoom.replyId = null;
+                    keepDraft();
+                    renderReplyDraft();
+                    return { body, replyId };
+                },
+                queued: (chatId) => {
+                    if (store.state.activeChatId === chatId) renderMessages(true);
+                    successHaptic?.();
+                },
+                sendOne: (photo, current) => { photoPaste.hold(photo, current); return photoPaste.submit(); },
+                async sent(chatId, caption) {
+                    if (store.state.activeChatId === chatId) {
+                        if (historyHasNewer) await openChat(chatId, { updateHistory: false, force: true, latest: true });
+                        else renderMessages(false);
+                        notificationNudge.sendConfirmed();
+                    }
+                    scheduleChatRowRefresh(chatId);
+                    if (caption) await sendMessage(null, caption.id, { automatic: caption.saved });
+                },
+                async failed() { scheduleMediaOutboxRetry(await listChatMediaOutbox(userId()).catch(() => [])); },
+                returnText(chatId, body) {
+                    const textarea = $(".chat-composer textarea");
+                    if (store.state.activeChatId !== chatId) return;
+                    textarea.value = [body, textarea.value].filter(Boolean).join("\n");
+                    resizeComposer();
+                },
+            },
+        })).catch(() => { photoGroupsLoading = null; return null; });
+        return photoGroupsLoading;
+    }
+
+    /** Blocks that couldn't be sent come back, even if choosing several has been turned off since. */
+    async function restorePhotoGroups(chatId) {
+        const waiting = photoGroupsEnabled(getConfig()) || (await listChatMediaOutbox(userId()).catch(() => []))
+            .some((record) => record.kind === "chat_photo_group" && record.chat_id === String(chatId));
+        if (waiting) (await loadPhotoGroups())?.restore(chatId);
+    }
 
     // Interaction-only code loads with the first room, outside the app shell.
     let roomTools = null, cancelTimelineGestures;
     function loadRoomTools() {
         roomTools ||= import('./room-tools.js').then((tools) => {
             cancelTimelineGestures = tools.bindTimelineGestures($('.chat-timeline'), { width: TIME_REVEAL_WIDTH, actionsFor: messageGestures });
-            return { ...tools, voice: tools.bindVoicePlayers(root, { composerAudio: voiceAudio, showToast, onChange: () => softHaptic?.() }) };
+            roomVoice = tools.bindVoicePlayers(root, { composerAudio: voiceAudio, onChange: () => softHaptic?.(), renew: renewVoiceMessage });
+            return { ...tools, voice: roomVoice };
         }).catch(() => { roomTools = null; return null; });
         return roomTools;
     }
@@ -786,7 +939,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         $('.chat-voice-preview-actions').hidden = !ready;
         $('[data-cancel-voice]').hidden = ready;
         $('.chat-voice-inline').classList.toggle('is-preview', ready);
-        if (ready && audio.getAttribute('src') !== selectedChatMediaPreview) audio.src = selectedChatMediaPreview;
+        if (ready && audio.getAttribute('src') !== selectedChatMediaPreview) {
+            audio.src = selectedChatMediaPreview;
+            const seconds = Math.max(1, Math.round(selectedChatMedia.durationMs / 1000)), clock = $('.chat-voice-player .chat-voice-clock');
+            clock.dataset.duration = seconds;
+            clock.textContent = `0:00 · −${formatClock(seconds)}`;
+            $$('.chat-voice-player .chat-voice-wave path').forEach(path => path.setAttribute('d', voicePath(voiceWaveform.bars())));
+        }
         if (!voiceMode) { audio.pause(); audio.removeAttribute('src'); }
         $('[data-send-voice]').disabled = !ready || chatMediaPublishing;
         $('[data-cancel-voice]').disabled = chatMediaPublishing;
@@ -795,7 +954,21 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (voiceMode && !voiceRecorder) $('.chat-voice-status').textContent = $('.chat-media-status').textContent || (ready ? `${Math.max(1, Math.round(selectedChatMedia.durationMs / 1000))}s` : 'Voice message');
     }
     new MutationObserver(syncVoiceComposer).observe($('.chat-media-status'), { childList: true });
-    document.addEventListener('visibilitychange', () => { if (document.hidden && voiceMode) resetChatMediaComposer(); });
+    // Leaving the app ends a recording as its preview, and a finished one stays
+    // (ChatRoomView+Lifecycle). Only a wait for the microphone is given up.
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden || !voiceMode) return;
+        if (voicePermissionPending) return resetChatMediaComposer();
+        voiceAudio.pause();
+        if (voiceRecorder) { voiceGesture.reset(); stopVoiceRecorder(); }
+    });
+    // Notes stop for a recording, a call, and on the way out of the room.
+    let roomVoice = null;
+    function pauseRoomAudio() {
+        roomVoice?.pauseAll();
+        $$('audio').forEach(audio => audio.pause());
+    }
+    window.addEventListener('valid:call-joining', pauseRoomAudio);
     const panel = root.closest('.panel');
     if (panel) new MutationObserver(() => { if (panel.classList.contains('hidden') && voiceMode) resetChatMediaComposer(); }).observe(panel, { attributes: true, attributeFilter: ['class'] });
     function showChatMediaReview() {
@@ -820,7 +993,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     maxDimension: 3840,
                     haptic: cameraHaptic,
                     onCapture: async ([bitmap]) => { showChatMediaReview(); await prepareSelectedChatMedia(bitmap); },
-                    onFallback: () => { showChatMediaReview(); $('.chat-media-file-input').click(); },
+                    onFallback: ({ failed }) => {
+                        phoneCameraSince = failed ? Date.now() : 0;
+                        void openLibrary();
+                    },
                     recording: {
                         // Without the ingest only a small MP4 (Safari) can go straight up.
                         limitFor: (mimeType) => ingestEnabled(getConfig())
@@ -833,12 +1009,27 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } catch (_) {
             releaseStreamRequest(streamRequest);
             if (token !== chatCameraToken) return;
+            phoneCameraSince = Date.now();
             showChatMediaReview();
             $(".chat-media-status").textContent = "The camera needs a connection to load. Choose a photo from your library instead.";
             return;
         }
         if (token !== chatCameraToken || !$('[data-chat-media-dialog]').open) return releaseStreamRequest(streamRequest);
+        phoneCameraSince = 0;
         chatCamera.open({ stream: streamRequest });
+        memoriesPage = await memories?.() || null;
+        void memoriesPage?.paintCameraButton($('[data-chat-camera] [data-camera-library]')).catch(() => null);
+    }
+    // The Library button (VaultCameraButton): the phone's own picker, over
+    // Memories and the Vault where the account has them.
+    let memoriesPage = null;
+    async function openLibrary() {
+        const pick = () => $('.chat-media-file-input').click();
+        if (memoriesPage) {
+            chatCamera.cover(true);
+            await memoriesPage.open({ camera: { pick, closed: () => chatCamera.cover(false) } });
+        }
+        pick();
     }
     $('[data-retake-chat-photo]').addEventListener('click', startChatCamera);
     async function startMementoCamera() {
@@ -847,7 +1038,6 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const token = ++mementoCameraToken;
         const streamRequest = mementoCamera ? null : cameraStreamRequest('environment');
         $('[data-memento-dialog]').classList.add('is-capturing');
-        mementoFromTab?.day1?.phase?.("capture", $('[data-memento-dialog]'));
         try {
             await ensureMementoCamera();
         } catch (_) {
@@ -859,10 +1049,33 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         if (token !== mementoCameraToken || !$('[data-memento-dialog]').open) return releaseStreamRequest(streamRequest);
         mementoCamera.open({ stream: streamRequest });
+        mementoFromTab?.day1?.phase?.("capture", $('[data-memento-dialog]'));
+        void showMementoPrompt(token);
+    }
+    // The Camera tab's Memento camera says who posted and the streak it keeps
+    // (MementoCameraPromptHeader); from a chat, and on day one, its title.
+    let mementoPrompt = null;
+    async function showMementoPrompt(token) {
+        const title = $('[data-memento-camera] .live-camera-title');
+        const day = mementoFromTab && !mementoFromTab.day1 ? mementoFromTab.mementoDay : null;
+        const shown = () => token === mementoCameraToken && Boolean(day);
+        title.classList.remove('is-prompt');
+        title.textContent = 'Memento';
+        if (!day) return;
+        const owner = userId(), today = localLedgerDate();
+        if (mementoPrompt?.owner !== owner || Date.now() - mementoPrompt.at > 60_000) mementoPrompt = { owner, at: Date.now(), feed: api.getMementoWidgetFeed(owner).catch(() => null) };
+        try {
+            const [feed, { mementoCameraPrompt, mementoPromptMarkup }] = await Promise.all([mementoPrompt.feed, import('../memento/camera-prompt.js')]);
+            if (!shown() || owner !== userId()) return;
+            title.innerHTML = mementoPromptMarkup(mementoCameraPrompt(feed, day(), today), { escape: escapeChatHTML, photoURL: (url) => safeMediaURL(url, api) });
+            title.classList.add('is-prompt');
+        } catch (_) { /* The title stays. */ }
     }
     $('[data-retake-memento]').addEventListener('click', startMementoCamera);
     let searchGeneration = 0;
     let searchSession;
+    // Where the list was read when search covered it.
+    let searchReturn = null;
     function resetSearch() {
         searchGeneration++;
         searchSession?.controller.abort();
@@ -878,9 +1091,16 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         searchSubmitted = false; searchResponse = null; searchError = ''; searchLoading = false;
     }
     function closeSearch() {
+        // Search has its own history entry, so Android Back leaves it too.
+        if (history.state?.chatSearch) history.back();
         resetSearch();
         renderRecentConversations();
         renderSayHi();
+        if (searchReturn) {
+            chatListPlace = { ...searchReturn, at: performance.now() };
+            searchReturn = null;
+            restoreChatListPlace();
+        }
         $('[data-focus-chat-search]').focus({ preventScroll: true });
     }
     // Results follow the typing (ChatSearchResultsView); Return searches everything.
@@ -896,15 +1116,27 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             searchSession = { owner: userId(), revision: api.sessionRevision, controller: new AbortController() };
             if (getFriends) void startPeopleSearch(searchSession);
         }
-        $('.chat-search-form').classList.remove('hidden');
+        if ($('.chat-search-form').classList.contains('hidden')) {
+            searchReturn = { top: window.scrollY, list: window.scrollY - chatListTop(), drawn: chatListDrawn };
+            $('.chat-search-form').classList.remove('hidden');
+            history.pushState({ validApp: true, panel: 'chats', chatSearch: true }, '', location.href);
+            renderSearchResults();
+            window.scrollTo(0, 0);
+        }
         $('[data-focus-chat-search]').setAttribute('aria-expanded', 'true');
         $('.chat-search-form input').focus();
+    });
+    window.addEventListener('popstate', event => {
+        if (!event.state?.chatSearch && !event.state?.sheet && !event.state?.detail && !event.state?.chatId
+            && !$('.chat-search-form').classList.contains('hidden')) closeSearch();
     });
     $('[data-cancel-chat-search]').addEventListener('click', closeSearch);
     $('.chat-search-form').addEventListener('keydown', event => {
         if (event.key === 'Escape') { event.preventDefault(); closeSearch(); }
     });
-    const stickerMaker = createStickerMaker({
+    // Cutting a sticker out of a photo (sticker-maker.js), loaded ahead (warmSheets).
+    let stickerMaker = null;
+    const loadStickerMaker = () => stickerMaker ||= import("./sticker-maker.js").then(({ createStickerMaker }) => createStickerMaker({
         dialog: $("[data-sticker-maker-dialog]"),
         saveSticker: (file) => api.createSticker(file),
         onCreated: async (sticker) => {
@@ -913,7 +1145,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 if (url) await photoStickers.add(url);
                 return;
             }
+            const reacting = Boolean(stickerReactionFor);
+            if (reacting) reactWithSticker(sticker.id, sticker.image_url);
             await loadStickerLibrary();
+            if (reacting) return;
             await sendSticker(sticker.id);
         },
         onUnconfirmed: async () => {
@@ -923,7 +1158,22 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         },
         softHaptic,
         successHaptic,
+    })).catch((error) => {
+        stickerMaker = null;
+        throw error;
     });
+    async function openStickerMaker(file) {
+        const viewer = userId(), chatId = store.state.activeChatId;
+        const maker = await loadStickerMaker();
+        if (viewer === userId() && chatId === store.state.activeChatId) await maker.open(file);
+    }
+    // Sheets only a deliberate tap opens: fetched while the page is quiet, so that tap doesn't wait.
+    function warmSheets() {
+        if (navigator.connection?.saveData) return;
+        const warm = () => { for (const load of [loadStickerMaker, loadMessagePeople, loadInvitationReview]) void load().catch(() => null); };
+        if (typeof requestIdleCallback === "function") requestIdleCallback(warm, { timeout: 5_000 });
+        else setTimeout(warm, 1_000);
+    }
     const userId = () => getUser()?.id;
     const dailyLedgerEnabled = () => getConfig()?.enable_chat_daily_ledger === true
         && getConfig()?.enable_web_mementos === true;
@@ -1103,7 +1353,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     mediaViewer.addEventListener('pointercancel', () => { ephemeralPointer = null; setEphemeralPaused(false); });
     $('.chat-timeline').addEventListener('scroll', () => scheduleVisibleHistory(), { passive: true });
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) { roomCall?.clear(); void historyReceipts?.leave(store.state.activeChatId); closeMediaViewer(); closeMessageActions(); stopTyping(); }
+        if (document.hidden) { keepDraft(); roomCall?.clear(); void historyReceipts?.leave(store.state.activeChatId); closeMediaViewer(); closeMessageActions(); stopTyping(); }
         else if (activation) {
             if (sayHiActive()) { renderSayHi(); void loadSayHi(); }
             void showRoomCall();
@@ -1114,7 +1364,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         scheduleHistorySweep();
         reportActiveChat();
     });
-    addEventListener('pagehide', () => { void historyReceipts?.leave(); closeMediaViewer(); closeMessageActions(); stopTyping(); reportActiveChat(); });
+    addEventListener('pagehide', () => { keepDraft(); void historyReceipts?.leave(); closeMediaViewer(); closeMessageActions(); stopTyping(); reportActiveChat(); });
     addEventListener('online', () => { void historyReceipts?.retry({ immediately: true }); void refreshSharedHistory(); });
     if (panel) new MutationObserver(() => {
         if (panel.classList.contains('hidden')) {
@@ -1182,9 +1432,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         onTrack: () => $(".chat-shell").classList.add("chat-swipe-reveal"),
         onSettle: () => $(".chat-shell").classList.remove("chat-swipe-reveal"),
     });
-    const messageActions = bindMessageActions(root, { onOpen: () => softHaptic?.() });
+    const messageActions = bindMessageActions(root, { tick: () => softHaptic?.('selection'), onOpen: dialog => { softHaptic?.('medium'); stickerReactions.openRow(dialog); } });
     // Looked up once: these are read on every scroll frame of a room.
     const timelineElement = $('.chat-timeline');
+    bindOpenedTimes(timelineElement);
+    const watchRoomClock = createRoomClock(() => { if (store.state.activeChatId && activation?.isCurrent()) renderMessages(false); });
     const jumpLatest = $('[data-jump-latest]');
     const jumpLatestText = $('[data-jump-latest] span');
     const timelineScroll = createTimelineScroll(timelineElement, {
@@ -1331,7 +1583,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     const closeRowMenus = () => document.querySelectorAll("dialog.chat-row-menu, dialog.chat-block-sheet, dialog.report-flow").forEach((dialog) => dialog.open ? dialog.close() : dialog.remove());
 
     let listGeneration = 0;
-    const mainUnread = () => store.state.chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0);
+    // ChatNotificationBadgeStore, and the server's chat_badge_total_sql: unread
+    // messages plus one for each waiting invitation. app.js counts it so at launch.
+    const mainUnread = () => store.state.chats.reduce((total, chat) => total + (chat.membership_status === "invited" ? 1 : Number(chat.unread_count || 0)), 0);
     let social;
     let socialEpoch = 0;
     function resetSocial() {
@@ -1350,13 +1604,21 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         try {
             const { createChatSocial } = await import("./social.js");
             if (epoch !== socialEpoch) return;
-            social ||= createChatSocial({ $, api, userId, getProfile, mainUnread, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode,
+            social ||= createChatSocial({ $, api, userId, getProfile, mainUnread, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode, contactsHost,
                 openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast,
                 refreshRecent: renderRecentConversations, renderChatList,
                 listVisible: () => activation?.isCurrent?.() && !store.state.activeChatId &&
                     !new URLSearchParams(location.search).has("chat") && !$(".chat-list-screen").classList.contains("hidden") });
             if (visit?.chatAccount && activation === visit) {
                 void social.restoreAccount(() => activation === visit && visit.chatAccount());
+            }
+            // A For You message push for the profile Chats shows (routes/push-links.js).
+            const push = activation === visit && visit?.forYouChat;
+            if (push) {
+                visit.forYouChat = null;
+                if (store.state.activeChatId) leaveRoom();
+                showScreen("list");
+                void social.openInbox(push.identityId, push.wanted, { ...push.target, inboxBehind: true }).then(push.opened, () => push.opened(false));
             }
             await social.sync(refresh);
         } catch { /* A failed optional module must leave ordinary chats usable. */ }
@@ -1368,6 +1630,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         resetChatPages();
         reviewedPlans.clear();
         photoPaste.clear();
+        photoGroups?.reset();
         closeCreation();
         requestsView?.reset();
         resetSearch();
@@ -1401,10 +1664,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         closePhoneNumberWarning();
         clearTyping();
         if (store.state.activeChatId) leaveRoom();
+        // Opening the new account's drafts removes anyone else's.
+        drafts.get(userId(), "");
+        photoGroups?.reset();
         viewUserId = userId() ? String(userId()) : null;
         store.replaceChats([]);
         store.state.messagesByChat.clear();
         store.state.messagePageByChat.clear();
+        for (const pendingId of mediaPreviews.keys()) releasePreview(pendingId);
         store.state.lastEventId = null;
         clearTimeout(outboxRetryTimer); outboxRetryTimer = null;
         clearTimeout(mediaOutboxRetryTimer); mediaOutboxRetryTimer = null;
@@ -1417,7 +1684,6 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         $(".chat-list").innerHTML = "";
         $(".chat-recent-rail").innerHTML = "";
         $(".chat-recent").classList.add("hidden");
-        onUnreadChange?.(0);
     }
 
     async function activate(context) {
@@ -1428,9 +1694,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         activation = context;
         waveLogin = null;
         photoPaste.revalidate();
+        photoGroups?.revalidate();
         if (chatDestinations && !linkHandler) {
-            void import("./valid-link.js").then(({ createLinkHandler, renderLinkCard }) => {
+            void Promise.all([import("./valid-link.js"), import("./link-cards.js")]).then(async ([{ createLinkHandler, renderLinkCard }, cards]) => {
+                await cards.ensureCardStyles();
+                if (!linkCard) cards.createLinkCards({ api, timeline: roomTimeline, forYou: () => chatDestinations.forYouMayShow() ? getForYou() : null });
                 linkCard = renderLinkCard;
+                storyCard = cards.storyCardMarkup;
                 linkHandler ||= createLinkHandler({
                     api, chatDestinations, getForYou, showToast, softHaptic, closeMessageActions,
                     room: () => store.state.activeChatId, visit: () => activation, generation: () => roomGeneration,
@@ -1475,7 +1745,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!delivery.current()) return;
         void retryPendingMediaUploads();
         void retryPendingMessages(null);
+        // A photo saved while offline still tells its chat (save-to-phone.js).
+        try {
+            if (localStorage.getItem("valid:chat-save-notices")) void import("./save-to-phone.js").then(({ sendNotices }) => sendNotices({ api })).catch(() => null);
+        } catch (_) { /* Storage is off: nothing was kept. */ }
         void startFriendsRequests();
+        warmSheets();
         const requestedChatId = new URLSearchParams(location.search).get("chat");
         if (!requestedChatId && new URLSearchParams(location.search).get("requests") === "1") return void openRequests({ updateHistory: false });
         if (requestedChatId) await openChat(requestedChatId, { updateHistory: false });
@@ -1500,7 +1775,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function showScreen(name) {
-        if (name !== "room") { photoPaste.clear(); roomCall?.clear(); }
+        if (name !== "room") { photoPaste.clear(); photoGroups?.clear(); roomCall?.clear(); pendingCall?.clear(); }
         if (name !== 'create') closeCreation();
         if (name !== 'room' && voiceMode) resetChatMediaComposer();
         // Leaving a friend request (Back) takes its open "…" sheet with it, unanswered.
@@ -1566,10 +1841,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!pageButton.disabled && !pages.failed && !pages.manual) moreObserver.observe(pageButton);
     }
 
-    function sameInbox() {
+    // `anyTab`: the list also feeds the tab's unread number, so a reconnect refreshes it from another tab.
+    function sameInbox({ anyTab = false } = {}) {
         const generation = listGeneration, viewer = userId(), revision = api.sessionRevision;
         return () => viewer && viewer === userId() && String(viewer) === viewUserId && generation === listGeneration &&
-            revision === api.sessionRevision && activation?.isCurrent() && chatsEnabled();
+            revision === api.sessionRevision && activation && (anyTab || activation.isCurrent()) && chatsEnabled();
     }
 
     function loadHead(rows) {
@@ -1671,7 +1947,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (reconcile) reconcileAfterLoad = true;
             return;
         }
-        const current = sameInbox();
+        const current = sameInbox({ anyTab: true });
         if (!current()) return;
         const generation = listGeneration;
         store.state.loadingList = true;
@@ -1982,7 +2258,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const query = $(".chat-search-form input").value.trim();
         const results = $(".chat-search-results");
         $('[data-clear-chat-search]').hidden = !query;
-        if (!query) {
+        if ($(".chat-search-form").classList.contains("hidden")) {
             results.replaceChildren();
             results.classList.add("hidden");
             $(".chat-list").classList.remove("hidden");
@@ -2150,7 +2426,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const avatar = conversationAvatarMarkup(chat);
         const invited = chat.membership_status === "invited";
         const callsEnabled = callsEnabledForRows();
-        const status = chatInboxStatus(chat, { callsEnabled, hasSendFailure: failedChatIds.has(chat.id), isSending: (sendingChatCounts.get(chat.id) || 0) > 0 });
+        const sending = (sendingChatCounts.get(chat.id) || 0) > 0;
+        const status = chatInboxStatus(chat, { callsEnabled, hasSendFailure: failedChatIds.has(chat.id) || photoGroups?.hasFailed(chat.id), isSending: sending, hidesHistoryPreview: !sending && clearedHistory.hidesPreview(userId(), chat) });
         const pending = !invited && Number(chat.unopened_view_once_count) > 0 && chat.next_view_once_room_sequence != null;
         const missed = !invited && callsEnabled && chat.unacknowledged_missed_call_id;
         const count = Number(chat.unopened_view_once_count);
@@ -2170,17 +2447,20 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             cameraWarmed = true;
             setTimeout(() => { void loadLiveCamera().then((module) => module.ensureCameraStyles()).catch(() => { cameraWarmed = false; }); }, 600);
         }
+        // A push or a profile's Chat over Chat details goes to the room itself.
+        if (store.state.activeChatId !== String(chatId)) detailsDialog.close();
         const chat = store.state.chats.find((item) => item.id === String(chatId));
         // A hidden chat opened again (search, a push) is back in the list.
         if (hiddenChats.isHidden(userId(), chatId)) { hiddenChats.unhide(userId(), chatId); renderChatList(); }
         // An invitation opens its review screen (ChatInvitationReviewView).
-        if (chat?.membership_status === "invited") return openInvitation(chat, { updateHistory });
+        if (chat?.membership_status === "invited") return openInvitation(chat, { updateHistory, overFriends: history.state?.fromFriends === true });
         const savedPosition = store.state.activeChatId === String(chatId) && !latest ? timelineScroll.capture() : null;
         const savedAnchor = savedPosition && !savedPosition.bottom
-            ? savedPosition.anchors.map(anchor => store.messages().find(item => item.id === anchor.key)).find(Boolean) : null;
+            ? savedPosition.anchors.map(anchor => rowFor(store.messages(), anchor.key)).find(Boolean) : null;
         if (store.state.activeChatId !== String(chatId)) {
             reactions.reset();
             photoPaste.clear();
+            photoGroups?.clear();
             schoolOffer?.abort();
             store.state.typingUserIds.clear();
             // Someone already typing there (seen from the list) shows at once.
@@ -2195,8 +2475,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             $('[data-chat-media-dialog]').close();
             stopTyping();
             clearSharedMementoDraft();
-            store.state.replyToMessageId = null;
-            renderReplyDraft();
+            openDraft(String(chatId));
             store.state.detail = null;
             store.state.dailyRow = null;
             store.state.displayedDailyRow = null;
@@ -2210,6 +2489,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         roomCall?.clear();
         const generation = ++roomGeneration;
         void loadRoomTools();
+        if (photoGroupsEnabled(getConfig())) void loadPhotoGroups();
         historyLoading = null;
         historyError = null;
         historyHasNewer = false;
@@ -2221,6 +2501,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         applyChatAppearance();
         store.state.typingUserIds.clear();
         showScreen("room");
+        // A draft can only be measured once the room is on screen.
+        resizeComposer();
         notificationNudge.roomShown();
         $(".chat-room-status").textContent = "";
         renderRoomHeader(chat || { display_name: "Chat", accepted_count: 0 });
@@ -2263,9 +2545,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             store.state.displayedDailyRow = null;
         }
         if (messagesResult.status === "fulfilled") {
-            store.replaceMessages(chatId, messagesResult.value.items || [], messagesResult.value);
+            store.replaceMessages(chatId, withUnsent(messagesResult.value.items || [], store.messages(chatId), userId()), messagesResult.value);
             if (savedAnchor || unreadPage) {
-                historyHasNewer = (messagesResult.value.items || []).length === 100;
+                historyHasNewer = (messagesResult.value.items || []).length >= 100;
                 store.state.messagePageByChat.set(String(chatId), { next_before_sequence: store.messages()[0]?.room_sequence > 1 ? store.messages()[0].room_sequence : null });
             }
             $(".chat-room-status").textContent = "";
@@ -2276,6 +2558,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         await restorePendingMessages(chatId, delivery);
         if (!delivery.current() || generation !== roomGeneration || store.state.activeChatId !== String(chatId)) return;
+        restoreDraftReply(chatId, { loaded: messagesResult.status === "fulfilled" });
         store.state.loadingRoom = false;
         void refreshSharedHistory();
         renderDailyRow();
@@ -2290,17 +2573,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!delivery.current()) return;
         scheduleChatRowRefresh(String(chatId), 0);
         if (!chatAccessUnavailable()) void retryPendingMessages(chatId);
+        void restorePhotoGroups(chatId);
         const deepLink = new URLSearchParams(location.search);
         const requestedCallId = deepLink.get("call");
         if (requestedCallId) {
-            const answer = deepLink.get("answer") === "1";
-            if (answer) {
-                // Answer once: a reload or Back must not join again.
-                const url = new URL(location.href);
-                url.searchParams.delete("answer");
-                history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-            }
-            void calls.open(requestedCallId, { answer });
+            void answeredOnNotification(requestedCallId).then((answer) => calls.open(requestedCallId, { answer })).catch(() => null);
         }
     }
 
@@ -2367,7 +2644,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (current?.user_id !== person.user_id) return;
         if (!ready) return showToast("Couldn’t load the profile. Try again.");
         if (isBlocked(viewer, person.user_id)) return showToast("Profile unavailable");
-        return openProfile(current, { unavailableToast: true });
+        return openProfile(current);
     }
 
     let roomCall;
@@ -2393,12 +2670,38 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
     window.addEventListener("valid:config-refreshed", () => void showRoomCall());
 
+    // ChatRoomView+Calls.requestOutgoingCall: people still invited are not
+    // called, so the room says so first (pending-call.js).
+    let pendingCall;
+    const invitedNames = () => (store.state.detail?.members || [])
+        .filter(item => item.status === 'invited' && String(item.user_id) !== String(userId())).map(displayMember);
+    function startRoomCall(mediaType) {
+        if (voiceMode) resetChatMediaComposer();
+        document.activeElement?.blur();
+        return calls.start(mediaType, store.state.detail?.chat);
+    }
+    async function requestRoomCall(mediaType) {
+        const chat = store.state.detail?.chat;
+        const generation = roomGeneration;
+        if (!(Number(chat?.pending_count) > 0) || calls.isActive() || !$("[data-active-chat-call]").hidden) return startRoomCall(mediaType);
+        const module = await import("./pending-call.js").catch(() => null);
+        if (generation !== roomGeneration || store.state.detail?.chat?.id !== chat.id) return;
+        if (!module) return startRoomCall(mediaType);
+        pendingCall ||= module.pendingCallCard({ host: $("[data-pending-call-slot]"), call: startRoomCall });
+        pendingCall.ask(mediaType, store.state.detail.chat, invitedNames());
+    }
+
+    const schoolEmailBadges = () => getConfig()?.school_email_badge_enabled === true;
+
     function renderRoomHeader(chat) {
         recap?.sync();
         syncGroupFriends();
         renderFriendshipState();
         renderRoomTyping();
-        $(".chat-room-title strong").textContent = chat?.display_name || "Chat";
+        const title = $(".chat-room-title strong");
+        title.textContent = chat?.display_name || "Chat";
+        const verified = schoolEmailBadges() && chat?.pair_school_email_verified === true && !isGroupChat(chat);
+        if (verified || title.dataset.schoolEmailVerified) void import("../settings/school-email-badge.js").then((badge) => badge.syncMark(title, verified)).catch(() => null);
         updateTitleHint(chat);
         const acceptedCount = Number(chat?.accepted_count || 0);
         renderRoomPresence(chat);
@@ -2408,6 +2711,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             && chat?.has_viewer_blocked_member !== true;
         $(".chat-call-actions").classList.toggle("hidden", !callsAvailable);
         if (callsAvailable) calls.preload();
+        pendingCall?.sync(callsAvailable ? chat : null, invitedNames());
     }
 
     // ChatRoomView+Chrome.pendingHeaderText: "Waiting on Maya" / "N invited".
@@ -2452,6 +2756,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function renderDailyRow() {
         const card = $('.chat-memento-capture');
         card.classList.toggle('hidden', !offersMementoCapture() || mementoPublishing);
+        renderPlanPrompt();
         renderInviteReminder();
         renderMementoToolbar();
         if ($('[data-memento-gallery-dialog]').open) renderMementoGallery();
@@ -2574,6 +2879,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function renderMessages(scrollToBottom = false, { focusMessageId = null, focusAlignment = "center", preservePosition = false } = {}) {
         const timeline = timelineElement;
         const position = timelineScroll.capture();
+        renderPlanPrompt();
         recap?.sync();
         messageReactors.sync();
         messageReaders.sync();
@@ -2588,11 +2894,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         // Expired content cannot survive in a mounted room while offline.
         const visibleHistory = store.messages().filter(message => historyVisible(message));
         if (visibleHistory.length !== store.messages().length) store.replaceMessages(store.state.activeChatId, visibleHistory, store.state.messagePageByChat.get(store.state.activeChatId));
-        const items = store.messages();
-        const byId = new Map(items.map((message) => [message.id, message]));
+        photoGroups?.keep(store.state.activeChatId);
+        const byId = new Map(store.messages().map((message) => [message.id, message]));
+        // From here on a block of photos is one row (./photo-groups.js).
+        const items = roomRows(store.messages());
         const visible = messageWindow.range(store.state.activeChatId, items, {
             toEnd: scrollToBottom,
-            focusId: focusMessageId || (!scrollToBottom && (preservePosition || !position.bottom) ? position.anchors[0]?.key : null),
+            focusId: rowFor(store.messages(), focusMessageId || (!scrollToBottom && (preservePosition || !position.bottom) ? position.anchors[0]?.key : null))?.id,
             focusAlignment,
         });
         const entries = [];
@@ -2604,24 +2912,20 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         // Computed once per render: the receipt row belongs to the latest sent message.
         const mineMessage = item => item.viewer_is_sender || String(item.sender_user_id) === String(userId());
         const latestOutgoing = items.findLast(item => mineMessage(item) && item.kind !== 'system' && item.delivery_state === 'sent');
-        const acceptedOthers = (store.state.detail?.members || []).filter((member) => member.status === "accepted" && String(member.user_id) !== String(userId()));
-        const context = { latestOutgoingId: latestOutgoing?.id || null, groupReceipts: acceptedOthers.length > 1, revealsToday: mementosRevealedToday(), today: localLedgerDate() };
+        const context = { latestOutgoingId: latestOutgoing?.id || null, revealsToday: mementosRevealedToday(), today: localLedgerDate() };
         context.planCards = roomPlanCards(items, visible.items);
         const dividerId = unreadDividerId(items, mineMessage);
         visible.items.forEach((message, visibleIndex) => {
             const index = visible.start + visibleIndex;
-            const separator = chatSeparatorBefore(message, items[index - 1]);
-            if (separator) entries.push({
-                key: `sep:${message.id}`,
-                html: `<div class="chat-day-separator" role="presentation" data-list-key="sep:${escapeChatHTML(message.id)}"><time datetime="${escapeChatHTML(separator.at)}"><strong>${escapeChatHTML(separator.day)}</strong> ${escapeChatHTML(separator.time)}</time></div>`,
-            });
+            const header = dayHeaderMarkup(message, items[index - 1], page && !page.next_before_sequence, `sep:${rowKey(message)}`);
+            if (header) entries.push({ key: `sep:${rowKey(message)}`, html: header });
             if (message.id === dividerId) entries.push({
                 key: "unread:divider",
                 html: `<div class="chat-unread-divider" role="separator" aria-label="New messages" data-list-key="unread:divider"><span>New messages</span></div>`,
             });
             entries.push({
-                key: message.id,
-                html: messageMarkup(reactions.display(message), byId.get(String(message.reply_to_message_id)), items[index - 1], items[index + 1], index, visible.total, context),
+                key: rowKey(message),
+                html: messageMarkup(displayRow(message, reactions.display), byId.get(String(message.reply_to_message_id)), items[index - 1], items[index + 1], index, visible.total, context),
             });
         });
         if (visible.hiddenAfter || historyHasNewer) entries.push({
@@ -2629,6 +2933,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             html: historyEdgeMarkup('newer'),
         });
         reconcileKeyedElements(timeline, entries, { preserveMedia: "img[data-media-key]" });
+        stickerReactions.paint(timeline);
+        stickerReactions.prepare();
         // A message's position is its room sequence, which never changes, so
         // trimming or refilling the stored page rewrites no row. The total is
         // unknown (-1): the list is loaded in pages and has gaps from removed or
@@ -2638,7 +2944,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const sequence = Number(message.room_sequence);
             return Number.isInteger(sequence) && sequence > 0 ? String(sequence) : null;
         };
-        const positions = new Map(visible.items.map((message) => [String(message.id), positionOf(message)]));
+        const positions = new Map(visible.items.map((message) => [String(rowKey(message)), positionOf(message)]));
         for (const row of timeline.children) {
             if (!positions.has(row.dataset.listKey)) continue;
             // Reserve the final recap height before the lazy stylesheet arrives.
@@ -2657,7 +2963,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         // ChatRoomEmptyConversation: a new chat opens on words, not a camera.
         if (!items.length && store.state.loadingRoom) timeline.innerHTML = `<div class="chat-room-empty"><p>Loading messages…</p></div>`;
         else if (!items.length) {
-            const cleared = Boolean(store.state.detail?.chat?.history_cleared_at);
+            const cleared = clearedHistory.clearedAt(userId(), store.state.activeChatId) > 0;
             timeline.innerHTML = `<div class="chat-room-empty"><span class="chat-room-empty-icon" aria-hidden="true">${uiIcon('chat')}</span><strong>${cleared ? "History cleared" : `Say hi ${SAY_HI_WAVE}`}</strong><p>${cleared ? "You\u2019re still in the chat. Send a message to keep talking." : "Your conversation starts here."}</p></div>`;
         }
         renderReplyDraft();
@@ -2666,6 +2972,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         scheduleVisibleHistory();
         scheduleVideoRefreshes();
         scheduleHistorySweep();
+        watchRoomClock(items);
     }
 
     // ChatMementoRevealPolicy.revealsToday: the viewer's own post today
@@ -2685,7 +2992,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function unreadDividerId(items, mine) {
         if (unreadAnchor.chatId !== store.state.activeChatId || !unreadAnchor.active) return null;
         if (unreadAnchor.dividerId && items.some(item => item.id === unreadAnchor.dividerId)) return unreadAnchor.dividerId;
-        const first = items.find(item => Number(item.room_sequence) > unreadAnchor.boundary && !mine(item) && item.kind !== 'system' && item.status === 'active' && !String(item.id).startsWith('pending:'));
+        const first = items.find(item => rowSequence(item) > unreadAnchor.boundary && !mine(item) && item.kind !== 'system' && item.status === 'active' && !String(item.id).startsWith('pending:'));
         unreadAnchor.dividerId = first?.id || null;
         return unreadAnchor.dividerId;
     }
@@ -2743,15 +3050,22 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         refresh.timer = delay === null ? null : setTimeout(() => void refreshVideoMessage(key, refresh), delay);
     }
 
-    async function refreshMessageMedia(message, current = () => true) {
+    // A note's link lasts about 15 minutes, however long the room stays open. A tap
+    // on one that will not play asks for a fresh link, once for that tap.
+    async function renewVoiceMessage(id, current) {
+        const message = store.messages().find(item => String(item.id) === String(id));
+        return message ? refreshMessageMedia(message, current, { again: true }) : false;
+    }
+
+    async function refreshMessageMedia(message, current = () => true, { again = false } = {}) {
         const chatId = store.state.activeChatId;
         const key = `${chatId}:${message.id}`;
-        if (!chatId || refreshedMediaMessages.has(key) || String(message.id).startsWith("pending:") || message.view_once) return false;
+        if (!chatId || (!again && refreshedMediaMessages.has(key)) || String(message.id).startsWith("pending:") || message.view_once) return false;
         refreshedMediaMessages.add(key);
         if (refreshedMediaMessages.size > 200) refreshedMediaMessages.delete(refreshedMediaMessages.values().next().value);
         const latest = await fetchVideoMessage(chatId, message);
         if (!latest || chatId !== store.state.activeChatId || !current()) return false;
-        store.updateMessage(chatId, { ...message, ...latest });
+        store.updateMessage(chatId, { ...withServerReactions(message, latest), ...latest });
         renderMessages(false, { preservePosition: true });
         return true;
     }
@@ -2774,7 +3088,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const key = `${chatId}:${current.id}`;
         clearTimeout(videoRefreshes.get(key)?.timer);
         videoRefreshes.delete(key);
-        store.updateMessage(chatId, { ...current, ...latest });
+        store.updateMessage(chatId, { ...withServerReactions(current, latest), ...latest });
         if (store.state.activeChatId === chatId) renderMessages(false, { preservePosition: true });
         return store.messages(chatId).find((item) => item.id === current.id) || null;
     }
@@ -2820,14 +3134,19 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     function updateLatestButton() {
         scheduleVisibleHistory();
-        const visible = messageWindow.range(store.state.activeChatId, store.messages());
-        jumpLatest.classList.toggle('hidden', !store.state.activeChatId || chatAccessUnavailable()
-            || (!historyHasNewer && !visible.hiddenAfter && timelineScroll.atBottom()));
-        // ChatRoomNewMessagesPill: "New message" / "3 new messages", else "Latest".
+        const visible = messageWindow.range(store.state.activeChatId, roomRows(store.messages()));
         const read = Math.max(unreadAnchor.chatId === store.state.activeChatId ? unreadAnchor.boundary : 0, readWatermark.chatId === store.state.activeChatId ? readWatermark.sequence : 0);
-        const fresh = store.messages().filter(item => Number(item.room_sequence) > read && !(item.viewer_is_sender || String(item.sender_user_id) === String(userId())) && item.kind !== 'system').length;
-        const label = fresh === 1 ? 'New message' : fresh > 1 ? `${fresh} new messages` : 'Latest';
-        if (jumpLatestText.textContent !== label) jumpLatestText.textContent = label;
+        const fresh = roomRows(store.messages()).filter(item => rowSequence(item) > read && !(item.viewer_is_sender || String(item.sender_user_id) === String(userId())) && item.kind !== 'system').length;
+        // ChatRoomPills: "New message" / "3 new messages" for what came in
+        // meanwhile, else a plain arrow more than a few rows from the newest.
+        const beyond = historyHasNewer || visible.hiddenAfter > 0;
+        jumpLatest.classList.toggle('hidden', !store.state.activeChatId || chatAccessUnavailable()
+            || !(beyond || (fresh ? !timelineScroll.atBottom() : timelineScroll.gap() > 240)));
+        const label = fresh === 1 ? 'New message' : fresh ? `${fresh} new messages` : '';
+        if (jumpLatestText.textContent !== label) {
+            jumpLatestText.textContent = label;
+            jumpLatest.setAttribute('aria-label', fresh ? `${fresh === 1 ? 'One new message' : label}. Jump to latest.` : 'Jump to the latest message');
+        }
         // Reads wait for the unread anchor's decision (ChatUnreadAnchorState.holdsReadPosition).
         const deciding = unreadAnchor.chatId === store.state.activeChatId && unreadAnchor.active && !unreadAnchor.decided;
         if (!store.state.loadingRoom && !deciding && !historyHasNewer && !visible.hiddenAfter && timelineScroll.atBottom()) void markRoomRead();
@@ -2868,7 +3187,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     async function advanceHistory(direction, { retry = false } = {}) {
         if (!store.state.activeChatId || store.state.loadingRoom || chatAccessUnavailable() || historyLoading || (historyError && !retry)) return;
         if (retry) historyError = null;
-        const visible = messageWindow.range(store.state.activeChatId, store.messages());
+        const visible = messageWindow.range(store.state.activeChatId, roomRows(store.messages()));
         if (direction === 'older' ? visible.hiddenBefore : visible.hiddenAfter) {
             shiftMessageWindow(direction);
             return;
@@ -2888,6 +3207,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const open = kind === "memento"
             ? `data-view-memento="${escapeChatHTML(mediaURL)}" ${mementoSwappedURL ? `data-memento-swapped="${escapeChatHTML(mementoSwappedURL)}"` : ""} data-memento-owner="${escapeChatHTML(message.sender_first_name || "Memento")}" data-memento-entry="${escapeChatHTML(message.daily_entry_id || "")}"`
             : `data-open-chat-media-message="${escapeChatHTML(message.id)}"`;
+        if (kind === "story" && storyCard) return storyCard(message, mediaURL, { api, image });
         return `<button class="chat-message-media ${kind}" type="button" ${open}>${hash ? `<img class="chat-media-hash" src="${escapeChatHTML(hash)}" alt="" aria-hidden="true" decoding="async">` : ''}${image}${mediaOverlay}${kind === "video" ? videoBadgeMarkup(message) : ""}</button>`;
     }
 
@@ -2904,7 +3224,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const audioURL = safeMediaURL(message.audio_url, api);
         if (!audioURL) return `<div class="chat-audio-message unavailable">Voice message unavailable</div>`;
         const seconds = Math.max(1, Math.round(Number(message.audio_duration_ms || 0) / 1000));
-        return `<div class="chat-audio-message" data-voice-message="${escapeChatHTML(message.id)}"><button type="button" class="chat-voice-toggle" data-voice-toggle aria-label="Play voice message">${uiIcon('play')}</button><input type="range" min="0" max="100" value="0" step="0.1" data-voice-seek aria-label="Voice message position"><small class="chat-voice-clock" data-voice-clock data-duration="${seconds}">0:00 · −${formatClock(seconds)}</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button><audio src="${escapeChatHTML(audioURL)}" preload="metadata" aria-label="Voice message" hidden></audio></div>`;
+        return `<div class="chat-audio-message" data-voice-message="${escapeChatHTML(message.id)}"><button type="button" class="chat-voice-toggle" data-voice-toggle aria-label="Play voice message">${uiIcon('play')}</button>${voiceWaveMarkup(voicePlaceholder(message.id), '<input type="range" min="0" max="100" value="0" step="0.1" data-voice-seek aria-label="Voice message position">')}<small class="chat-voice-clock" data-voice-clock data-duration="${seconds}">0:00 · −${formatClock(seconds)}</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button><audio src="${escapeChatHTML(audioURL)}" preload="metadata" aria-label="Voice message" hidden></audio></div>`;
+    }
+
+    // A shared link's card stands alone under the message's other words.
+    function bodyMarkup(message) {
+        const html = linkifyChatText(message.body, message.kind === "text" ? linkCard : null);
+        const card = html.includes("data-link-card") ? html.indexOf('<a class="chat-valid-card"') : -1;
+        if (card < 0) return `<p>${html}</p>`;
+        return `${card ? `<p>${html.slice(0, card)}</p>` : ""}<p class="chat-card-link">${html.slice(card)}</p>`;
     }
 
     function messageMarkup(message, reply, previous, next, index = 0, total = 1, context = {}) {
@@ -2924,38 +3252,39 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}">${button}</article>`;
             }
             const card = context.planCards?.get(message.id);
-            if (card?.plan) return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}">${planCardMarkup(card, api)}</article>`;
+            if (card?.plan) return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}">${planCardMarkup(card, api, cardHangout(card.plan.id))}</article>`;
             if (card?.legacy) return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><button type="button" class="chat-plan-card" data-open-plan="${escapeChatHTML(message.plan_id)}"><strong>${escapeChatHTML(message.body || "Plans")}</strong><span>View plan</span></button></article>`;
         }
         if (message.kind === "system") return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><span>${escapeChatHTML(message.body || "Chat updated")}</span></article>`;
         const mine = message.viewer_is_sender || String(message.sender_user_id) === String(userId());
-        const sharesSequence = (other) => other && other.kind !== "system" && other.status === "active" && String(other.sender_user_id) === String(message.sender_user_id) && Math.abs(new Date(other.created_at) - new Date(message.created_at)) <= 5 * 60 * 1000;
+        const sharesSequence = (other) => other && other.kind !== "system" && other.status === "active" && String(other.sender_user_id) === String(message.sender_user_id) && Math.abs(new Date(other.created_at) - new Date(message.created_at)) <= 5 * 60 * 1000
+            && !startsNewDay(message.created_at, other.created_at) && !startsNewDay(other.created_at, message.created_at); // Midnight splits a run.
         const startsSequence = !sharesSequence(previous);
         const endsSequence = !sharesSequence(next);
-        const replyMarkup = reply ? `<button type="button" class="chat-reply-preview" data-scroll-message="${escapeChatHTML(reply.id)}"><strong>${escapeChatHTML(reply.sender_first_name || "Message")}</strong><span>${escapeChatHTML(reply.kind === "memento" ? "Memento" : reply.kind === "story" ? "Story" : reply.body || "Media")}</span></button>` : "";
+        const replyMarkup = quoteMarkup(message, reply, quoteStates.get(String(message.reply_to_message_id)), userId());
         const mediaURL = safeMediaURL(message.kind === "memento" ? message.memento_image_url : message.kind === "story" ? message.story_thumbnail_url || message.story_media_url : message.sticker_image_url || message.photo_image_url || message.video_thumbnail_url, api);
         const mementoSwappedURL = message.kind === "memento" ? safeMediaURL(message.memento_swapped_image_url, api) : null;
         const overlay = message.kind === "story" ? { text: message.story_text_overlay, x: message.story_text_overlay_x, y: message.story_text_overlay_y } : message.media_text_overlay;
         const mediaOverlay = overlay?.text ? `<span class="chat-media-text" data-overlay-x="${Number(overlay.x || 0.5)}" data-overlay-y="${Number(overlay.y || 0.5)}">${escapeChatHTML(overlay.text)}</span>` : "";
         const hiddenMemento = message.kind === "memento" && mementoIsHidden(message, { today: context.today || localLedgerDate(), revealsToday: context.revealsToday ?? mementosRevealedToday() });
-        const persistentMedia = hiddenMemento ? hiddenMementoMarkup(message) : mediaURL ? mediaBoxMarkup(message, mediaURL, mementoSwappedURL, mediaOverlay) : "";
+        const persistentMedia = message.group_photos ? groupMarkup(message, api) : hiddenMemento ? hiddenMementoMarkup(message) : mediaURL || (message.kind === "story" && storyCard) ? mediaBoxMarkup(message, mediaURL, mementoSwappedURL, mediaOverlay) : "";
         const audioMedia = message.kind === "audio" ? voiceMessageMarkup(message) : "";
         const once = viewOncePresentation(message, { canReplay: viewOnceSessionByMessage.has(message.id), ...viewOnceStates.get(message.id) });
         const marker = once.mine ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 19 9-19 9 4-9Z"/></svg>`
             : once.expired ? uiIcon('clock') : `<span>${once.kind === 'video' ? uiIcon('play') : ''}</span>`;
         const viewOnceMedia = message.view_once ? `<button class="chat-view-once-card ${once.kind} ${once.hollow ? 'opened' : ''} ${once.mine ? 'outgoing' : ''} ${once.label.length > 16 ? 'compact-label' : ''} ${viewOnceStates.get(message.id)?.armed ? 'armed' : ''}" type="button" data-open-view-once="${escapeChatHTML(message.id)}" ${once.replay ? 'data-replay="true"' : ''} ${once.disabled ? 'disabled' : ''} aria-label="${escapeChatHTML(`${once.kind === 'video' ? 'Video' : 'Photo'} · ${once.label}`)}"><i class="chat-media-marker" aria-hidden="true">${marker}</i><strong>${escapeChatHTML(once.label)}</strong></button>` : '';
         const media = audioMedia || (message.view_once ? viewOnceMedia : persistentMedia);
-        const body = !hiddenMemento && message.body && message.body !== "Sent a Memento" ? `<p>${linkifyChatText(message.body, message.kind === "text" ? linkCard : null)}</p>` : "";
-        const reactionTypes = Object.entries(message.reaction_summary || {}).filter(([type, count]) => Number(count) > 0 && CHAT_REACTIONS.some(([key]) => key === type))
-            .sort(([a, x], [b, y]) => Number(y) - Number(x) || a.localeCompare(b)).slice(0, 3);
+        const body = !hiddenMemento && message.body && message.body !== "Sent a Memento" ? bodyMarkup(message) : "";
+        const hasCard = (message.kind === "story" && storyCard) || body.includes("data-link-card");
         const reactionCount = Number(message.reaction_count || Object.values(message.reaction_summary || {}).reduce((total, count) => total + Number(count || 0), 0));
-        const reactions = reactionCount > 0 ? `<span class="chat-reaction-cluster" aria-hidden="true">${reactionTypes.map(([type]) => `<span>${CHAT_REACTIONS.find(([key]) => key === type)[1]}</span>`).join('')}</span> <span class="chat-reaction-count">${reactionCount}</span>` : '';
+        const reactions = reactionCount > 0 ? `<span class="chat-reaction-cluster" aria-hidden="true">${stickerReactions.clusterMarkup(message)}</span> <span class="chat-reaction-count">${reactionCount}</span>` : '';
         const latestOutgoingId = context.latestOutgoingId ?? null;
         const readers = mine && message.delivery_state === "sent" ? readReceiptMembers(message) : [];
-        const receipt = readers.length && message.id === latestOutgoingId ? `<button type="button" class="chat-read-receipt" data-view-readers="${escapeChatHTML(message.id)}">${context.groupReceipts ? `Read by ${readers.length}` : "Read"}</button>` : "";
-        const viewReceipt = mine && message.view_once ? `<button type="button" class="chat-read-receipt" data-view-once-receipts="${escapeChatHTML(message.id)}">View receipts</button>` : "";
-        const mediaOnly = persistentMedia && !body && !replyMarkup && !message.saved_in_chat && ["photo", "video", "sticker"].includes(message.kind) && message.delivery_state === "sent";
-        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.delivery_state === "failed" && ["text", "memento"].includes(message.kind) && message.client_request_id ? "" : `<time>${escapeChatHTML(message.delivery_state === "sending" ? "Sending…" : message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.delivery_state === "failed" ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure"><span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span><button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions">${reactions}</button>` : ""}${viewReceipt || receipt}</article>`;
+        const status = message.delivery_state === "sending" && !message.group_photos ? sendingStatusMarkup(message) : !mine || message.delivery_state !== "sent" ? ""
+            : (message.view_once && openedStatusMarkup(message, person => person.user_id && !person.is_blocked_by_viewer && !isBlocked(userId(), person.user_id), api))
+            || (message.id === latestOutgoingId ? readStatusMarkup(message, readers, api) : "");
+        const mediaOnly = persistentMedia && !body && !replyMarkup && !message.saved_in_chat && ["photo", "video", "sticker"].includes(message.kind) && (message.delivery_state === "sent" || Boolean(message.group_photos));
+        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${hasCard ? "has-card" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div><div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${replyMarkup}${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" && !storyCard ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.group_photos || message.delivery_state === "sending" || (message.delivery_state === "failed" && (message.retry_media || message.photo_group_id || (["text", "memento"].includes(message.kind) && message.client_request_id && !message.follows_group))) ? "" : `<time>${escapeChatHTML(message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.group_photos || (message.photo_group_id && message.delivery_state === "failed") ? groupStatusMarkup(message) : message.delivery_state === "failed" && !message.follows_group ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure">${message.retry_media ? `<button class="chat-retry" type="button" data-retry-media="${escapeChatHTML(message.id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button>` : `<span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span>`}<button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions" aria-description="${stickerReactions.pillLabel(message, reactionCount)}">${reactions}</button>` : ""}${status}</article>`;
     }
 
     function readReceiptMembers(message) {
@@ -2973,17 +3302,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     async function restorePendingMessages(chatId, { owner, current }) {
-        const records = await listChatTextOutbox(owner).catch(() => []);
+        const [records, media] = await Promise.all([listChatTextOutbox(owner).catch(() => []), listChatMediaOutbox(owner).catch(() => [])]);
         if (!current()) return;
-        let sequence = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
         for (const record of records.filter((item) => item.chat_id === String(chatId))) {
             if (store.messages(chatId).some((message) => message.client_request_id === record.client_request_id)) continue;
-            sequence += 0.001;
             store.mergeMessages(chatId, [normalizeMessage({
                 id: `pending:${record.client_request_id}`,
                 client_request_id: record.client_request_id,
                 chat_id: record.chat_id,
-                room_sequence: sequence,
+                room_sequence: unsentPlace(store.messages(chatId)),
                 sender_user_id: owner,
                 sender_first_name: getUser()?.first_name,
                 kind: record.daily_entry_id ? "memento" : "text",
@@ -2996,6 +3323,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 delivery_state: "failed",
             })]);
         }
+        // Send To retries its own, and a Memento for several chats has no bubble.
+        const unsent = media.filter((record) => record.chat_id === String(chatId) && record.source !== "send_to" && !settledMedia.has(pendingMediaId(record))
+            && (record.kind === "chat_media" || (record.kind === "memento" && record.chat_ids?.length === 1 && record.ledger_date === localLedgerDate())));
+        if (!unsent.length) return;
+        for (const record of unsent) if (record.kind === "memento") mementoSentToday.set(String(chatId), record.ledger_date);
+        const bubbles = unsent.map((record) => ({ ...mediaBubble(record), retry_media: true, delivery_state: deliveringRecordIds.has(record.id) ? "sending" : "failed" }));
+        store.replaceMessages(chatId, withUnsent(store.messages(chatId), bubbles, owner), store.state.messagePageByChat.get(String(chatId)) || {});
     }
 
     function scheduleOutboxRetry(records, session) {
@@ -3041,7 +3375,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         clearTimeout(mediaOutboxRetryTimer);
         mediaOutboxRetryTimer = null;
         const next = records
-            .filter((record) => ["memento", "chat_media"].includes(record.kind)
+            .filter((record) => ["memento", "chat_media", "chat_photo_group"].includes(record.kind)
                 && Number(record.attempts || 0) < MAX_MEDIA_AUTOMATIC_ATTEMPTS)
             .reduce((earliest, record) => Math.min(earliest, Number(record.next_attempt_at || 0)), Infinity);
         if (!Number.isFinite(next)) return;
@@ -3051,9 +3385,25 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         );
     }
 
-    async function deliverMediaRecord(record, { onProgress, onStatus, signal } = {}) {
+    // Delete stops a running upload. Once one is deleted or sent, a retry still
+    // holding a copy never starts it (settledMedia, by its bubble's id).
+    const mediaDeliveries = new Map();
+    const settledMedia = new Set();
+    async function deliverMediaRecord(record, options) {
+        const id = pendingMediaId(record), stop = new AbortController();
+        if (settledMedia.has(id)) stop.abort();
+        mediaDeliveries.set(id, stop);
+        try {
+            stop.signal.throwIfAborted();
+            return await deliverSavedMedia(record, { ...options, signal: stop.signal });
+        } finally {
+            if (mediaDeliveries.get(id) === stop) mediaDeliveries.delete(id);
+        }
+    }
+
+    async function deliverSavedMedia(record, { onProgress, onStatus, signal } = {}) {
         if (record.kind === "memento") {
-            return deliverMementoRecord(api, userId(), record, { onProgress });
+            return deliverMementoRecord(api, userId(), record, { onProgress, signal });
         }
         if (record.kind !== "chat_media") throw new Error("This saved upload is not supported.");
         const owner = userId(), revision = api.sessionRevision;
@@ -3062,38 +3412,66 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         return deliverChatMedia(api, owner, record, { onProgress, onStatus, signal });
     }
 
-    async function retryPendingMediaUploads() {
+    // A send the server refused goes. True when it stays, for the sign-out sheet to list.
+    async function dropRefusedMedia(record) {
+        const stays = refusedSendsStay();
+        await (stays ? patchChatMediaOutbox(record.id, { attempts: MAX_MEDIA_AUTOMATIC_ATTEMPTS }) : removeChatMediaOutbox(record.id)).catch(() => null);
+        return stays;
+    }
+
+    // `everything`: due or not (the sign-out sheet's Try again).
+    async function retryPendingMediaUploads({ everything = false } = {}) {
+        while (everything && mediaOutboxRetrying) await new Promise((resolve) => setTimeout(resolve, 250));
         if (!userId() || mediaOutboxRetrying || navigator.onLine === false) return;
         mediaOutboxRetrying = true;
+        // An upload can take minutes: once someone else is signed in, the rest wait for their owner.
+        const owner = userId(), revision = api.sessionRevision;
+        const current = () => userId() === owner && api.sessionRevision === revision;
         let completed = 0;
         let refreshActiveChat = false;
         try {
             const records = await listChatMediaOutbox(userId()).catch(() => []);
-            const due = records.filter((record) => ["memento", "chat_media"].includes(record.kind)
+            const due = records.filter((record) => ["memento", "chat_media", "chat_photo_group"].includes(record.kind)
                 && record.source !== "send_to"
                 && !deliveringRecordIds.has(record.id)
-                && Number(record.attempts || 0) < MAX_MEDIA_AUTOMATIC_ATTEMPTS
-                && Number(record.next_attempt_at || 0) <= Date.now()).slice(0, 2);
+                && (everything || (Number(record.attempts || 0) < MAX_MEDIA_AUTOMATIC_ATTEMPTS
+                    && Number(record.next_attempt_at || 0) <= Date.now()))).slice(0, everything ? undefined : 2);
             for (const record of due) {
+                if (!current()) return;
+                // Tapped or deleted while the one before it uploaded.
+                if (deliveringRecordIds.has(record.id) || settledMedia.has(pendingMediaId(record))) continue;
                 if (record.kind === "memento" && record.ledger_date !== localLedgerDate()) {
-                    await removeChatMediaOutbox(record.id);
-                    showToast?.("An unsent Memento expired at the end of its day.");
+                    // It can't be sent any more, and stays on the sign-out sheet's list.
+                    if (!everything) await expireMemento(record);
                     continue;
                 }
+                // A block shows its own state in its room.
+                if (record.kind === "chat_photo_group") { await (await loadPhotoGroups())?.resume(record); continue; }
+                deliveringRecordIds.add(record.id);
                 try {
                     await deliverMediaRecord(record);
                     await removeChatMediaOutbox(record.id);
+                    dropPendingMessage(record.chat_id, pendingMediaId(record));
                     completed += 1;
                     refreshActiveChat ||= record.chat_id === store.state.activeChatId
                         || record.chat_ids?.includes(store.state.activeChatId);
                 } catch (error) {
-                    if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id);
-                    else {
-                        await removeChatMediaOutbox(record.id);
-                        showToast?.(userMessage(error, "A saved media upload could not be sent."));
+                    if (!current()) return;
+                    if (chatTextSendIsRetryable(error)) {
+                        await markChatMediaOutboxAttempt(record.id);
+                        updatePendingMedia(record, { delivery_state: "failed" });
+                    } else {
+                        const text = userMessage(error, "A saved media upload could not be sent.");
+                        const stays = await dropRefusedMedia(record);
+                        if (record.kind === "memento" && !stays) for (const chatId of record.chat_ids || []) mementoSentToday.delete(chatId);
+                        updatePendingMedia(record, { delivery_state: "failed", retry_media: stays, error_message: text });
+                        showToast?.(text);
                     }
+                } finally {
+                    deliveringRecordIds.delete(record.id);
                 }
             }
+            if (!current()) return;
             const remaining = await listChatMediaOutbox(userId()).catch(() => []);
             scheduleMediaOutboxRetry(remaining);
             if (completed) {
@@ -3103,7 +3481,32 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             }
         } finally {
             mediaOutboxRetrying = false;
+            // Whoever signed in meanwhile was turned away at the top.
+            if (userId() && !current()) void retryPendingMediaUploads();
         }
+    }
+
+    // The sign-out sheet (settings/sign-out-sheet.js) lists what hasn't gone out
+    // yet, and its Try again sends all of it, as each "Tap to retry" would.
+    const unsentText = (record) => store.messages(record.chat_id).find((message) => message.client_request_id === record.client_request_id)?.delivery_state || null;
+
+    /** SignOutChatName: a group by its name, a 1:1 by the other person's first name. */
+    function unsentChatName(chatId) {
+        const chat = store.state.chats.find((item) => item.id === String(chatId));
+        if (!chat) return null;
+        const isGroup = isGroupChatSummary(chat);
+        return { isGroup, title: isGroup ? chat.name || chat.display_name : firstWord(chat.pair_display_name || chat.display_name) };
+    }
+
+    async function retryUnsent() {
+        const session = textSession();
+        async function retryTexts() {
+            for (const record of await listChatTextOutbox(session.owner).catch(() => [])) {
+                if (!session.current()) return;
+                if (unsentText(record) !== "sending") await sendMessage(null, record.client_request_id, { session });
+            }
+        }
+        await Promise.all([retryTexts(), retryPendingMediaUploads({ everything: true })]);
     }
 
     function resizeComposer() {
@@ -3118,6 +3521,37 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         setRuntimeStyles(textarea, { height: `${Math.min(textarea.scrollHeight, limit)}px`, "overflow-y": textarea.scrollHeight > limit ? "auto" : "hidden" });
     }
 
+    // The composer belongs to the room it was typed in, and to that account.
+    let draftRoom = null;
+    function keepDraft() {
+        if (!draftRoom || draftRoom.owner !== userId()) return;
+        drafts.set(draftRoom.owner, draftRoom.chatId, { text: $(".chat-composer textarea").value, replyId: store.state.replyToMessageId || draftRoom.replyId });
+    }
+
+    // Leaving a room (`chatId` null) empties the composer and, as on iPhone,
+    // forgets what was typed there. Opening one after a reload fills it again.
+    function openDraft(chatId) {
+        const owner = userId();
+        if (draftRoom?.owner === owner && draftRoom.chatId !== chatId) drafts.set(owner, draftRoom.chatId);
+        else keepDraft();
+        const draft = chatId ? drafts.get(owner, chatId) : null;
+        draftRoom = chatId && owner ? { owner, chatId, replyId: draft?.replyId || null } : null;
+        $(".chat-composer textarea").value = draft?.text || "";
+        resizeComposer();
+        store.state.replyToMessageId = null;
+        restoreDraftReply(chatId);
+        renderReplyDraft();
+    }
+
+    // A reply is only kept while the message it answers can be shown.
+    function restoreDraftReply(chatId, { loaded = false } = {}) {
+        const replyId = draftRoom?.chatId === String(chatId) ? draftRoom.replyId : null;
+        if (!replyId) return;
+        const found = store.messages(chatId).some((message) => message.id === replyId);
+        if (found && !store.state.replyToMessageId) store.state.replyToMessageId = replyId;
+        if (found || loaded) draftRoom.replyId = null;
+    }
+
     async function sendMessage(event, retryRequestId = null, { automatic = false, sendAnyway = null, session = textSession() } = {}) {
         event?.preventDefault?.();
         const { owner, current } = session;
@@ -3127,6 +3561,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!retryRequestId && !automatic && !sendAnyway && textarea.value.trim().toLowerCase() === '/play') {
             // Match iOS: a local command never enters the outbox or clears replies/media.
             textarea.value = '';
+            keepDraft();
             textarea.blur();
             stopTyping();
             closeMessageActions();
@@ -3134,6 +3569,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             else showToast?.('The weekly game is unavailable. Please reopen Valid.');
             return;
         }
+        if (!retryRequestId && !automatic && !sendAnyway && photoGroups?.active()) return photoGroups.submit();
         if (!retryRequestId && !automatic && !sendAnyway && photoPaste.active()) return photoPaste.submit();
         let body, dailyEntryId, replyToMessageId, draftImageURL = null, chatId, phoneNumberConfirmed = null;
         if (sendAnyway) {
@@ -3151,6 +3587,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     store.state.replyToMessageId = null;
                     renderReplyDraft();
                 }
+                keepDraft();
             }
         } else if (!retryRequestId) {
             // Capture and clear the composer before the first await, so a second
@@ -3166,6 +3603,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             textarea.value = "";
             resizeComposer();
             store.state.replyToMessageId = null;
+            if (draftRoom) draftRoom.replyId = null;
+            keepDraft();
             clearSharedMementoDraft();
             renderReplyDraft();
             stopTyping();
@@ -3193,10 +3632,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             body, replyToMessageId, dailyEntryId, phoneNumberConfirmed,
         }).catch(() => null);
         if (!current()) return;
-        const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
         const optimistic = normalizeMessage({
             id: `pending:${clientRequestId}`, client_request_id: clientRequestId,
-            chat_id: chatId, room_sequence: latest + 0.5,
+            chat_id: chatId, room_sequence: unsentPlace(store.messages(chatId)),
             sender_user_id: owner, sender_first_name: getUser()?.first_name,
             kind: dailyEntryId ? "memento" : "text", body,
             daily_entry_id: dailyEntryId,
@@ -3272,7 +3710,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 await removeChatTextOutbox(owner, clientRequestId).catch(() => null);
             }
             if (!current()) return;
-            store.updateMessage(chatId, { ...optimistic, delivery_state: "failed", error_message: userMessage(error, "Not delivered.") });
+            const reason = userMessage(error, "Not delivered.");
+            store.updateMessage(chatId, { ...optimistic, delivery_state: "failed", error_message: reason, refused_reason: !keep && chatTextSendIsRefused(error) ? reason : null });
             if (store.state.activeChatId === chatId) renderMessages(false);
             if (!automatic && chatTextSendIsRetryable(error)) scheduleOutboxRetry(await listChatTextOutbox(owner).catch(() => []), session);
         }
@@ -3334,7 +3773,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     async function markRoomRead() {
         if (chatAccessUnavailable()) return;
-        const latest = Math.max(0, ...store.messages().map((message) => message.room_sequence));
+        const latest = latestSequence(store.messages());
         if (!latest || !store.state.activeChatId || document.visibilityState === "hidden") return;
         const chatId = store.state.activeChatId;
         const sequence = Math.floor(latest);
@@ -3350,7 +3789,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const chatId = store.state.activeChatId;
         const page = store.state.messagePageByChat.get(String(chatId)) || {};
         const older = direction === 'older';
-        const cursor = older ? page.next_before_sequence : Math.floor(Math.max(0, ...store.messages().map(item => item.room_sequence)));
+        const cursor = older ? page.next_before_sequence : latestSequence(store.messages());
         if (older ? !cursor : !historyHasNewer) return;
         const token = { direction, generation: roomGeneration, revision: messagesRevision };
         historyLoading = token;
@@ -3365,7 +3804,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const before = store.messages();
             const merged = store.mergeMessages(chatId, progress, { prepend: older });
             const evicted = before.some(item => !merged.some(next => next.id === item.id));
-            historyHasNewer = older ? historyHasNewer || evicted : progress.length === 50;
+            // A page never ends inside a block of photos, so it can be longer than asked for.
+            historyHasNewer = older ? historyHasNewer || evicted : progress.length >= 50;
             const nextBefore = older ? response.next_before_sequence : evicted ? merged[0]?.room_sequence : page.next_before_sequence;
             if (older && nextBefore && nextBefore >= cursor) {
                 historyError = direction;
@@ -3402,6 +3842,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     async function jumpToLatest() {
         if (historyHasNewer) await openChat(store.state.activeChatId, { updateHistory: false, force: true, latest: true });
         else {
+            softHaptic?.();
             renderMessages(true);
             await markRoomRead();
         }
@@ -3463,6 +3904,17 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             $(".chat-people-list").innerHTML = retryPeopleButton();
         }
     }
+
+    // Friends picked over New Chat (contacts/) join its people; the selection stays.
+    window.addEventListener("valid:contacts-changed", async () => {
+        const current = creation;
+        if (!currentCreation(current) || current.loading) return;
+        const { loadPeople } = await import("./creation-people.js");
+        const loaded = await loadPeople(api, current.owner, current.controller.signal).catch(() => null);
+        if (!loaded || !currentCreation(current)) return;
+        Object.assign(current, loaded);
+        renderCreationPeople();
+    });
 
     const retryPeopleButton = () => `<button type="button" class="secondary-button" data-create-reload>${uiIcon('flip')}<span>Check again</span></button>`;
 
@@ -3985,11 +4437,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     let requestsViewPromise = null;
     let requestsFromRequests = false;
 
-    function canReviewRequest(chat, card) {
-        return chat?.membership_status === "invited" && chat.membership_id && chat.owner_user_id === card.user_id &&
-            chat.owner_user_id !== userId() && (!card.chat_id || chat.id === card.chat_id) &&
-            !chat.has_viewer_blocked_member && invitationIsFriendRequest(chat);
-    }
+    const isWaitingFrom = (chat, card) => chat?.membership_status === "invited" && chat.membership_id && chat.owner_user_id === card.user_id &&
+        chat.owner_user_id !== userId() && (!card.chat_id || chat.id === card.chat_id) && !chat.has_viewer_blocked_member;
+    const canReviewRequest = (chat, card) => isWaitingFrom(chat, card) && invitationIsFriendRequest(chat);
 
     const requestCards = viewer => api.request(`/users/${encodeURIComponent(viewer)}/people/requests`, { cache: "no-store" });
 
@@ -3997,6 +4447,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // summary also works for requests below the first page of the inbox.
     async function prepareFriendReview(card) {
         const viewer = userId(), revision = api.sessionRevision;
+        void loadInvitationReview().catch(() => null);
         const [detail, answer] = await Promise.all([
             api.getChat(viewer, card.chat_id), requestCards(viewer), ensureBlocks?.({ feed: true }),
         ]);
@@ -4019,11 +4470,23 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     config?.enable_chats !== true || config.enable_web_chats !== true || store.state.activeChatId) return false;
                 // Resolve at tap time. A stale chat ID must never open a joined room or a different sender.
                 const chat = currentRequestEntries().find(entry => entry.card === card)?.chat;
-                if (!canReviewRequest(chat, card)) return false;
-                // Only the current request card may preview a message, never an older wave.
+                if (!isWaitingFrom(chat, card)) return false;
                 requestsFromRequests = false;
-                openInvitation({ ...chat, invitation_preview: null });
+                // Only the current request card may preview an add request's message, never an
+                // older wave; a friend's plain invitation keeps its own ("said hi", Wave back).
+                const plain = !invitationIsFriendRequest(chat) && !card.held && !card.messages_held;
+                openInvitation(plain ? chat : { ...chat, invitation_preview: null }, { overFriends: true });
                 return true;
+            });
+            friends.setRequestSource?.({
+                load: async () => { const view = await loadRequestsView(); return view.joined ? view : null; },
+                open(chat) {
+                    if (!activation?.isCurrent?.() || store.state.activeChatId) return false;
+                    requestsFromRequests = false;
+                    openInvitation(chat, { overFriends: true });
+                    return true;
+                },
+                answered: requestAnswered, feedback,
             });
             friends.store?.events?.addEventListener("change", () => { renderRequestsRow(); requestsView?.render(); });
             // Friends is already running and prepareFriendReview just rechecked the card.
@@ -4034,11 +4497,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } catch (_) { /* Requests then counts the invitations alone. */ }
     }
 
+    // The list outlives a sign-out until Chats opens again; the Friends page can draw before that.
+    const accountChats = () => viewUserId && String(userId()) === viewUserId ? store.state.chats : [];
+
     function currentRequestEntries() {
         if (requestsView) return requestsView.entries();
         const store2 = friendsInstance?.store;
         const incoming = (store2?.incoming?.() || []).filter((card) => !store2.isForgotten?.(card.user_id));
-        const chats = store.state.chats;
+        const chats = accountChats();
         return requestEntries({
             invitedChats: chats.filter((chat) => chat.membership_status === "invited"),
             incoming,
@@ -4051,16 +4517,19 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     // ChatRequestsInboxRow: the list's top row while requests wait.
     function renderRequestsRow() {
+        friendsInstance?.requestsChanged?.();
         const slot = $(".chat-requests-slot");
         if (!slot) return;
         const entries = currentRequestEntries();
-        if (!entries.length) { if (slot.innerHTML) slot.innerHTML = ""; return; }
-        const first = entries[0];
+        // A public account's new followers: named when nothing else waits, never in the badge.
+        const fans = friendsInstance?.store?.state?.requests;
+        if (!entries.length && !fans?.fan_count) { if (slot.innerHTML) slot.innerHTML = ""; return; }
+        const first = entries[0] || {};
         const photo = safeMediaURL(first.card?.profile_picture_url
             || (first.chat && (isGroupChatSummary(first.chat) ? first.chat.chat_photo_url : first.chat.pair_profile_picture_url)), api);
-        const subtitle = requestsRowSubtitle(entries.length, friendsEnabled());
+        const subtitle = entries.length ? requestsRowSubtitle(entries.length, friendsEnabled()) : newFollowersLine(fans.fan_count, fans.fans_while_public);
         const count = entries.length > 99 ? "99+" : String(entries.length);
-        const inner = `<span class="chat-requests-avatar">${photo ? mediaImageMarkup(photo, { initials: "R" }) : uiIcon("person-badge-plus")}</span><span class="chat-requests-text"><strong>Requests</strong><small>${escapeChatHTML(subtitle)}</small></span><b class="chat-requests-count" aria-hidden="true">${count}</b><span class="chat-requests-chevron" aria-hidden="true">${uiIcon("next")}</span>`;
+        const inner = `<span class="chat-requests-avatar">${photo ? mediaImageMarkup(photo, { initials: "R" }) : uiIcon("person-badge-plus")}</span><span class="chat-requests-text"><strong>Requests</strong><small>${escapeChatHTML(subtitle)}</small></span>${entries.length ? `<b class="chat-requests-count" aria-hidden="true">${count}</b>` : ""}<span class="chat-requests-chevron" aria-hidden="true">${uiIcon("next")}</span>`;
         // One element for the row's life: a count change updates it in place.
         let button = slot.querySelector("[data-open-requests]");
         if (!button) {
@@ -4071,26 +4540,29 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (button.__requestsMarkup !== inner) { button.innerHTML = inner; button.__requestsMarkup = inner; }
     }
 
+    function requestAnswered(chatId, accepted, chat) {
+        if (chatId && !accepted) removeChatRow(String(chatId));
+        else {
+            if (accepted && chat) store.upsertChat(chat);
+            renderChatList();
+        }
+        const current = sameInbox();
+        void loadChats({ quiet: true }).then(() => {
+            // Follow back can return only the room ID, outside page one.
+            if (current() && accepted && !chat && chatId) void refreshChatRow(String(chatId));
+        });
+    }
+
     function loadRequestsView() {
         requestsViewPromise ||= import("./requests.js").then(({ createChatRequests }) => {
             requestsView = createChatRequests({
                 screen: $('[data-chat-screen="requests"]'), api, getUserId: userId, getConfig,
-                friends: friendsInstance, chatStore: store,
+                friends: friendsInstance, chats: accountChats,
                 faceURL: (path) => safeMediaURL(path, api), inviterName: invitedByDisplayName,
                 openInvitation: (chat) => { requestsFromRequests = true; openInvitation(chat); },
                 openProfile: (card) => openProfile?.(card),
-                onAnswered: (chatId, accepted, chat) => {
-                    if (chatId && !accepted) removeChatRow(String(chatId));
-                    else {
-                        if (accepted && chat) store.upsertChat(chat);
-                        renderChatList();
-                    }
-                    const current = sameInbox();
-                    void loadChats({ quiet: true }).then(() => {
-                        // Follow back can return only the room ID, outside page one.
-                        if (current() && accepted && !chat && chatId) void refreshChatRow(String(chatId));
-                    });
-                },
+                onAnswered: requestAnswered,
+                onChange: () => friendsInstance?.requestsChanged?.(),
                 onBlocked: (personId) => {
                     removeChatRows(item => !isGroupChatSummary(item) && String(item.owner_user_id) === String(personId) && item.membership_status === "invited");
                 },
@@ -4104,6 +4576,19 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     async function openRequests({ updateHistory = true } = {}) {
         if (store.state.activeChatId) leaveRoom();
         feedback("selection");
+        // With Friends on, every request waits at the top of the Friends page (FriendsView);
+        // the screen below is the invitations' own without it.
+        await startFriendsRequests();
+        if (!activation?.isCurrent?.()) return;
+        if (friendsInstance?.enabled?.()) {
+            if (!updateHistory) {
+                const url = new URL(location.href);
+                url.searchParams.delete("requests");
+                history.replaceState({ validApp: true, panel: "chats" }, "", `${url.pathname}${url.search}`);
+                showScreen("list");
+            }
+            return friendsInstance.open();
+        }
         if (updateHistory) {
             const url = new URL(location.href);
             url.searchParams.set("tab", "chats");
@@ -4112,9 +4597,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             history.pushState({ validApp: true, panel: "chats", requests: true }, "", `${url.pathname}${url.search}`);
         }
         showScreen("requests");
-        await startFriendsRequests();
         try {
-            const view = await loadRequestsView();
+            // Its rows are the Friends page's, and so is their look.
+            const [view] = await Promise.all([loadRequestsView(), friendsInstance?.styled?.()]);
             view.render();
             void view.refresh();
         } catch (_) {
@@ -4134,7 +4619,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     // ---- Chat invite (ChatInvitationReviewView) ----------------------------
-    let invitation = null;
+    let invitation = null, blockRetry = 0;
     function clearInvitation() {
         invitation = null;
         $(".chat-invite-body").replaceChildren();
@@ -4165,6 +4650,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             invitation.preview = { count: 0 };
             invitation.cardLoaded = false;
             renderInvitation();
+            // A failed read looks like a block and keeps Follow back off: ask
+            // again until one answers (this event follows each failure).
+            clearTimeout(blockRetry);
+            blockRetry = setTimeout(() => {
+                if (sameInvitation(invitation) && senderUnavailable(invitation)) void ensureBlocks?.({ feed: true });
+            }, 5_000);
         } else if (!invitation.cardLoaded && !invitation.cardLoading) {
             void loadInvitationRequestCard();
         }
@@ -4182,10 +4673,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     });
 
-    function openInvitation(chat, { updateHistory = true, friendsCard = null } = {}) {
+    function openInvitation(chat, { updateHistory = true, friendsCard = null, overFriends = false } = {}) {
         const fromFriends = Boolean(friendsCard);
         if (store.state.activeChatId) leaveRoom();
-        invitation = { chat, fromFriends, viewer: userId(), revision: api.sessionRevision, detail: null, loadingPeople: false, peopleError: '', working: false, card: null, cardLoaded: false, friends: null };
+        invitation = { chat, fromFriends, overFriends, viewer: userId(), revision: api.sessionRevision, detail: null, loadingPeople: false, peopleError: '', working: false, card: null, cardLoaded: false, friends: null };
         if (fromFriends) {
             const url = new URL(location.href);
             url.searchParams.set("tab", "chats");
@@ -4259,10 +4750,6 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } else retryInvitationCard();
     });
 
-    function invitationWarningLines(current = invitation) {
-        return current?.card && current.friends ? current.friends.warningLines(current.card) : [];
-    }
-
     async function loadInvitationPeople() {
         const current = invitation;
         if (!current || current.loadingPeople) return;
@@ -4278,142 +4765,41 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
-    function invitationAvatar(chat) {
-        return `<span class="chat-avatar chat-invite-avatar">${conversationAvatarMarkup(chat)}</span>`;
-    }
-
     // ChatInvitationReviewModel.isFriendRequest: a 1:1 that is a pending
     // friend (people) request to the viewer.
     function invitationIsFriendRequest(chat) {
         return !isGroupChatSummary(chat) && (chat?.friend_request === 'incoming' || chat?.people_request === 'added_you');
     }
 
+    // Its card, the check before accepting and the "…" menu (invitation.js), loaded ahead (warmSheets).
+    let invitationReview = null, invitationReviewLoad = null;
+    function loadInvitationReview() {
+        return invitationReviewLoad ||= import("./invitation.js").then(({ createInvitationReview }) => {
+            return invitationReview = createInvitationReview({
+                api, userId, getConfig, feedback, showToast, friends: () => friendsInstance,
+                currentInvitation: () => invitation, sameInvitation, sameInvitationSession, senderUnavailable, invitationIsFriendRequest,
+                conversationAvatarMarkup, loadInvitationPeople, acceptInvitation, blockInSheet,
+                clearInvitation, renderInvitation, leaveInvitationScreen, removeChatRow, loadChats,
+            });
+        }).catch((error) => { invitationReviewLoad = null; throw error; });
+    }
+
     function renderInvitation() {
         if (invitation?.cardFailed && !invitation.cardLoading && navigator.onLine !== false && Date.now() - (invitation.cardFailedAt || 0) > 10_000) queueMicrotask(retryInvitationCard);
         const body = $('.chat-invite-body');
-        $(".chat-invite-screen [data-chat-list]").setAttribute("aria-label", invitation?.fromFriends ? "Back to Friends" : "Back to chats");
+        $(".chat-invite-screen [data-chat-list]").setAttribute("aria-label", invitation?.fromFriends || invitation?.overFriends ? "Back to Friends" : "Back to chats");
         const friendRequest = Boolean(invitation) && invitationIsFriendRequest(invitation.chat);
         // The toolbar: "Friend request" with its "…" (Report, Block), else "Chat invite".
         $('[data-invite-title]').textContent = friendRequest ? 'Friend request' : 'Chat invite';
         $('[data-invite-more]').classList.toggle('hidden', !friendRequest);
         $('[data-invite-more]').disabled = Boolean(invitation?.working || invitation?.actionsOpen);
         if (!invitation) { body.innerHTML = ''; return; }
-        const { chat } = invitation;
-        // `working`: accepting or declining (the labels say so); `busy`: also
-        // while the "…" sheet is open, which only holds the buttons.
-        const working = invitation.working;
-        const busy = working || invitation.actionsOpen === true;
-        const inviter = invitedByDisplayName(chat);
-        const opener = !friendRequest && friendInvitationOpener(chat);
-        if (opener) {
-            body.innerHTML = `<div class="chat-invite-card friend">${invitationAvatar(chat)}<h2>${escapeChatHTML(opener === SAY_HI_WAVE ? `${inviter} said hi` : inviter)}</h2><p class="chat-invite-opener ${opener === SAY_HI_WAVE ? 'wave' : ''}">${escapeChatHTML(opener)}</p><div class="chat-invite-actions-stack"><button type="button" class="chat-invite-primary" data-wave-back ${busy ? 'disabled' : ''}>${working ? 'Waving…' : `${SAY_HI_WAVE} Wave back`}</button><button type="button" class="chat-invite-secondary" data-invite-open ${busy ? 'disabled' : ''}>Open chat</button><button type="button" class="chat-invite-decline-link" data-invite-decline ${busy ? 'disabled' : ''}>Decline</button></div></div>`;
-            return;
-        }
-        const summary = chat.invitation_story_context === 'reply' ? `${inviter} replied to your Story`
-            : chat.invitation_story_context === 'share' ? `${inviter} sent you a Story`
-            : isGroupChatSummary(chat) ? `${inviter} invited you · ${Number(chat.accepted_count || 0) + Number(chat.pending_count || 0)} people`
-            : friendRequest ? `${chat.invited_by_first_name || inviter} wants to be friends`
-            : `${inviter} invited you to chat`;
-        const detail = chat.invitation_story_context ? "Accept to see the Story and message. The usual chat safety rules still apply."
-            : friendRequest ? "Accept to be friends and chat." : "Accept to start chatting.";
-        // Their first message, quoted (requestCard.latestMessagePreview ??
-        // invitation_preview); "No message" when there is none or their
-        // messages are held (FriendsCopy.requestNoMessage).
-        const card = invitation.card;
-        const held = card ? (typeof card.messages_held === "boolean" ? card.messages_held : card.held === true) : chat.people_request_messages_held === true;
-        const quote = friendRequest && invitation.cardLoaded && !invitation.preview && !chat.invitation_story_context && !held
-            ? String((card && invitation.friends ? invitation.friends.requestPreview(card) : null) ?? chat.invitation_preview ?? '').trim() : '';
-        const noMessage = !friendRequest || !invitation.cardLoaded || chat.invitation_story_context ? ''
-            : quote ? `<p class="chat-invite-opener chat-invite-request-preview">${escapeChatHTML(quote)}</p>`
-            : `<p class="chat-invite-no-message">No message</p>`;
-        // PeopleRequestWarningBox above the buttons: no connection with them, or an adult.
-        const warning = friendRequest ? invitationWarningLines() : [];
-        const warningBox = warning.length ? `<div class="chat-invite-warning" role="note">${warning.map((line) => `<p>${escapeChatHTML(line)}</p>`).join('')}</div>` : '';
-        // ValidDecisionButtons: Remove / Follow back for a person, Decline / Join for a group.
-        const declineLabel = friendRequest ? 'Remove' : 'Decline';
-        const acceptLabel = isGroupChatSummary(chat) ? 'Join' : 'Follow back';
-        const members = (invitation.detail?.members || []).filter(member => String(member.user_id) !== String(userId()));
-        const people = !isGroupChatSummary(chat) ? '' : `<section class="chat-invite-people"><h3>Who's in this group</h3>${invitation.loadingPeople && !invitation.detail ? `<p role="status">Loading people…</p>`
-            : invitation.peopleError ? `<p role="status">${escapeChatHTML(invitation.peopleError)}</p><button type="button" data-invite-retry-people>Try again</button>`
-            : members.map(member => {
-                const image = safeMediaURL(member.profile_picture_url, api);
-                const initial = displayMember(member).slice(0, 1).toUpperCase();
-                const tag = member.is_blocked_by_viewer === true ? `<em class="blocked">Blocked</em>` : member.role === 'owner' ? `<em>Owner</em>` : '';
-                return `<div class="chat-invite-person"><span class="chat-avatar">${image ? mediaImageMarkup(image, { initials: initial }) : `<span>${escapeChatHTML(initial)}</span>`}</span><span><strong>${escapeChatHTML(displayMember(member))}</strong><small>${member.status === 'accepted' ? 'In the group' : 'Invited'}</small></span>${tag}</div>`;
-            }).join('')}</section>`;
-        const blocked = invitationHasBlockedMembers() ? `<p class="chat-invite-blocked" role="note"><span aria-hidden="true">!</span>Someone you blocked is in this group.</p>` : '';
-        const decisions = `<div class="chat-invite-actions"><button type="button" class="chat-invite-decline" data-invite-decline ${busy ? 'disabled' : ''}>${uiIcon('close')}<span>${declineLabel}</span></button><button type="button" class="chat-invite-accept" data-invite-accept ${busy || (friendRequest && (!invitation.cardReady || senderUnavailable(invitation))) || (isGroupChatSummary(chat) && invitation.loadingPeople) ? 'disabled' : ''}>${working ? '<span>Accepting…</span>' : `${uiIcon('check')}<span>${acceptLabel}</span>`}</button></div>`;
-        if (friendRequest && invitation.preview?.count) {
-            const previous = body.querySelector(".chat-request-timeline");
-            const fromBottom = previous ? previous.scrollHeight - previous.scrollTop - previous.clientHeight : 0;
-            body.innerHTML = `<div class="chat-request-timeline" role="region" tabindex="0" aria-label="Messages">${invitation.preview.html}</div>
-                <div class="chat-invite-card chat-request-footer">
-                    <div class="chat-request-byline">${invitationAvatar(chat)}<div><strong>${escapeChatHTML(chat.invited_by_first_name || inviter)} wants to be friends</strong>
-                    <p>They won't know you've seen this until you accept.</p></div></div>
-                    ${warningBox}${decisions}
-                </div>`;
-            const timeline = body.firstElementChild;
-            timeline.scrollTop = timeline.scrollHeight - timeline.clientHeight - fromBottom;
-            return;
-        }
-        body.innerHTML = `<div class="chat-invite-card">${invitationAvatar(chat)}<h2>${escapeChatHTML(chat.display_name)}</h2><p class="chat-invite-summary">${escapeChatHTML(summary)}</p><p class="chat-invite-detail">${escapeChatHTML(detail)}</p>${noMessage}${people}${blocked}${warningBox}${decisions}</div>`;
-    }
-
-    function invitationHasBlockedMembers() {
-        return invitation?.chat?.has_viewer_blocked_member === true
-            || (invitation?.detail?.members || []).some(member => String(member.user_id) !== String(userId()) && member.is_blocked_by_viewer === true);
-    }
-
-    // Whether the viewer knows everyone they would join, from the contacts
-    // they uploaded (ChatInvitationReviewModel.reviewBeforeAccepting).
-    async function reviewInvitationContacts(current) {
-        const chat = current.chat;
-        let contacts = [];
-        try { contacts = await api.getAllContacts(userId()); } catch (_) { return { unavailable: true, names: [] }; }
-        const known = new Set((contacts || []).filter(contact => contact.user_id).map(contact => String(contact.user_id)));
-        if (!known.size) return { unavailable: true, names: [] };
-        if (isGroupChatSummary(chat)) {
-            const names = (current.detail?.members || []).filter(member => String(member.user_id) !== String(userId()) && !known.has(String(member.user_id))).map(displayMember);
-            return { unavailable: false, names };
-        }
-        return { unavailable: false, names: known.has(String(chat.owner_user_id)) ? [] : [invitedByDisplayName(chat)] };
-    }
-
-    async function reviewAndAcceptInvitation() {
-        if (!sameInvitation(invitation) || invitation.working || senderUnavailable(invitation)) return;
+        if (invitationReview) return invitationReview.draw(body, invitation);
         const current = invitation;
-        if (invitationHasBlockedMembers()) {
-            feedback('warning');
-            if (!await confirmSheet({ title: "Someone you blocked is here", message: `Do you still want to join ${current.chat.display_name}?`, confirmLabel: "Join anyway", cancelLabel: "Not now" })) return;
-        }
-        if (!sameInvitation(current)) return;
-        // A known friend request accepts in one tap, unless it carries a
-        // warning: then the Requests list's "Do you know them?". A stranger's
-        // (held) keeps the contacts check (reviewContactAndAccept).
-        if (invitationIsFriendRequest(current.chat) && current.card?.held === false) {
-            const lines = invitationWarningLines(current);
-            if (lines.length) {
-                const { friends } = current;
-                feedback('warning');
-                if (!await confirmSheet({ title: friends.checkTitle(friends.firstName(current.card)), message: friends.acceptCheckMessage(lines), confirmLabel: "Follow back", cancelLabel: "Cancel" })) return;
-            }
-            if (!sameInvitation(current)) return;
-            return acceptInvitation();
-        }
-        if (isGroupChatSummary(current.chat) && !current.detail) await loadInvitationPeople();
-        if (!sameInvitation(current)) return;
-        if (isGroupChatSummary(current.chat) && !current.detail) return showToast?.("Couldn't verify everyone in this group. Try loading the people again before accepting.");
-        const review = await reviewInvitationContacts(current);
-        if (!sameInvitation(current)) return;
-        if (review.unavailable || review.names.length) {
-            feedback('warning');
-            const title = review.unavailable || review.names.length !== 1 ? "Do you know everyone here?" : `Do you know ${review.names[0]}?`;
-            const message = review.unavailable ? "Valid couldn't verify these people against your contacts. Only accept invitations from people you know."
-                : review.names.length === 1 ? `${review.names[0]} isn't in your contacts. Only accept invitations from people you know.`
-                : `${new Intl.ListFormat(undefined, { type: 'conjunction' }).format(review.names)} aren't in your contacts. Only accept invitations from people you know.`;
-            if (!await confirmSheet({ title, message, confirmLabel: "Yes, accept", cancelLabel: "No" })) return;
-        }
-        if (sameInvitation(current)) await acceptInvitation();
+        const waiting = () => invitation === current && sameInvitationSession(current);
+        void loadInvitationReview().then(() => { if (waiting()) renderInvitation(); }).catch((error) => {
+            if (waiting()) body.innerHTML = `<p class="chat-invite-no-message" role="status">${escapeChatHTML(userMessage(error))}</p>`;
+        });
     }
 
     // Accept → the room appears in place. With a wave, the wave goes first.
@@ -4426,7 +4812,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const chat = await api.acceptChatInvitation(userId(), current.chat.membership_id);
             // Back cancels navigation, not a confirmed answer for the same account.
             if (!sameInvitationSession(current) || chat.id !== current.chat.id) return;
-            if (current.fromFriends) friendsInstance?.store.noteRequestAnswer(current.chat, true);
+            friendsInstance?.store.noteRequestAnswer(current.chat, true);
             if (!sameInvitation(current)) return;
             // A fast answer can beat the Back that closes the safety confirmation.
             // Replace the review itself, never the sheet above it.
@@ -4451,49 +4837,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
-    // The "…" on a friend request (ChatInvitationReviewView.showActions →
-    // PersonActionsSheet, relation addedYou): Report or Block. Either ends the
-    // request and closes this screen (a user report blocks them too).
-    async function inviteMoreActions() {
-        const current = invitation;
-        if (!current || current.working || current.actionsOpen || !invitationIsFriendRequest(current.chat)) return;
-        const chat = current.chat;
-        const personId = String(chat.owner_user_id || '');
-        if (!personId) return;
-        const first = chat.invited_by_first_name || invitedByDisplayName(chat);
-        // Busy from the first tap until the sheet is done (PersonActionsSheet
-        // isWorking): one sheet, and no Follow back racing a block.
-        if (current.actionsOpen) return;
-        current.actionsOpen = true;
-        renderInvitation();
-        const done = () => { current.actionsOpen = false; if (invitation === current) renderInvitation(); };
-        let safety;
-        try { safety = await import("../safety/index.js"); } catch (_) { done(); return showToast?.(SAFETY_FLOWS_UNAVAILABLE); }
-        if (!sameInvitation(current)) return;
-        const choice = await safety.actionSheet({
-            title: invitedByDisplayName(chat),
-            actions: [
-                { value: "report", label: "Report", icon: "flag" },
-                { value: "block", label: "Block", icon: "block", destructive: true },
-            ],
-        });
-        if (!sameInvitation(current) || !choice) return done();
-        if (choice === "report") {
-            const sent = await safety.reportPerson({
-                api, viewerId: userId(), reportedUserId: personId, firstName: first,
-                photosEnabled: getConfig()?.enable_report_photos === true, userMessage,
-            });
-            if (!sent) return done();
-        } else if (choice === "block") {
-            if (!await blockInSheet(first, personId)) return done();
-        } else return done();
-        if (!sameInvitation(current)) return;
-        invitation = null;
-        // The server withdraws a pending request on a block (and a user report blocks).
-        removeChatRow(chat.id);
-        renderInvitation();
-        leaveInvitationScreen(current);
-        await loadChats({ quiet: true });
+    // The Friends page is under this request (its navigation stack on iOS).
+    async function backToFriends() {
+        showScreen("list");
+        // A sheet that just closed may still own the top entry.
+        if (history.state?.sheet) await new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
+        if (history.state?.chatId != null && !store.state.activeChatId) history.back();
     }
 
     // Answered or closed: back to Requests when it came from there (its
@@ -4502,6 +4851,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (current.fromFriends && history.state?.friendReview) {
             return history.back();
         }
+        if (current.overFriends) return backToFriends();
         if (requestsFromRequests) {
             requestsFromRequests = false;
             // The request's entry becomes Requests again (a sheet may have
@@ -4542,7 +4892,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         try {
             await api.declineChatInvitation(userId(), current.chat.membership_id);
             if (!sameInvitationSession(current)) return;
-            if (current.fromFriends) friendsInstance?.store.noteRequestAnswer(current.chat, false);
+            friendsInstance?.store.noteRequestAnswer(current.chat, false);
             if (!sameInvitation(current)) return;
             clearInvitation();
             removeChatRow(current.chat.id);
@@ -4580,6 +4930,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     // ReviewSendTitle.toChat: "Send to Crew" from a chat, "Send" without a name.
     function renderMementoAudience() {
+        $("[data-memento-more]").hidden = Boolean(mementoFromTab);
         // The Camera tab has no home chat: "Send" opens Send to (MementoReviewFlow).
         if (mementoFromTab) {
             $(".memento-publish .send-pill-title").textContent = mementoPublishing ? "Sending…" : "Send";
@@ -4592,10 +4943,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         $(".memento-publish .send-pill-title").textContent = mementoPublishing ? "Sending…" : destination ? `Send to ${destination}` : "Send";
     }
 
+    const setMementoSendable = (on) => $$(".memento-publish, [data-memento-more]").forEach((button) => { button.disabled = !on; });
+
     async function prepareSelectedMemento(file) {
         const generation = ++mementoPreparationGeneration;
         $(".memento-status").textContent = "Preparing photo…";
-        $(".memento-publish").disabled = true;
+        setMementoSendable(false);
         mementoRequestId = null;
         try {
             const prepared = await prepareMementoImages(file, selectedMementoSecondarySourceFile);
@@ -4607,7 +4960,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             $(".memento-swap-hint").hidden = !selectedMementoSecondaryFile;
             mementoSaved = false;
             renderMementoSave();
-            $(".memento-publish").disabled = false;
+            setMementoSendable(true);
         } catch (error) {
             if (generation !== mementoPreparationGeneration) return;
             selectedMementoFile = null;
@@ -4641,15 +4994,40 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         event.preventDefault();
         if (mementoPublishing) return;
         if (mementoFromTab) return publishMementoToAudience();
-        if (requestBlocksMedia()) return;
+        // To this chat only, whatever Send to held (MementoReviewFlow).
+        return sendRoomMemento([store.state.activeChatId]);
+    }
+
+    // "Send to more…" (DailyHighlightComposerView.openSendToMore): Send to with
+    // this chat ticked for good and nothing else ticked.
+    let choosingMementoAudience = false;
+    async function sendMementoToMore() {
+        const chat = store.state.chats.find((item) => item.id === store.state.activeChatId) || store.state.detail?.chat;
+        const file = selectedMementoFile;
+        if (!chat || !file || mementoFromTab || mementoPublishing || choosingMementoAudience || requestBlocksMedia()) return;
+        choosingMementoAudience = true;
+        const choice = await loadSendTo().then(({ openSendTo }) => openSendTo({
+            api, userId: userId(), config: getConfig(), mode: "memento", keptChat: chat,
+            postedChatIds: mementoChatsSentToday(), allowsChats: true, haptic: feedback,
+            inviteNumbers: () => (contactsHost?.hasNumbers() ? { size: 1, get: contactsHost.numberOf } : null),
+        })).finally(() => { choosingMementoAudience = false; });
+        if (!choice || selectedMementoFile !== file || store.state.activeChatId !== chat.id) return;
+        await sendRoomMemento(choice.chatIds);
+    }
+
+    const mementoChatsSentToday = () => new Set([...mementoSentToday].filter(([, date]) => date === localLedgerDate()).map(([chatId]) => chatId));
+
+    async function sendRoomMemento(audience) {
+        if (mementoPublishing || requestBlocksMedia()) return;
         if (!selectedMementoFile || !store.state.activeChatId) {
             $(".memento-status").textContent = "Take a photo before sending your Memento.";
             return;
         }
         mementoPublishing = true;
+        // The bubble shows in this chat, whichever others get it too.
         const chatId = String(store.state.activeChatId);
-        const chatIds = [chatId];
-        $(".memento-publish").disabled = true;
+        const chatIds = audience.map(String);
+        setMementoSendable(false);
         renderMementoAudience();
         mementoRequestId ||= crypto.randomUUID();
         const requestId = mementoRequestId;
@@ -4659,6 +5037,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             kind: "memento",
             file: selectedMementoFile,
             secondary: selectedMementoSecondaryFile,
+            // Whether the selfie is big, for share cards. Unknown stays unsaid:
+            // a wrong answer would check the wrong photo for faces.
+            front_is_primary: selectedMementoSecondaryFile && mementoFirstSide ? (mementoFirstSide === "user") !== mementoFrontIsPrimary : null,
             chat_id: chatId,
             chat_ids: chatIds,
             caption: null,
@@ -4670,44 +5051,52 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } catch (_) {
             mementoPublishing = false;
             renderMementoAudience();
-            $(".memento-publish").disabled = false;
+            setMementoSendable(true);
             $(".memento-status").textContent = "This Memento could not be saved for a safe retry. Free some device storage and try again.";
             return;
         }
-        const previewURL = URL.createObjectURL(selectedMementoFile);
-        const pendingId = `pending:memento:${requestId}`;
-        const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
-        store.updateMessage(chatId, normalizeMessage({
-            id: pendingId, chat_id: chatId, room_sequence: latest + 0.5, sender_user_id: userId(), sender_first_name: getUser()?.first_name,
-            kind: "memento", body: null, memento_image_url: previewURL, memento_ledger_date: localLedgerDate(),
-            status: "active", viewer_is_sender: true, created_at: new Date().toISOString(), delivery_state: "sending",
-        }));
-        mementoSentToday.set(chatId, localLedgerDate());
         mementoRequestId = null;
         mementoPublishing = false;
         $("[data-memento-dialog]").close();
+        return showQueuedMemento(record);
+    }
+
+    async function showQueuedMemento(record) {
+        const chatId = record.chat_id, chatIds = record.chat_ids, pendingId = pendingMediaId(record);
+        store.updateMessage(chatId, mediaBubble(record));
+        for (const id of chatIds) mementoSentToday.set(id, localLedgerDate());
         successHaptic?.();
-        bumpSending(chatId, 1);
+        bumpSending(chatIds, 1);
         if (store.state.activeChatId === chatId) { renderDailyRow(); renderMessages(true); }
         deliveringRecordIds.add(record.id);
         try {
-            await deliverMediaRecord(record);
+            const result = await deliverMediaRecord(record);
             await removeChatMediaOutbox(record.id);
+            reportSkippedMementoChats(result);
             dropPendingMessage(chatId, pendingId);
-            if (store.state.activeChatId === chatId) await openChat(chatId, { updateHistory: false, force: true });
+            if (chatIds.includes(store.state.activeChatId)) await openChat(store.state.activeChatId, { updateHistory: false, force: true });
+            if (chatIds.length > 1) await loadChats({ quiet: true });
         } catch (error) {
-            if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id).catch(() => null);
-            else {
-                await removeChatMediaOutbox(record.id).catch(() => null);
-                mementoSentToday.delete(chatId);
-            }
-            markPendingFailed(chatId, pendingId, chatTextSendIsRetryable(error) ? "Memento didn't send. It will retry while Valid is open." : userMessage(error, "Memento didn't send"));
-            if (store.state.activeChatId === chatId) renderDailyRow();
+            let stays = chatTextSendIsRetryable(error);
+            if (stays) await markChatMediaOutboxAttempt(record.id).catch(() => null);
+            else if (await dropRefusedMedia(record)) stays = true;
+            else for (const id of chatIds) mementoSentToday.delete(id);
+            markPendingFailed(chatId, pendingId, chatTextSendIsRetryable(error) ? "Memento didn't send. It will retry while Valid is open." : userMessage(error, "Memento didn't send"), stays);
+            if (chatIds.includes(store.state.activeChatId)) renderDailyRow();
         } finally {
             deliveringRecordIds.delete(record.id);
-            bumpSending(chatId, -1);
-            setTimeout(() => URL.revokeObjectURL(previewURL), 60_000);
+            bumpSending(chatIds, -1);
         }
+    }
+
+    // One closed chat doesn't cost the others theirs: the server leaves it out
+    // and says so (ChatMementoSends.performPendingMemento).
+    function reportSkippedMementoChats(result) {
+        const skipped = result?.skipped_chat_ids || [];
+        if (!skipped.length) return;
+        for (const id of skipped) mementoSentToday.delete(String(id));
+        const chats = (count) => `${count} ${count === 1 ? "chat" : "chats"}`;
+        showToast?.(`Sent to ${chats(result.shared_chat_ids?.length || 0)}. ${chats(skipped.length)} couldn’t receive it — it may have closed or already have today’s Memento.`);
     }
 
     // From the Camera tab: Send to picks the chats (MementoAudiencePicker),
@@ -4721,7 +5110,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const { openSendTo } = await loadSendTo();
         const choice = await openSendTo({
             api, userId: userId(), config: getConfig(), mode: "memento",
-            postedChatIds: new Set([...(context.postedChatIds?.() || []), ...[...mementoSentToday].filter(([, date]) => date === localLedgerDate()).map(([chatId]) => chatId)]),
+            postedChatIds: new Set([...(context.postedChatIds?.() || []), ...mementoChatsSentToday()]),
             allowsChats: true, haptic: feedback,
             // The day-one step (memento/day-one.js): its picks ticked.
             picks: context.day1?.picks || null, onShown: () => context.day1?.phase?.("send-to", $("[data-memento-dialog]")),
@@ -4731,7 +5120,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!choice?.chatIds.length || mementoFromTab !== context || !selectedMementoFile) return;
         mementoPublishing = true;
         renderMementoAudience();
-        $(".memento-publish").disabled = true;
+        setMementoSendable(false);
         mementoRequestId ||= crypto.randomUUID();
         const requestId = mementoRequestId;
         const chatIds = choice.chatIds.map(String);
@@ -4745,7 +5134,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         } catch (_) {
             mementoPublishing = false;
             renderMementoAudience();
-            $(".memento-publish").disabled = false;
+            setMementoSendable(true);
             $(".memento-status").textContent = "This Memento could not be saved for a safe retry. Free some device storage and try again.";
             return;
         }
@@ -4763,10 +5152,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (chatIds.includes(String(store.state.activeChatId))) await openChat(store.state.activeChatId, { updateHistory: false, force: true });
         } catch (error) {
             if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id).catch(() => null);
-            else {
-                await removeChatMediaOutbox(record.id).catch(() => null);
-                for (const chatId of chatIds) mementoSentToday.delete(chatId);
-            }
+            else if (!await dropRefusedMedia(record)) for (const chatId of chatIds) mementoSentToday.delete(chatId);
             showToast?.(chatTextSendIsRetryable(error) ? "Memento didn't send. It will retry while Valid is open." : userMessage(error, "Memento didn't send"));
         } finally {
             deliveringRecordIds.delete(record.id);
@@ -4776,10 +5162,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
     // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null } = {}) {
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
-        const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent, day1, inviteNumbers };
+        const context = { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent, day1, inviteNumbers };
         document.activeElement?.blur();
+        renderCameraFriends(!startsWithStory);
         if (mode === "memento") {
             mementoFromTab = context;
             shootFirst = null;
@@ -4793,6 +5180,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (voiceMode) resetChatMediaComposer();
             renderCameraModeBars("snap");
             $(".chat-media-file-input").accept = ingestEnabled(getConfig()) ? "image/*,video/*" : "image/*,video/mp4";
+            $(".chat-media-file-input").multiple = false;
             $("[data-chat-media-dialog]").classList.add("is-shoot-first");
             $("[data-chat-media-dialog]").showModal();
             void startChatCamera();
@@ -4814,6 +5202,32 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
+    // The Camera tab's own cameras have Add friends (CameraTabHost), not the
+    // Story rail's + nor a chat's.
+    function renderCameraFriends(fromTab) {
+        const sheets = [$("[data-chat-media-dialog]"), $("[data-memento-dialog]")];
+        const friends = fromTab ? getFriends?.() : null;
+        for (const sheet of sheets) {
+            sheet.classList.toggle("is-camera-tab", fromTab);
+            if (!friends) sheet.querySelector(".camera-friends")?.setAttribute("hidden", "");
+        }
+        if (friends) Promise.all([friends, loadLiveCamera().then(camera => camera.ensureCameraStyles())])
+            .then(([people]) => sheets.forEach(sheet => people.mountCamera(sheet, () => openCameraFriends(people)))).catch(() => null);
+    }
+
+    // The Friends page takes the camera's place; Back brings the same camera
+    // back. Leaving it for a chat ends the visit.
+    function openCameraFriends(people) {
+        const context = shootFirst || mementoFromTab;
+        if (!context || !people.enabled() || chatMediaPublishing || mementoPublishing) return;
+        const mode = shootFirst ? "snap" : "memento";
+        const sheet = $(shootFirst ? "[data-chat-media-dialog]" : "[data-memento-dialog]");
+        // Without its context, the closing sheet's close event does not end the flow.
+        shootFirst = mementoFromTab = null;
+        void people.open({ onClosed: ({ left }) => left ? endCaptureFlow(context) : openCaptureFlow({ ...context, mode }) });
+        sheet.close();
+    }
+
     function switchCameraMode(mode) {
         const context = shootFirst || mementoFromTab;
         if (!context || chatMediaPublishing || mementoPublishing) return;
@@ -4830,45 +5244,84 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function finishCaptureFlow(kind) {
         const context = kind === "snap" ? shootFirst : mementoFromTab;
         if (!context) return;
-        if (kind === "snap") { shootFirst = null; $("[data-chat-media-dialog]").classList.remove("is-shoot-first"); }
+        if (kind === "snap") shootFirst = null;
         else mementoFromTab = null;
+        endCaptureFlow(context);
+    }
+
+    function endCaptureFlow(context) {
+        $("[data-chat-media-dialog]").classList.remove("is-shoot-first");
         renderCameraModeBars(null);
+        renderCameraFriends(false);
         context.onClose?.();
     }
 
     // A pending bubble the server's own message replaces.
     function dropPendingMessage(chatId, pendingId) {
+        settledMedia.add(pendingId);
+        releasePreview(pendingId);
         const kept = store.messages(chatId).filter(message => message.id !== pendingId);
+        if (kept.length === store.messages(chatId).length) return;
         store.replaceMessages(chatId, kept, store.state.messagePageByChat.get(String(chatId)) || {});
         // Keeps following the latest message when the room was there.
         if (store.state.activeChatId === chatId) renderMessages(false);
     }
 
-    function markPendingFailed(chatId, pendingId, text) {
+    async function discardPendingMedia(chatId, pendingId) {
+        const owner = userId();
+        mediaDeliveries.get(pendingId)?.abort();
+        dropPendingMessage(chatId, pendingId);
+        // Nothing was posted, so today's Memento can be taken again.
+        if (pendingId.startsWith("pending:memento:")) { mementoSentToday.delete(chatId); renderDailyRow(); }
+        for (const record of await listChatMediaOutbox(owner).catch(() => [])) {
+            if (pendingMediaId(record) !== pendingId) continue;
+            for (const id of record.chat_ids || []) mementoSentToday.delete(id);
+            await removeChatMediaOutbox(record.id).catch(() => null);
+        }
+    }
+
+    // The outbox's own retry has no other way to say how its bubble is doing.
+    function updatePendingMedia(record, change) {
+        const message = store.messages(record.chat_id).find((item) => item.id === pendingMediaId(record));
+        if (!message) return;
+        store.updateMessage(record.chat_id, { ...message, ...change });
+        if (store.state.activeChatId === record.chat_id) renderMessages(false);
+    }
+
+    async function expireMemento(record) {
+        await removeChatMediaOutbox(record.id);
+        dropPendingMessage(record.chat_id, pendingMediaId(record));
+        showToast?.("An unsent Memento expired at the end of its day.");
+    }
+
+    async function retryPendingMedia(pendingId) {
+        const chatId = store.state.activeChatId, { owner, current } = textSession();
+        if (chatAccessUnavailable()) return;
+        const records = await listChatMediaOutbox(owner).catch(() => null);
+        if (!records || !current() || store.messages(chatId).find((message) => message.id === pendingId)?.delivery_state !== "failed") return;
+        const record = records.find((item) => pendingMediaId(item) === pendingId);
+        // Saved uploads are kept for a day; after that only Delete is left.
+        if (!record) return markPendingFailed(chatId, pendingId, "Couldn't send");
+        if (deliveringRecordIds.has(record.id)) return updatePendingMedia(record, { delivery_state: "sending", sending_since: Date.now() });
+        if (record.kind !== "memento") return showQueuedChatMedia(record);
+        return record.ledger_date === localLedgerDate() ? showQueuedMemento(record) : expireMemento(record);
+    }
+
+    function markPendingFailed(chatId, pendingId, text, retry = false) {
         const message = store.messages(chatId).find(item => item.id === pendingId);
-        if (message) store.updateMessage(chatId, { ...message, delivery_state: "failed", error_message: text });
+        if (message) store.updateMessage(chatId, { ...message, delivery_state: "failed", error_message: text, retry_media: retry });
         if (store.state.activeChatId === chatId) renderMessages(false);
         showToast?.(text);
     }
 
-    function bumpSending(chatId, delta) {
-        const next = Math.max(0, (sendingChatCounts.get(chatId) || 0) + delta);
-        if (next) sendingChatCounts.set(chatId, next); else sendingChatCounts.delete(chatId);
-        if (store.state.chats.some(chat => chat.id === chatId)) drawChatRows();
-    }
-
-    // Save keeps a copy on this device (CameraReviewSaveButton): the share
-    // sheet where the browser has one (Save Image on iPhone), else a download.
-    async function saveFile(file, name) {
-        const named = new File([file], name, { type: file.type || "image/jpeg" });
-        if (navigator.canShare?.({ files: [named] })) {
-            try { await navigator.share({ files: [named] }); return true; } catch (error) { if (error?.name === 'AbortError') return false; }
+    // One chat, or every chat a Memento goes to.
+    function bumpSending(chatIds, delta) {
+        const ids = [].concat(chatIds);
+        for (const id of ids) {
+            const next = Math.max(0, (sendingChatCounts.get(id) || 0) + delta);
+            if (next) sendingChatCounts.set(id, next); else sendingChatCounts.delete(id);
         }
-        const url = URL.createObjectURL(named);
-        const link = Object.assign(document.createElement('a'), { href: url, download: name });
-        document.body.append(link); link.click(); link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 30_000);
-        return true;
+        if (store.state.chats.some(chat => ids.includes(chat.id))) drawChatRows();
     }
 
     function renderMementoSave() {
@@ -4880,16 +5333,36 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         button.disabled = mementoSaved || !selectedMementoFile || mementoPublishing;
     }
 
+    // Save (CameraReviewSaveButton): a copy on the device, through the share
+    // sheet where there is one, and in Memories where the account has them
+    // (CaptureReviewSaves.saveReviewToMemoriesAndPhotos). With Memories the tap
+    // is answered at once, and taken back only when neither copy was made.
+    async function saveCapture(media, name, { isCurrent, mark, status }) {
+        const page = memories?.(), file = new File([media.file], name, { type: media.file.type || "image/jpeg" });
+        if (page) mark(true);
+        let failed = Boolean(page);
+        const copied = import("../media-save.js").then(({ saveFiles }) => saveFiles([file], { video: media.kind === "video" }))
+            .catch((error) => { failed ||= error?.name !== "AbortError"; return false; });
+        const saved = await page?.then((vault) => vault?.keep(media, isCurrent)).catch(() => false) || await copied;
+        if (!isCurrent() || (saved && page)) return;
+        mark(saved);
+        if (failed && !saved) status.textContent = "Couldn't save this. Try again.";
+    }
+
     async function saveMemento() {
-        if (!selectedMementoFile || mementoSaved) return;
-        if (await saveFile(selectedMementoFile, `memento-${localLedgerDate()}.jpg`)) { mementoSaved = true; renderMementoSave(); feedback('success'); }
+        const file = selectedMementoFile;
+        if (!file || mementoSaved) return;
+        await saveCapture({ file }, `memento-${localLedgerDate()}.jpg`, {
+            isCurrent: () => file === selectedMementoFile, status: $('.memento-status'),
+            mark(saved) { mementoSaved = saved; renderMementoSave(); if (saved) feedback('success'); },
+        });
     }
 
     function resetMementoComposer() {
         mementoCameraToken++;
         mementoCamera?.close();
         for (const source of [selectedMementoSourceFile, selectedMementoSecondarySourceFile]) if (source instanceof Blob === false) source?.close?.();
-        $(".memento-publish").disabled = true;
+        setMementoSendable(false);
         $('[data-memento-dialog]').classList.remove('is-capturing');
         mementoPreparationGeneration += 1;
         selectedMementoFile = null;
@@ -4962,7 +5435,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             }
             if (!file || media !== selectedChatMedia) return;
             const extension = media.kind === 'video' ? (String(file.type).includes('mp4') ? 'mp4' : 'webm') : 'jpg';
-            if (await saveFile(file, `valid-${Date.now()}.${extension}`)) { chatMediaSaved = true; renderChatMediaSave(); feedback('success'); }
+            media.captureId ||= crypto.randomUUID();
+            const overlay = reviewEditor?.textOverlay();
+            const textOverlays = (overlay?.overlays || (overlay ? [overlay] : [])).map(({ text, x, y }) => ({ text, x, y }));
+            const contentType = media.ingest ? media.contentType : file.type;
+            await saveCapture({ ...media, file, contentType, textOverlays }, `valid-${Date.now()}.${extension}`, {
+                isCurrent: () => media === selectedChatMedia, status: $('.chat-media-status'),
+                mark(saved) { chatMediaSaved = saved; renderChatMediaSave(); if (saved) feedback('success'); },
+            });
         } catch (error) {
             $(".chat-media-status").textContent = userMessage(error, "Couldn't save that.");
         }
@@ -4977,18 +5457,22 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (voiceMode) resetChatMediaComposer();
         document.activeElement?.blur();
         $(".chat-media-file-input").accept = ingestEnabled(getConfig()) ? "image/*,video/*" : "image/*,video/mp4";
+        // Only this chat's own camera picks several (ChatPhotoGroupPick).
+        $(".chat-media-file-input").multiple = photoGroupsEnabled(getConfig());
         $("[data-chat-media-dialog]").showModal();
         void startChatCamera();
         $('[data-chat-camera]').focus({ preventScroll: true });
     }
 
-    function openStickerLibrary({ photo = false } = {}) {
+    function openStickerLibrary({ photo = false, reactTo = null } = {}) {
         // Stickers on a photo need no open chat (the Camera tab has none).
         if ((!photo && !store.state.activeChatId) || chatAccessUnavailable()) return;
         photoStickerMode = photo;
-        $('[data-sticker-library-dialog] > section > header strong').textContent = photo ? 'My Stickers' : 'Send a Sticker';
-        $('[data-sticker-library-dialog]').setAttribute('aria-label', photo ? 'My Stickers' : 'Send a sticker');
-        $('[data-sticker-library-dialog] > section > p').textContent = photo ? 'Choose a sticker to add to this photo.' : 'Tap a sticker to send it.';
+        stickerReactionFor = reactTo;
+        const title = photo ? 'My Stickers' : reactTo ? 'React with a Sticker' : 'Send a Sticker';
+        $('[data-sticker-library-dialog] > section > header strong').textContent = title;
+        $('[data-sticker-library-dialog]').setAttribute('aria-label', photo || reactTo ? title : 'Send a sticker');
+        $('[data-sticker-library-dialog] > section > p').textContent = photo ? 'Choose a sticker to add to this photo.' : reactTo ? 'Tap a sticker to react with it.' : 'Tap a sticker to send it in this chat.';
         $('.chat-sticker-status').textContent = '';
         $('[data-sticker-library-dialog]').classList.remove('is-editing');
         $('[data-edit-stickers]').textContent = 'Edit';
@@ -5006,6 +5490,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const response = await api.getStickers();
             if (generation !== stickerLibraryGeneration) return;
             const stickers = (response.stickers || []).slice(0, 50);
+            stickerReactions.setOwn(stickers);
             container.innerHTML = stickers.map((sticker) => {
                 const url = safeMediaURL(sticker.image_url, api);
                 return url ? `<span class="chat-sticker-item"><button type="button" data-send-sticker="${escapeChatHTML(sticker.id)}" aria-label="Send saved sticker"><img src="${escapeChatHTML(url)}" alt="" loading="lazy"></button><button type="button" data-delete-sticker="${escapeChatHTML(sticker.id)}" aria-label="Remove saved sticker">Remove</button></span>` : "";
@@ -5024,7 +5509,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!file) return;
         $("[data-sticker-library-dialog]").close();
         try {
-            await stickerMaker.open(file);
+            await openStickerMaker(file);
         } catch (error) {
             $("[data-sticker-library-dialog]").showModal();
             $(".chat-sticker-status").textContent = userMessage(error, "That photo could not be opened.");
@@ -5047,6 +5532,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             item?.querySelectorAll("button").forEach((button) => { button.disabled = false; });
             $(".chat-sticker-status").textContent = userMessage(error, "Could not remove that sticker.");
         }
+    }
+
+    function reactWithSticker(sticker_id, image_url) {
+        const messageId = stickerReactionFor;
+        stickerReactionFor = null;
+        $('[data-sticker-library-dialog]').close();
+        reactToMessage(messageId, { sticker_id, image_url });
     }
 
     async function sendSticker(stickerId) {
@@ -5103,10 +5595,16 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         chatMediaEncoded = null;
     }
 
-    async function prepareSelectedChatMedia(file, { durationMsHint = null, poster = null, prepared: preparedMedia = null } = {}) {
+    async function prepareSelectedChatMedia(file, { durationMsHint = null, poster = null, prepared: preparedMedia = null, fromLibrary = false } = {}) {
         if (!file || chatMediaPublishing) return;
         showChatMediaReview();
         const isPhotoSource = !(file instanceof Blob) || file.type.startsWith("image/") || /\.hei[cf]$/i.test(file.name || "");
+        // A photo from the library stays in the chat; one just taken, and every
+        // video, opens once (CaptureReviewItem.startsViewOnce). Each starts from
+        // its own default, and the sender's switch holds from here on.
+        setChatViewOnce(!(isPhotoSource && fromLibrary));
+        // Its Cut out button is one tap away, also where Chats was never opened (the camera).
+        if (isPhotoSource) void loadStickerMaker().catch(() => null);
         photoStickers.reset();
         releaseSelectedChatMedia();
         selectedChatMediaSourceFile = null;
@@ -5137,12 +5635,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 if (generation !== chatMediaPreparationGeneration) return;
                 selectedChatMedia = prepared;
                 selectedChatMediaPreview = URL.createObjectURL(selectedChatMedia.file);
-                if (editor) editor.loadVideo(selectedChatMediaPreview, { durationMs: prepared.durationMs });
+                if (editor) editor.loadVideo(selectedChatMediaPreview, { durationMs: prepared.durationMs, file: prepared.file });
                 else $(".chat-media-preview").innerHTML = `<audio src="${escapeChatHTML(selectedChatMediaPreview)}" controls aria-label="Voice message preview"></audio>`;
             }
             if (generation !== chatMediaPreparationGeneration) return;
             const isAudio = selectedChatMedia.kind === "audio";
-            setChatViewOnce(true);
             $("[data-chat-view-once]").disabled = isAudio;
             chatMediaSaved = false;
             renderChatMediaSave();
@@ -5151,6 +5648,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             photoStickers.mount();
             $(".chat-media-status").textContent = '';
             $$('[data-photo-cutout], [data-photo-stickers]').forEach(button => { button.hidden = selectedChatMedia.kind !== 'photo'; });
+            $('[data-photo-sound]').hidden = !offersSound();
             const clips = selectedChatMedia.ingest && selectedChatMedia.kind === "video" ? ingestSegmentCount(selectedChatMedia.durationMs) : 1;
             $(".chat-media-send-count").textContent = `Sends as ${clips} videos`;
             $(".chat-media-send-count").hidden = clips < 2;
@@ -5164,6 +5662,44 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 ? "Photo editing needs a connection to load. Reconnect and try again."
                 : userMessage(error, "Could not prepare that media.");
         }
+    }
+
+    // Add sound (CaptureReviewSound.offersSound): a clip only. The copy with the
+    // sound is recorded here, so it takes a browser that records and a server
+    // that converts what browsers record.
+    function offersSound() {
+        return selectedChatMedia?.kind === 'video' && ingestEnabled(getConfig())
+            && typeof MediaRecorder === 'function' && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+    }
+
+    // The clip that comes back is the one shown, saved and sent from now on.
+    async function editChatSound() {
+        const media = selectedChatMedia;
+        if (!offersSound() || chatMediaPublishing || $('[data-photo-sound]').disabled) return;
+        const isCurrent = () => media === selectedChatMedia && $('[data-chat-media-dialog]').open;
+        reviewEditor.finishCaption();
+        feedback('light');
+        $('[data-photo-sound]').disabled = true;
+        reviewEditor.holdVideo(true);
+        let next = null;
+        try {
+            const { editReviewSound } = await loadReviewSound();
+            if (isCurrent()) next = await editReviewSound(media, { api, userId: userId(), config: getConfig(), haptic: feedback });
+        } catch (error) {
+            showToast?.(userMessage(error));
+        }
+        $('[data-photo-sound]').disabled = false;
+        if (!isCurrent()) return;
+        reviewEditor.holdVideo(false);
+        if (!next) return;
+        selectedChatMedia = next;
+        const url = URL.createObjectURL(next.file);
+        reviewEditor.replaceVideo(url, { sounded: Boolean(next.sound) });
+        URL.revokeObjectURL(selectedChatMediaPreview);
+        selectedChatMediaPreview = url;
+        chatMediaEdited();
+        chatMediaSaved = false;
+        renderChatMediaSave();
     }
 
     // Frees the decoded photo and any preview URL of the current selection.
@@ -5187,7 +5723,21 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     async function selectChatMedia(event) {
-        const file = event.target.files?.[0];
+        const files = [...event.target.files || []], file = files[0];
+        if (file) memoriesPage?.close();
+        // Several photos, or more for the ones already picked, wait above the
+        // keyboard. A single one opens in the editor.
+        if (event.target.multiple && !shootFirst && (files.length > 1 || (file && photoGroups?.active()))) {
+            const current = groupScope(), groups = await loadPhotoGroups();
+            if (!current()) return;
+            if (groups) {
+                $("[data-chat-media-dialog]").close();
+                // Whatever else the composer held gives way.
+                photoPaste.clear();
+                clearSharedMementoDraft();
+                return groups.add(files);
+            }
+        }
         // The library is for photos and videos; voice notes are recorded here.
         if (file && (/^audio\//.test(file.type) || /\.(m4a|mp3|wav|aac|ogg|opus)$/i.test(file.name || ""))) {
             event.target.value = "";
@@ -5195,7 +5745,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             $(".chat-media-status").textContent = "Choose a photo or video.";
             return;
         }
-        await prepareSelectedChatMedia(file);
+        // Without our camera the phone's menu offers its own: a photo made
+        // since then was just taken, so it opens once like any other shot.
+        const justTaken = phoneCameraSince > 0 && Number(file?.lastModified) >= phoneCameraSince;
+        await prepareSelectedChatMedia(file, { fromLibrary: !justTaken });
     }
 
     function voiceRecordingElapsed() {
@@ -5218,7 +5771,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         voiceRecordingStartedAt = 0;
         voiceRecorder = null;
         const button = $("[data-record-voice]");
-        button.innerHTML = uiIcon('mic');
+        button.innerHTML = VOICE_GLYPH;
         button.setAttribute('aria-label', 'Record voice message');
         button.classList.remove("recording");
         button.disabled = false;
@@ -5241,6 +5794,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         const format = voiceRecordingFormat(ingestEnabled(getConfig()));
         if (!format) return syncVoiceComposer(); // no recording path: the mic hides
+        pauseRoomAudio();
         resetChatMediaComposer({ keepGesture: true }); voiceMode = true; syncVoiceComposer();
         const { mimeType } = format;
         // M4A uses the direct 4 MB path; Opus goes through the ingest (10 MB).
@@ -5250,8 +5804,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const recordingGeneration = chatMediaPreparationGeneration;
         const recordingChat = store.state.activeChatId;
         $(".chat-media-status").textContent = "Requesting microphone access…";
+        let stream = null;
+        voicePermissionPending = true;
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (recordingGeneration === chatMediaPreparationGeneration) voicePermissionPending = false;
             if (!voiceMode || requestBlocksMedia() || document.hidden || recordingGeneration !== chatMediaPreparationGeneration || recordingChat !== store.state.activeChatId) {
                 stream.getTracks().forEach((track) => track.stop());
                 return;
@@ -5309,6 +5866,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             }, 250);
             $(".chat-media-status").textContent = '';
         } catch (error) {
+            stream?.getTracks().forEach((track) => track.stop());
+            // Another attempt, or another room, has the composer now.
+            if (recordingGeneration !== chatMediaPreparationGeneration) return;
+            voicePermissionPending = false;
             clearVoiceRecordingState();
             $(".chat-media-status").textContent = error?.name === "NotAllowedError"
                 ? "Microphone access was not allowed. Allow it in your browser settings, then try again."
@@ -5337,7 +5898,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         return {
             kind: media.kind, file, thumbnail, previewHash,
             contentType: media.ingest ? (media.contentType || file.type) : file.type,
-            ingest: Boolean(media.ingest), durationMs: media.durationMs,
+            ingest: Boolean(media.ingest), durationMs: media.durationMs, captureId: media.captureId || null,
         };
     }
 
@@ -5345,7 +5906,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const button = $(".chat-media-publish");
         button.disabled = working || !selectedChatMedia;
         button.querySelector('.send-pill-title').textContent = working ? "Sending…" : "Send";
-        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip], [data-save-chat-media]').forEach(control => { control.disabled = working; });
+        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip], [data-save-chat-media]').forEach(control => { control.disabled = working; });
         if (!working) renderChatMediaSave();
     }
 
@@ -5353,11 +5914,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // the camera's text is not carried there, as on the iPhone.
     function forYouMediaOf(payload, media) {
         if (!["photo", "video"].includes(payload?.kind) || !payload.file) return null;
-        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null };
+        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null, sound: media?.sound || null };
     }
 
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every
-    // destination, close the camera. Chats open once unless ∞ was chosen.
+    // destination, close the camera. Chats open once or keep it, as ①/∞ says.
     async function sendShootFirst() {
         const context = shootFirst;
         const media = selectedChatMedia;
@@ -5447,7 +6008,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const recordId = `${senderId}:chat-media:${uploadRequestId}`;
         button.disabled = true;
         button.querySelector('.send-pill-title').textContent = "Sending…";
-        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = true; });
+        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip]').forEach(control => { control.disabled = true; });
         let record;
         try {
             const { file: uploadFile, thumbnail, previewHash } = await encodedChatMedia(media);
@@ -5463,7 +6024,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             chatMediaPublishing = false;
             button.querySelector('.send-pill-title').textContent = "Send";
             button.disabled = !selectedChatMedia;
-            $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = false; });
+            $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip]').forEach(control => { control.disabled = false; });
             $(".chat-media-status").textContent = /Media selection changed/.test(error?.message || '') ? error.message
                 : "This media could not be saved for a safe retry. Free some device storage and try again.";
             return;
@@ -5473,7 +6034,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         chatMediaEncoded = null;
         $("[data-chat-media-dialog]").close();
         resetChatMediaComposer();
-        return showQueuedChatMedia(record, media.kind);
+        // A capture takes the place of the photos picked before it.
+        photoGroups?.clear();
+        return showQueuedChatMedia(record);
     }
 
     async function sendPastedPhoto(item) {
@@ -5494,27 +6057,44 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             return false;
         }
         item.queued = true;
-        return showQueuedChatMedia(record, "photo");
+        return showQueuedChatMedia(record);
     }
 
-    async function showQueuedChatMedia(record, kind) {
-        const { chat_id: chatId, user_id: senderId, send_request_id: sendRequestId, view_once: viewOnce,
-            duration_ms: duration, overlay: textOverlay, reply_to_message_id: replyId } = record;
+    // An unsent photo, video, voice note or Memento, drawn from this device's own copy.
+    const mediaPreviews = new Map();
+    function mediaBubble(record) {
+        const id = pendingMediaId(record), { chat_id: chatId, view_once: viewOnce } = record;
+        const kind = record.kind === "memento" ? "memento" : /^(audio|video)\//.exec(record.content_type)?.[1] || "photo";
+        if (!mediaPreviews.has(id)) mediaPreviews.set(id, URL.createObjectURL(record.thumbnail || record.file));
+        const previewURL = mediaPreviews.get(id);
+        return normalizeMessage({
+            id, client_request_id: record.send_request_id, chat_id: chatId, room_sequence: unsentPlace(store.messages(chatId)),
+            sender_user_id: record.user_id, sender_first_name: getUser()?.first_name, kind, body: null,
+            ...(kind === "memento" ? { memento_image_url: previewURL, memento_ledger_date: record.ledger_date } : {
+                photo_image_url: kind === 'photo' && !viewOnce ? previewURL : null,
+                video_thumbnail_url: kind === 'video' && !viewOnce && record.thumbnail ? previewURL : null,
+                audio_url: kind === 'audio' ? previewURL : null, audio_duration_ms: record.duration_ms,
+                view_once: viewOnce, view_once_opened_count: 0, view_once_recipient_count: 0, media_text_overlay: record.overlay,
+                reply_to_message_id: record.reply_to_message_id,
+            }),
+            status: "active", viewer_is_sender: true, created_at: new Date(record.created_at || Date.now()).toISOString(), delivery_state: "sending", sending_since: Date.now(),
+        });
+    }
+
+    function releasePreview(pendingId) {
+        const url = mediaPreviews.get(pendingId);
+        mediaPreviews.delete(pendingId);
+        if (url) setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
+
+    async function showQueuedChatMedia(record) {
+        const { chat_id: chatId, user_id: senderId, reply_to_message_id: replyId } = record;
         const revision = api.sessionRevision;
         const sameAccount = () => userId() === senderId && api.sessionRevision === revision;
-        const previewURL = URL.createObjectURL(record.thumbnail || record.file);
-        const pendingId = `pending:${sendRequestId}`;
-        const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
-        store.updateMessage(chatId, normalizeMessage({
-            id: pendingId, client_request_id: sendRequestId, chat_id: chatId, room_sequence: latest + 0.5,
-            sender_user_id: senderId, sender_first_name: getUser()?.first_name, kind, body: null,
-            photo_image_url: kind === 'photo' && !viewOnce ? previewURL : null,
-            video_thumbnail_url: kind === 'video' && !viewOnce && record.thumbnail ? previewURL : null,
-            audio_url: kind === 'audio' ? previewURL : null, audio_duration_ms: duration,
-            view_once: viewOnce, view_once_opened_count: 0, view_once_recipient_count: 0, media_text_overlay: textOverlay,
-            reply_to_message_id: replyId, status: "active", viewer_is_sender: true, created_at: new Date().toISOString(), delivery_state: "sending",
-        }));
-        if (store.state.replyToMessageId === replyId) store.state.replyToMessageId = null;
+        const pendingId = pendingMediaId(record);
+        const retried = store.messages(chatId).some((message) => message.id === pendingId);
+        store.updateMessage(chatId, mediaBubble(record));
+        if (!retried && store.state.replyToMessageId === replyId) store.state.replyToMessageId = null;
         renderReplyDraft();
         renderMessages(true);
         successHaptic?.();
@@ -5535,19 +6115,19 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (chatTextSendIsRetryable(error)) {
                 await markChatMediaOutboxAttempt(record.id).catch(() => null);
                 scheduleMediaOutboxRetry(await listChatMediaOutbox(userId()).catch(() => []));
-                markPendingFailed(chatId, pendingId, "Couldn't send. It will retry while Valid is open.");
+                markPendingFailed(chatId, pendingId, "Couldn't send. It will retry while Valid is open.", true);
             } else {
-                await removeChatMediaOutbox(record.id).catch(() => null);
-                markPendingFailed(chatId, pendingId, userMessage(error, "Couldn't send"));
+                const stays = await dropRefusedMedia(record);
+                markPendingFailed(chatId, pendingId, userMessage(error, "Couldn't send"), stays);
             }
         } finally {
             deliveringRecordIds.delete(record.id);
             bumpSending(chatId, -1);
-            setTimeout(() => URL.revokeObjectURL(previewURL), 60_000);
         }
     }
 
     function resetChatMediaComposer({ keepGesture = false } = {}) {
+        voicePermissionPending = false;
         if (!keepGesture) voiceGesture.reset();
         voiceWaveform.reset();
         voiceMode = false;
@@ -5576,7 +6156,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         setRuntimeStyles($(".chat-media-progress span"), { transform: "scaleX(0)" });
         $(".chat-media-publish").disabled = true;
         $(".chat-media-publish .send-pill-title").textContent = "Send";
-        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = false; });
+        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip]').forEach(control => { control.disabled = false; });
         syncVoiceComposer();
     }
 
@@ -5639,7 +6219,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     // Never show a black frame: the thumbnail/ThumbHash (or video poster) stays
     // under the media until it has decoded something to draw.
-    async function showMediaViewer(url, { kind = "photo", label = "Media", overlay = null, poster = null, placeholder = null } = {}) {
+    async function showMediaViewer(url, { kind = "photo", label = "Media", overlay = null, poster = null, placeholder = null, limit = 10_000 } = {}) {
         if (!url) throw new Error("That media is no longer available.");
         const dialog = $("[data-chat-media-viewer]");
         const image = viewerImage();
@@ -5675,11 +6255,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 video.addEventListener("loadedmetadata", resolve, { once: true });
                 video.addEventListener("error", () => reject(Object.assign(new Error("That video could not be opened."), { mediaFailed: true })), { once: true });
             }) : image.decode().catch(() => { throw Object.assign(new Error("That photo could not be opened."), { mediaFailed: true }); }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("That media took too long to open.")), 10_000)),
+            new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error("That media took too long to open."), { timedOut: true })), limit)),
         ]);
         if (kind === "photo") settle();
     }
 
+    const mementoSide = createMementoSide({ layer: $("[data-memento-side]"), line: $("[data-memento-line]") });
+    // As on the iPhone, a side that didn't load is asked for again once there is a connection.
+    window.addEventListener("online", () => viewedMementoSide?.online());
     function viewMemento(url, owner, entryId = null, swappedURL = null, messageId = null) {
         const generation = ++mediaOpenGeneration, chatId = store.state.activeChatId;
         const viewer = userId(), revision = api.sessionRevision;
@@ -5693,8 +6276,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         viewedMementoPrimaryURL = url;
         viewedMementoSwappedURL = swappedURL && swappedURL !== url ? swappedURL : null;
         const swapButton = $("[data-swap-viewed-memento]");
-        const retry = $(".chat-memento-retry");
         const tray = $("[data-viewer-memento-share]");
+        mementoSide.open(viewedMessageId && timelineElement.querySelector(`[data-message-media="${CSS.escape(viewedMessageId)}"]`));
         $("[data-share-viewed-memento]").hidden = !viewedMementoEntryId || requestBlocksMedia();
         $("[data-reply-viewed-media]").hidden = !viewedMessageId;
         $("[data-react-viewed-media]").hidden = !viewedMessageId;
@@ -5741,14 +6324,17 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             closeMediaViewer();
         }
 
-        let swapped = false, loading = false;
+        // A slow photo can be swapped away from; only a renewal is waited for.
+        let swapped = false, renewing = false, attempt = 0;
         async function showSide(refresh = false) {
-            if (loading) return;
-            loading = true;
-            swapButton.disabled = true;
+            if (renewing) return;
+            const turn = ++attempt;
+            const wanted = () => turn === attempt && current();
+            swapButton.disabled = renewing = refresh;
+            mementoSide.begin(swapped ? "swapped" : "primary", viewerImage());
             swapButton.textContent = swapped ? "⇄ Primary view" : "⇄ Alternate view";
             swapButton.setAttribute("aria-label", swapped ? "Show primary Memento view" : "Show alternate Memento view");
-            retry.hidden = tray.hidden = true;
+            tray.hidden = true;
             let message = liveMessage();
             try {
                 if (viewedMessageId && !mayView(message)) return closeMediaViewer();
@@ -5756,6 +6342,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                     // While access is unknown, neither the previous side nor
                     // an in-flight save from its tray may complete.
                     clearViewedMementoShare();
+                    mementoSide.forget();
                     viewedMementoPrimaryURL = viewedMementoSwappedURL = null;
                     swapButton.hidden = $("[data-share-viewed-memento]").hidden = true;
                     viewerImage().removeAttribute("src");
@@ -5778,30 +6365,38 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                             || (row.view_gate_locked && entry.user_id !== viewer)) return revoke(null);
                         replaceSources(null, safeMediaURL(entry.image_url, api), safeMediaURL(entry.swapped_image_url, api));
                     }
+                    swapButton.disabled = renewing = false;
                 }
                 if (!viewedMementoPrimaryURL || (swapped && !viewedMementoSwappedURL)) return closeMediaViewer();
                 $("[data-share-viewed-memento]").hidden = !viewedMementoEntryId || requestBlocksMedia();
                 swapButton.hidden = !viewedMementoSwappedURL;
-                await showMediaViewer(swapped ? viewedMementoSwappedURL : viewedMementoPrimaryURL,
-                    { label: `${owner || "Memento"} · preserved in this chat` });
-                if (!current()) return;
+                const opened = showMediaViewer(swapped ? viewedMementoSwappedURL : viewedMementoPrimaryURL,
+                    { label: `${owner || "Memento"} · preserved in this chat`, limit: SIDE_LOAD_LIMIT_MS });
+                if (!viewerImage().complete) mementoSide.tile(safeMediaURL(message?.memento_thumbnail_url, api));
+                await opened;
+                if (!wanted()) return;
+                mementoSide.loaded();
                 tray.hidden = false;
                 if (!viewedMementoShare) mountViewedMementoShare(message, () => current() && mayView(liveMessage()), () => swapped);
                 else viewedMementoShare.then(row => row?.refresh());
             } catch (error) {
-                if (!current()) return;
+                if (!wanted()) return;
                 if (refresh && [401, 403, 404, 410].includes(error?.status)) return revoke(message);
+                // Hidden, and no longer downloading: Retry starts over.
                 viewerImage().hidden = true;
+                viewerImage().removeAttribute("src");
                 dialog.classList.remove("is-loading");
-                retry.hidden = false;
+                mementoSide.fail(error);
             } finally {
-                loading = false;
-                if (current()) swapButton.disabled = false;
+                if (turn === attempt) swapButton.disabled = renewing = false;
             }
         }
+        const again = () => !renewing && current() && mementoSide.failed();
         viewedMementoSide = {
-            swap() { if (!loading && current() && viewedMementoSwappedURL) { swapped = !swapped; void showSide(); } },
-            retry() { if (!loading && current() && !retry.hidden) { softHaptic?.(); void showSide(true); } },
+            swap() { if (!renewing && current() && viewedMementoSwappedURL) { swapped = !swapped; void showSide(); } },
+            // Nothing can be renewed offline: the same photo is asked for again and its preview stays.
+            retry() { if (again()) { softHaptic?.(); void showSide(navigator.onLine !== false || !viewedMementoPrimaryURL); } },
+            online() { if (again()) void showSide(!viewedMementoPrimaryURL); },
         };
         void showSide();
     }
@@ -5868,14 +6463,14 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         dialog.querySelector(".chat-viewer-overlay").textContent = "";
         viewedMessageId = null;
         viewerSave = null;
-        $("[data-viewer-save]").hidden = true;
+        $("[data-viewer-save]").hidden = $("[data-viewer-phone]").hidden = true;
         $("[data-viewer-save-error]").hidden = true;
         viewedMementoEntryId = null;
         viewedMementoOwner = null;
         viewedMementoPrimaryURL = null;
         viewedMementoSwappedURL = null;
         viewedMementoSide = null;
-        $(".chat-memento-retry").hidden = true;
+        mementoSide.close();
         $("[data-swap-viewed-memento]").hidden = true;
         $("[data-share-viewed-memento]").hidden = true;
         $("[data-reply-viewed-media]").hidden = true;
@@ -5887,7 +6482,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!viewedMessageId) return;
         const message = store.messages().find((item) => item.id === viewedMessageId);
         if (!message) return;
-        store.state.replyToMessageId = viewedMessageId;
+        store.state.replyToMessageId = groupOf(store.messages(), viewedMessageId)[0].id;
         closeMediaViewer();
         $('[data-memento-gallery-dialog]').close();
         renderReplyDraft();
@@ -5904,6 +6499,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     function shareViewedMemento() {
         if (!viewedMementoEntryId || !store.state.activeChatId || requestBlocksMedia()) return;
+        photoGroups?.clear();
         sharedMementoDraft = {
             entryId: viewedMementoEntryId,
             imageURL: viewedMementoPrimaryURL,
@@ -5938,6 +6534,35 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         button.setAttribute("aria-pressed", String(saved));
         button.setAttribute("aria-description", saved ? "Unsave this for everyone in the chat" : "Keep this in the chat for everyone");
         button.querySelector("span").textContent = saved ? "Saved in chat" : "Save in chat";
+        // Save to Photos, under it (ChatViewerCapsuleLabel). Only an iPhone or
+        // iPad has Photos: elsewhere it says Save, as in Memories.
+        const phone = $("[data-viewer-phone]"), copy = viewerSave.copy;
+        phone.hidden = !ready;
+        phone.disabled = Boolean(copy);
+        phone.innerHTML = `${copy === "saving" ? '<span class="group-friends-spinner" aria-hidden="true"></span>' : uiIcon(copy ? "check" : "save-down")}<span>${copy === "saved" ? "Saved" : contactsHost?.apple ? "Save to Photos" : "Save"}</span>`;
+    }
+
+    async function saveViewedToPhone() {
+        const source = viewerSave, find = () => store.messages().find(item => item.id === source.id);
+        if (!source?.ready || source.copy || !find()) return;
+        const failed = $("[data-viewer-save-error]");
+        failed.hidden = true;
+        source.copy = "saving";
+        syncViewerSave();
+        softHaptic?.();
+        try {
+            const { saveToPhone } = await import("./save-to-phone.js");
+            const saved = await saveToPhone({ api, find, refresh: () => refreshMessageMedia(find(), source.current, { again: true }) });
+            source.copy = saved ? "saved" : null;
+            if (saved) feedback("success");
+        } catch (_) {
+            source.copy = null;
+            if (viewerSave === source) {
+                failed.textContent = source.kind === "video" ? "Couldn't save this video. Try again." : "Couldn't save this photo. Open the photo fully and try again.";
+                failed.hidden = false;
+            }
+        }
+        if (viewerSave === source) syncViewerSave();
     }
 
     async function openPersistentChatMedia(messageId, { retried = false, paged = false } = {}) {
@@ -5978,7 +6603,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (url && ["photo", "video"].includes(message.kind) && message.chat_id === chatId && canSaveMessage(message)) {
             viewedMessageId = messageId;
             viewerSave = { id: messageId, kind, current, ready: false };
-            $("[data-viewer-save]").hidden = true;
+            $("[data-viewer-save]").hidden = $("[data-viewer-phone]").hidden = true;
             $("[data-viewer-save-error]").hidden = true;
             if (kind === "photo" && message.sender_user_id === viewer && !paged && !retried) void ensureBlocks?.();
         }
@@ -6138,8 +6763,24 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         void historyReceipts?.close();
         receiptUser = userId();
         historyReceipts = receiptUser ? createHistoryReceipts({ api, userId: receiptUser,
-            onChange: chatId => { if (chatId === store.state.activeChatId) void handleRealtimeEvent({ type: 'chat_history_changed', chat_id: chatId }); },
+            onChange: chatId => {
+                if (chatId === store.state.activeChatId) void handleRealtimeEvent({ type: 'chat_history_changed', chat_id: chatId });
+                else void noteClearedOnLeaving(chatId);
+            },
         }) : null;
+    }
+
+    function noteClearedHistory(uid, chatId, items, first = true) {
+        if (clearedHistory.note(uid, chatId, items, { first }) && uid === userId() && store.state.chats.length) drawChatRows();
+    }
+
+    // Leaving cleared something ("Clear after leaving"), and the room is no
+    // longer open to say so. The newest hundred rows hold the newest cleared one.
+    async function noteClearedOnLeaving(chatId) {
+        const uid = userId();
+        const last = Number(store.state.chats.find(chat => chat.id === chatId)?.last_room_sequence) || 0;
+        const page = await api.getChatHistory(uid, chatId, Math.max(0, last - 100)).catch(() => null);
+        if (Array.isArray(page?.items)) noteClearedHistory(uid, chatId, page.items);
     }
 
     // One pass per frame, however many scroll, resize and render callbacks ask.
@@ -6163,7 +6804,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         ensureHistoryReceipts();
         const bounds = timelineElement.getBoundingClientRect();
         if (bounds.height <= 0) return;
-        const messages = new Map(store.messages().map(m => [m.id, m]));
+        const messages = new Map(roomRows(store.messages()).map(m => [m.id, m]));
         // Rows run top to bottom: stop measuring at the first one under the screen.
         const limit = Math.min(bounds.bottom, innerHeight);
         const onScreen = [];
@@ -6172,7 +6813,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (box.top >= limit) break;
             if (box.bottom > bounds.top && box.bottom > 0) onScreen.push(node);
         }
-        const sequences = onScreen.map(node => messages.get(node.dataset.messageId)).filter(m => m && m.kind !== 'memento'
+        // A block's row shows every photo in it, so seeing it is seeing them all.
+        const sequences = onScreen.flatMap(node => messages.get(node.dataset.messageId)?.group_photos || messages.get(node.dataset.messageId) || []).filter(m => m.kind !== 'memento'
             && m.status === 'active' && m.delivery_state === 'sent' && historyVisible(m)).map(m => m.room_sequence);
         if (sequences.length) historyReceipts?.viewed(store.state.activeChatId, sequences);
     }
@@ -6187,11 +6829,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const messages = store.messages(chatId).filter(m => Number.isSafeInteger(m.room_sequence));
             const capturedIds = new Set(messages.map(m => m.id));
             const max = Math.max(0, ...messages.map(m => m.room_sequence));
-            let after = Math.max(0, Math.min(...messages.map(m => m.room_sequence), 1 + max) - 1);
+            // A room with everything cleared has no message to start from: its newest hundred rows.
+            const start = messages.length ? Math.min(...messages.map(m => m.room_sequence)) - 1 : Number(store.state.detail.chat.last_room_sequence || 0) - 100;
+            let after = Math.max(0, start), first = true;
             const metadata = new Map();
             let mode;
             do {
                 const page = await api.getChatHistory(uid, chatId, after);
+                if (Array.isArray(page.items)) noteClearedHistory(uid, chatId, page.items, first);
+                first = false;
                 if (!current()) return;
                 if (!HISTORY_MODES.some(item => item.value === page.mode) || !Array.isArray(page.items)) throw new Error('Invalid chat history response');
                 mode = page.mode;
@@ -6277,7 +6923,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             const latest = store.messages().find(m => m.id === messageId);
             if (!latest || !historyVisible(latest) || !canSaveMessage(latest)) return;
             const { saved_in_chat, saved_by, history_expires_at } = updated;
-            store.updateMessage(chatId, { ...latest, saved_in_chat, saved_by, history_expires_at });
+            // One request saves the whole block; the history read below settles each photo.
+            for (const part of groupOf(store.messages(), messageId)) store.updateMessage(chatId, { ...part, saved_in_chat, saved_by, history_expires_at });
             renderMessages(false);
             void refreshSharedHistory();
         } catch (_) {
@@ -6295,54 +6942,56 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
-    function renderSettings() {
-        const detail = store.state.detail;
-        if (!detail) return;
-        const chat = detail.chat;
-        const canManage = ["owner", "admin"].includes(chat.role);
-        const appearance = currentChatAppearance();
-        applyChatAppearance(appearance);
-        $(".chat-settings-content").innerHTML = `<header><button type="button" data-close-settings>Done</button><strong>${escapeChatHTML(chat.display_name)}</strong><span></span></header>${getConfig()?.plans_enabled && eligibleForPresence(chat) ? '<button type="button" class="chat-add-people" data-chat-plan>Make a plan</button>' : ""}${canManage && (chat.name || chat.accepted_count > 2) ? `<label class="chat-name-setting">Group name<span><input maxlength="40" value="${escapeChatHTML(chat.name || chat.display_name)}"><button type="button" data-save-chat-name>Save</button></span></label><label class="chat-photo-setting">Group photo<input type="file" accept="image/*" aria-label="Choose group photo"></label>` : ""}<section><h3>People</h3>${(detail.members || []).map((member) => {
-            const isSelf = String(member.user_id) === String(userId());
-            const remove = canManage && !isSelf && member.role !== "owner" ? `<button type="button" data-remove-chat-member="${escapeChatHTML(member.user_id)}" aria-label="Remove ${escapeChatHTML(displayMember(member))}">Remove</button>` : "";
-            // PersonSafetyActions: Report, then Block or Unblock once blocked (a report blocks too).
-            const blocked = member.is_blocked_by_viewer === true;
-            const block = !isSelf ? `${blocked ? "" : `<button type="button" data-report-chat-member="${escapeChatHTML(member.user_id)}" aria-label="Report ${escapeChatHTML(displayMember(member))}">Report</button>`}<button type="button" ${blocked ? "data-unblock-chat-member" : "data-block-chat-member"}="${escapeChatHTML(member.user_id)}" aria-label="${blocked ? "Unblock" : "Block"} ${escapeChatHTML(displayMember(member))}">${blocked ? "Unblock" : "Block"}</button>` : "";
-            return `<div class="chat-settings-member"><span>${escapeChatHTML(displayMember(member))}</span><small ${!isSelf && member.status === "accepted" && member.is_blocked_by_viewer !== true ? `data-presence-member="${escapeChatHTML(member.user_id)}" data-presence-fallback="${member.role === "owner" ? "Owner" : "Member"}"` : ""}>${escapeChatHTML(member.role === "owner" ? "Owner" : member.status === "invited" ? "Invited" : "Member")}</small>${remove || block ? `<span class="chat-member-actions">${remove}${block}</span>` : ""}</div>`;
-        }).join("")}${canManage ? `<button class="chat-add-people" type="button" data-add-current-chat>${uiIcon("plus")} Add people</button>` : ""}</section>${chat.membership_status === "accepted" ? `<section class="chat-history-setting"><h3>Chat history</h3><div data-history-options></div><p data-history-status role="status"></p><button type="button" data-retry-history hidden>Try again</button><button type="button" class="chat-history-action" data-clear-history>${uiIcon("trash")}<span>Clear unsaved history</span></button><button type="button" class="chat-history-action" data-hide-chat>${uiIcon("eye-slash")}<span>Hide chat</span></button><small>Hold a message, then tap Save in chat.</small></section>` : ""}<section class="chat-appearance-setting"><h3>Appearance</h3><label>Chat font<select aria-label="Chat font">${CHAT_FONT_STYLES.map(({ value, label }) => `<option value="${value}" ${appearance.font === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><div class="chat-color-options" role="group" aria-label="Chat color">${CHAT_COLOR_STYLES.map(({ value, label }) => `<button type="button" data-chat-appearance-color="${value}" aria-label="${label} chat color" aria-pressed="${appearance.color === value}" class="${appearance.color === value ? "selected" : ""}"><span></span></button>`).join("")}</div><p class="chat-appearance-preview">This is how your chat will look.</p><small>Only you see these choices. They stay on this device and are never sent to the chat.</small></section>${chat.membership_status === "accepted" ? `<section class="chat-notification-setting"><h3>Notifications</h3><div class="chat-notification-options" role="radiogroup" aria-label="Notifications">${NOTIFICATION_CHOICES.map(({ value, label, subtitle, icon, accent }) => `<button type="button" role="radio" class="chat-history-choice chat-notification-choice ${accent} ${(chat.notification_level || "all") === value ? "selected" : ""}" data-notification-level="${value}" aria-checked="${(chat.notification_level || "all") === value}" ${notificationSaving ? "disabled" : ""}><i>${uiIcon(icon)}</i><span><strong>${label}</strong><small>${subtitle}</small></span><span class="chat-choice-check" aria-hidden="true">${(chat.notification_level || "all") === value ? uiIcon("check") : ""}</span></button>`).join("")}</div><small>This setting applies to your account, not the other people in this chat.</small></section>` : ""}${isGroupChat(chat) ? `<p class="chat-group-safety-note">Blocking or unfriending someone doesn't take either of you out of this group. To report or block one person, tap More on their row.</p>` : ""}<button class="chat-danger-action" type="button" data-report-current-chat>${isGroupChat(chat) ? "Report group" : "Report chat"}</button><button class="chat-danger-action" type="button" data-leave-current-chat>${isGroupChat(chat) ? "Leave group" : "Leave and delete chat"}</button>`;
-        $(".chat-appearance-setting select").addEventListener("change", (event) => updateChatAppearance({ font: event.target.value }));
-        $(".chat-photo-setting input")?.addEventListener("change", updateChatPhoto);
-        renderPresence();
-        renderHistorySettings();
+    // Chat details (details.js) loads the first time it opens; until then, and
+    // while it is closed, there is nothing to redraw.
+    let details, detailsOpening = false;
+    const detailsDialog = $("[data-chat-settings-dialog]");
+    // Details own a history entry while open (app.js trackSheetHistory), above
+    // the room's. Back is asynchronous: whatever leaves the room or opens
+    // another screen waits for the entry, and a confirmation's above it, to go.
+    async function closeDetails() {
+        if (!detailsDialog.open) return;
+        const settle = async (done) => {
+            for (let turn = 0; turn < 5 && !done(); turn++) await new Promise((resolve) => {
+                const timer = setTimeout(resolve, 100);
+                window.addEventListener("popstate", () => { clearTimeout(timer); resolve(); }, { once: true });
+            });
+        };
+        await settle(() => !history.state?.sheet || history.state.sheet === detailsDialog.id);
+        detailsDialog.close();
+        await settle(() => !history.state?.sheet);
     }
-
-    async function updateChatPhoto(event) {
-        const input = event.target;
-        const file = input.files?.[0];
-        if (!file || !store.state.activeChatId) return;
-        input.disabled = true;
+    const renderSettings = () => details?.render();
+    async function openDetails() {
+        if (detailsOpening || !titleChat()) return;
+        const generation = roomGeneration;
+        detailsOpening = true;
         try {
-            const prepared = await prepareChatMedia(file);
-            if (prepared.kind !== "photo") throw new Error("Choose a photo for this group.");
-            const chat = await api.uploadChatPhoto(userId(), store.state.activeChatId, prepared.file);
-            store.upsertChat(chat);
-            if (store.state.detail) store.state.detail.chat = chat;
-            renderRoomHeader(chat);
-            showToast?.("Group photo updated");
+            const module = await import("./details.js");
+            await module.prepareDetails();
+            if (generation !== roomGeneration || !activation?.isCurrent()) return;
+            details ||= module.createChatDetails({
+                dialog: detailsDialog, closeDialog: closeDetails, api, store, userId, getConfig, presence, showToast, feedback,
+                isGroupChat, friends: () => friendsInstance, friendsEnabled, openProfile, blockInSheet,
+                isShown: () => activation?.isCurrent() && !roomScreen.classList.contains("hidden"),
+                notificationSaving: () => notificationSaving, canPlan: chat => getConfig()?.plans_enabled && eligibleForPresence(chat),
+                appearance: currentChatAppearance, setAppearance: updateChatAppearance,
+                afterRender() { applyChatAppearance(); renderPresence(); renderHistorySettings(); },
+                updated(chat) {
+                    store.upsertChat(chat);
+                    if (store.state.detail) store.state.detail.chat = { ...store.state.detail.chat, ...chat };
+                    renderRoomHeader(chat);
+                },
+                reload: () => openChat(store.state.activeChatId, { updateHistory: false, force: true }),
+                loadChats: () => loadChats({ quiet: true }), leave: leaveCurrentChat,
+            });
+            void refreshSharedHistory();
+            details.open();
         } catch (error) {
-            showToast?.(userMessage(error, "Could not update the group photo."));
-        } finally {
-            input.disabled = false;
-            input.value = "";
-        }
+            if (generation === roomGeneration) showToast?.(userMessage(error, "Try again."));
+        } finally { detailsOpening = false; }
     }
 
-    // ChatSettingsChoice rows: every new message, Mementos only, or none.
-    const NOTIFICATION_CHOICES = [
-        { value: "all", label: "All messages", subtitle: "Every new message", icon: "bell-badge", accent: "blue" },
-        { value: "daily_only", label: "Mementos only", subtitle: "Only daily Memento posts", icon: "camera-filled", accent: "pink" },
-        { value: "muted", label: "Muted", subtitle: "No push notifications", icon: "bell", accent: "teal" },
-    ];
     let notificationSaving = false;
 
     async function updateNotificationLevel(level) {
@@ -6377,7 +7026,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!chatId || sharedHistorySaving) return;
         if (!await confirmSheet({ title: "Clear chat history?", message: "Unsaved messages clear for everyone and can't be restored. Saved messages and Mementos stay.", confirmLabel: "Clear for everyone", destructive: true })) return;
         if (chatId !== store.state.activeChatId || uid !== userId()) return;
-        const through = Math.floor(Math.max(0, Number(store.state.detail?.chat?.last_room_sequence || 0), ...store.messages(chatId).map((message) => Number(message.room_sequence) || 0)));
+        const through = Math.max(Number(store.state.detail?.chat?.last_room_sequence || 0), latestSequence(store.messages(chatId)));
         sharedHistorySaving = true; renderHistorySettings();
         try {
             await api.request(`/users/${encodeURIComponent(uid)}/chats/${encodeURIComponent(chatId)}/history/clear`, { method: "POST", body: JSON.stringify({ through_sequence: through }) });
@@ -6394,9 +7043,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!chatId) return;
         if (!await confirmSheet({ title: "Hide this chat?", message: "You'll stay in the chat. Search to bring it back.", confirmLabel: "Hide chat", destructive: true })) return;
         if (chatId !== store.state.activeChatId || uid !== userId()) return;
-        const through = Math.floor(Math.max(0, Number(store.state.detail?.chat?.last_room_sequence || 0), ...store.messages(chatId).map((message) => Number(message.room_sequence) || 0)));
+        const through = Math.max(Number(store.state.detail?.chat?.last_room_sequence || 0), latestSequence(store.messages(chatId)));
         if (!hiddenChats.hide(uid, chatId, through)) return void showToast?.("Couldn't hide chat. Try again.");
-        $("[data-chat-settings-dialog]").close();
+        await closeDetails();
+        if (chatId !== store.state.activeChatId || uid !== userId()) return;
         showChatList({ forgetRoom: true });
         renderChatList();
     }
@@ -6406,9 +7056,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         active: () => activation?.isCurrent() && chatsEnabled() && store.state.detail?.chat?.membership_status === "accepted",
     });
 
-    function reactToMessage(messageId, type) { reactions.choose(messageId, type); }
+    function reactToMessage(messageId, type) {
+        const photos = groupOf(store.messages(), messageId);
+        reactions.choose(photos.length > 1 ? reactionTarget(photos.map(reactions.display)).id : messageId, type);
+    }
 
-    function showMessageReactors(messageId) {
+    function showMessageReactors(id) {
+        const messageId = reactedPhoto(groupOf(store.messages(), id))?.id || id;
         const viewer = userId(), chatId = store.state.activeChatId, generation = roomGeneration, revision = api.sessionRevision;
         const current = () => viewer && viewer === userId() && revision === api.sessionRevision && generation === roomGeneration
             && chatId === store.state.activeChatId && activation?.isCurrent()
@@ -6416,7 +7070,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         messageReactors.show({ kind: "reactions", viewer, chatId, messageId, current });
     }
 
-    function showMessageReaders(messageId, kind = "readers") {
+    function showMessageReaders(messageId) {
         const viewer = userId(), chatId = store.state.activeChatId, generation = roomGeneration, revision = api.sessionRevision;
         const message = () => store.messages().find(row => row.id === messageId);
         const current = () => {
@@ -6425,20 +7079,23 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 && chatId === store.state.activeChatId && activation?.isCurrent() && chatsEnabled()
                 && verifiedTitleVisit === generation && chat?.id === chatId && chat.status === "active" && chat.membership_status === "accepted"
                 && row?.chat_id === chatId && row.status === "active" && row.delivery_state === "sent" && historyVisible(row)
-                && (row.viewer_is_sender || row.sender_user_id === viewer) && (kind !== "views" || row.view_once);
+                && (row.viewer_is_sender || row.sender_user_id === viewer);
         };
         const eligible = id => id !== viewer && store.state.detail?.members?.some(member => member.user_id === id
             && member.status === "accepted" && !member.is_blocked_by_viewer
-            && (kind === "views" || Number(member.last_read_sequence || 0) >= Number(message()?.room_sequence)));
-        messageReaders.show({ kind, viewer, chatId, messageId, current, eligible, readers: () => readReceiptMembers(message()) });
+            && Number(member.last_read_sequence || 0) >= Number(message()?.room_sequence));
+        messageReaders.show({ kind: "readers", viewer, chatId, messageId, current, eligible, readers: () => readReceiptMembers(message()) });
     }
 
     async function unsendMessage(messageId) {
         closeMessageActions();
         if (!await confirmSheet({ title: "Unsend this message?", message: "It will be removed for everyone in this chat.", confirmLabel: "Unsend", destructive: true })) return;
         try {
-            const updated = await api.unsendChatMessage(userId(), store.state.activeChatId, messageId);
-            store.updateMessage(store.state.activeChatId, updated);
+            const chatId = store.state.activeChatId, photos = groupOf(store.messages(), messageId);
+            const updated = await api.unsendChatMessage(userId(), chatId, messageId);
+            // The server takes the whole block with any one of its photos.
+            for (const photo of photos) if (photo.id !== messageId) store.updateMessage(chatId, { ...photo, kind: "tombstone", status: updated.status, body: null, photo_image_url: null, photo_thumbnail_url: null, preview_hash: null });
+            store.updateMessage(chatId, updated);
             renderMessages(false);
         } catch (error) { showToast?.(userMessage(error, "Could not unsend that message.")); }
     }
@@ -6448,7 +7105,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!await confirmSheet({ title: "Delete for you?", message: "This hides the message from your chat. Other people still see it.", confirmLabel: "Delete", destructive: true })) return;
         try {
             await api.deleteChatMessageForMe(userId(), store.state.activeChatId, messageId);
-            const remaining = store.messages().filter((message) => message.id !== messageId);
+            const gone = new Set(groupOf(store.messages(), messageId).map(photo => photo.id)).add(messageId);
+            const remaining = store.messages().filter((message) => !gone.has(message.id));
             store.replaceMessages(store.state.activeChatId, remaining, store.state.messagePageByChat.get(String(store.state.activeChatId)) || {});
             renderMessages(false);
         } catch (error) { showToast?.(userMessage(error, "Could not hide that message.")); }
@@ -6477,18 +7135,47 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         timeline.scrollTo({ top: timeline.scrollTop + delta, behavior });
     }
 
-    function revealMessageWithinTimeline(messageId, behavior = "auto") {
-        if (!messageId || !store.messages().some((message) => String(message.id) === String(messageId))) return;
-        let message = $(`[data-message-id="${CSS.escape(String(messageId))}"]`);
-        if (!message) {
-            renderMessages(false, { focusMessageId: String(messageId) });
-            message = $(`[data-message-id="${CSS.escape(String(messageId))}"]`);
-        }
-        requestAnimationFrame(() => scrollMessageWithinTimeline(message, behavior));
+    // Where the search for each quote's original stands (./quote-jump.js).
+    const quoteStates = new Map();
+    let quoteJump = null;
+
+    async function openQuote(messageId) {
+        const generation = roomGeneration;
+        const { createQuoteJumps } = await import("./quote-jump.js").catch(() => ({}));
+        if (!createQuoteJumps || generation !== roomGeneration) return;
+        quoteJump ||= createQuoteJumps({
+            timeline: timelineElement, states: quoteStates,
+            scope: () => `${userId()}:${api.sessionRevision}:${roomGeneration}:${store.state.activeChatId}`,
+            busy: () => Boolean(historyLoading || store.state.loadingRoom),
+            has: id => Boolean(rowFor(store.messages(), id)),
+            cursor: () => store.state.messagePageByChat.get(String(store.state.activeChatId))?.next_before_sequence || null,
+            fetchOlder: beforeSequence => api.getChatMessages(userId(), store.state.activeChatId, { limit: 50, beforeSequence }),
+            denied: () => loadHistory('older'), // Asks again, and clears the room if it is refused again.
+            merge(items, next) {
+                const chatId = store.state.activeChatId, before = store.messages();
+                const merged = new Set(store.mergeMessages(chatId, items, { prepend: true }).map(item => item.id));
+                historyHasNewer ||= before.some(item => !merged.has(item.id));
+                store.state.messagePageByChat.set(String(chatId), { ...store.state.messagePageByChat.get(String(chatId)), next_before_sequence: next });
+                messagesRevision++;
+            },
+            rowOf(id) {
+                const row = rowFor(store.messages(), id);
+                const element = () => row && timelineElement.querySelector(`:scope > [data-list-key="${CSS.escape(String(rowKey(row)))}"]`);
+                if (row && !element()) renderMessages(false, { focusMessageId: String(row.id) });
+                return element();
+            },
+            settle: () => timelineScroll.restore(timelineScroll.capture()),
+            describe(id) {
+                const message = store.messages().find(item => String(item.id) === id);
+                return message ? `${quoteAuthor(message, userId())}: ${quotePreview(message)}` : "";
+            },
+            render: () => { if (store.state.activeChatId) renderMessages(false); },
+        });
+        await quoteJump(messageId);
     }
 
     function shiftMessageWindow(direction) {
-        const items = store.messages();
+        const items = roomRows(store.messages());
         if (direction === "older") messageWindow.previous(store.state.activeChatId, items);
         else messageWindow.next(store.state.activeChatId, items);
         renderMessages(false, { preservePosition: true });
@@ -6496,8 +7183,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
 
     function toggleMessageActions(messageId, forceOpen = null) { messageActions.toggle(messageId, forceOpen); }
 
-    function beginReply(id) {
-        const message = store.messages().find(m => m.id === id);
+    function beginReply(messageId) {
+        // A reply to a block goes on its first photo.
+        const message = groupOf(store.messages(), messageId)[0], id = message?.id;
         const field = $(".chat-composer textarea");
         if (!message || message.status !== "active" || message.delivery_state !== "sent" || message.kind === "system"
             || !historyVisible(message) || field.disabled || field.closest(".hidden")) return;
@@ -6679,6 +7367,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             noteTyping(chatId, String(event.actor_user_id), event.type === "typing_started");
             return;
         }
+        if (chatId && chatId === store.state.activeChatId && event.type === "message_reaction_changed") {
+            // A repair under way may have read the room just before it.
+            if (realtimeRefreshing) lateReactions.add(String(event.message_id));
+            else void refreshReactions(chatId, String(event.message_id));
+        }
+        if (chatId && chatId === store.state.activeChatId && ["read_advanced", "message_media_viewed"].includes(event.type)
+            && String(event.actor_user_id) !== String(userId())) void refreshMessageStatus(event, chatId);
         if (chatId && chatId === store.state.activeChatId && (callHistoryChanged || ["message_created", "message_updated", "message_deleted", "memento_created", "chat_history_changed", "resync", "ready"].includes(event.type))) {
             // One active repair and one coalesced hint, never a growing SSE queue.
             if (realtimeRefreshing) {
@@ -6688,13 +7383,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             realtimeRefreshing = true;
             const generation = roomGeneration;
             const revision = messagesRevision;
-            const latest = Math.max(0, ...store.messages(chatId).map((message) => message.room_sequence));
+            const latest = latestSequence(store.messages(chatId));
             const position = timelineScroll.capture();
-            const away = historyHasNewer || messageWindow.range(chatId, store.messages()).hiddenAfter > 0 || !position.bottom;
-            const anchor = away ? position.anchors.map(item => store.messages().find(message => message.id === item.key)).find(Boolean) : null;
+            const away = historyHasNewer || messageWindow.range(chatId, roomRows(store.messages())).hiddenAfter > 0 || !position.bottom;
+            const anchor = away ? position.anchors.map(item => rowFor(store.messages(), item.key)).find(Boolean) : null;
             const needsFullResync = !!anchor || callHistoryChanged || ["resync", "ready", "message_updated", "message_deleted", "chat_history_changed"].includes(event.type);
             try {
-                const response = await api.getChatMessages(userId(), chatId, { limit: 100, afterSequence: anchor ? Math.max(0, Math.floor(anchor.room_sequence) - 1) : needsFullResync ? null : Math.floor(latest) });
+                const response = await api.getChatMessages(userId(), chatId, { limit: 100, afterSequence: anchor ? Math.max(0, Math.floor(anchor.room_sequence) - 1) : needsFullResync ? null : latest });
                 if (generation !== roomGeneration || chatId !== store.state.activeChatId) return;
                 const current = timelineScroll.capture();
                 if (revision !== messagesRevision || (anchor && current.anchors[0]?.key !== position.anchors[0]?.key) || (!away && !current.bottom)) {
@@ -6704,14 +7399,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 if (needsFullResync) {
                     // Replace, never merge a safety repair: hidden/deleted content
                     // outside the authoritative response must not survive reconnect.
-                    store.replaceMessages(chatId, response.items || [], response);
-                    historyHasNewer = !!anchor && ((response.items || []).length === 100 || latest > Math.max(0, ...store.messages().map(item => item.room_sequence)));
+                    // The viewer's own unsent messages were never in it.
+                    store.replaceMessages(chatId, withUnsent(response.items || [], store.messages(chatId), userId()), response);
+                    historyHasNewer = !!anchor && ((response.items || []).length >= 100 || latest > latestSequence(store.messages()));
                     if (anchor) store.state.messagePageByChat.set(chatId, { next_before_sequence: store.messages()[0]?.room_sequence > 1 ? store.messages()[0].room_sequence : null });
                 } else {
                     const oldest = store.messages()[0]?.id;
                     store.mergeMessages(chatId, response.items || []);
                     if (oldest && !store.messages().some(item => item.id === oldest)) store.state.messagePageByChat.set(chatId, { next_before_sequence: store.messages()[0]?.room_sequence });
-                    historyHasNewer = (response.items || []).length === 100;
+                    historyHasNewer = (response.items || []).length >= 100;
                 }
                 messagesRevision++;
                 renderMessages(!away && !historyHasNewer);
@@ -6738,11 +7434,55 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 realtimeRefreshing = false;
                 const pending = pendingRealtimeEvent;
                 pendingRealtimeEvent = null;
+                const late = [...lateReactions];
+                lateReactions.clear();
                 if (pending?.chat_id === store.state.activeChatId) void handleRealtimeEvent(pending);
+                else for (const id of late) void refreshReactions(store.state.activeChatId, id);
             }
         }
         if (chatId) scheduleChatRowRefresh(chatId);
         else if (!event.type?.startsWith('call_')) scheduleListRefresh();
+    }
+
+    // Someone reacted: that message alone is read again, and only if it is
+    // loaded, so the rest of the room and the reading place stay as they are.
+    async function refreshReactions(chatId, messageId) {
+        const viewer = userId(), generation = roomGeneration, revision = api.sessionRevision;
+        const running = reactionReads.get(messageId);
+        if (running?.generation === generation) { running.again = true; return; }
+        const row = () => viewer === userId() && revision === api.sessionRevision && generation === roomGeneration
+            ? store.messages(chatId).find(item => item.id === messageId) : null;
+        const read = { generation, again: true };
+        reactionReads.set(messageId, read);
+        try {
+            while (read.again && row()) {
+                read.again = false;
+                const latest = await readMediaMessage(chatId, row());
+                if (!row() || latest?.status !== "active") return;
+                store.updateMessage(chatId, withServerReactions(row(), latest));
+                renderMessages(false);
+            }
+        } catch (_) { /* The next reaction or repair shows it. */ }
+        finally { if (reactionReads.get(messageId) === read) reactionReads.delete(messageId); }
+    }
+
+    // Someone read the room or opened view-once media: only the status line changes.
+    async function refreshMessageStatus(event, chatId) {
+        if (event.type === "read_advanced") {
+            const member = store.state.detail?.members?.find(item => String(item.user_id) === String(event.actor_user_id));
+            const through = Number(event.read_through_sequence || 0);
+            if (!member || through <= Number(member.last_read_sequence || 0)) return;
+            member.last_read_sequence = through;
+            return renderMessages(false);
+        }
+        const viewer = userId(), generation = roomGeneration, revision = api.sessionRevision;
+        const message = () => store.messages(chatId).find(item => item.id === String(event.message_id));
+        if (!message()?.view_once || !message().viewer_is_sender) return;
+        const receipts = await api.getChatViewOnceReceipts(viewer, chatId, event.message_id).catch(() => null);
+        if (viewer !== userId() || revision !== api.sessionRevision || generation !== roomGeneration || !message()) return;
+        store.updateMessage(chatId, receipts?.message_id === message().id && Array.isArray(receipts.members)
+            ? withViewOnceReceipts(message(), receipts) : { ...message(), view_once_consumed: true });
+        renderMessages(false);
     }
 
     function setRoomHistory(chatId, { replaceReview = false } = {}) {
@@ -6761,9 +7501,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function focusDeepLinkedMessage(chatId) {
         const params = new URLSearchParams(location.search);
         if (String(params.get("chat") || "") !== String(chatId)) return;
-        const messageId = params.get("message");
+        const messageId = rowFor(store.messages(), params.get("message"))?.id;
         if (!messageId) return;
-        if (!store.messages().some((message) => String(message.id) === String(messageId))) return;
         renderMessages(false, { focusMessageId: messageId });
         const message = $(`[data-message-id="${CSS.escape(messageId)}"]`);
         if (!message) return;
@@ -6774,11 +7513,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // Every way out of a room (back button, browser Back, tab switch, account
     // change) runs this, so typing, receipts and timers always stop.
     function leaveRoom() {
+        pauseRoomAudio();
         cancelTimelineGestures?.();
         reactions.reset();
         schoolOffer?.abort();
         closeGroupFriends();
         const chatId = store.state.activeChatId;
+        detailsDialog.close();
         closeRowMenus();
         closePhoneNumberWarning();
         closeMessageActions();
@@ -6791,6 +7532,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         clearSharedMementoDraft();
         if (voiceMode) resetChatMediaComposer();
         photoPaste.clear();
+        photoGroups?.clear();
         roomGeneration += 1;
         historyLoading = null;
         pendingRealtimeEvent = null;
@@ -6802,7 +7544,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         store.state.displayedDailyRow = null;
         store.state.dailyRowsByDate.clear();
         store.state.typingUserIds.clear();
-        store.state.replyToMessageId = null;
+        openDraft(null);
         $(".chat-typing").classList.add("hidden");
         clearTimeout(historySweepTimer); historySweepTimer = null;
         $('[data-memento-gallery-dialog]').close();
@@ -6817,6 +7559,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             clearInvitation();
             return history.back();
         }
+        if (invitation?.overFriends) return void backToFriends();
         if (requestsFromRequests && invitation) {
             requestsFromRequests = false;
             invitation = null;
@@ -6833,6 +7576,10 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function showChatList({ forgetRoom = false } = {}) {
+        if (detailsDialog.open) {
+            const leaving = store.state.activeChatId;
+            return void closeDetails().then(() => { if (leaving === store.state.activeChatId) showChatList({ forgetRoom }); });
+        }
         // Only this view pushes entries with a chatId: pop that entry instead of
         // stacking a second list entry on top of it.
         // The confirmation may still own the top entry when its close
@@ -6850,6 +7597,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             url.searchParams.delete("message");
             url.searchParams.delete("call");
             history.replaceState({ validApp: true, panel: "chats" }, "", `${url.pathname}${url.search}`);
+            // The strip only reads once the room has left the URL (listVisible).
+            social?.refreshDiscovery();
         }
         if (popRoomEntry) history.go(popConfirmation ? -2 : -1);
         if (chatId) scheduleChatRowRefresh(chatId, 0);
@@ -6880,7 +7629,13 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (linkHandler?.(event, link)) return;
         }
         const target = event.target.closest("button, a[data-open-chat], [data-view-memento]");
-        if (!target) { if (!event.target.closest(".chat-message-actions")) closeMessageActions(); return; }
+        if (!target) {
+            if (!event.target.closest(".chat-message-actions")) closeMessageActions();
+            // A failed message's own bubble retries it, not just the line under it.
+            const failed = !event.target.closest("a") && event.target.closest(".chat-message.failed [data-message-bubble]")?.parentElement.querySelector("[data-retry-message]");
+            if (failed) await sendMessage(null, failed.dataset.retryMessage);
+            return;
+        }
         if (!target.matches("[data-message-menu]")) closeMessageActions();
         if (target.matches("[data-more-chats]")) return loadMoreChats();
         if (target.matches("[data-new-chat]")) return openCreateChat();
@@ -6916,9 +7671,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.matches("[data-search-more]")) return moreSearchResults(target);
         if (target.matches("[data-wave-back]")) return acceptInvitation({ wave: true });
         if (target.matches("[data-invite-open]")) return acceptInvitation();
-        if (target.matches("[data-invite-accept]")) return reviewAndAcceptInvitation();
+        if (target.matches("[data-invite-accept]")) return invitationReview?.accept();
         if (target.matches("[data-invite-decline]")) return declineInvitation();
-        if (target.matches("[data-invite-more]")) return inviteMoreActions();
+        if (target.matches("[data-invite-more]")) {
+            const current = invitation;
+            return loadInvitationReview().then((review) => invitation === current && review.more(), () => null);
+        }
         if (target.matches("[data-invite-retry-people]")) return loadInvitationPeople();
         if (target.matches("[data-open-requests]")) return openRequests();
         if (target.matches("[data-requests-back]")) return closeRequests();
@@ -6949,7 +7707,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         if (target.matches("[data-history-direction]")) return advanceHistory(target.dataset.historyDirection, { retry: true });
         if (target.matches("[data-jump-latest]")) return jumpToLatest();
-        if (target.dataset.startCall) { if (voiceMode) resetChatMediaComposer(); document.activeElement?.blur(); return calls.start(target.dataset.startCall, store.state.detail?.chat); }
+        if (target.dataset.startCall) return requestRoomCall(target.dataset.startCall);
         if (target.matches('[data-open-memento-gallery]')) return openMementoGallery();
         if (target.matches('[data-open-stickers]')) return openStickerLibrary();
         if (target.matches('[data-close-stickers]')) return $('[data-sticker-library-dialog]').close();
@@ -6964,7 +7722,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.dataset.cameraMode) return switchCameraMode(target.dataset.cameraMode);
         if (target.matches("[data-send-to-chip]")) return void sendToMore();
         if (target.matches("[data-close-chat-media]")) { if (!chatMediaPublishing) $('[data-chat-media-dialog]').close(); return; }
-        if (target.matches("[data-make-sticker]")) { $('[data-save-sticker]').textContent = photoStickerMode ? 'Save and add' : 'Save and send'; return $(".chat-sticker-file-input").click(); }
+        if (target.matches("[data-make-sticker]")) { $('[data-save-sticker]').textContent = photoStickerMode || stickerReactionFor ? 'Save and add' : 'Save and send'; return $(".chat-sticker-file-input").click(); }
         if (target.matches('[data-retry-stickers]')) return loadStickerLibrary();
         if (target.matches("[data-voice-play], [data-voice-toggle]")) return loadRoomTools().then((tools) => tools?.voice.toggle(target));
         if (target.matches("[data-voice-speed]")) return loadRoomTools().then((tools) => tools?.voice.cycleSpeed(target));
@@ -6977,21 +7735,25 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (!chatMediaPublishing) reviewEditor?.beginCaption(undefined, { viaKeyboard: event.detail === 0 });
             return;
         }
+        if (target.matches('[data-photo-sound]')) return void editChatSound();
         if (target.matches('[data-photo-stickers]')) { if (!chatMediaPublishing) return openStickerLibrary({ photo: true }); return; }
         if (target.matches('[data-photo-cutout]')) {
             if (chatMediaPublishing || selectedChatMedia?.kind !== 'photo') return;
             photoStickerMode = true;
+            stickerReactionFor = null;
             $('[data-save-sticker]').textContent = 'Save and add';
-            return selectedPhotoSourceFile().then(file => stickerMaker.open(file)).catch(error => { $('.chat-media-status').textContent = userMessage(error, "That photo could not be cut out."); });
+            return selectedPhotoSourceFile().then(openStickerMaker).catch(error => { $('.chat-media-status').textContent = userMessage(error, "That photo could not be cut out."); });
         }
         if (target.matches("[data-close-memento]")) return $("[data-memento-dialog]").close();
         if (target.matches("[data-save-chat-media]")) return saveChatMedia();
         if (target.matches("[data-save-memento]")) return saveMemento();
+        if (target.matches("[data-memento-more]")) return void sendMementoToMore();
         if (target.matches("[data-delete-voice]")) return resetChatMediaComposer();
         if (target.matches("[data-swap-memento-capture]")) return swapSelectedMementoViews();
         if (target.dataset.viewMemento) return viewMemento(target.dataset.viewMemento, target.dataset.mementoOwner, target.dataset.mementoEntry || null, target.dataset.mementoSwapped || null, target.closest("[data-message-id]")?.dataset.messageId);
         if (target.dataset.openChatMediaMessage) return openPersistentChatMedia(target.dataset.openChatMediaMessage);
         if (target.dataset.sendSticker) {
+            if (stickerReactionFor) return reactWithSticker(target.dataset.sendSticker, target.querySelector('img')?.src);
             if (!photoStickerMode) return sendSticker(target.dataset.sendSticker);
             const url = target.querySelector('img')?.src;
             if (url) {
@@ -7012,9 +7774,9 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             softHaptic?.();
             return toggleSavedMessage(viewerSave.id);
         }
+        if (target.matches("[data-viewer-phone]")) return saveViewedToPhone();
         if (target.dataset.saveMessage) return toggleSavedMessage(target.dataset.saveMessage);
         if (target.matches('[data-pause-ephemeral]')) return setEphemeralPaused(!ephemeralPaused);
-        if (target.dataset.viewOnceReceipts) return showMessageReaders(target.dataset.viewOnceReceipts, "views");
         if (target.matches("[data-share-viewed-memento]")) return shareViewedMemento();
         if (target.matches("[data-swap-viewed-memento]")) return viewedMementoSide?.swap();
         if (target.matches("[data-retry-viewed-memento]")) return viewedMementoSide?.retry();
@@ -7024,12 +7786,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.matches("[data-room-title], [data-chat-settings]")) {
             const person = target.hasAttribute("data-room-title") && titlePeer(titleChat());
             if (person) return openRoomPeer(person);
-            void refreshSharedHistory();
-            renderSettings();
-            return $("[data-chat-settings-dialog]").showModal();
+            return openDetails();
         }
         if (target.dataset.chatAppearanceColor) return updateChatAppearance({ color: target.dataset.chatAppearanceColor });
         if (target.dataset.chatPlanAction) return openChatPlan(target);
+        if (target.matches("[data-chat-plan-tip]")) { explainedIn = null; return renderMessages(false, { preservePosition: true }); }
         if (target.dataset.planRecap) return openPlanRecap(target);
         if (target.dataset.openPlan) {
             await syncSocial();
@@ -7038,90 +7799,20 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             return;
         }
         if (target.matches("[data-chat-plan]")) {
-            $("[data-chat-settings-dialog]").close();
+            await closeDetails();
             return social?.openPlans({ chatId: store.state.activeChatId });
         }
-        if (target.matches("[data-close-settings]")) return $("[data-chat-settings-dialog]").close();
+        if (target.matches("[data-close-settings]")) return closeDetails();
         if (target.matches("[data-add-current-chat]")) {
-            $("[data-chat-settings-dialog]").close();
+            await closeDetails();
             return openCreateChat({ addToCurrent: true });
-        }
-        if (target.matches("[data-save-chat-name]")) {
-            const input = $(".chat-name-setting input");
-            if (!input.value.trim()) return;
-            try {
-                const chat = await api.updateChatName(userId(), store.state.activeChatId, input.value);
-                store.upsertChat(chat);
-                store.state.detail.chat = chat;
-                renderRoomHeader(chat);
-                renderSettings();
-                showToast?.("Group name updated");
-            } catch (error) { showToast?.(userMessage(error, "Could not rename this group.")); }
-            return;
-        }
-        const memberFor = (id) => (store.state.detail?.members || []).find((member) => String(member.user_id) === String(id));
-        if (target.dataset.removeChatMember) {
-            const member = memberFor(target.dataset.removeChatMember);
-            const invited = member?.status === "invited";
-            if (!await confirmSheet(invited ? {
-                title: "Cancel invite?",
-                message: "They won't be able to join this group unless an admin invites them again.",
-                confirmLabel: "Cancel Invite", cancelLabel: "Keep", destructive: true,
-            } : {
-                title: `Remove ${member ? displayMember(member) : "this person"}?`,
-                message: "They'll immediately lose access and stop receiving new messages. Mementos they already shared stay in the group.",
-                confirmLabel: "Remove", destructive: true,
-            })) return;
-            try {
-                presence?.invalidate();
-                await api.removeChatMember(userId(), store.state.activeChatId, target.dataset.removeChatMember);
-                presence?.invalidate();
-                await openChat(store.state.activeChatId, { updateHistory: false, force: true });
-                renderSettings();
-            } catch (error) { showToast?.(userMessage(error, "Could not remove that person.")); }
-            return;
-        }
-        if (target.dataset.blockChatMember) {
-            const member = memberFor(target.dataset.blockChatMember);
-            if (!await blockInSheet(member?.first_name || (member ? displayMember(member) : ""), target.dataset.blockChatMember)) return;
-            showToast?.("Person blocked");
-            await loadChats({ quiet: true });
-            renderSettings();
-            return;
-        }
-        if (target.dataset.unblockChatMember) {
-            const member = memberFor(target.dataset.unblockChatMember);
-            if (!await confirmUnblock({ firstName: member?.first_name || (member ? displayMember(member) : "") })) return;
-            try {
-                presence?.invalidate();
-                await api.unblockUser(userId(), target.dataset.unblockChatMember);
-                presence?.invalidate();
-                await openChat(store.state.activeChatId, { updateHistory: false, force: true });
-                renderSettings();
-            } catch (error) { showToast?.(userMessage(error, "Couldn’t unblock this person. Please try again.")); }
-            return;
-        }
-        if (target.dataset.reportChatMember) {
-            // Report {first}: the user report (it blocks them too); you both stay in the group.
-            const member = memberFor(target.dataset.reportChatMember);
-            try {
-                const { reportPerson } = await import("../safety/index.js");
-                const sent = await reportPerson({
-                    api, viewerId: userId(), reportedUserId: target.dataset.reportChatMember,
-                    firstName: member?.first_name || (member ? displayMember(member) : ""),
-                    photosEnabled: getConfig()?.enable_report_photos === true, userMessage,
-                });
-                if (!sent) return;
-                await openChat(store.state.activeChatId, { updateHistory: false, force: true });
-                renderSettings();
-            } catch (_) { showToast?.(SAFETY_FLOWS_UNAVAILABLE); }
-            return;
         }
         if (target.matches("[data-cancel-reply]")) { store.state.replyToMessageId = null; return renderReplyDraft(); }
         if (target.matches("[data-remove-memento-draft]")) return clearSharedMementoDraft();
         if (target.dataset.messageMenu) return toggleMessageActions(target.dataset.messageMenu);
         if (target.dataset.replyMessage) return beginReply(target.dataset.replyMessage);
-        if (target.dataset.reactMessage) return reactToMessage(target.dataset.reactMessage, target.dataset.reaction);
+        if (target.dataset.reactMessage) return reactToMessage(target.dataset.reactMessage, target.dataset.reactionSticker ? stickerReactions.sticker(target.dataset.reactionSticker) : target.dataset.reaction);
+        if (target.dataset.moreReactions) { closeMessageActions(); return openStickerLibrary({ reactTo: target.dataset.moreReactions }); }
         if (target.dataset.viewReactions) return showMessageReactors(target.dataset.viewReactions);
         if (target.dataset.viewReaders) return showMessageReaders(target.dataset.viewReaders);
         if (target.dataset.copyMessage) return copyMessage(target.dataset.copyMessage);
@@ -7129,8 +7820,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (target.dataset.unsendMessage) return unsendMessage(target.dataset.unsendMessage);
         if (target.dataset.retryMessage) return sendMessage(null, target.dataset.retryMessage);
         if (target.dataset.discardMessage) return discardFailedMessage(target.dataset.discardMessage);
-        if (target.dataset.discardPending) return dropPendingMessage(store.state.activeChatId, target.dataset.discardPending);
-        if (target.dataset.scrollMessage) return revealMessageWithinTimeline(target.dataset.scrollMessage, "smooth");
+        if (target.dataset.retryMedia) return retryPendingMedia(target.dataset.retryMedia);
+        if (target.dataset.retryPhotoGroup) return photoGroups?.retry(target.dataset.retryPhotoGroup);
+        if (target.dataset.discardPhotoGroup) return photoGroups?.discard(target.dataset.discardPhotoGroup);
+        if (target.dataset.discardPending) return discardPendingMedia(store.state.activeChatId, target.dataset.discardPending);
+        if (target.dataset.scrollMessage) return openQuote(target.dataset.scrollMessage);
         if (target.matches("[data-report-current-chat]")) return reportCurrentChat();
         if (target.dataset.notificationLevel) return updateNotificationLevel(target.dataset.notificationLevel);
         if (target.matches("[data-clear-history]")) return clearUnsavedHistory();
@@ -7162,7 +7856,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             // Nothing more is recorded or sent for a room this account has left.
             historyReceipts?.forget(chatId);
             presence?.invalidate();
-            $("[data-chat-settings-dialog]").close();
+            await closeDetails();
             await loadChats({ quiet: true });
             if (store.state.activeChatId === chatId) showChatList();
         }).catch((error) => showToast?.(userMessage(error, "Could not leave this chat.")));
@@ -7189,7 +7883,8 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
-    return { activate, refresh, openChat, openDirect, prepareFriendReview, store, deliverWave, openCaptureFlow, beforeSessionEnd: async () => {
+    return { activate, refresh, openChat, openDirect, prepareFriendReview, store, deliverWave, openCaptureFlow,
+        unsent: { textState: unsentText, chatName: unsentChatName, retry: retryUnsent }, beforeSessionEnd: async () => {
         waveLogin = null;
         resetChatPages();
         closeCreation();
@@ -7202,6 +7897,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         closeDraft();
         stopTyping();
         if (store.state.activeChatId) leaveRoom();
+        drafts.clear();
         realtime.stop();
         activation = null;
         reactions.reset(); closeMessageActions(); await historyReceipts?.close(); historyReceipts = null; receiptUser = null; closeMediaViewer(); roomGeneration++; historyLoading = null; pendingRealtimeEvent = null; timelineScroll.reset(); mementoCamera?.close(); resetChatMediaComposer(); $('[data-chat-media-dialog]').close();

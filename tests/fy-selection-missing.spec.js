@@ -40,7 +40,8 @@ async function release(page) {
 }
 
 test("a profile switch removes missing cards, preserves authorized posts and never likes a vanished post", async ({ page }, info) => {
-    const { posts, owners } = await open(page);
+    // Popular posts only: "You're all caught up" would otherwise come before the third.
+    const { posts, owners } = await open(page, "&fycards=popular");
     const missing = posts.slice(0, 2);
     expect(owners[1]).toBe(owners[5]); // Two posts by this profile, only one denied.
     await switchProfile(page, 1, missing);
@@ -75,10 +76,15 @@ test("a failed batch keeps the post and a later tap can recheck and like it", as
 test("a batch arriving during an account change cannot mutate the feed", async ({ page }) => {
     const before = await open(page);
     await switchProfile(page, 1, [before.current]);
-    await page.evaluate(async path => {
-        const { api } = (await import(path)).forYouScreens();
-        api.userId = () => "next-viewer";
-    }, modulePath("for-you/profile-gate.js"));
+    // What signing in again changes, seen through the app's own session check.
+    expect(await page.evaluate(async ([gate, demo]) => {
+        const { api } = (await import(gate)).forYouScreens();
+        const { DemoAPI } = await import(demo);
+        const same = api.shareSession(api.account());
+        const before = same();
+        Object.defineProperty(DemoAPI.prototype, "sessionRevision", { configurable: true, value: 87654 });
+        return [before, same()];
+    }, [modulePath("for-you/profile-gate.js"), modulePath("demo-api.js")])).toEqual([true, false]);
     await release(page);
     expect((await state(page)).posts).toEqual(before.posts);
 });

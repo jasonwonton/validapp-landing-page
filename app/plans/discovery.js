@@ -1,14 +1,14 @@
 import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { serverClock } from "../server-clock.js";
-import { cardsForViewer, ensureStyles, expiry, inboxCard, live, stripItems } from "./strip.js";
+import { cardsForViewer, ensureStyles, expiry, friend, inboxCard, live, stripItems } from "./strip.js";
 
 // One viewer, one outstanding read shared by Chats and Plans. Expiry only
 // removes items locally. Network refreshes come from the existing chat hooks.
-export function createDiscovery({api,viewer,enabled,visible,root,refreshRecent,openPlans,closePlans,softHaptic}) {
+export function createDiscovery({api,viewer,enabled,visible,root,refreshRecent,openPlans,closePlans,softHaptic,showToast}) {
     const owner = api.sessionRevision;
     const summary = root.querySelector(".pl-inbox");
-    const blocked = new Set();
-    let closed = false, data, pending, timer, rows = [], freshUntil = 0, opening = false;
+    const blocked = new Set(), hidden = new Set();
+    let closed = false, missing = false, held, data, pending, timer, rows = [], freshUntil = 0, opening = false;
     const valid = () => !closed && owner === api.sessionRevision && enabled();
 
     function paint() {
@@ -19,7 +19,7 @@ export function createDiscovery({api,viewer,enabled,visible,root,refreshRecent,o
             const next = data.plans.reduce((time,card)=>Math.min(time,expiry(card)),Infinity);
             if (Number.isFinite(next)) timer = setTimeout(paint,Math.max(1,Math.min(2147483647,next-serverClock.now())));
         }
-        rows = stripItems(data,api,true);
+        rows = stripItems(data,api);
         const html = inboxCard(data?.plans || [],api);
         if (summary.innerHTML !== html) summary.innerHTML = html;
         summary.hidden = !html;
@@ -45,10 +45,15 @@ export function createDiscovery({api,viewer,enabled,visible,root,refreshRecent,o
                     ensureStyles(),
                 ]);
                 if (!valid() || task !== pending) return null;
+                missing = false;
                 data = cardsForViewer(result,viewer,blocked);
+                if (data) data.plans = data.plans.filter(card=>!hidden.has(card.plan_id));
             } catch (error) {
                 if (!valid() || task !== pending) return null;
-                if ([401,403,404].includes(error?.status)) data = null;
+                if ([401,403,404].includes(error?.status)) {
+                    data = null;
+                    missing = error.status !== 401;
+                }
                 else if (data) {
                     // Stale cards may still be viewed during a network failure,
                     // but previous capacity cannot authorize a new upload.
@@ -79,28 +84,76 @@ export function createDiscovery({api,viewer,enabled,visible,root,refreshRecent,o
     }
     async function tap(event) {
         const button = event.target.closest("[data-down]");
-        if (!button || !valid() || !visible() || opening || !data) return;
+        if (button && held === button) { held = null; return; }
+        if (!button || button.dataset.down === "start" || !valid() || !visible() || opening || !data) return;
         const {down,id} = button.dataset;
         const snapshot = data;
         const current = () => valid() && visible() && data === snapshot;
         if (id && !data.plans.some(p=>p.plan_id === id && live(p))) return paint();
-        if (down === "start" && !(data.open_plans_left > 0)) return;
         softHaptic();
+        if (down === "hide") return hide(id);
         opening = true;
         try {
-            await openPlans(down === "start" ? {compose:true,open:true,isCurrent:current} :
-                {down, id, strip:snapshot, isCurrent:current});
+            await openPlans({down, id, strip:snapshot, isCurrent:current});
         } finally { opening = false; }
     }
+    // Not now: private and immediate. The organizer is never told.
+    async function hide(id) {
+        const card = data?.plans.find(p=>p.plan_id === id);
+        if (!card || !friend(card) || !valid()) return;
+        hidden.add(id);
+        data = {...data,plans:data.plans.filter(p=>p !== card)};
+        paint();
+        try {
+            await api.request("/users/"+encodeURIComponent(viewer)+"/whos-down/"+encodeURIComponent(id)+"/hide",{method:"POST"});
+        } catch (error) {
+            if (error?.status !== 404) {
+                hidden.delete(id);
+                if (!valid()) return;
+                void read(true);
+                return showToast("Couldn't hide that. Try again.");
+            }
+        }
+        if (valid()) showToast("Hidden. They won't know.");
+    }
+    // A friend's circle: hold it for Not now, as its iPhone menu.
+    let holding, point;
+    const release = () => { clearTimeout(holding); };
+    async function menu(button) {
+        const {id} = button.dataset;
+        const {actionSheet} = await import("../safety/action-sheet.js");
+        if (!valid() || !visible()) return;
+        const choice = await actionSheet({title:button.querySelector(":scope > span:nth-child(2)").textContent,
+            actions:[{value:"hide",label:"Not now"}]});
+        if (choice === "hide") void hide(id);
+    }
+    function press(event) {
+        release();
+        held = null;
+        const button = event.target.closest(".pl-bubble[data-down=friend]");
+        if (!button || event.button) return;
+        point = [event.clientX,event.clientY];
+        holding = setTimeout(()=>{ held = button; softHaptic(); void menu(button); },500);
+    }
+    function move(event) {
+        if (point && Math.hypot(event.clientX-point[0],event.clientY-point[1]) > 8) release();
+    }
+    function context(event) {
+        if (event.target.closest(".pl-bubble[data-down=friend]")) event.preventDefault();
+    }
+    const holds = [["pointerdown",press],["pointermove",move],["pointerup",release],["pointercancel",release],["contextmenu",context]];
+    for (const [type,handler] of holds) root.addEventListener(type,handler);
     root.addEventListener("click",tap);
     window.addEventListener(BLOCK_CHANGE_EVENT,onBlock);
     document.addEventListener("visibilitychange",onVisible);
     return {
-        hasStart:()=>valid() && data?.open_plans_left > 0,
+        available:()=>valid() && !missing,
         rows:()=>valid() ? rows : [],refresh,read,invalidate,
         reset() {
             closed = true;
             root.removeEventListener("click",tap);
+            release();
+            for (const [type,handler] of holds) root.removeEventListener(type,handler);
             window.removeEventListener(BLOCK_CHANGE_EVENT,onBlock);
             document.removeEventListener("visibilitychange",onVisible);
             invalidate();

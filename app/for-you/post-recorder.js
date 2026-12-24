@@ -1,5 +1,6 @@
 // The For You recorder (six7 ios Views/Feed/ForYou/ForYouRecorderView.swift,
-// ForYouRecorderView+Library.swift): the camera full screen, × to close, the
+// ForYouRecorderView+Library.swift): the camera's picture window
+// (post-recorder-view.js), × to close, the
 // sound to record to, the takes along the top, Flip, Speed, Timer (and Flash
 // where the browser's camera has a torch) on the side, the length chips, the
 // shutter (tap to start and stop, or hold), Delete last clip, Edit (the clip
@@ -33,6 +34,7 @@ import { createProject, finishProject, importVideos } from "./post-project.js";
 import { openSource } from "./post-editor-sources.js";
 import { EDITOR_ICONS, editorStyles } from "./post-editor-style.js";
 import { SOUND_COPY } from "./post-sound.js";
+import { createViewfinder, drawPicture, recorderConstraints } from "./post-recorder-view.js";
 import { MICROPHONE_COPY, clearRecordWithoutSound, microphonePermission, microphonePrompt, recordsWithoutSound, rememberRecordWithoutSound } from "../camera/microphone.js";
 
 const MAX_LIBRARY_BYTES = 512 * 1024 * 1024;
@@ -73,6 +75,11 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
     let root = null;
     let stream = null;
     let facing = "user";
+    let lens = null;
+    let viewfinder = null;
+    // Smooth skin on selfies (app/lenses), where the phone can.
+    let skin = null;
+    let skinLoad = null;
     let starting = 0;
     let message = opening;
     let canRetry = false;
@@ -116,7 +123,7 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
     function markup() {
         const record = canRecordHere();
         return `<div class="fy-rec" data-fy-rec>
-            ${record ? `<video class="fy-rec-preview" data-fy-rec-preview playsinline muted autoplay aria-hidden="true"></video>` : ""}
+            ${record ? `<div class="fy-rec-frame" data-fy-rec-frame><video class="fy-rec-preview" data-fy-rec-preview playsinline muted autoplay aria-hidden="true"></video><span class="fy-rec-focus" data-fy-rec-focus aria-hidden="true"></span></div>` : ""}
             ${record ? `<div class="fy-rec-progress" data-fy-rec-progress role="img"><i data-fy-rec-fill></i></div>` : ""}
             <div class="fy-rec-top">
                 <button type="button" class="fy-round" data-fy-rec-close aria-label="${POST_COPY.close}">${POST_ICONS.close}</button>
@@ -133,6 +140,7 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
                 <p class="fy-rec-message" data-fy-rec-message role="status" hidden></p>
                 <button type="button" class="fy-rec-retry" data-fy-rec-retry hidden>${POST_COPY.tryAgain}</button>
                 <div class="fy-rec-busy" data-fy-rec-busy hidden><span class="fy-spinner" aria-hidden="true"></span><span data-fy-rec-busy-text>Adding your videos…</span></div>
+                ${record ? `<div class="fy-rec-zoom" data-fy-rec-zoom role="group" aria-description="Pinch the preview to zoom" hidden></div>` : ""}
                 ${record ? `<div class="fy-rec-clips" data-fy-rec-clips hidden>
                     <button type="button" data-fy-rec-edit>${EDITOR_ICONS.scissors}<span>Edit</span></button>
                     <button type="button" data-fy-rec-add>${EDITOR_ICONS.addVideos}<span>Add videos</span></button>
@@ -189,7 +197,7 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
         const mark = ++starting;
         if (!navigator.mediaDevices?.getUserMedia) return showMessage(NO_CAMERA);
         try {
-            const next = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1080 }, height: { ideal: 1920 } }, audio: false });
+            const next = await navigator.mediaDevices.getUserMedia(recorderConstraints(facing, lens));
             if (mark !== starting || !root) { for (const track of next.getTracks()) track.stop(); return; }
             stream = next;
             // A facing preference can fall back to the only available lens.
@@ -200,8 +208,12 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
             video.srcObject = stream;
             await video.play().catch(() => null);
             if (mark !== starting || !root) return;
+            viewfinder.fit(canvas);
+            void viewfinder.started(lens).then(() => { if (mark === starting && canvas) viewfinder.fit(canvas); });
+            attachSkin(video);
             render();
-            showMessage(null);
+            // What it said about the camera goes; a note about the sound's length stays.
+            if (message !== model.lengthNote()) showMessage(null);
             const capabilities = stream.getVideoTracks()[0]?.getCapabilities?.() || {};
             const flash = root.querySelector("[data-fy-rec-flash]");
             torch = false;
@@ -209,10 +221,25 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
             flash.innerHTML = POST_ICONS.flashOff + "<span>Flash</span>";
         } catch (error) {
             if (mark !== starting) return;
+            // A named camera that is gone: the facing's own.
+            if (lens) { lens = null; return void startCamera(); }
             if (error?.name === "NotAllowedError" || error?.name === "SecurityError") showMessage(CAMERA_DENIED, true);
             else if (error?.name === "NotFoundError" || error?.name === "OverconstrainedError") showMessage(NO_CAMERA);
             else showMessage(CAMERA_FAILED, true);
         }
+    }
+
+    function attachSkin(video) {
+        if (skinLoad || facing !== "user") return;
+        const load = skinLoad = import("../lenses/index.js").then(({ attachSkinSmoothing }) => {
+            if (skinLoad === load && root && stream) skin = attachSkinSmoothing({ video, isMirrored: () => facing === "user" });
+        }).catch(() => null);
+    }
+
+    function detachSkin() {
+        skinLoad = null;
+        skin?.destroy();
+        skin = null;
     }
 
     // ---- the takes ---------------------------------------------------------------------
@@ -380,18 +407,7 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
     function drawFrame() {
         const video = root?.querySelector("[data-fy-rec-preview]");
         if (!canvas || !video?.videoWidth) return;
-        const context = canvas.getContext("2d", { alpha: false });
-        // The canvas keeps the first take's dimensions. If the camera returns
-        // in a different orientation, fit the whole picture and clear old edges.
-        const scale = Math.min(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
-        context.fillStyle = "#000";
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        const width = video.videoWidth * scale;
-        const height = video.videoHeight * scale;
-        context.save();
-        if (facing === "user") { context.translate(canvas.width, 0); context.scale(-1, 1); }
-        context.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
-        context.restore();
+        drawPicture(canvas, video, facing === "user", skin?.active ? skin : null);
     }
 
     function startDrawing() {
@@ -456,11 +472,9 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
         if (!recorder) {
             session = { id: crypto.randomUUID(), seconds: 0 };
             const video = root.querySelector("[data-fy-rec-preview]");
-            const scale = Math.min(1, 1280 / Math.max(video.videoWidth || 720, video.videoHeight || 1280));
             canvas = document.createElement("canvas");
-            canvas.width = Math.round(((video.videoWidth || 720) * scale) / 2) * 2;
-            canvas.height = Math.round(((video.videoHeight || 1280) * scale) / 2) * 2;
-            root.style.setProperty("--fy-record-aspect", canvas.width / canvas.height);
+            Object.assign(canvas, viewfinder.size());
+            viewfinder.fit(canvas);
             drawFrame();
             const output = canvas.captureStream(30);
             capture = output;
@@ -670,7 +684,7 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
         capture = null;
         if (canvas) canvas.width = canvas.height = 0;
         canvas = null;
-        root?.style.removeProperty("--fy-record-aspect");
+        if (root && stream) viewfinder?.fit();
         releaseMic();
         void audioContext?.close().catch(() => null);
         audioContext = null;
@@ -789,15 +803,19 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
         }
     }
 
+    const canSwitch = () => !isRecording() && countdown === null && !pendingTake;
+    function flip() {
+        if (!canSwitch()) return;
+        facing = facing === "user" ? "environment" : "user";
+        lens = null;
+        void startCamera();
+    }
+
     // ---- events ----------------------------------------------------------------------------
     function onClick(event) {
         const target = event.target;
         if (target.closest("[data-fy-rec-close]")) return void close();
-        if (target.closest("[data-fy-rec-flip]")) {
-            if (isRecording() || countdown !== null || pendingTake) return;
-            facing = facing === "user" ? "environment" : "user";
-            return void startCamera();
-        }
+        if (target.closest("[data-fy-rec-flip]")) return flip();
         if (target.closest("[data-fy-rec-retry]")) { showMessage(null); return void startCamera(); }
         if (target.closest("[data-fy-rec-upload], [data-fy-rec-add]")) {
             const file = root.querySelector("[data-fy-rec-file]");
@@ -877,7 +895,17 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
             if (edit) { edit = false; if (model.clips.length) { root = null; return openEditor({ text: message }); } }
             screen.innerHTML = markup();
             root = screen.querySelector("[data-fy-rec]");
-            root.querySelector("[data-fy-rec-preview]")?.addEventListener("loadeddata", render);
+            const preview = root.querySelector("[data-fy-rec-preview]");
+            if (preview) {
+                preview.addEventListener("loadeddata", render);
+                // The phone turned: the picture turns with it, the recording keeps its shape.
+                preview.addEventListener("resize", () => { if (stream && preview.videoWidth) viewfinder.fit(canvas); });
+                viewfinder = createViewfinder({
+                    root, video: preview, facing: () => facing, canSwitch, flip,
+                    track: () => stream?.getVideoTracks()[0] || null,
+                    openLens: (deviceId) => { lens = deviceId; void startCamera(); },
+                });
+            }
             root.addEventListener("click", onClick);
             root.addEventListener("pointerdown", shutterDown);
             root.addEventListener("pointerup", shutterUp);
@@ -904,6 +932,7 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
             guide.removeAttribute("src");
             guide.load();
             stopCamera();
+            detachSkin();
             if (draftCover) URL.revokeObjectURL(draftCover);
             root = null;
         },

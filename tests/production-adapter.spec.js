@@ -763,7 +763,8 @@ async function interceptProductionAPI(page, { signup = false, phoneProof = null,
         if (path === `/api/v1/users/${USER_ID}/questions/unanswered`) {
             return fulfill({ questions: [{ id: 201, question_text: "Who gives the best advice?", image_url: null }] });
         }
-        if (path === `/api/v1/users/${USER_ID}/classmates?limit=500`) {
+        // Play asks for 500; the Classmates screen asks for everyone, with no limit.
+        if ([`/api/v1/users/${USER_ID}/classmates?limit=500`, `/api/v1/users/${USER_ID}/classmates`].includes(path)) {
             return fulfill([
                 { user_id: "31111111-1111-1111-1111-111111111111", first_name: "Noah", last_name: "Williams", weekly_vote_count: 3, profile_picture_url: "https://cdn.example/noah.jpg" },
                 { user_id: "41111111-1111-1111-1111-111111111111", first_name: "Ava", last_name: "Patel", weekly_vote_count: 100, profile_picture_url: "https://cdn.example/default.png" },
@@ -913,21 +914,22 @@ test("Settings submits authenticated multipart feedback", async ({ page }) => {
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("button", { name: "Leave feedback" }).click();
     const dialog = page.getByRole("dialog", { name: "Feedback" });
-    await dialog.getByLabel("What should we improve?").fill("Make the active tab easier to spot.");
-    await dialog.getByLabel("Add a screenshot (optional)").setInputFiles({
+    await dialog.getByLabel("We read every note").fill("Make the active tab easier to spot.");
+    await dialog.getByLabel("Add a photo").setInputFiles({
         name: "screen.png",
         mimeType: "image/png",
-        buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"),
     });
-    await dialog.getByRole("button", { name: "Send feedback" }).click();
+    await expect(dialog.getByText("Photo attached")).toBeVisible();
+    await dialog.getByRole("button", { name: "Send" }).click();
 
-    await expect(page.locator("#toast")).toContainText("Thanks — feedback sent");
+    await expect(dialog).toBeHidden();
     const request = requests.find((candidate) => candidate.path === "/api/v1/feedback" && candidate.method === "POST");
     expect(request).toMatchObject({ method: "POST", authorization: "Bearer session-token" });
     expect(request.contentType).toMatch(/^multipart\/form-data; boundary=/);
     expect(request.body).toContain('name="feedback_text"');
     expect(request.body).toContain("Make the active tab easier to spot.");
-    expect(request.body).toContain('filename="screen.png"');
+    expect(request.body).toContain('filename="feedback.jpg"');
 });
 
 test("incomplete Web Push setup stays retryable until the backend confirms registration", async ({ page }) => {

@@ -1,10 +1,5 @@
-// What one viewer's "Question submitted by" row shows. Mirrors iOS
-// QuestionSubmitterAttribution (Six7Core): an anonymous question reads
-// "Someone at your school" to everyone, its author included. The server sends
-// the author their own name for their anonymous questions (marked revealed),
-// which made people think their questions weren't anonymous; the author gets a
-// private hint instead. A God Mode reveal by someone else still shows that
-// viewer the name, and named questions are unchanged.
+// Match iOS QuestionSubmitterAttribution. Older responses could include the
+// author's own name. Anonymous authors still get only the private hint.
 
 export const ANONYMOUS_SUBMITTER_NAME = "Someone at your school";
 export const AUTHOR_ANONYMITY_HINT = "Your name is hidden from classmates";
@@ -21,12 +16,13 @@ export function resolveQuestionAttribution({ showsAttribution, isAnonymous, iden
     return { kind: "anonymous", viewerIsAuthor: false };
 }
 
-/** A Play question from GET /questions/unanswered; `submitter_revealed` after a God Mode reveal. */
+// A user submission can be redistributed globally. Only the server knows
+// whether this viewer is at the submitting school (including a local copy).
 export function playQuestionAttribution(question, viewerUserId) {
     return resolveQuestionAttribution({
-        showsAttribution: Boolean(question?.is_user_submitted),
-        isAnonymous: Boolean(question?.is_anonymous),
-        identityRevealed: question?.submitter_revealed === true,
+        showsAttribution: question?.is_school_question === true && question.is_user_submitted !== false,
+        isAnonymous: question?.is_anonymous ?? !String(question?.submitted_by_name ?? "").trim(),
+        identityRevealed: question?.question_submitter_revealed === true,
         submitterName: question?.submitted_by_name,
         submitterUserId: question?.submitted_by_user_id,
         viewerUserId,

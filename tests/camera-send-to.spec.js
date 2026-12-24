@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import os from "node:os";
 import path from "node:path";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // The Camera tab, Send to, Memento fan-out and Stories from the camera
 // (iOS CameraTabItem, CaptureSendSheet, MementoAudiencePicker, StoryStrip).
@@ -170,6 +171,9 @@ test.describe("Camera tab and Send to", () => {
         await expect(sheet.locator(".send-to-send")).toHaveText("Choose where to send");
         await expect(sheet.locator(".send-to-send")).toBeDisabled();
         await shot(page, "04-memento-send-to");
+        // The row waits for a Memento that went to several chats.
+        await expect(sheet.getByRole("button", { name: "Same as last time" })).toHaveCount(0);
+        await expect(sheet.getByRole("button", { name: "Select all" })).toContainText("All 2 chats");
         await sheet.getByRole("button", { name: "Select all" }).click();
         await expect(sheet.getByRole("button", { name: "Deselect all" })).toBeVisible();
         await expect(sheet.locator(".send-to-send")).toHaveText("Send to 2");
@@ -187,6 +191,56 @@ test.describe("Camera tab and Send to", () => {
         const camera = page.getByRole("dialog", { name: "Send media" });
         await expect(camera.getByRole("button", { name: "Take photo", exact: true })).toBeEnabled();
         await expect(camera.getByRole("group", { name: "Camera mode" })).toBeHidden();
+    });
+
+    test("Same as last time names and ticks this account's last chats, only the ones still open today", async ({ page }) => {
+        await signIn(page);
+        const open = (user, last) => page.evaluate(async ({ url, user, last }) => {
+            const { openSendTo } = await import(url);
+            document.querySelector(".send-to-sheet")?.remove();
+            if (last) localStorage.setItem("valid:memento-last-audience:me", JSON.stringify(last));
+            const chat = (id, extra = {}) => ({ id, display_name: `Chat ${id.toUpperCase()}`, status: "active", membership_status: "accepted", accepted_count: 2, ...extra });
+            const api = { sessionRevision: 1, user: { id: user }, getChats: async () => [chat("a"), chat("b"), chat("c", { has_posted_today_memento: true }), chat("d")], getAllContacts: async () => [], getBlockedUsers: async () => [] };
+            window.choice = null;
+            void openSendTo({ api, userId: user, config: {}, mode: "memento" }).then((value) => { window.choice = value; });
+        }, { url: modulePath("camera/send-to.js"), user, last });
+        const sheet = page.getByRole("dialog", { name: "Send to" });
+        const row = sheet.getByRole("button", { name: "Same as last time" });
+        await open("me", ["a", "b", "c", "gone"]);
+        await expect(row).toContainText("Chat A, Chat B");
+        await expect(row).not.toContainText("Chat C");
+        await expect(sheet.getByRole("button", { name: "Select all" })).toContainText("All 3 chats");
+        await expect(sheet.locator(".send-to-send")).toBeDisabled();
+        await row.click();
+        await expect(row).toHaveAttribute("aria-pressed", "true");
+        await sheet.locator(".send-to-send").click();
+        await expect.poll(() => page.evaluate(() => window.choice?.chatIds)).toEqual(["a", "b"]);
+        // Another account on this browser sees nothing of it.
+        await open("other");
+        await expect(sheet.getByRole("button", { name: "Select all" })).toBeVisible();
+        await expect(row).toHaveCount(0);
+    });
+
+    test("rows, search and the send button fit the sheet at 320, 360 and 412", async ({ page }) => {
+        await signIn(page);
+        await page.evaluate(async ({ url, styles }) => {
+            const { openSendTo } = await import(url);
+            await (await import(styles)).ensureCameraStyles();
+            const chat = (id, name) => ({ id, display_name: name, status: "active", membership_status: "accepted", accepted_count: 2 });
+            const api = { sessionRevision: 1, user: { id: "me" }, getChats: async () => [chat("a", "Weekend Crew"), chat("b", "The whole Westview marching band")], getAllContacts: async () => [], getBlockedUsers: async () => [] };
+            void openSendTo({ api, userId: "me", config: {}, mode: "memento" });
+        }, { url: modulePath("camera/send-to.js"), styles: modulePath("live-camera.js") });
+        const sheet = page.getByRole("dialog", { name: "Send to" });
+        const title = sheet.locator(".send-to-send-title");
+        await expect(title).toHaveText("Choose where to send");
+        for (const [width, height] of [[320, 568], [360, 740], [412, 915]]) {
+            await page.setViewportSize({ width, height });
+            for (const part of [".send-to-search", ".send-to-row", ".send-to-send"]) {
+                const box = await sheet.locator(part).first().boundingBox();
+                expect([part, box.x, box.x + box.width]).toEqual([part, 16, width - 16]);
+            }
+            expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+        }
     });
 
     test("the Memento cap comes from /config and the mode bar switches to the everyday camera", async ({ page }) => {
@@ -530,6 +584,30 @@ test.describe("Large school Send to", () => {
         await expect(contact).toHaveAttribute("aria-pressed", "true");
         await sheet.getByRole("searchbox").fill("Sam Cruz");
         await expect(sheet.locator("[data-send-to-person]")).toHaveCount(1);
+    });
+
+    test("chosen people stay chosen when the list can't be read again, and go when they're blocked", async ({ page }) => {
+        const sheet = await open(page);
+        const contact = sheet.locator('[data-send-to-person="outside"]');
+        await contact.click();
+        await expect(contact).toHaveAttribute("aria-pressed", "true");
+        /** What Choose Friends does over the sheet; `failing` and `blocked` are what the server answers now. */
+        const readAgain = (failing, blocked = ["school-628"]) => page.evaluate(async ({ failing, blocked }) => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            const answer = (name, rows) => async () => { if (failing.includes(name)) throw new Error("offline"); return rows; };
+            DemoAPI.prototype.getAllContacts = answer("contacts", [{ user_id: "outside", name: "Alex Other" }]);
+            DemoAPI.prototype.getBlockedUsers = answer("blocks", blocked.map((user_id) => ({ user_id })));
+            window.dispatchEvent(new Event("valid:contacts-changed"));
+            await new Promise((resolve) => setTimeout(resolve, 250));
+        }, { failing, blocked });
+        await readAgain(["contacts"]);
+        await expect(contact).toHaveAttribute("aria-pressed", "true");
+        await readAgain(["blocks"]);
+        await expect(contact).toHaveAttribute("aria-pressed", "true");
+        await expect(sheet.getByText("Couldn't load people.")).toBeVisible();
+        await readAgain(["contacts"], ["outside"]);
+        await expect(contact).toHaveCount(0);
+        await expect(sheet.getByText("Couldn't load people.")).toHaveCount(0);
     });
 
     test("offers the school before the day's votes unlock Classmates", async ({ page }) => {

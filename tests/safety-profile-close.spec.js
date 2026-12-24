@@ -38,7 +38,7 @@ test("Block from a profile opened from Classmates returns to Classmates, without
     await signIn(page);
     await openFromClassmates(page);
     await profile(page).getByRole("button", { name: "More profile actions" }).click();
-    await profile(page).getByRole("menuitem", { name: "Block" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
     await expect(profile(page)).toBeHidden();
     // Back on the list it was opened from, with the blocked person gone.
@@ -52,7 +52,7 @@ test("Report & Block from a profile opened from Classmates does the same", async
     await signIn(page);
     await openFromClassmates(page);
     await profile(page).getByRole("button", { name: "More profile actions" }).click();
-    await profile(page).getByRole("menuitem", { name: "Report" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Report", exact: true }).click();
     const sheet = page.locator("dialog.report-flow");
     await sheet.getByRole("button", { name: "Spam or scam" }).click();
     await sheet.getByRole("button", { name: "Report & Block" }).click();
@@ -71,7 +71,7 @@ test("Block from a profile opened from Pokes returns to Pokes, and Feed works fi
     await pokes.locator("[data-poke-person]").first().click();
     await expect(profile(page)).toBeVisible();
     await profile(page).getByRole("button", { name: "More profile actions" }).click();
-    await profile(page).getByRole("menuitem", { name: "Block" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     await page.locator("dialog.ui-sheet").getByRole("button", { name: "Block" }).click();
     await expect(profile(page)).toBeHidden();
     await expect(pokes).toBeVisible();

@@ -7,7 +7,7 @@ import {
 import { ProfileDwell, VideoMeasure, Visits, WatchSession, isQuickSkip } from "../../app/for-you/measure.js";
 import { createHearts } from "../../app/for-you/hearts.js";
 import { createOutbox } from "../../app/for-you/outbox.js";
-import { createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, linkExpiry, needsMediaKey, pickVideo } from "../../app/for-you/contract.js";
+import { connectionHint, createMediaKeys, forYouEnabled, isOffAnswer, isWebOff, linkExpiry, linkIsSlow, markSlowLink, needsMediaKey, pickVideo } from "../../app/for-you/contract.js";
 
 const post = (id, extra = {}) => ({
     id, kind: "video", owner: { user_id: `owner-${id}`, identity_kind: "alt", username: `u${id}` },
@@ -164,6 +164,21 @@ test("video: 480p on cellular or Save-Data, else 720p, never the master", () => 
     assert.deepEqual(pickVideo(media, { saveData: false, cellular: true }), { url: "https://x/480.mp4", rendition: "480p" });
     assert.deepEqual(pickVideo({ url: "https://x/web.mp4", variants: [] }, {}), { url: "https://x/web.mp4", rendition: "720p" });
     assert.deepEqual(pickVideo({ url: null, variants: [{ quality: "hevc", url: "https://x/master.mov" }] }, {}), null);
+});
+
+test("video: a link that ran dry gets 480p for ten minutes, then 720p again", () => {
+    const media = { url: "https://x/web.mp4", variants: [{ quality: "720p", url: "https://x/720.mp4" }, { quality: "480p", url: "https://x/480.mp4" }] };
+    const now = Date.now(), minutes = 60 * 1000;
+    // An iPhone: no navigator.connection to ask.
+    assert.equal(pickVideo(media, connectionHint({})).rendition, "720p");
+    markSlowLink(now);
+    assert.equal(pickVideo(media, connectionHint({})).rendition, "480p");
+    // No 480p made yet: the 720p still plays.
+    assert.equal(pickVideo({ variants: media.variants.slice(0, 1) }, connectionHint({})).rendition, "720p");
+    assert.equal(linkIsSlow(now + 9 * minutes), true);
+    assert.equal(linkIsSlow(now + 10 * minutes), false);
+    markSlowLink(now - 10 * minutes);
+    assert.equal(pickVideo(media, connectionHint({})).rendition, "720p");
 });
 
 test("the switch: /config only, a local flag on local hosts only", () => {
@@ -678,4 +693,21 @@ test("carousel sound reissues its own worker grant on recovery, not every loop",
     keys.handHeaders(url, headers, true);
     await keys.ready();
     assert.equal(count, 2);
+});
+
+test("Save video follows the iPhone's rule: anyone's public video, and your own unless its source says no", async () => {
+    const { canSaveVideo } = await import("../../app/for-you/share.js");
+    const video = (fields = {}, owner = {}) => ({ kind: "video", audience: "followers", owner: { user_id: "someone", identity_kind: "alt", is_mine: false, ...owner }, ...fields });
+    const mine = { is_mine: true }, main = { user_id: "me", identity_kind: "main", is_mine: false };
+    assert.equal(canSaveVideo(video({ audience: "everyone" }), "me"), true);
+    assert.equal(canSaveVideo(video(), "me"), false);
+    assert.equal(canSaveVideo(video({ audience: undefined }), "me"), false);
+    assert.equal(canSaveVideo(video({ kind: "carousel", audience: "everyone" }), "me"), false);
+    assert.equal(canSaveVideo(video({}, mine), "me"), true);
+    assert.equal(canSaveVideo(video({}, main), "me"), true);
+    assert.equal(canSaveVideo(video({}, main), "other"), false);
+    for (const source of [{ requires_online_access: true }, { reply_to_comment: {} }, { reply_to: {} }]) {
+        assert.equal(canSaveVideo(video(source, mine), "me"), false);
+        assert.equal(canSaveVideo(video({ ...source, reply_source_allows_export: true }, mine), "me"), true);
+    }
 });

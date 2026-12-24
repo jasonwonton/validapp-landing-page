@@ -56,7 +56,7 @@ async function mountLongConversation(page, { deepLink = false } = {}) {
             showToast: () => {},
         });
         if (shouldDeepLink) history.replaceState(null, "", "/app/?signin=1&chat=window-chat&message=history-10");
-        await view.activate({});
+        await view.activate({ isCurrent: () => true });
         if (!shouldDeepLink) await view.openChat(chat.id, { updateHistory: false });
         return { stored: view.store.messages().length };
     }, deepLink);
@@ -121,7 +121,7 @@ test("a reply reveals its hidden target without allowing DOM growth", async ({ p
     await root.locator('[data-message-id="history-500"] [data-scroll-message="history-10"]').click();
     await expect(root.locator('[data-message-id="history-10"]')).toBeVisible();
     await expect(root.locator('[data-message-id="history-10"]')).toHaveAttribute("aria-posinset", "10");
-    await expect(root.getByRole("button", { name: 'Jump to latest messages' })).toBeVisible();
+    await expect(root.getByRole("button", { name: 'Jump to the latest message' })).toBeVisible();
     expect(await root.locator(".chat-message").count()).toBeLessThanOrEqual(120);
 });
 

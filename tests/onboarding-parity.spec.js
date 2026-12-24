@@ -58,8 +58,6 @@ test("new users go through the iOS sign-up order and land on Play", async ({ pag
     await expect(dialog.locator("#signupContactsChoose").getByText("Choose a couple friends to find people you know. You can add more anytime.")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Skip for now" })).toBeHidden();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await expect(dialog.getByText("Friends Selected!")).toBeVisible();
-    await dialog.getByRole("button", { name: "Continue" }).click();
 
     await pickSchoolBySearch(dialog);
     await expect(dialog.getByRole("heading", { name: "What grade are you in?" })).toBeVisible();
@@ -117,20 +115,22 @@ test("new users go through the iOS sign-up order and land on Play", async ({ pag
     await expect(friends.locator(".how-to-play-light")).toBeVisible();
     await expect(friends.locator(".friends-classmates-logo")).toBeHidden();
     await friends.getByRole("button", { name: "Get Started!" }).click();
-    await expect(friends.getByRole("heading", { name: "Invite Friends" })).toBeVisible();
-    await expect(friends.getByText("Riley Demo")).toBeVisible();
-    await friends.getByRole("button", { name: "Done" }).click();
     await expect(friends).toBeHidden();
+    const invite = page.getByRole("dialog", { name: "Invite Friends" });
+    await expect(invite.getByText("Riley Demo")).toBeVisible();
+    await invite.getByRole("button", { name: "Done" }).click();
+    await expect(invite).toBeHidden();
     await expect(page.locator("#playPanel")).toBeVisible();
     await expect(page.getByRole("button", { name: "Play", exact: true })).toHaveAttribute("aria-current", "page");
 });
 
-// ContactsPermissionView moves on once the picker is used, however many
-// contacts the filters keep (a sign-up on Chrome for Android looped here).
-for (const [label, picked, error] of [
-    ["only filtered contacts (family names, non-US numbers)", [{ name: ["Mom"], tel: ["4155550111"] }, { name: ["Bestie"], tel: ["+44 7700 900123"] }, { name: [], tel: ["4155550113"] }], null],
-    ["nothing (the picker closed empty)", [], null],
-    ["a cancelled picker", null, "AbortError"],
+// Nobody is held on this step (a sign-up on Chrome for Android looped here):
+// whoever is picked, whatever the filters keep, moves it on, and closing the
+// picker says nothing but opens a way past.
+for (const [label, picked, error, chosen] of [
+    ["only filtered contacts (family names, non-US numbers)", [{ name: ["Mom"], tel: ["4155550111"] }, { name: ["Bestie"], tel: ["+44 7700 900123"] }, { name: [], tel: ["4155550113"] }], null, true],
+    ["nothing (the picker closed empty)", [], null, false],
+    ["a cancelled picker", null, "AbortError", false],
 ]) {
     test(`the friends step moves on after picking ${label}`, async ({ page }) => {
         await page.addInitScript(({ picked, error }) => {
@@ -140,16 +140,14 @@ for (const [label, picked, error] of [
         const dialog = await openRoot(page);
         await dialog.locator('[data-signup-age="16"]').click();
         await dialog.getByRole("button", { name: "Get Started!" }).click();
-        if (process.env.SIGNUP_SHOTS === "1" && test.info().project.name === "android" && label.startsWith("only")) {
-            await page.screenshot({ path: `${process.env.HOME}/Desktop/validapp-flows/shots/signup-friends/01-choose-friends.png` });
-        }
+        await expect(dialog.getByRole("button", { name: "Continue" })).toBeHidden();
         await dialog.getByRole("button", { name: "Choose Friends" }).click();
-        await expect(dialog.getByText("Friends Selected!")).toBeVisible();
-        await expect(dialog.locator("#signupStatus")).toHaveText("");
-        if (process.env.SIGNUP_SHOTS === "1" && test.info().project.name === "android") {
-            await page.screenshot({ path: `${process.env.HOME}/Desktop/validapp-flows/shots/signup-friends/${label.startsWith("only") ? "02-filtered" : label.startsWith("nothing") ? "03-empty" : "04-cancelled"}.png` });
+        // Someone picked: on by itself. Nobody: stay, with a way past.
+        if (!chosen) {
+            await expect(dialog.getByRole("button", { name: "Choose Friends" })).toBeVisible();
+            await expect(dialog.locator("#signupStatus")).toHaveText("");
+            await dialog.getByRole("button", { name: "Continue" }).click();
         }
-        await dialog.getByRole("button", { name: "Continue" }).click();
         await expect(dialog.getByRole("heading", { name: "Pick your school" })).toBeVisible();
     });
 }
@@ -187,7 +185,6 @@ test("the school step searches first, falls back to ZIP, then adds a school with
     await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await expect(dialog.getByText("Find schools nearby")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Back" })).toBeHidden();
     await dialog.getByLabel("ZIP code").fill("90210");
@@ -196,9 +193,7 @@ test("the school step searches first, falls back to ZIP, then adds a school with
     await expect(dialog.locator("[data-signup-school]")).toHaveCount(1);
     await dialog.getByPlaceholder("School, city, or ZIP").fill("Ridgeview Academy");
     await expect(dialog.getByText('No results for "Ridgeview Academy"')).toBeVisible();
-    await dialog.getByRole("button", { name: "Search by ZIP code" }).click();
-    await expect(dialog.getByText("One more way to find it")).toBeVisible();
-    await dialog.getByRole("button", { name: "Skip for now" }).click();
+    await dialog.getByRole("button", { name: "Add your school" }).click();
 
     const sheet = page.getByRole("dialog", { name: "Add Your School" });
     await expect(sheet).toBeVisible();
@@ -222,7 +217,6 @@ test("an existing number opens the sign-in sheet over sign-up", async ({ page })
     await dialog.locator('[data-signup-age="16"]').click();
     await dialog.getByRole("button", { name: "Get Started!" }).click();
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
-    await dialog.getByRole("button", { name: "Continue" }).click();
     await pickSchoolBySearch(dialog);
     await dialog.getByRole("radio", { name: /Senior/ }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();

@@ -35,7 +35,8 @@ test("the header shows the request count and opens the Friends page", async ({ p
     await expect(screen.getByRole("heading", { name: "Friends" })).toBeVisible();
     await expect(screen.getByPlaceholder("Search people by name or @username")).toBeVisible();
     await expect(screen.locator("[data-friends-segment]")).toHaveCount(0);
-    await expect(screen.locator(".friends-requests h2")).toHaveAttribute("aria-label", "Added you, 2");
+    // Two add requests and a group invitation (chat-requests.spec.js).
+    await expect(screen.locator(".friends-requests h2")).toHaveAttribute("aria-label", "Requests, 3");
     await expect(screen.locator("[data-friends-request]")).toHaveCount(2);
     await expect(screen.locator("[data-friends-action=open-list]")).toContainText("Friends · 4");
     await expect(screen.locator(".friends-sent")).toContainText("Sent requests");
@@ -197,15 +198,17 @@ test("remove a friend from the list and from the profile's menu", async ({ page 
     await list.locator("[data-friends-list-search]").fill("");
     await expect(list.locator(".friends-row")).toHaveCount(3);
     await list.locator("[data-friends-person='classmate-6']").click();
-    await profile(page).locator("[data-toggle-classmate-menu]").click();
-    const menu = profile(page).locator(".detail-overflow-menu");
-    await expect(menu.getByRole("menuitem")).toHaveText(["Remove friend", "Report", "Block"]);
-    await menu.getByRole("menuitem", { name: "Remove friend" }).click();
+    await profile(page).locator("[data-classmate-menu]").click();
+    const menu = page.locator("dialog.safety-action-sheet[open]");
+    await expect(menu.locator(".safety-action-label")).toHaveText(["Remove friend", "Report", "Block"]);
+    await expect(menu.locator(".is-destructive")).toHaveText([/^\s*Block\s*$/]);
+    await expect(menu.locator(".safety-action-icon svg")).toHaveCount(3);
+    await menu.getByRole("button", { name: "Remove friend" }).click();
     await expect(sheet(page).locator("h2")).toHaveText("Remove Mateo as a friend?");
     await sheet(page).getByRole("button", { name: "Remove friend" }).click();
     await expect(profile(page).locator("[data-friend-profile-act=add]")).toHaveText("Add");
-    await profile(page).locator("[data-toggle-classmate-menu]").click();
-    await expect(menu.getByRole("menuitem")).toHaveText(["Report", "Block"]);
+    await profile(page).locator("[data-classmate-menu]").click();
+    await expect(menu.locator(".safety-action-label")).toHaveText(["Report", "Block"]);
 });
 
 test("Quick Add: Follow, Hide for a week, and See all opens Suggested", async ({ page }) => {
@@ -263,10 +266,11 @@ test("can_add_people false: no username lookup or quota, Add still offered, a re
     await expect(screen.locator("[data-friends-row='person-priya']")).toHaveCount(0);
 });
 
-test("many requests: three, then See all 7", async ({ page }) => {
+test("many requests: three, then See all 8, a group invitation among them", async ({ page }) => {
     const screen = await openFriends(page, "&friends=many");
-    await expect(screen.locator("[data-friends-request]")).toHaveCount(3);
-    await screen.locator("[data-friends-action=see-all]").click();
+    await expect(screen.locator(".friends-request")).toHaveCount(3);
+    await screen.getByRole("button", { name: "See all 8" }).click();
+    await expect(screen.locator(".friends-request")).toHaveCount(8);
     await expect(screen.locator("[data-friends-request]")).toHaveCount(7);
 });
 
@@ -303,7 +307,8 @@ test("the friends list pages in more friends", async ({ page }) => {
     await expect(screen.locator("[data-friends-action=open-list]")).toContainText("Friends · 12");
     await screen.locator("[data-friends-action=open-list]").click();
     const list = page.locator("#friendsListScreen");
-    await expect(list.locator(".friends-row")).toHaveCount(5);
+    // Five to a page here, and the next one loads as the end comes near.
+    await expect(list.locator(".friends-row").nth(4)).toBeVisible();
     await expect.poll(async () => {
         await list.evaluate((element) => element.scrollTo(0, element.scrollHeight));
         return list.locator(".friends-row").count();
@@ -317,10 +322,11 @@ test("Friends off: no button, no strip, no profile button", async ({ page }) => 
     await expect(page.locator("[data-quick-add]")).toHaveCount(0);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("button", { name: "Classmates", exact: true }).click();
-    await page.getByRole("dialog", { name: "Classmates", exact: true }).locator(".classmate-picker-row").first().click();
+    await page.getByRole("dialog", { name: "Classmates", exact: true }).locator("[data-directory-classmate]").first().click();
     await expect(profile(page).locator(".full-profile-card h3")).toBeVisible();
     await expect(page.locator("[data-friend-profile-act]")).toHaveCount(0);
-    await expect(profile(page).locator(".detail-overflow-menu [role=menuitem]")).toHaveText(["Report", "Block"]);
+    await profile(page).locator("[data-classmate-menu]").click();
+    await expect(page.locator("dialog.safety-action-sheet[open] .safety-action-label")).toHaveText(["Report", "Block"]);
 });
 
 // MARK: - Review fixes (web PR #64)
@@ -436,16 +442,18 @@ for (const colorScheme of ["light", "dark"]) test("Friends searches the whole el
     await page.screenshot({ path: info.outputPath("friends-directory-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
 });
 
-test("Friends search does not read a locked school directory", async ({ page }) => {
+test("Friends search lists the school before the day's votes unlock Classmates, as the iPhone does", async ({ page }) => {
     const screen = await openFriends(page, "&locked=1");
     await page.evaluate(async () => {
         const { DemoAPI } = await import("/app/demo-api.js");
-        window.directoryReads = 0;
-        DemoAPI.prototype.getClassmatesWithMetadata = async () => { window.directoryReads++; return { classmates: [] }; };
+        DemoAPI.prototype.getClassmatesWithMetadata = async () => ({
+            classmates: [{ user_id: "person-new", display_name: "Robin Ashdown", first_name: "Robin", last_name: "Ashdown", school_name: "Westview High School" }],
+        });
     });
+    await screen.locator("[data-friends-search]").fill("Robin Ash");
+    await expect(screen.locator('.friends-search-results [data-friends-row="person-new"]')).toContainText("Robin Ashdown");
     await screen.locator("[data-friends-search]").fill("Nobody Here");
     await expect(screen.locator(".friends-empty-card")).toContainText("No matches");
-    expect(await page.evaluate(() => window.directoryReads)).toBe(0);
 });
 
 for (const theme of ["light","dark"]) test("Friends one page with inline actions in " + theme, async ({ page }, info) => {
@@ -456,7 +464,7 @@ for (const theme of ["light","dark"]) test("Friends one page with inline actions
     await expect(screen.getByRole("tablist")).toHaveCount(0);
     const adds = screen.locator(".friends-suggestions");
     await expect(adds.locator(".friends-suggestion")).toHaveCount(3);
-    await expect(screen.locator("h2")).toHaveText(["Added you2", "Find friends", "Friends · 4", "Sent requests2"]);
+    await expect(screen.locator("h2")).toHaveText(["Requests3", "Find friends", "Friends · 4", "Sent requests2"]);
     await expect(screen.getByRole("button", { name: /^Add back / })).toHaveCount(2);
     await expect(adds.getByRole("button", { name: /^Add / })).toHaveCount(3);
     await expect(screen.locator("[data-friends-act=chat]")).toHaveCount(4);

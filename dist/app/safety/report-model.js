@@ -129,23 +129,7 @@ export function offersPhoto(configuration, category, photosEnabled) {
     return Boolean(configuration.allowsPhoto && photosEnabled && !REPORT_CATEGORIES[category]?.noPhoto);
 }
 
-/** Query for report-question and reports/users: `reason` only when typed, `category`, `photo_id`. */
-export function reportQuery({ reason, category, photoId } = {}) {
-    const params = new URLSearchParams();
-    const text = String(reason || "").trim();
-    if (text) params.set("reason", text);
-    if (category) params.set("category", category);
-    if (photoId) params.set("photo_id", photoId);
-    return params;
-}
-
-/** JSON body for chats/{id}/report. */
-export function chatReportBody({ reason, category, photoId } = {}) {
-    const body = { reason: String(reason || "").trim().slice(0, 500) };
-    if (category) body.category = category;
-    if (photoId) body.photo_id = photoId;
-    return body;
-}
+export { chatReportBody, reportQuery } from "./report-request.js";
 
 // Comments on polls and TBHs (CommentActionSheets + PostCommentReportReason):
 // a one-tap reason; its key is the report's `reason` (server takes 1-120 chars).
