@@ -5,9 +5,9 @@ import { createHash } from 'node:crypto';
 test('interface source has no decorative emoji; product reactions remain intact', async () => {
     const root = new URL('../app/', import.meta.url);
     const paths = await readdir(root, { recursive: true });
-    // Demo fixtures (demo-api.js, */demo*.js) hold server payloads, such as the
+    // Demo fixtures (demo-api.js, */demo*.js, */*-demo.js) hold server payloads, such as the
     // majors catalog's emoji that the server sends and the app shows as data.
-    for (const path of paths.filter(p => /\.(js|html)$/.test(p) && !/(^|\/)demo[^/]*\.js$/.test(p))) {
+    for (const path of paths.filter(p => /\.(js|html)$/.test(p) && !/(^|\/)(demo[^/]*|[^/]*-demo)\.js$/.test(p))) {
         let source = await readFile(new URL(path, root), 'utf8');
         // Explicit native product labels requested in the feed follow-up, not
         // decorative interface emoji. Keep this exception exact and file-scoped.
@@ -19,7 +19,7 @@ test('interface source has no decorative emoji; product reactions remain intact'
         // iOS ParentApprovalView draws these four as the steps' artwork (emoji("📸") etc.).
         if (path === 'signup/parent-approval/view.js') source = source.replace(/emoji\("(?:📸|📱|⏳|🎉)"\)/gu, 'emoji("")');
         // The privacy line above Choose Friends, word for word the iPhone's.
-        if (path === 'index.html') source = source.replace('🔒 Valid uploads your contacts', 'Valid uploads your contacts');
+        if (path === 'index.html' || path === 'contacts/model.js') source = source.replace('🔒 Valid uploads your contacts', 'Valid uploads your contacts');
         // Content copied from the iPhone app's models, emoji for emoji: Activity
         // row symbols (Six7Core ActivityModels.swift), request previews and the
         // follow-back warning (PeopleRequestCard.swift, PeopleRequestWarning.swift)
@@ -77,6 +77,18 @@ test('interface source has no decorative emoji; product reactions remain intact'
                 'return "📷 Photo";', 'return "🎥 Video";', 'return "🎤 Voice note";', 'return "📸 Memento";',
             ],
             'pokes/view.js': ['<span class="pokes-message-emoji" aria-hidden="true">👉</span>'],
+            // ForYouFeedCard.Kind.caughtUp.title
+            'for-you/view.js': ["You're all caught up 🎉"],
+            // ActivityInboxRow's symbols, on the banner for the same notice.
+            'activity/banner.js': [
+                'case "targeted_by_boost": return "💘";', 'case "vote_received": return "🗳️";',
+                'case "free_week_reveal": return "👀";', 'case "tbh_commented": return "💬";',
+                'case "story_capture": return "📸";', 'case "aura_gifted": return "🔥";', 'default: return "✨";',
+            ],
+            // ValidChatLink's symbol for a link without a picture.
+            'chat/link-cards.js': ['emoji: "🗳️"', 'emoji: "💌"', 'emoji: "💬"', 'emoji: "👋"'],
+            // BoostSentimentModal's first answer.
+            'feedback/index.js': ['Loving it 😍'],
             // TargetBackSheet: the sheet's title and NeedsMoreAuraCard's artwork.
             'app.js': ['"Target someone back 💘"'],
             'target-back/index.js': ['<span class="target-back-emoji" aria-hidden="true">💘</span>'],

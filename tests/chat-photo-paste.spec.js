@@ -50,6 +50,8 @@ async function paste(page, kind = "photo") {
             };
         }
         const event = new ClipboardEvent("paste", { clipboardData, cancelable: true, bubbles: true });
+        // Firefox gives a made-up paste an empty clipboard; a real one has the files.
+        if (event.clipboardData?.files.length !== clipboardData.files.length) Object.defineProperty(event, "clipboardData", { value: clipboardData });
         field.dispatchEvent(event);
         return event.defaultPrevented;
     }, kind);
