@@ -25,6 +25,7 @@ import { compactTime, formatShort } from "./model.js";
 import { PROFILES_CHANGED, requireForYouProfile } from "./profile-gate.js";
 import { onReplyAccess, replyNow } from "./reply-access.js";
 import { showSupportCard } from "./support.js";
+import { photoAnswered, photoPlace } from "./photos.js";
 import { CREATOR_MARK, ICONS, SCHOOL_MARK, avatarMarkup, esc } from "./view.js";
 
 /** ForYouMentionSuggestions: the pause before asking, and how many come back. */
@@ -254,6 +255,14 @@ export async function openForYouComments({
         schedule();
     }, { signal: alive.signal });
     addEventListener("valid:config-refreshed", schedule, { signal: alive.signal });
+    photoPlace(dialog, async wanted => {
+        const ids = new Map([...wanted].map(person => [person.id, person]));
+        if (!model.comments.some(({ author }) => ids.has(author?.user_id))) return;
+        for (const { author } of (await data.comments(post.id))?.comments || []) {
+            photoAnswered(author);
+            wanted.delete(ids.get(author?.user_id));
+        }
+    }, alive.signal);
     const postRepliesOn = () => currentProfile() && videoRepliesEnabled({ post, selection, config });
     const videos = { posts: [], seen: new Set(), cursor: null, loading: false, failed: false, allowed: false, left: false };
     let expiryTimer, posting, opening = false;
@@ -383,7 +392,6 @@ export async function openForYouComments({
         const actions = actionsFor(comment);
         const hold = actions.length ? ` data-c-press="${esc(comment.id)}"` : "";
         const avatar = avatarMarkup(author, { size: "comment" });
-        if (author.avatar_url && mediaKeys) mediaKeys.handHeaders(author.avatar_url, author.avatar_request_headers);
         const authorButton = (inner, className) => (opens
             ? `<button class="${className}" type="button" ${opens} data-c-id="${esc(comment.id)}" aria-label="${esc(handle)}" aria-description="Opens their For You profile">${inner}</button>`
             : `<span class="${className}">${inner}</span>`);

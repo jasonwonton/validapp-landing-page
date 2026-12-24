@@ -8,6 +8,7 @@
 // - "Couldn't load profile" (ProfileLoadErrorCard).
 // The words are the iPhone's.
 
+import { heldPhoto } from "./photos.js";
 import { ICONS, esc } from "./view.js";
 import { openSheet } from "./sheets.js";
 
@@ -62,7 +63,7 @@ export function openPhoto(profile) {
         className: "fy-photo-viewer",
         label: `@${profile.username}`,
         html: `<button class="fy-photo-viewer-close" type="button" data-fy-photo-close aria-label="${PROFILE_MORE_COPY.close}">${ICONS.close}</button>
-            <img class="fy-photo-viewer-image" src="${esc(profile.avatar_url)}" alt="${esc(`@${profile.username}`)}" decoding="async">`,
+            <img class="fy-photo-viewer-image" src="${esc(heldPhoto(profile) || profile.avatar_url)}" alt="${esc(`@${profile.username}`)}" decoding="async">`,
         onReady: ({ dialog, done }) => dialog.addEventListener("click", () => done(null)),
     });
 }

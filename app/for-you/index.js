@@ -25,6 +25,7 @@ import { connectProfileGate, profileRequired, profilesChanged, requireForYouProf
 import { reportSheet, reportThanksSheet } from "./sheets.js";
 import { listenForSupportPrompts } from "./support.js";
 import { createForYouSettings } from "./settings.js";
+import { clearPhotos, photoAnswered, photoProfiles } from "./photos.js";
 import { ICONS, headerRowMarkup, stateMarkup } from "./view.js";
 
 const MODE_KEY = "valid:forYou.mode";
@@ -72,6 +73,7 @@ export async function createForYou(context) {
         ? await import("./demo.js").then(({ createDemoBackend }) => createDemoBackend({ getUserId }))
         : null;
     const api = createForYouAPI({ getAPI, getUserId, getConfig, demo });
+    photoProfiles(id => api.profile(id, { prefetch: true }));
     listenForSupportPrompts();
     // Settings' For You feed switch and Refresh your For You (settings.js).
     const settings = createForYouSettings({
@@ -622,6 +624,7 @@ export async function createForYou(context) {
     /** Posts this browser can show: profile media needs a controlling worker (§3). */
     async function playable(page, signal) {
         const owner = getUserId();
+        for (const post of page?.posts || []) photoAnswered(post.owner);
         const keyed = (page?.posts || []).filter(needsMediaKey);
         if (keyed.length && await waitForWorker() && !signal?.aborted && sameAccount(owner)) {
             for (const post of keyed) mediaKeys.hand(post);
@@ -1151,6 +1154,7 @@ export async function createForYou(context) {
             off = false;
             sound.set(true);
             Object.assign(visits, new Visits());
+            clearPhotos();
             mediaKeys.reset();
             navigator.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_KEYS" });
             // A For You sheet still open (Share, Report, comments) closes with its account.

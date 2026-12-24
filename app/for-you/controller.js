@@ -14,9 +14,10 @@ import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
 import { followersOnlySheet, friendsLikedSheet } from "./sheets.js";
 import { reactionNotice } from "./reposts.js";
-import { endPageMarkup, followBadgeMarkup, friendsLikedMarkup, onAvatarError } from "./view.js";
+import { endPageMarkup, followBadgeMarkup, friendsLikedMarkup } from "./view.js";
 import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { readCards } from "./api.js";
+import { photoAnswered, photoDoubted, photosFor } from "./photos.js";
 import { accessUntil, announce, isCovered, keepAsking, needsAccess, onReplyAccess, renewReply, replyNow } from "./reply-access.js";
 import { showToast } from "../toast.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
@@ -61,7 +62,6 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     const { signal } = lifetime;
     let reads = new AbortController();
 
-    root.addEventListener("error", onAvatarError, { capture: true, signal });
     const likers = post => friendsLiked(post, api.userId(), hooks.friendBlocked);
     const pager = createPager({
         root, feedCards,
@@ -95,6 +95,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (caption) clampObserver.observe(caption);
         },
     });
+
+    photosFor(root, { active: pager.activePost, posts: () => posts, api, gone: id => hooks.removePost(id), signal });
 
     const playback = playbackControls({
         root, pager, signal, sample,
@@ -268,7 +270,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             for (const target of wanted) {
                 if (viewer !== api.userId() || !posts.includes(target)) continue;
                 const post = fresh.get(target.id);
-                if (!post) { hooks.removePost(target.id); continue; }
+                if (!post) { photoDoubted(target.owner); hooks.removePost(target.id); continue; }
                 if (needsMediaKey(post)) {
                     mediaKeys.hand(post, recover);
                     await mediaKeys.ready();
@@ -277,7 +279,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 if (needsAccess(target) || needsAccess(post)) renewReply(target, post);
                 else {
                     target.media = post.media;
-                    if (post.owner?.avatar_url) target.owner = { ...target.owner, avatar_url: post.owner.avatar_url };
+                    photoAnswered(post.owner, target);
                 }
                 if (!sessions.has(target.id) && post.recommendation) target.recommendation = post.recommendation;
                 updated.push(target.id);
