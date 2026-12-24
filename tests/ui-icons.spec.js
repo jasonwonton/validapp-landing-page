@@ -26,7 +26,7 @@ const PICTURES = {
     "index.html": 1, // iMessage's own mark
 };
 // Drawn for screens still on their way: signing in from a computer, and the lens row's Explore.
-const WAITING = ["grid-filled", "laptop"];
+const WAITING = ["laptop"];
 const SIGN_IN = 2; // index.html's two Face ID marks, with the sign-in sheet's next change
 
 async function sources() {

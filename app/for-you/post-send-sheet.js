@@ -296,12 +296,14 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
          * ignored: the camera's caption never reaches For You. `sound`: the
          * one the review laid under a video, credited when it is Valid's.
          */
-        async post({ blob, kind: mediaKind = kind, durationMs = null, poster = null, cameraFilterId = null, sound = null } = {}) {
+        async post({ blob, kind: mediaKind = kind, durationMs = null, poster = null, cameraFilterId = null, cameraChallenge = null, sound = null } = {}) {
             const profile = identity();
             if (!selected || goingPublic || !profile || !blob) return false;
             const picked = keepAudience(profile, audience);
             const body = { caption, audience: picked, text_overlays: [] };
             if (cameraFilterId) body.camera_filter_id = cameraFilterId;
+            // The video's Play button opens the same challenge (PostsAPI.swift camera_challenge).
+            if (cameraChallenge && mediaKind === "video") body.camera_challenge = cameraChallenge;
             if (mediaKind === "video") {
                 if (sound && !sound.fromDevice) Object.assign(body, soundFields(sound));
             } else {

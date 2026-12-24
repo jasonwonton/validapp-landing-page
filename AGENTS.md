@@ -34,7 +34,7 @@ browser are `scripts/tests/<name>.test.mjs`.
 | For You | `for-you/` (`controller.js`, `view.js`, `player.js`, `post-*.js`) | `for-you*`, `fy-*` |
 | For You messages | `for-you-chat/` | `for-you-chat*`, `fy-chat-*`, `fy-room-*` |
 | Play, school questions | `app.js` (`renderPlay`), `play-choices.js`, `play-extras/`, `play-friends/`, `questions/` | `play-*`, `core-flows` |
-| Weekly game, quiz | `weekly-game/`, `school-quiz.js`, `quiz/` | `weekly-game*`, `love-flap`, `school-quiz*` |
+| Weekly game, Challenges, quiz | `weekly-game/` (new camera game: `npm run games:sync`), `school-quiz.js`, `quiz/` | `weekly-game*`, `challenges`, `love-flap`, `school-quiz*` |
 | Chats | `routes/chats.js`, `chat/` (`index.js`, `store.js`, `outbox.js`) | `chat-*`, `chats-*` |
 | Calls | `calls/` | `calls`, `call-*` |
 | Camera, filters, stickers | `live-camera.js`, `camera/`, `lenses/` | `camera-*`, `live-camera`, `lenses`, `sticker-maker` |
