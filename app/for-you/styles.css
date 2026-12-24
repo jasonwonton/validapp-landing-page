@@ -411,7 +411,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-share-send { position: sticky; bottom: 0; display: grid; gap: 8px; margin: 0 calc(-1 * var(--fy-share-right)) calc(-1 * var(--fy-share-bottom)) calc(-1 * var(--fy-share-left)); padding: 10px var(--fy-share-right) calc(8px + var(--safe-bottom)) var(--fy-share-left); background: var(--aqua); box-shadow: 0 -2px 8px rgba(0,0,0,.08); }
 .fy-share-send-error { margin: 0; color: var(--danger-text); font-size: 12px; }
 .fy-share-send-button { display: flex; gap: 6px; align-items: center; justify-content: center; width: 100%; min-height: 50px; }
-.fy-share-send-button .fy-icon { width: 18px; height: 18px; }
+.fy-share-send-button .fy-icon { width: 25px; height: 25px; --weight: 6.4; }
 .fy-share-send-button[hidden] { display: none; }
 .fy-sheet-cancel { margin-top: 4px; font-size: 17px; transition: opacity .12s; }
 .fy-sheet-header { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; min-height: 44px; text-align: center; }
@@ -523,11 +523,12 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-tile::after { content: ""; position: absolute; inset: auto 0 0; height: 36px; background: linear-gradient(transparent, rgba(0,0,0,.55)); pointer-events: none; }
 .fy-tile-views { position: absolute; z-index: 1; left: 6px; bottom: 6px; display: flex; gap: 3px; align-items: center; font-size: 14px; line-height: 1; }
 .fy-tile-views .fy-icon { width: 13.75px; height: 13.75px; }
-.fy-tile-stack { position: absolute; top: 6px; right: 6px; display: grid; }
+.fy-tile-stack { position: absolute; top: 6px; right: 6px; display: grid; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
 .fy-tile-stack .fy-icon { width: 16.25px; height: 16.25px; --weight: 10.5; }
 /* A post still on its way (waiting-tiles.js): its cover, dimmed, under a spinner or a retry sign. */
 .fy-tile-waiting { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: rgba(0,0,0,.4); }
-.fy-tile-waiting > :is(.fy-spinner, svg) { width: 32px; height: 32px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+.fy-tile-waiting > :is(.fy-spinner, svg) { filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+.fy-tile-waiting > .fy-spinner { width: 32px; height: 32px; }
 .fy-tile-waiting > svg { width: 35px; height: 35px; --weight: 10.5; }
 .fy-tile[data-fy-waiting]:disabled { cursor: default; }
 .fy-tile-pinned { position: absolute; top: 6px; left: 6px; padding: 2px 6px; border-radius: 4px; background: var(--heart-pink); color: var(--on-peach); font-size: 12px; }
