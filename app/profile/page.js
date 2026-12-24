@@ -35,6 +35,13 @@ export function seeWhoLine(price, invites) {
     return price ? `${price} or ${invite}` : invite[0].toUpperCase() + invite.slice(1);
 }
 
+/** The strip's lines: both plans' prices, weekly first, with the invites under them; one price stays on one line. */
+export function seeWhoLines(plans, price, invites) {
+    if (!plans) return [seeWhoLine(price, invites)];
+    const invite = seeWhoLine("", invites);
+    return [plans.join(" or "), invite && invite[0].toLowerCase() + invite.slice(1)];
+}
+
 /** ProfileFinishProgress; `forYou` null leaves that step out. */
 export function finishSteps({ photo, bio, askMe, forYou }) {
     return [
@@ -106,8 +113,12 @@ export function createProfilePage(app) {
     }
 
     const playButton = '<button type="button" class="primary-button" data-profile-play>Play</button>';
-    const seeWhoStrip = () => `<div class="profile-see-who"><span>God Mode shows who<br>${escapeHTML(seeWhoLine(app.godModePrice(), app.invites()))}</span>
+    const seeWhoStrip = () => {
+        const [offer, invite] = seeWhoLines(app.godModePrices(), app.godModePrice(), app.invites());
+        return `<div class="profile-see-who"><p><span>God Mode shows who</span> <span class="profile-see-who-offer">${escapeHTML(offer)}</span>${invite
+            ? ` <span class="profile-see-who-invite">or <span>${escapeHTML(invite)}</span></span>` : ""}</p>
         <button type="button" data-profile-see-who>See who</button></div>`;
+    };
 
     function pickRow(pick) {
         // Not "grade hidden" for a moment while saved rows show before the first load.

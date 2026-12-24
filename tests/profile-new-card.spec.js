@@ -25,6 +25,15 @@ async function openApp(page, setup = {}, panel = "Profile") {
         };
         const none = { items: [] };
         p.getTbhOverview = read("tbhs", getTbhOverview, { pending: none, inbox: none, sent: none, school_feed: none });
+        // God Mode's plans: held until window.plans(), or the weekly one only.
+        const { getGodModeBilling, demoWebCheckout } = p;
+        if (setup.weeklyOnly) p.demoWebCheckout = function () { const { plans, ...rest } = demoWebCheckout.call(this); return rest; };
+        const held = new Promise((resolve) => { window.plans = resolve; });
+        if (setup.holdPlans) p.getGodModeBilling = async function () { await held; return getGodModeBilling.call(this); };
+        const { getInviteStatus } = p;
+        if (setup.invited !== undefined) p.getInviteStatus = async function (...args) {
+            return { ...await getInviteStatus.apply(this, args), god_mode_invite_progress: setup.invited, god_mode_invite_goal_reached: setup.invited >= 5 };
+        };
         // The Ask Me inbox answers from its own demo (app/asks/demo.js).
         if (setup.empty) window.__asksDemoNextAccount = {};
     }, { module: modulePath("demo-api.js"), setup });
@@ -64,6 +73,61 @@ test("a revealed pick is named and God Mode is not offered for it", async ({ pag
     const card = page.locator("#profileNew");
     await expect(card.locator("[data-profile-pick] small")).toHaveText("by Sam Demo");
     await expect(card.locator(".profile-see-who")).toHaveCount(0);
+});
+
+// The words of the See who strip, one entry for each line on screen.
+const stripLines = (page) => page.locator(".profile-see-who p").evaluate((text) => {
+    const lines = new Map(), walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) for (const { 0: word, index } of walk.currentNode.data.matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(walk.currentNode, index);
+        range.setEnd(walk.currentNode, index + word.length);
+        const top = Math.round(range.getBoundingClientRect().top);
+        lines.set(top, [...lines.get(top) || [], word]);
+    }
+    return [...lines].sort(([a], [b]) => a - b).map(([, words]) => words.join(" "));
+});
+
+for (const [name, setup, lines] of [
+    ["both plans", {}, ["God Mode shows who", "$9.99/week or $79.99/year", "or invite 4 more friends"]],
+    ["both plans, nobody invited yet", { invited: 0 }, ["God Mode shows who", "$9.99/week or $79.99/year", "or invite 5 friends"]],
+    ["both plans, 1 friend left", { invited: 4 }, ["God Mode shows who", "$9.99/week or $79.99/year", "or invite 1 more friend"]],
+    ["both plans, invites done", { invited: 5 }, ["God Mode shows who", "$9.99/week or $79.99/year"]],
+    ["the weekly plan only", { weeklyOnly: true, invited: 5 }, ["God Mode shows who", "$9.99/week"]],
+    ["plans not loaded", { holdPlans: true }, ["God Mode shows who", "Invite 4 more friends"]],
+]) test(`the See who strip says ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openApp(page, setup);
+    await expect.poll(() => stripLines(page)).toEqual(lines);
+});
+
+test("with one price, the See who strip keeps it and the invites in one sentence", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openApp(page, { weeklyOnly: true });
+    await expect(page.locator(".profile-see-who-offer")).toHaveText("$9.99/week or invite 4 more friends");
+    await expect(page.locator(".profile-see-who-invite")).toHaveCount(0);
+});
+
+for (const width of [320, 360, 390]) for (const scale of [1, 1.3, 1.5]) for (const invited of [2, 5]) test(`See who stays put and whole when the prices arrive: ${width} wide, text x${scale}, ${invited} invited`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openApp(page, { holdPlans: true, invited });
+    const strip = page.locator(".profile-see-who");
+    await expect(strip.locator("p")).toHaveText(invited === 5 ? /shows who\s*$/ : /Invite 3 more friends/);
+    // Android's text size: every font grows, widths don't.
+    const grow = () => strip.evaluate((node, scale) => { node.style.fontSize = `${13 * scale}px`; node.querySelector("button").style.fontSize = `${16 * scale}px`; }, scale);
+    await grow();
+    const place = () => strip.evaluate((node) => { const button = node.querySelector("button"); return [node.offsetHeight, button.offsetTop, button.offsetLeft, button.offsetWidth, button.offsetHeight]; });
+    const before = await place();
+    await page.evaluate(() => window.plans());
+    await expect(strip).toContainText("$9.99/week or $79.99/year");
+    await grow();
+    expect(await place()).toEqual(before);
+    const lines = await stripLines(page);
+    expect(lines.join(" ")).toBe(`God Mode shows who $9.99/week or $79.99/year${invited === 5 ? "" : " or invite 3 more friends"}`);
+    // No word alone on a line, but for the yearly price when nothing follows it and it has no room beside the weekly one.
+    expect(lines.filter((line) => !line.includes(" ") && !(invited === 5 && line === "$79.99/year"))).toEqual([]);
+    const cut = await strip.evaluate((node) => [node, ...node.querySelectorAll("*")].filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== "inline").map((one) => one.className || one.tagName));
+    expect(cut).toEqual([]);
 });
 
 test("nothing yet says what will show here, at the pick's height, and opens Play", async ({ page }) => {

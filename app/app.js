@@ -2533,7 +2533,7 @@ function profilePage(use) {
         openProfilePage = createProfilePage({
             state, $, getAPI: () => api, escapeHTML, avatarMarkup, promptForKey, renderPolls: renderProfilePolls, accountScope,
             enabled: profileRedesign, relativeTime: shortRelativeTime, locked: isFeedVoteLocked, hidesRow: hidesBlockedFeedRow,
-            unreadCounts: personalInboxUnreadCounts, hasGodMode: hasActiveGodMode, godModePrice: godModeCardPrice, invites: godModeInviteProgress,
+            unreadCounts: personalInboxUnreadCounts, hasGodMode: hasActiveGodMode, godModePrice: godModeCardPrice, godModePrices: godModePlanPrices, invites: godModeInviteProgress,
             tbhEnabled: tbhRequestsEnabled, tbhCost: tbhAuraCost, openScreen: openDetailScreen, closeScreen: closeDetailScreen,
             loadInbox: loadProfileInbox, openInbox: openProfileInbox, openPoll: openTopPoll, openGodMode: openGodModePitch, openBio: openBioDialog,
             play: () => switchPanel("play"), requestTbh: openTbhRequestPurchase, invite: (row) => shareProfileInvite(row, "imessage"),
@@ -3372,6 +3372,12 @@ function godModeCardPrice() {
     const plans = godModeWebPlans();
     return plans ? `${formatCents(plans.yearly.price_cents)}/year`
         : state.godModeBilling?.userId !== api.user?.id || checkoutBlock() ? "" : weeklyPrice();
+}
+
+// The profile's See who strip: "$9.99/week" and "$79.99/year", or null while the server sells one plan.
+function godModePlanPrices() {
+    const plans = godModeWebPlans();
+    return plans && [plans.weekly, plans.yearly].map((plan) => `${formatCents(plan.price_cents)}/${plan.price_interval}`);
 }
 
 function renderGodModeCard() {
