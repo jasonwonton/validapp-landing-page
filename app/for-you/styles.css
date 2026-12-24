@@ -526,6 +526,10 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-tile-views .fy-icon { width: 12px; height: 12px; }
 .fy-tile-stack { position: absolute; top: 6px; right: 6px; }
 .fy-tile-stack .fy-icon { width: 16px; height: 16px; }
+/* A post still on its way (waiting-tiles.js): its cover, dimmed, under a spinner or a retry sign. */
+.fy-tile-waiting { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: rgba(0,0,0,.4); }
+.fy-tile-waiting > :is(.fy-spinner, svg) { width: 32px; height: 32px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+.fy-tile[data-fy-waiting]:disabled { cursor: default; }
 .fy-tile-pinned { position: absolute; top: 6px; left: 6px; padding: 2px 6px; border-radius: 4px; background: var(--heart-pink); color: var(--on-peach); font-size: 12px; }
 .fy-grid-empty, .fy-notice p { margin: 0; padding: 28px 16px; color: var(--muted); text-align: center; }
 .fy-notice { display: grid; justify-items: center; gap: 4px; padding-bottom: 20px; }

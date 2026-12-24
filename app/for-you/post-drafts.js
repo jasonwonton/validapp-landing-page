@@ -92,6 +92,7 @@ export async function saveDraft(userId, model) {
     }
     model.draftId = id;
     if (model.project) model.project.post.draftId = id;
+    window.ValidPreferences?.haptic?.("success");
     return id;
 }
 

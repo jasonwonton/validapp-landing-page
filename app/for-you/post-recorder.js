@@ -43,6 +43,8 @@ const MAX_LIBRARY_BYTES = 512 * 1024 * 1024;
 const CAMERA_DENIED = "Allow camera access in Settings to take photos and videos.";
 const CAMERA_FAILED = "The camera couldn't start. Tap Try again.";
 const NO_CAMERA = "No camera is available on this device.";
+/** Seconds from a moment to its picture on the preview, where the browser doesn't say. */
+const CAMERA_DELAY = 0.05;
 // The microphone's words and sheets are the camera's (camera/microphone.js,
 // CameraMicrophoneCopy.swift), with its "Record without sound" memory.
 const MIC = { badge: MICROPHONE_COPY.badgeLabel };
@@ -508,7 +510,7 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
             micSource = audioContext.createMediaStreamSource(audio);
             micSource.connect(audioDestination);
         }
-        await cueSound();
+        await cueSound(current);
         if (!current()) { guide.pause(); return; }
         recorder.resume();
         startDrawing();
@@ -522,15 +524,37 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
         render();
     }
 
-    /** The sound plays from where the last take left off, before the take starts. */
-    async function cueSound() {
+    /**
+     * The sound plays from where the last take left off, before the take
+     * starts: as the camera's picture of that moment arrives, so the made
+     * video has each move on the sound it was made to (the iPhone's
+     * CameraRecordingSoundCue goes by the first frame's own time).
+     */
+    async function cueSound(current) {
         const { sound } = project;
         if (!sound) return;
         const at = sound.startSeconds + model.recordedSeconds - (sound.timelineStart || 0);
         if (at < sound.startSeconds || at > sound.duration - 0.1) return;
         if (guide.dataset.url !== sound.playURL) { guide.dataset.url = sound.playURL; guide.src = sound.playURL; }
+        const delay = await cameraDelay();
+        if (!current()) return;
         guide.currentTime = at;
         await guide.play().catch(() => { throw Object.assign(new Error("sound"), { userMessage: SOUND_COPY.play }); });
+        const latest = performance.now() + 500;
+        while (current() && !guide.paused && guide.currentTime < at + delay - 0.004 && performance.now() < latest) await new Promise((resolve) => setTimeout(resolve, 4));
+    }
+
+    /** How long after a moment its picture is on the preview, in seconds: the browser's own answer, or a usual phone's. */
+    function cameraDelay() {
+        const video = root?.querySelector("[data-fy-rec-preview]");
+        return new Promise((resolve) => {
+            const usual = setTimeout(() => resolve(CAMERA_DELAY), video?.requestVideoFrameCallback ? 150 : 0);
+            video?.requestVideoFrameCallback?.((_now, { captureTime }) => {
+                clearTimeout(usual);
+                const delay = (performance.now() - captureTime) / 1000;
+                resolve(delay > 0 && delay < 0.4 ? delay : CAMERA_DELAY);
+            });
+        });
     }
 
     /** The recording pauses; how long this take was, in its file. */

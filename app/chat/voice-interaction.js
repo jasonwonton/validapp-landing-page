@@ -42,9 +42,9 @@ export function bindVoiceGesture(button, { canStart, begin, recording, stop, dis
         const active = press; clearTimeout(timer); timer = null;
         if (active.held) {
             suppressUntil = Date.now() + 1500;
-            if (active.cancelling) { press = null; clear(); discard(); return; }
+            if (active.cancelling) { press = null; clear(); haptic('light'); discard(); return; }
             if (active.lockArmed && !active.pending) { active.locked = true; haptic('medium'); }
-            if (!active.locked) { if (active.pending) discard(); else stop(); }
+            if (!active.locked) { haptic('light'); if (active.pending) discard(); else stop(); }
             hint(active.locked ? VOICE_LOCKED_HINT : '');
         }
         press = null;

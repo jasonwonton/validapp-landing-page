@@ -10,7 +10,7 @@
 // only names its sound, which every viewer's app then plays.
 
 import { createMediaKeys, setVideoSource } from "./contract.js";
-import { AUTO_TRIES, PickerLists, autoCandidates, isReusable, latestStart, shuffled, soundDetail, soundLine, soundName, soundWindow, tagLine, trendingDetail, windowLength, windowTimes } from "./post-sound-model.js";
+import { AUTO_TRIES, PickerLists, SoundWindow, autoCandidates, isReusable, latestStart, shuffled, soundDetail, soundLine, soundName, soundWindow, tagLine, trendingDetail, windowLength, windowTimes } from "./post-sound-model.js";
 import { clock } from "./post-editor-model.js";
 import { hasAudioTrack } from "./post-editor-sources.js";
 import { EDITOR_ICONS, editorStyles } from "./post-editor-style.js";
@@ -618,7 +618,10 @@ export function createStrip(host, { part, resizable, playhead, onBegin, onChange
     slide.addEventListener("scroll", () => {
         if (applying || grip) return;
         if (!moving) { moving = true; onBegin(); }
+        const second = Math.trunc(part.start);
         part.move(slide.scrollLeft / scale());
+        // SoundTrimStrip: a tick as the start passes a second, and at a trim's limit.
+        if (Math.trunc(part.start) !== second) window.ValidPreferences?.haptic?.("selection");
         slide.setAttribute("aria-valuetext", `Starts at ${clock(part.start)}, ${clock(part.length)} long`);
         draw();
         onChange(part);
@@ -646,8 +649,9 @@ export function createStrip(host, { part, resizable, playhead, onBegin, onChange
         handle.addEventListener("pointermove", (event) => {
             if (!grip || !handle.hasPointerCapture(event.pointerId)) return;
             const seconds = (event.clientX - grip.x) / scale();
-            const before = part.start;
+            const before = part.start, { length } = part;
             if (start) { part.trimStart(grip.start + seconds); left += (part.start - before) * scale(); } else part.trimEnd(grip.end + seconds);
+            if (part.length !== length && (part.length <= SoundWindow.MINIMUM || part.length >= part.longest)) window.ValidPreferences?.haptic?.("selection");
             layout();
             onChange(part);
         });

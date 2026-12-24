@@ -97,7 +97,6 @@ export function createSayHi({ api, userId, getConfig, isBlocked, active, render,
         model.attempts.set(id, attempt);
         attempt.source = source;
         attempt.status = "sending";
-        feedback?.("light");
         changed();
         const eligible = () => allowed(model, id);
         try {

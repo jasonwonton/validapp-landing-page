@@ -353,6 +353,8 @@ body:has(#profilePanel.profile-v4:not(.hidden)) .fy-post-status-host {
     top: auto; bottom: calc(76px + var(--safe-bottom) - var(--layout-viewport-gap, 0px));
 }
 body.detail-screen-open:has(#profilePanel.profile-v4:not(.hidden)) .fy-post-status-host { visibility: hidden; }
+/* The iPhone's composer covers it (a full-screen cover); here it would lie on Next. */
+body:has(.fy-post-screen:not(.hidden)) .fy-post-status-host { visibility: hidden; }
 .fy-post-status {
     display: flex; align-items: center; gap: 10px; max-width: min(100%, 520px); padding: 6px 6px 6px 10px; border-radius: 20px;
     background: color-mix(in srgb, var(--white) 88%, transparent); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);

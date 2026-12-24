@@ -354,6 +354,7 @@ export function createChatDetails(room) {
                 if (!current()) return;
                 detail.members = before;
                 render();
+                feedback("error");
                 return failed({ message: `${name} couldn't be removed. ${userMessage(error, "Try again.")}` }, `${name} couldn't be removed. ${userMessage(error, "Try again.")}`);
             }
             await room.reload().catch(() => null);

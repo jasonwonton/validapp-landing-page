@@ -91,6 +91,7 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
             g.actions = hold;
             g.timer = setTimeout(finish, 800);
             beside.classList.add("is-save-hold");
+            window.ValidPreferences?.haptic?.("selection");
         }, press);
     });
     timeline.addEventListener("pointermove", event => {

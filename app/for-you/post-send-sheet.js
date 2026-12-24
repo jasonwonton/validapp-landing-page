@@ -176,7 +176,7 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
         const canChange = (current.kind === "postingAs" || current.kind === "chooseProfile") && identities;
         const focused = document.activeElement?.matches?.("[data-fy-send-caption]") && root.contains(document.activeElement);
         const caret = focused ? document.activeElement.selectionEnd : null;
-        root.innerHTML = `<div class="fy-send-row${selected ? " is-on" : ""}" role="button" tabindex="0" data-fy-send-toggle aria-label="${POST_COPY.postToForYou}" aria-pressed="${selected}">
+        root.innerHTML = `<div class="fy-send-row${selected ? " is-on" : ""}" role="button" tabindex="0" data-haptic="selection" data-fy-send-toggle aria-label="${POST_COPY.postToForYou}" aria-pressed="${selected}">
                 <span class="fy-send-icon">${POST_ICONS.stack}</span>
                 <span class="fy-send-words"><strong>${POST_COPY.postToForYou}</strong>
                 ${canChange ? `<button type="button" class="fy-send-change" data-fy-send-change aria-label="Change profile" ${goingPublic ? "disabled" : ""}>${esc(text)}<b> · Change</b></button>` : `<small>${esc(text)}</small>`}</span>
@@ -316,7 +316,7 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
                 if (!direct && !(ingestAnnounced(config()) && api.ingestUsable())) return false;
                 media = [direct
                     ? { blob, contentType: "video/mp4", requestId: crypto.randomUUID(), durationMs, poster, path: "direct" }
-                    : { blob, contentType: blob.type || "video/mp4", requestId: crypto.randomUUID(), durationMs, path: "ingest" }];
+                    : { blob, contentType: blob.type || "video/mp4", requestId: crypto.randomUUID(), durationMs, poster, path: "ingest" }];
             } else {
                 // A captured photo is already the app's JPEG; a canvas redraw keeps no metadata.
                 const { renderCapturedPhoto } = await import("./post-render.js");

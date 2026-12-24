@@ -123,7 +123,7 @@ export function presentSheet({ signal, title, message, className = "", body = []
 export function confirmSheet({ signal, title, message = "", confirmLabel = "OK", cancelLabel = "Cancel", destructive = false, card = false, className = "", manualHaptic = false } = {}) {
     if (signal?.aborted) return Promise.resolve(false);
     return presentSheet({ signal, title, message, className, confirmLabel, cancelLabel, destructive, card, result: () => true, cancelled: false,
-        prepare: ({ confirm }) => { if (manualHaptic) confirm.dataset.haptic = "manual"; },
+        prepare: ({ confirm }) => { confirm.dataset.haptic = manualHaptic ? "manual" : "medium"; },
     });
 }
 

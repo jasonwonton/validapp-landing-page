@@ -435,11 +435,13 @@ export async function mountShareRow({ host, api, userId, username, source, isCur
                 finished = true;
             }
             if (finished) {
+                window.ValidPreferences?.haptic?.("success");
                 if (destination === "save") state.saved.add(saveSwapped);
                 else state.message = TRAY_COPY.sharedNote;
                 await api.markMementoShareSent(userId, share.share_id).catch(() => null);
             }
         } catch (error) {
+            window.ValidPreferences?.haptic?.("error");
             state.message = shareErrorText(error);
             state.error = true;
         } finally {
