@@ -1082,6 +1082,14 @@ h3 { font-size: 1.45rem; }
 .anonymous-share-section > strong { font-size: 1.1rem; }
 .detail-share-row { width: 100%; gap: 10px; }
 .detail-share-row > .share-platform-button:not(.expanded) { width: 58px; height: 58px; }
+.share-platform-button.expanded b { font-weight: inherit; }
+/* MessagesBrandIcon. */
+.share-platform-button.messages { border-radius: 50%; background: #00e02d; color: #fff; }
+.share-platform-button.messages .ui-icon { width: 36px; height: 36px; }
+/* ShareButtonLabel: beside three icons the words shorten ("Share on Snapchat", "Snapchat", the logo alone) instead of clipping. */
+.with-messages > .share-platform-button.expanded { container-type: inline-size; }
+@container (max-width: 197px) { .with-messages > .expanded b { display: none; } }
+@container (max-width: 117px) { .with-messages > .expanded > span { display: none; } }
 .classmate-picker-dialog { overflow: hidden; }
 .classmate-picker-dialog, .classmate-picker-page { --picker-border: rgba(0,63,66,.24); }
 .classmate-picker-shell { height: min(82dvh, 760px); min-height: 0; display: flex; flex-direction: column; padding: 0 18px 20px; }

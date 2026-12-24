@@ -6963,15 +6963,17 @@ function detailSendButton(type, id) {
 }
 
 async function sendContentLink(button) {
-    const [type, id] = button.dataset.sendContent.split(':');
-    button.disabled = true;
+    const content = button.dataset.sendContent, [type, id] = content.split(':');
+    // A poll's Messages button does what Send does, one link at a time between them.
+    const buttons = $$('[data-send-content]').filter(item => item.dataset.sendContent === content);
+    for (const item of buttons) item.disabled = true;
     try {
         const result = await api.createFeedShareLink(api.user.id, type, id);
         if (navigator.share) await navigator.share({ url: result.share_url });
         else { await navigator.clipboard.writeText(result.share_url); showToast('Link copied'); }
     } catch (error) {
         if (error.name !== 'AbortError') showToast(userMessage(error, 'Could not share. Please try again.'));
-    } finally { button.disabled = false; }
+    } finally { for (const item of buttons) item.disabled = false; }
 }
 
 // "Question submitted by" avatar and lines. An anonymous question reads the
@@ -7041,7 +7043,7 @@ function renderFeedDetail() {
         }).join("")}</div>` : `<div class="feed-detail-legacy-selection"><strong>Selected: ${escapeHTML(selectedName)}</strong><small>Options not available for this older vote</small></div>`}
     </article>`;
     $("#feedDetailEngagement").innerHTML = `<div class="detail-engagement-row">${feedView?.reactionControlMarkup(item, "poll", item.question_answer_id) || ""}${commentDetailButtonMarkup(item, "poll", item.question_answer_id, "feed-detail-comment-button")}${detailSendButton("poll", item.question_answer_id)}</div>`;
-    renderFeedDetailShareRow();
+    renderFeedDetailShareRow(item);
     // QuestionDetailView: "Block the sender" whenever there is a sender who isn't you, named or not.
     $("#blockFeedSubmitterButton").classList.toggle("hidden", !item.question_submitted_by_user_id || String(item.question_submitted_by_user_id) === String(api.user?.id));
     // QuestionDetailRevealSenderButton: "Sent by …" takes the button's place once revealed.
@@ -7066,21 +7068,32 @@ function renderFeedDetail() {
     $("#feedDetailStatus").textContent = "";
 }
 
-// QuestionDetailShareRow: a wide "Share on Snapchat" with Instagram (and
-// TikTok when enabled) beside it; without Snapchat both expand with labels.
-function renderFeedDetailShareRow() {
+const shareButtonLabel = (label) => `<span><b>Share on </b>${escapeHTML(label)}</span>`;
+
+// SocialShareRowLayout: a wide "Share on Snapchat", then Instagram, TikTok and
+// Messages as icons. Without Snapchat, Instagram is the wide one, and TikTok
+// too when Messages is off.
+function renderFeedDetailShareRow(item) {
     const showsSnapchat = state.config?.enable_share_on_snapchat !== false;
     const showsTikTok = state.config?.enable_share_on_tiktok === true;
+    const showsMessages = state.config?.enable_share_on_imessage === true && (isAppleTouchDevice() || isAndroidDevice());
     const labels = { snapchat: "Snapchat", instagram: "Instagram", tiktok: "TikTok" };
     $$("#feedDetailDialog [data-share-feed-platform]").forEach((button) => {
         const platform = button.dataset.shareFeedPlatform;
         const visible = platform === "snapchat" ? showsSnapchat : platform === "tiktok" ? showsTikTok : true;
-        const expanded = platform === "snapchat" || !showsSnapchat;
+        const expanded = platform === "snapchat" || (!showsSnapchat && (platform === "instagram" || !showsMessages));
         button.classList.toggle("hidden", !visible);
         if (button.classList.contains("expanded") === expanded && button.childElementCount) return;
         button.classList.toggle("expanded", expanded);
-        button.innerHTML = `${shareIconMarkup(platform)}${expanded ? `<span>Share on ${labels[platform]}</span>` : ""}`;
+        button.innerHTML = `${shareIconMarkup(platform)}${expanded ? shareButtonLabel(labels[platform]) : ""}`;
     });
+    // QuestionDetailModel.shareViaMessages: what Send does, the poll's link alone in the share sheet.
+    const messages = $("#feedDetailMessages");
+    messages.classList.toggle("hidden", !showsMessages);
+    messages.parentElement.classList.toggle("with-messages", showsMessages);
+    messages.dataset.sendContent = `poll:${item.question_answer_id}`;
+    messages.disabled = item.question_answer_id == null;
+    messages.innerHTML ||= uiIcon("message-fill");
 }
 
 async function openFeedDetail(answerId) {
@@ -13720,7 +13733,7 @@ function startApp() {
     $$('[data-share-anonymous], [data-share-feed-platform]').forEach((button) => {
         const platform = button.dataset.shareAnonymous || button.dataset.shareFeedPlatform;
         const label = platform ? `${platform[0].toUpperCase()}${platform.slice(1)}` : "Share";
-        button.innerHTML = `${shareIconMarkup(platform)}${button.classList.contains("expanded") ? `<span>Share on ${escapeHTML(label)}</span>` : ""}`;
+        button.innerHTML = `${shareIconMarkup(platform)}${button.classList.contains("expanded") ? shareButtonLabel(label) : ""}`;
     });
     syncVisualViewport();
     window.visualViewport?.addEventListener("resize", scheduleVisualViewportSync);
