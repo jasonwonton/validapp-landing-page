@@ -457,8 +457,8 @@ body.call-minimized .chat-room-screen:not(.hidden) { padding-top: calc(max(0px, 
 .call-roster-person small { color: var(--muted); margin-top: 4px; font-size: 13px; }
 .call-roster-person small::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #34c759; vertical-align: 1px; }
 .call-roster-person .ui-icon { width: 24px; height: 24px; }
-.call-roster-signs { display: flex; gap: 3px; margin-left: 2px; }
-.call-roster-signs i:not([hidden]) { display: block; height: 20px; color: var(--muted); }
+.call-roster-signs { display: flex; gap: 3px; margin-left: 2px; color: var(--muted); }
+.call-roster-signs i:not([hidden]) { display: block; height: 20px; }
 .call-roster-signs .ui-icon { width: 20px; height: 20px; }
 .call-roster-signs [data-sign="speaking"] { color: #34c759; }
 .call-roster-signs [data-sign="poor"] { color: #ff9500; }

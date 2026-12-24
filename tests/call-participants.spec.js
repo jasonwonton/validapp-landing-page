@@ -306,6 +306,9 @@ for (const theme of ["light", "dark"]) {
         await expect(sign("Noah", "Muted")).toBeVisible();
         await expect(sign("Noah", "Poor connection")).toBeVisible();
         await expect(sign("Noah", "Speaking")).toBeHidden();
+        // CallParticipantListView: green, gray and orange.
+        await expect(sign("Maya", "Speaking").locator("svg")).toHaveCSS("color", "rgb(52, 199, 89)");
+        await expect(sign("Noah", "Poor connection").locator("svg")).toHaveCSS("color", "rgb(255, 149, 0)");
         // Six or fewer people have no large tile to pin.
         await expect(roster(page).getByRole("button", { name: /^Pin / })).toHaveCount(0);
         await page.screenshot({ path: info.outputPath("participant-signs-" + theme + ".png"), animations: "disabled", scale: "css" });
