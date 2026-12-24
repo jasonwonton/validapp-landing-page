@@ -13,7 +13,7 @@ import { badge } from "./unread.js";
 // activity, so verify the recipient and kind before previewing or reading.
 const groups = {
     follows: {
-        title: "New followers", empty: "New followers show up here", icon: uiIcon("person-badge-plus"),
+        title: "New followers", empty: "New followers show up here", icon: uiIcon("person-plus-filled"),
         kinds: ["profile_followed", "profile_follow_requested", "profile_follow_approved"],
     },
     likes: {
@@ -21,7 +21,7 @@ const groups = {
         kinds: ["profile_post_liked"],
     },
     comments: {
-        title: "Comments", empty: "Comments and mentions show up here", icon: ICONS.comment,
+        title: "Comments", empty: "Comments and mentions show up here", icon: uiIcon("bubble-filled"),
         kinds: ["profile_post_commented", "profile_comment_replied", "profile_mentioned",
             "profile_comment_video_replied", "profile_post_video_replied"],
     },

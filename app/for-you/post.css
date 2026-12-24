@@ -225,6 +225,7 @@
     border: 0; border-block: 5px solid transparent; background-clip: padding-box; border-radius: 999px; background-color: rgba(0,0,0,.35); color: #fff; font-size: 14px; cursor: pointer;
 }
 .fy-step-comments svg { width: 16.25px; height: 16.25px; --weight: 10.5; }
+.fy-step-comments svg:last-child { width: 13.75px; height: 13.75px; }
 .fy-step-comments span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fy-step-actions { display: flex; gap: 10px; }
 .fy-step-audience {
