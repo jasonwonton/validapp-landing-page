@@ -3760,6 +3760,13 @@ function auraCost(kind) {
     return questionSubmissionCost();
 }
 
+// TargetedBoostSheetView.targetedBoostDurationText.
+function targetedBoostDuration() {
+    const days = Number(state.config?.targeted_visibility_boost_duration_days ?? 1);
+    if (days <= 0) return "until they vote";
+    return days === 1 ? "for 24 hours (or until they vote)" : `for ${days} days (or until they vote)`;
+}
+
 function tbhRequestsEnabled() {
     return state.config?.enable_tbh_requests === true;
 }
@@ -4172,7 +4179,7 @@ function openAuraSpend(kind, target = null) {
             ? ["Reveal who sent this?", `Spend ${cost.toLocaleString()} aura to see who voted for you.`]
             : kind === "nominate"
             ? [`Nominate ${displayName(target.candidate)}?`, "They'll see they got nominated for this poll. Your name stays private."]
-            : ["Boost toward your crush", `Show up more often in ${displayName(target)}'s polls. They will not be told.`];
+            : [`Target ${target.first_name}`, `Jump to the top of ${target.first_name}'s polls ${targetedBoostDuration()}.`];
     state.pendingAuraPurchase = { kind, target };
     const spendIcon = $("#auraSpendIcon");
     const person = kind === "nominate" ? target.candidate : target;
@@ -4274,12 +4281,13 @@ async function openSchoolRoster({ targeted = false, targetBack = false, restore 
     // The sheet contents are parked outside the dialog until it opens.
     dialog.showModal();
     const title = dialog.querySelector("h2");
-    title.textContent = targeted ? (targetBack ? "Target someone back 💘" : "Choose your crush") : "Classmates";
+    title.textContent = targeted ? (targetBack ? "Target someone back 💘" : "Target Classmates") : "Classmates";
+    if (targeted) $("#targetedBoostNote").textContent = `Jump to the top of your classmate's polls ${targetedBoostDuration()}.`;
     if (!restore) search.value = "";
     search.parentElement.classList.remove("hidden");
     signal.addEventListener("abort", () => list.replaceChildren(), { once: true });
     dialog.addEventListener("close", () => { if (!dialog.open) rosterVisit.abort(); }, { signal });
-    status.textContent = "Loading classmates...";
+    status.textContent = "Loading classmates…";
     requestAnimationFrame(() => {
         if (current() && dialog.contains(document.activeElement)) document.activeElement.blur();
     });
