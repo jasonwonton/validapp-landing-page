@@ -167,6 +167,9 @@ export function createVault(context) {
     const { getUser, openDetailScreen, closeDetailScreen, mount } = context;
     const api = vaultClient(context.api);
     const haptic = (kind) => context.haptic?.(kind);
+    // Signed in here with a phone's code, or on a shared computer: the PIN is
+    // changed and turned off elsewhere.
+    const managesPin = () => context.isGuest?.() !== true;
     const stores = { memories: createStore("memories"), private: createStore("private") };
     const lock = { status: null, statusError: "", statusLoading: null, token: null, expiresAt: 0, timer: 0, busy: false, lockoutTimer: 0 };
     const ui = {
@@ -558,7 +561,7 @@ export function createVault(context) {
             button.setAttribute("aria-selected", String(selected));
         });
         const lockButton = $("[data-vault-lock-button]");
-        lockButton.classList.toggle("hidden", !vaultTab || !lock.status);
+        lockButton.classList.toggle("hidden", !vaultTab || !lock.status || (hasPin() && !allowsAccess() && !managesPin()));
         lockButton.innerHTML = hasPin() ? ICONS.lock : ICONS.lockOutline;
         lockButton.setAttribute("aria-label", hasPin() ? "Vault PIN settings" : "Set a Vault PIN");
         if (hasPin()) lockButton.setAttribute("aria-haspopup", "menu");
@@ -928,8 +931,8 @@ export function createVault(context) {
         if (show) {
             menu.innerHTML = [
                 allowsAccess() ? '<button type="button" role="menuitem" data-vault-lock-now>Lock Vault now</button>' : "",
-                '<button type="button" role="menuitem" data-vault-change-pin>Change PIN</button>',
-                '<button type="button" role="menuitem" class="danger" data-vault-remove-pin>Turn off PIN</button>',
+                managesPin() ? '<button type="button" role="menuitem" data-vault-change-pin>Change PIN</button>' : "",
+                managesPin() ? '<button type="button" role="menuitem" class="danger" data-vault-remove-pin>Turn off PIN</button>' : "",
             ].join("");
         }
         menu.classList.toggle("hidden", !show);

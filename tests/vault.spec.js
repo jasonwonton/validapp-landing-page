@@ -207,6 +207,37 @@ test("the Vault locks again when the tab is left, the page is hidden, or the scr
     await expect(gate(page)).toBeVisible();
 });
 
+test("a computer signed in with a phone's code opens the Vault but shows no way to change or turn off the PIN", async ({ page }) => {
+    test.slow(); // many PIN pad taps
+    const screen = await openMemories(page, "&vaultpin=1");
+    const settings = screen.getByRole("button", { name: "Vault PIN settings" });
+    const items = page.locator("[data-vault-menu]").getByRole("menuitem");
+    const signedInByPhone = (id) => page.evaluate((user) => localStorage.setItem("valid:signed-in-by-phone", user), id);
+    await signedInByPhone("demo-user");
+
+    await screen.getByRole("tab", { name: "Vault" }).click();
+    await expect(gate(page)).toBeVisible();
+    await expect(settings).toBeHidden();
+    await enterPin(gate(page), "1234");
+    await expect(screen.locator("[data-vault-open]")).toHaveCount(3);
+    await settings.click();
+    await expect(items).toHaveText(["Lock Vault now"]);
+    await items.click();
+    await expect(gate(page)).toBeVisible();
+    await expect(settings).toBeHidden();
+
+    // It goes by the account that was let in: anyone else here has all of it.
+    await signedInByPhone("someone-else");
+    await screen.getByRole("tab", { name: "Memories" }).click();
+    await screen.getByRole("tab", { name: "Vault" }).click();
+    await settings.click();
+    await expect(items).toHaveText(["Change PIN", "Turn off PIN"]);
+    await settings.click();
+    await enterPin(gate(page), "1234");
+    await settings.click();
+    await expect(items).toHaveText(["Lock Vault now", "Change PIN", "Turn off PIN"]);
+});
+
 test("moving to the Vault without a PIN sets one up first and then finishes the move", async ({ page }) => {
     test.slow(); // many PIN pad taps
     const screen = await openMemories(page);

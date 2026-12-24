@@ -2516,7 +2516,7 @@ let vaultPromise = null;
 function memories() {
     if (state.config?.enable_vault !== true || !api.user?.id) return null;
     return vaultPromise ||= import("./vault/index.js").then(({ createVault }) => createVault({
-        api, getUser: () => api.user, getConfig: () => state.config, openDetailScreen, closeDetailScreen, haptic, mount: $("#commentsRoot").parentElement,
+        api, getUser: () => api.user, getConfig: () => state.config, isGuest: isGuestAccount, openDetailScreen, closeDetailScreen, haptic, mount: $("#commentsRoot").parentElement,
     })).catch(() => (vaultPromise = null));
 }
 function renderMemoriesEntry() {
