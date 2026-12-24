@@ -357,11 +357,11 @@ export class ValidAPI {
         });
     }
 
-    confirmLoginVerification(phoneNumber, code) {
+    confirmLoginVerification(phoneNumber, code, sharedComputer = false) {
         return this.request("/auth/login/confirm/web", {
             method: "POST",
             auth: false,
-            body: JSON.stringify({ phone_number: phoneNumber, code }),
+            body: JSON.stringify({ phone_number: phoneNumber, code, ...(sharedComputer && { shared_computer: true }) }),
         });
     }
 

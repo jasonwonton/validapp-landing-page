@@ -22,6 +22,8 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["settings/screen.js", "only dresses Settings as the iPhone's; offline the plain rows, switches and Sign out still work"],
     ["settings/graduation.js", "school moves and grade choices need a live school kind check and authenticated profile"],
     ["repeat-picks/play.js", "the offer requires a live vote receipt and an eligible chat recipient"],
+    ["computer-sign-in/laptop.js", "a code to scan comes from the server and lasts a minute; offline the ordinary sheet stays"],
+    ["computer-sign-in/scanner.js", "scanning a computer's code asks the server at once"],
     ["school-quiz.js", "live Smartest School questions, clocks and rankings require the API"],
     ["demo-api.js", "localhost-only demo fixtures; never used in production"],
     ["weekly-game/index.js", "the weekly game needs the live release, CDN package and camera"],

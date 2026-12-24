@@ -36,6 +36,8 @@
 .sign-in-disclosure a { color: var(--dark-teal); }
 .sign-in-section .signup-turnstile:empty { display: none; }
 
+.sign-in-waiting { display: grid; place-items: center; min-height: 320px; margin: 0; }
+
 /* GettingStartedView */
 .signup-age-step .signup-terms { order: 0; }
 /* "How old are you?" stays on one line, so Log in is never pushed off a small phone. */

@@ -1,0 +1,70 @@
+/* Sign in on a computer: the code and the number on the computer (laptop.js),
+   the scanner and the question on the phone (scanner.js). */
+
+.computer-screen { display: grid; justify-items: center; gap: 14px; width: 100%; text-align: center; }
+.computer-screen h2 { margin: 0; font-size: 2.2rem; line-height: 1.08; text-wrap: balance; }
+.computer-screen h2:focus { outline: none; }
+.computer-screen .sign-in-subtitle, .computer-careful { text-wrap: balance; }
+.computer-screen .primary-button { width: 100%; max-width: 340px; }
+.computer-centered { align-content: center; gap: 18px; min-height: 400px; }
+.computer-round { width: 100px; height: 100px; display: grid; place-items: center; border-radius: 50%; background: var(--onboarding-gray-medium); }
+.computer-round .computer-icon { width: 50px; height: 50px; }
+.computer-round.is-good { background: var(--onboarding-success); color: #fff; }
+.computer-icon { flex: none; width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* On the computer */
+.computer-sign-in .status-message:empty,
+.computer-sign-in .signup-turnstile:empty { display: none; }
+.computer-code { display: grid; justify-items: center; gap: 12px; }
+.computer-qr { display: grid; place-items: center; overflow: hidden; width: 248px; height: 248px; padding: 4px; border: 3px solid var(--outline); border-radius: 28px; background: #fff; }
+.computer-qr > svg { display: block; width: 100%; height: 100%; transition: opacity .15s; }
+.computer-qr[aria-busy="true"] > svg { opacity: .12; }
+.computer-qr .feed-load-more-spinner { width: 30px; height: 30px; border-width: 3px; }
+.computer-countdown { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.computer-text-first { display: grid; place-items: center; min-height: 150px; }
+.sign-in-section .computer-shared { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); font-size: 1rem; line-height: 1.25; text-align: start; cursor: pointer; }
+.sign-in-section .computer-shared span { color: var(--ink); }
+.computer-shared input { appearance: none; flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin: 0; border: 2.5px solid var(--outline); border-radius: 8px; background: var(--white); cursor: pointer; }
+.computer-shared input:checked { background: var(--peach); }
+.computer-shared input:checked::after { content: ""; width: 6px; height: 11px; margin-top: -3px; border: solid var(--on-peach); border-width: 0 3px 3px 0; transform: rotate(45deg); }
+.computer-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 22px; }
+.computer-sign-in .text-button { min-height: 44px; color: var(--muted); text-decoration: none; }
+.computer-links .computer-small-link { font-size: .94rem; }
+/* Its own Cancel is under the number. */
+.sign-in-sheet:has(.computer-sign-in:not(.hidden) > [data-screen="number"]:not(.hidden)) [data-sign-in-cancel] { visibility: hidden; }
+.computer-number { min-width: 230px; margin: 0; padding: 14px 34px 10px; border: 3px solid var(--outline); border-radius: 34px; background: var(--white); color: var(--ink); font-size: 7rem; line-height: 1; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+
+/* On the phone */
+.computer-scan { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--aqua); color: var(--ink); }
+.computer-phone { display: flex; flex-direction: column; width: min(100%, 460px); min-height: 100%; margin-inline: auto; padding: env(safe-area-inset-top) 22px max(24px, env(safe-area-inset-bottom)); }
+.computer-phone-header { display: flex; align-items: center; min-height: 60px; }
+.computer-phone-header button { margin-inline-start: -8px; padding-inline: 8px; }
+.computer-unseen { visibility: hidden; }
+.computer-phone > .computer-screen { flex: 1; align-content: center; gap: 18px; padding-block-end: 40px; }
+.computer-phone [data-screen="ask"] { align-content: start; padding-block-start: 12px; }
+.computer-camera { position: relative; overflow: hidden; width: min(100%, 340px); aspect-ratio: 1; border: 3px solid var(--outline); border-radius: 34px; background: #0b1517; }
+.computer-camera video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.computer-camera[aria-busy="true"] video { opacity: .45; }
+.computer-frame { position: absolute; inset: 14%; border: 4px solid #fff; border-radius: 26px; opacity: .92; }
+.computer-card { display: flex; align-items: center; gap: 16px; width: 100%; max-width: 340px; padding: 16px 20px; border-radius: 24px; background: var(--white); text-align: start; }
+.computer-card .computer-icon { width: 42px; height: 42px; }
+.computer-card p { display: grid; gap: 3px; min-width: 0; margin: 0; }
+.computer-card strong { font-size: 1.2rem; font-weight: 400; overflow-wrap: anywhere; }
+.computer-card span, .computer-careful { color: var(--muted); line-height: 1.35; }
+.computer-careful { max-width: 320px; margin: 0; font-size: 1.05rem; }
+.computer-digits { position: relative; display: grid; justify-items: center; gap: 10px; }
+.computer-digits small { color: var(--muted); font-size: 1rem; }
+.computer-digits input { position: absolute; inset: 0; width: 100%; height: 88px; border: 0; background: none; color: transparent; caret-color: transparent; font-size: 16px; opacity: .01; }
+.computer-boxes { display: flex; gap: 12px; }
+.computer-boxes b { display: grid; place-items: center; width: 74px; height: 88px; border: 3px solid var(--outline); border-radius: 22px; background: var(--white); font-size: 3rem; font-weight: 400; }
+.computer-digits:focus-within .is-next { border-color: var(--peach); box-shadow: 0 0 0 3px var(--peach); }
+.computer-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 340px; }
+.computer-choice > button { min-width: 0; min-height: 60px; margin: 0; padding-inline: 8px; border-radius: 30px; font-size: 1.25rem; }
+.computer-scan .status-message:empty { display: none; }
+
+@media (max-height: 700px) {
+    .computer-sign-in .computer-screen { gap: 8px; }
+    .computer-qr { width: 218px; height: 218px; }
+    .computer-code { gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .computer-qr > svg { transition: none; } }

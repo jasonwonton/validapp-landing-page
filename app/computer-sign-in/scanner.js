@@ -1,0 +1,265 @@
+// Sign in on a computer, on the phone that is signed in: read the code on the
+// computer's screen, see which computer asks, and type the number it shows.
+//
+// Server: POST /auth/computer-sign-in/scan, /approve and /refuse. It names the computer.
+import { cameraStreamRequest, releaseStreamRequest, startCameraPreview } from "../camera/stream-request.js";
+import { userMessage } from "../user-message.js";
+import { icon, ICONS, loadStyles, post, refusal, roundIcon } from "./shared.js";
+
+export const COPY = Object.freeze({
+    title: "Sign in on a computer",
+    point: "Point at the code on your computer",
+    cancel: "Cancel",
+    notValid: "That's not a Valid code",
+    cameraOff: "Camera access is off",
+    allowCamera: "Allow it in your browser settings, then try again.",
+    cameraFailed: "The camera could not start",
+    otherApps: "Close other camera apps and try again.",
+    tryAgain: "Try again",
+    noReader: "This browser can’t scan",
+    useText: "Use “Text me a code” on your computer.",
+    ask: "Sign in on this computer?",
+    near: (place) => `Near ${place}`,
+    now: "Just now",
+    careful: "Only if it’s in front of you. Never for a code someone sent you.",
+    number: "Number on the computer",
+    no: "No, stop",
+    yes: "Sign in",
+    doneTitle: "Your computer is signed in",
+    doneText: "Log it out any time in Settings, Privacy, Devices.",
+    done: "Done",
+    stopped: "Sign-in stopped",
+    wrongNumber: "That’s not the number. Scan the new code.",
+    ranOut: "That code ran out",
+    scanNew: "Scan the new one on your computer.",
+    scanAgain: "Scan again",
+    failed: "That didn’t work. Try again.",
+});
+
+const READ_EVERY_MS = 180;
+
+/** The part after # in a code Valid drew, or null for any other code. */
+export function codeFrom(text) {
+    return /^https:\/\/validapp\.lol\/computer#([A-Za-z0-9_-]{43})$/.exec(String(text || ""))?.[1] || null;
+}
+
+const markup = `<div class="computer-phone">
+    <header class="computer-phone-header"><button class="sheet-heading-control" type="button" data-close>${COPY.cancel}</button></header>
+    <section class="computer-screen" data-screen="scan">
+        <h2 id="computerScanTitle" tabindex="-1">${COPY.title}</h2>
+        <div class="computer-camera"><video playsinline muted aria-hidden="true"></video><span class="computer-frame" aria-hidden="true"></span></div>
+        <p class="sign-in-subtitle" data-hint role="status">${COPY.point}</p>
+    </section>
+    <form class="computer-screen" data-screen="ask" novalidate>
+        <h2 tabindex="-1">${COPY.ask}</h2>
+        <div class="computer-card">${icon(ICONS.laptop)}<p><strong data-name></strong><span data-place></span><span>${COPY.now}</span></p></div>
+        <p class="computer-careful">${COPY.careful}</p>
+        <label class="computer-digits"><span class="computer-boxes" aria-hidden="true"><b></b><b></b></span><input type="text" inputmode="numeric" autocomplete="off" maxlength="2" aria-label="${COPY.number}"><small aria-hidden="true">${COPY.number}</small></label>
+        <p class="status-message sign-in-error" data-ask-status role="alert"></p>
+        <div class="computer-choice"><button class="secondary-button" type="button" data-no>${COPY.no}</button><button class="primary-button" type="submit" disabled>${COPY.yes}</button></div>
+    </form>
+    <section class="computer-screen computer-centered" data-screen="message">
+        <span data-message-icon></span>
+        <h2 tabindex="-1" data-message-title></h2>
+        <p class="sign-in-subtitle" data-message-text></p>
+        <button class="primary-button" type="button" data-message-action></button>
+    </section>
+</div>`;
+
+/** @param {{ api: object, returnFocus?: () => void }} options */
+export async function openScanner({ api, returnFocus = () => {} }) {
+    if (document.querySelector("dialog.computer-scan")) return;
+    await loadStyles();
+    const revision = api.sessionRevision;
+    const dialog = document.createElement("dialog");
+    dialog.className = "computer-scan";
+    dialog.setAttribute("aria-labelledby", "computerScanTitle");
+    dialog.innerHTML = markup;
+    const find = (selector) => dialog.querySelector(selector);
+    const video = find("video");
+    const digits = find(".computer-digits input");
+    const submit = find('[type="submit"]');
+
+    let camera = null; // { abort, request } while the camera is on
+    let asked = null; // the computer waiting for an answer
+    let busy = false;
+    let next = null; // what the message's button does
+
+    const current = () => dialog.open && api.sessionRevision === revision;
+
+    function draw(name) {
+        for (const part of dialog.querySelectorAll("[data-screen]")) part.classList.toggle("hidden", part.dataset.screen !== name);
+        find("[data-close]").classList.toggle("computer-unseen", name === "message");
+        find(`[data-screen="${name}"] h2`).focus({ preventScroll: true });
+    }
+
+    function say({ symbol, tone = "", title, text = "", action, then }) {
+        stopCamera();
+        find("[data-message-icon]").innerHTML = roundIcon(symbol, tone);
+        find("[data-message-title]").textContent = title;
+        find("[data-message-text]").textContent = text;
+        find("[data-message-action]").textContent = action;
+        next = then;
+        draw("message");
+    }
+
+    const close = () => dialog.close();
+    const again = { action: COPY.scanAgain, then: scan };
+
+    /** What the person sees for a refusal. */
+    function refused(error) {
+        const code = refusal(error);
+        if (code === "code_expired") return say({ symbol: "clock", title: COPY.ranOut, text: COPY.scanNew, ...again });
+        if (code === "wrong_number") return say({ symbol: "cross", title: COPY.stopped, text: COPY.wrongNumber, ...again });
+        if (error?.status === 422) return say({ symbol: "cross", title: COPY.notValid, ...again });
+        if (error?.status === 401) return close();
+        if (error?.status === 404) {
+            api.config = { ...api.config, computer_sign_in_enabled: false };
+            return say({ symbol: "cross", title: COPY.stopped, text: COPY.useText, action: COPY.done, then: close });
+        }
+        // Too many tries, or not this phone: the server's own sentence.
+        const final = ["too_many_tries", "phone_needed"].includes(code);
+        const text = final ? error.detail.message : userMessage(error, COPY.failed);
+        say({ symbol: "cross", title: COPY.stopped, text, ...(final || error?.status === 403 ? { action: COPY.done, then: close } : again) });
+    }
+
+    function stopCamera() {
+        if (!camera) return;
+        camera.abort.abort();
+        releaseStreamRequest(camera.request);
+        video.srcObject = null;
+        camera = null;
+    }
+
+    async function scan() {
+        asked = null;
+        stopCamera();
+        const formats = await window.BarcodeDetector?.getSupportedFormats().catch(() => null);
+        if (!dialog.open) return;
+        if (!formats?.includes("qr_code")) {
+            return say({ symbol: "camera", title: COPY.noReader, text: COPY.useText, action: COPY.done, then: close });
+        }
+        find("[data-hint]").textContent = COPY.point;
+        draw("scan");
+        if (document.hidden) return; // starts when the page is back
+        const mine = camera = { abort: new AbortController(), request: cameraStreamRequest("environment") };
+        try {
+            if (!mine.request) throw new DOMException("No camera", "NotFoundError");
+            const stream = await mine.request;
+            await startCameraPreview(video, stream, mine.abort.signal);
+            const reader = new BarcodeDetector({ formats: ["qr_code"] });
+            while (camera === mine) {
+                const found = await reader.detect(video).catch(() => []);
+                if (camera !== mine) return;
+                const code = found.map((item) => codeFrom(item.rawValue)).find(Boolean);
+                if (code) return void read(code);
+                if (found.length) notValid();
+                await new Promise((resolve) => setTimeout(resolve, READ_EVERY_MS));
+            }
+        } catch (error) {
+            if (camera !== mine || !dialog.open) return;
+            const off = error?.name === "NotAllowedError";
+            say({ symbol: "camera", title: off ? COPY.cameraOff : COPY.cameraFailed, text: off ? COPY.allowCamera : COPY.otherApps, action: COPY.tryAgain, then: scan });
+        }
+    }
+
+    let notValidTimer = null;
+    function notValid() {
+        find("[data-hint]").textContent = COPY.notValid;
+        clearTimeout(notValidTimer);
+        notValidTimer = setTimeout(() => { find("[data-hint]").textContent = COPY.point; }, 2_000);
+    }
+
+    async function read(code) {
+        clearTimeout(notValidTimer);
+        video.pause();
+        camera?.abort.abort();
+        find(".computer-camera").setAttribute("aria-busy", "true");
+        let answer = null;
+        let failure = null;
+        try { answer = await post(api, "scan", { code }); }
+        catch (error) { failure = error; }
+        find(".computer-camera").removeAttribute("aria-busy");
+        stopCamera();
+        if (!current()) {
+            if (answer) void refuse(answer.id);
+            return;
+        }
+        if (failure) return refused(failure);
+        asked = answer;
+        find("[data-name]").textContent = answer.name || "";
+        find("[data-place]").textContent = answer.place ? COPY.near(answer.place) : "";
+        find("[data-place]").classList.toggle("hidden", !answer.place);
+        find("[data-ask-status]").textContent = "";
+        digits.value = "";
+        typed();
+        draw("ask");
+        digits.focus({ preventScroll: true });
+    }
+
+    function typed() {
+        digits.value = digits.value.replace(/\D/g, "").slice(0, 2);
+        const boxes = [...dialog.querySelectorAll(".computer-boxes b")];
+        boxes.forEach((box, index) => {
+            box.textContent = digits.value[index] || "";
+            box.classList.toggle("is-next", index === Math.min(digits.value.length, 1));
+        });
+        submit.disabled = busy || digits.value.length !== 2;
+    }
+
+    const refuse = (id) => post(api, "refuse", { id }).catch(() => null);
+
+    async function approve() {
+        if (busy || !asked || digits.value.length !== 2) return;
+        busy = true;
+        typed();
+        find("[data-ask-status]").textContent = "";
+        const { id } = asked;
+        let failure = null;
+        try { await post(api, "approve", { id, number: digits.value }); }
+        catch (error) { failure = error; }
+        busy = false;
+        if (!failure) asked = null;
+        if (!current()) return;
+        if (!failure) {
+            window.ValidPreferences?.haptic?.("success");
+            return say({ symbol: "check", tone: "is-good", title: COPY.doneTitle, text: COPY.doneText, action: COPY.done, then: close });
+        }
+        if ([0, 408].includes(failure.status) || refusal(failure) === "try_again") {
+            typed();
+            find("[data-ask-status]").textContent = failure.status ? COPY.failed : failure.message;
+            return;
+        }
+        asked = null;
+        refused(failure);
+    }
+
+    dialog.addEventListener("click", (event) => {
+        if (event.target.closest("[data-close]")) close();
+        if (event.target.closest("[data-no]") && !busy) close();
+        if (event.target.closest("[data-message-action]")) next?.();
+    });
+    digits.addEventListener("input", typed);
+    find("form").addEventListener("submit", (event) => { event.preventDefault(); void approve(); });
+    const seen = () => {
+        if (document.hidden) { if (camera && !camera.abort.signal.aborted) stopCamera(); }
+        else if (!camera && !asked && !find('[data-screen="scan"]').classList.contains("hidden")) void scan();
+    };
+    const ended = () => close();
+    document.addEventListener("visibilitychange", seen);
+    addEventListener("valid:session-expired", ended);
+    dialog.addEventListener("close", () => {
+        document.removeEventListener("visibilitychange", seen);
+        removeEventListener("valid:session-expired", ended);
+        clearTimeout(notValidTimer);
+        stopCamera();
+        // Closing the question is a no.
+        if (asked && !busy) void refuse(asked.id);
+        dialog.remove();
+        returnFocus();
+    }, { once: true });
+
+    document.body.append(dialog);
+    dialog.showModal();
+    void scan();
+}

@@ -132,11 +132,11 @@ async function createRegistrationCredential(options) {
     };
 }
 
-export async function signInWithPasskey(api, complete = action => action()) {
-    return retryPasskeySetup(() => signInWithPasskeyOnce(api, complete));
+export async function signInWithPasskey(api, complete = action => action(), sharedComputer = () => false) {
+    return retryPasskeySetup(() => signInWithPasskeyOnce(api, complete, sharedComputer));
 }
 
-async function signInWithPasskeyOnce(api, complete) {
+async function signInWithPasskeyOnce(api, complete, sharedComputer) {
     await checkPasskeyEnvironment();
     if (!passkeysSupported()) {
         throw new Error("This browser does not support passkeys. Try Chrome or Safari on a recent device.");
@@ -188,6 +188,8 @@ async function signInWithPasskeyOnce(api, complete) {
         clientDataJSON: bytesToBase64(credential.response.clientDataJSON),
         userHandle: bytesToBase64(credential.response.userHandle),
         correlationId: challenge.correlationId || null,
+        ...(sharedComputer() && { shared_computer: true }),
+        ...(credential.authenticatorAttachment === "cross-platform" && { from_phone: true }),
     }, credential.response.userHandle ? new TextDecoder().decode(credential.response.userHandle) : null));
 }
 

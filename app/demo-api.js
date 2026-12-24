@@ -1105,6 +1105,10 @@ export class DemoAPI {
             this.devices ||= (await import("./safety/devices-demo.js")).createDemo();
             return this.devices.request(path, options);
         }
+        if (path.startsWith("/auth/computer-sign-in/")) {
+            this.computers ||= (await import("./computer-sign-in/demo.js")).createDemo(this);
+            return this.computers.request(path, options);
+        }
         if (path.includes("/repeat-picks/")) {
             this.repeatDemo ||= (await import("./repeat-picks/demo.js")).createRepeatPickDemo();
             return this.repeatDemo(path, options);
@@ -1180,6 +1184,8 @@ export class DemoAPI {
             enable_invite_suggestions: true,
             enable_web_phone_login: query.get("phonelogin") !== "0",
             enable_sms_opt_in_prompt: query.get("smsoptin") !== "0",
+            // ?computercode=: the states are in computer-sign-in/demo.js.
+            ...(query.has("computercode") && { web_computer_code_enabled: query.get("computercode") !== "off", web_shared_computer_hours: 12, computer_sign_in_enabled: true, devices_page_enabled: true }),
         };
     }
 

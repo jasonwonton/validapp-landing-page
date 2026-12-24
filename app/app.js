@@ -1775,7 +1775,7 @@ async function showSignedIn() {
         if (chatsEnabled || storiesOn()) warmChatsRoute();
         await handleNotificationRoute();
         await handleOpenLink();
-        await handleGodModeManagementRoute();
+        await handleManageRoute();
         void openPendingSharedLink();
         offerChromeCard(current);
         handleQuizRoute(launchURL.searchParams);
@@ -1846,12 +1846,18 @@ function takeFirstFeedPage() {
 
 // Keep the management intent in the URL through sign-in, then open the same
 // account settings used by the normal unsubscribe button. A link never cancels.
-async function handleGodModeManagementRoute() {
+async function handleManageRoute() {
     const url = new URL(location.href);
-    if (url.searchParams.get("manage") !== "god-mode") return;
+    const manage = url.searchParams.get("manage");
+    if (!["god-mode", "computer"].includes(manage)) return;
     if (!api.user?.id || !document.body.classList.contains("authenticated")) return;
     url.searchParams.delete("manage");
     history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    if (manage === "computer") {
+        // From /computer on a phone.
+        if (state.config?.computer_sign_in_enabled === true) void import("./computer-sign-in/scanner.js").then(({ openScanner }) => openScanner({ api })).catch(() => null);
+        return;
+    }
     switchPanel("profile");
     await openProfileDialog();
 }
@@ -2116,7 +2122,7 @@ async function routeToAppURL(href) {
     }
     history.pushState({ validApp: true, panel }, "", url);
     if (target.searchParams.get("manage") === "god-mode") {
-        await handleGodModeManagementRoute();
+        await handleManageRoute();
         return;
     }
     if (target.searchParams.has("notification")) {
@@ -4648,7 +4654,17 @@ async function refreshProfilePanelData() {
     }
 }
 
+// Signed in here with a phone's code: this browser isn't offered a passkey.
+const SCANNED_ACCOUNT_KEY = "valid:signed-in-by-phone";
+function rememberScannedAccount(scanned) {
+    try {
+        if (scanned) localStorage.setItem(SCANNED_ACCOUNT_KEY, api.user.id);
+        else localStorage.removeItem(SCANNED_ACCOUNT_KEY);
+    } catch (_) { /* The server still answers for itself. */ }
+}
+
 function maybePromptForPasskeyEnrollment() {
+    try { if (localStorage.getItem(SCANNED_ACCOUNT_KEY) === api.user?.id) return; } catch (_) { /* Storage is off. */ }
     const count = Math.max(0, Number(state.passkeyStatus?.credentialCount || 0));
     if (!state.passkeyStatus || state.passkeyStatus.registered === true || count > 0) return;
     const key = `valid:passkey-prompted:${api.user?.id || "user"}`;
@@ -4704,9 +4720,7 @@ async function handlePasskeySignIn() {
     button.disabled = true;
     $("#passkeyButtonLabel").textContent = "Signing in...";
     try {
-        if (demoMode) api.saveSession(await api.demoLogin());
-        else await signInWithPasskey(api, authAttempt(api));
-        await finishSignIn();
+        await passkeySignIn();
     } catch (error) {
         if (error?.code === "auth_superseded") return;
         reportAuthFailure(error);
@@ -4717,6 +4731,12 @@ async function handlePasskeySignIn() {
         button.disabled = !passkeysSupported() && !demoMode;
         $("#passkeyButtonLabel").textContent = deviceAuthCopy()["sign-in"];
     }
+}
+
+async function passkeySignIn() {
+    if (demoMode) api.saveSession(await api.demoLogin());
+    else await signInWithPasskey(api, authAttempt(api), sharedComputer);
+    await finishSignIn();
 }
 
 // LoginView.swift errors point to phone sign-in when the web offers it.
@@ -4768,6 +4788,7 @@ function showSignedOutRoot({ signIn = false, message = "" } = {}) {
     showAuthView();
     hideSessionRecovery();
     if (!$("#signupDialog").open) openSignupDialog();
+    void prepareComputerSheet();
     offerChromeCard();
     if (signIn) openSignInSheet({ message });
 }
@@ -4836,7 +4857,7 @@ function openSignInSheet({ startPasskey = false, message = "" } = {}) {
     const dialog = $("#signInDialog");
     // The challenge before the tap, so "Sign in" opens the passkey sheet at once.
     if (!demoMode && passkeysSupported()) prefetchSignInChallenge(api);
-    showSignInSection("passkey");
+    const computer = showSignInStart(message);
     $("#authStatus").textContent = message;
     if (!passkeysSupported() && !demoMode) {
         $("#passkeyButton").disabled = true;
@@ -4851,8 +4872,57 @@ function openSignInSheet({ startPasskey = false, message = "" } = {}) {
     renderSignInPhoneOption();
     void loadSignedOutConfig().then(renderSignInPhoneOption);
     if (parentSignInOn) void parents("offer");
+    if (computer) return;
     if (startPasskey && !$("#passkeyButton").disabled) void handlePasskeySignIn();
     else if (message) requestAnimationFrame(() => $("#passkeyButton").focus());
+}
+
+// A computer can sign in with a code its owner scans, and sign itself out on a
+// shared one (computer-sign-in/laptop.js), once the server offers them. Phones,
+// tablets and phone-sized windows keep the sheet above.
+let computerSheet = null;
+let computerSheetLoad = null;
+const onComputer = () => !isAndroidDevice() && !isAppleTouchDevice() && !matchMedia("(pointer: coarse), (max-width: 599px)").matches;
+const computerCodeOn = () => state.config?.web_computer_code_enabled === true;
+const computerSheetOffered = () => onComputer() && (computerCodeOn() || state.config?.web_shared_computer_hours === 12);
+const sharedComputer = () => onComputer() && computerSheet?.sharedComputer() === true;
+
+async function prepareComputerSheet() {
+    if (!onComputer() || !await loadSignedOutConfig() || !computerSheetOffered()) return;
+    await (computerSheetLoad ||= import("./computer-sign-in/laptop.js").then(({ createComputerSheet }) => createComputerSheet({
+        dialog: $("#signInDialog"), getAPI: () => api, config: state.config,
+        textCodeOn: phoneSignInEnabled, passkeysOn: demoMode || passkeysSupported(), signOutPending, show: showSignInSection,
+        robotCheck: async (slot) => {
+            try { return await getSignupTurnstileToken(slot); }
+            catch (error) { reportTurnstileFailure(error); throw error; }
+            finally { resetSignupTurnstile(); }
+        },
+        signIn: async (ask) => {
+            await authAttempt(api)(ask);
+            await finishSignIn({ scanned: true });
+        },
+        passkeySignIn,
+        passkeyMessage: (error) => { reportAuthFailure(error); return passkeySignInErrorMessage(error); },
+        message: (error) => userMessage(error, "Unable to verify the code. Please try again."),
+    })).then((sheet) => { computerSheet = sheet; }, () => { computerSheetLoad = null; }));
+}
+
+/** Where the sheet starts, and where Back in it leads. */
+const signInHome = () => computerSheet && computerSheetOffered() && computerCodeOn() ? "computer" : "passkey";
+
+/** True on a computer the server offers more, where nothing starts before a tap. */
+function showSignInStart(message) {
+    const ready = computerSheet || !onComputer() || (state.config && !computerSheetOffered());
+    showSignInSection(ready ? signInHome() : "waiting");
+    computerSheet?.status(message);
+    if (ready) return computerSheetOffered();
+    // Neither the config nor the module holds the sheet up for long.
+    void Promise.race([prepareComputerSheet(), new Promise((resolve) => setTimeout(resolve, 2_500))]).then(() => {
+        if (!$("#signInDialog").open || $("#signInWaiting").classList.contains("hidden")) return;
+        showSignInSection(signInHome());
+        computerSheet?.status(message);
+    });
+    return true;
 }
 
 function closeSignInSheet() {
@@ -4882,6 +4952,8 @@ function renderSignInPhoneOption() {
 }
 
 function showSignInSection(section) {
+    $("#signInWaiting").classList.toggle("hidden", section !== "waiting");
+    computerSheet?.visible(section === "computer");
     $("#signInPasskeySection").classList.toggle("hidden", section !== "passkey");
     $("#signInPhoneSection").classList.toggle("hidden", section !== "phone");
     $("#signInCodeSection").classList.toggle("hidden", section !== "code");
@@ -4960,7 +5032,7 @@ async function verifySignInCode() {
     $("#signInCodeStatus").textContent = "";
     try {
         const phone = state.signInPhone;
-        await authAttempt(api)(() => api.confirmLoginVerification(phone, code));
+        await authAttempt(api)(() => api.confirmLoginVerification(phone, code, sharedComputer()));
         state.signInPhone = null;
         await finishSignIn();
     } catch (error) {
@@ -5010,7 +5082,8 @@ function startResendCountdown(button, availableAt, timerKey) {
 // same sheets as a new account. A link keeps its own destination: a push tap
 // or chat link, and ?signin=1 links (which keep the Feed landing they always
 // had). ?postauth=1 asks for the iOS landing explicitly (also in the demo).
-async function finishSignIn() {
+async function finishSignIn({ scanned = false } = {}) {
+    rememberScannedAccount(scanned);
     const params = new URLSearchParams(location.search);
     const routed = ["tab", "notification", "chat", "manage", "story", "call"].some((key) => params.has(key));
     const explicit = params.get("postauth") === "1";
@@ -12166,7 +12239,7 @@ function bindEvents() {
     $("#signInDialog").addEventListener("click", (event) => {
         if (event.target.closest("[data-sign-in-cancel]")) closeSignInSheet();
         if (event.target.closest("[data-sign-in-phone]")) showSignInSection("phone");
-        if (event.target.closest("[data-sign-in-passkey]")) showSignInSection("passkey");
+        if (event.target.closest("[data-sign-in-passkey]")) showSignInSection(signInHome());
         if (event.target.closest("[data-sign-in-change-phone]")) {
             clearInterval(state.signInResendTimer);
             state.signInPhone = null;
