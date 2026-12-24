@@ -54,6 +54,7 @@
 .fy-dm .dm-peer [role=img] { display: inline-flex; flex: none; color: var(--dark-teal); }
 .fy-dm .dm-peer svg { width: 16.25px; height: 16.25px; }
 .fy-dm .dm-peer .dm-muted, .fy-dm .dm-peer [role=img]:not(.dm-muted) [data-ui-icon=lock-filled] { color: var(--muted); }
+.fy-dm [aria-label="Cancel reply"] > svg { display: block; margin: auto; }
 .fy-dm .dm-muted svg, .fy-dm .dm-peer-title strong svg.dm-muted { width: 13.75px; height: 13.75px; color: var(--muted); }
 .fy-dm .dm-peer [data-ui-icon=lock-filled] { width: 12.5px; height: 12.5px; }
 .fy-dm .dm-request-tag { padding: 1px 6px; border-radius: 12px; background: var(--mint); color: var(--dark-teal); font-size: 12px; }
