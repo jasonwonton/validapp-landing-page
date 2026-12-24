@@ -146,6 +146,7 @@
 .pl-home-album { display:grid; gap:12px; }
 .pl-album-head { display:flex; align-items:center; gap:10px; }
 .pl-main .pl-album-head h3 { flex:1; font-size:22px; }
+.plans-screen .pl-album-head .pl-small { padding-inline:18px; }
 .pl-album-head .pl-small .ui-icon { width:18px; height:18px; }
 .plans-screen .pl-round { display:grid; place-items:center; width:44px; border:1.5px solid var(--control-border); border-radius:50%; background:var(--white); color:var(--dark-teal); }
 .pl-round .ui-icon { width:20px; height:20px; }

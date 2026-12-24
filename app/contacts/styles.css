@@ -92,9 +92,6 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 .contacts-switch small { color: var(--muted); font-size: 14px; }
 .contacts-switch .settings-switch { flex: none; }
 .contacts-inline-error { margin: 8px 4px 0; color: var(--danger-text); font-size: 15px; }
-.contacts-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 2px solid var(--outline); border-radius: 16px; background: var(--white); }
-.contacts-tabs button { min-width: 0; min-height: 44px; padding: 4px; border: 0; border-radius: 11px; background: none; color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; }
-.contacts-tabs button[aria-selected="true"] { background: var(--peach); color: var(--on-peach); }
 .contacts-content { display: grid; gap: 12px; }
 .contacts-more { width: 100%; min-height: 48px; }
 .contacts-empty { display: grid; justify-items: center; gap: 12px; margin: 0; padding: 40px 12px; text-align: center; }

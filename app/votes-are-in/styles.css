@@ -66,13 +66,13 @@
 
 .votes-entry-share {
     align-self: flex-end;
-    margin: 10px 3px 3px 0;
-    padding: 5px 18px;
+    margin: 15px 3px 3px 0;
+    padding: 3px 16px;
     color: var(--on-peach);
     background: var(--peach);
-    border: 2px solid var(--outline);
+    border: 2px solid #000;
     border-radius: 99px;
-    box-shadow: 3px 3px var(--outline);
+    box-shadow: 3px 3px #000;
     font-size: 16px;
 }
 
@@ -311,6 +311,7 @@
     font-weight: 400;
     font-size: min(12.5cqw, 43px);
     letter-spacing: -1.2px;
+    line-height: .91;
 }
 
 .votes-open {

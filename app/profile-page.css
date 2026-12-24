@@ -107,10 +107,8 @@
 .profile-v4 #profileInviteCard .profile-creator-link { min-height: 44px; font-size: 14px; }
 .profile-v4 .school-card { gap: 10px; }
 .profile-v4 .school-card-heading { display: grid; justify-items: start; gap: 6px; }
-.profile-v4 .school-leaderboard { gap: 10px; padding-block: 1px 3px; }
-.profile-v4 .school-rank-card { flex-basis: 106px; min-width: 0; grid-template-columns: minmax(0,1fr); gap: 6px; padding: 9px 5px; border-radius: 14px; }
-.profile-v4 .school-rank-number,.known-rank { position: absolute; top: 4px; left: 5px; z-index: 1; padding: 1px 6px; border-radius: 12px; font: 12px/1 var(--app-font); color: var(--white); background: var(--ink); }
-.profile-v4 .school-rank-avatar { width: 54px; height: 54px; border: 0; }
+.profile-v4 .school-leaderboard { padding: 0 8px; }
+.known-rank { position: absolute; top: 2px; left: 2px; z-index: 1; padding: 2px 6px; border-radius: 12px; font: 12px/1 var(--app-font); color: #fff; background: #000; }
 .profile-v4 .school-rank-card small svg { height: 14px; width: 14px; }
 .profile-v4 .school-card :is(.secondary-button,[data-profile-ask]) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 44px; padding: 6px; font-size: clamp(14px,4vw,16px); border-radius: 24px; border: 2px solid var(--outline); }
 .profile-v4 .school-card :is(.secondary-button,[data-profile-ask]) :is(img,svg) { width: 19px; height: 19px; }
@@ -165,7 +163,7 @@
 .profile-v4 .full-profile-avatar { width: 96px; height: 96px; border-width: 3px; font-size: 32px; }
 .profile-v4 .photo-edit-badge { width: 28px; height: 28px; }
 .profile-v4 .full-profile-card:not(.has-photo) .photo-edit-badge { background: #ff3b30; color: #fff; }
-.profile-v4 .profile-handle { font-size: clamp(15px,5vw,20px); }
+.profile-v4 .profile-handle { font-size: clamp(15px,5.13vw,20px); }
 .profile-v4 .profile-identity-line { max-width: calc(100% - 192px); }
 .profile-v4 #profileCard .add-link-share { display: flex; justify-content: center; gap: 5px; width: auto; padding: 0 12px; font-size: 15px; }
 .profile-v4 #profileCard .add-link-share::before { content: ""; position: absolute; z-index: -1; inset: 6px 0; border: 2px solid var(--outline); border-radius: 16px; background: var(--white); }
@@ -227,11 +225,24 @@
 #profileNew .profile-new-pick strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-block: .2em .05em; margin-block: -.2em -.05em; font-size: 16px; font-weight: 400; overflow-wrap: anywhere; }
 #profileNew .profile-new-pick small { overflow: hidden; overflow: clip visible; min-width: 0; color: var(--dark-teal); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 #profileNew .profile-new-pick time { color: var(--muted); font-size: 13px; }
-.profile-see-who { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 14px; border-radius: 28px; background: rgba(0,63,66,.1); font-size: 13px; }
+.profile-see-who { container-type: inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 4px 4px 4px 14px; border-radius: 28px; background: rgba(0,63,66,.1); font-size: 13px; }
 :root[data-theme="dark"] .profile-see-who { background: #274649; }
-.profile-see-who span { flex: 1; min-width: 0; }
+/* Room for every line from the start, so the button stays put when the prices arrive. */
+.profile-see-who p { flex: 1 1 0; min-width: 0; min-height: 3em; display: grid; align-content: center; margin: 0; text-wrap: balance; }
 .profile-see-who button { position: relative; flex: none; min-height: 40px; padding: 0 16px; border: 2px solid var(--outline); border-radius: 20px; background: var(--peach); color: var(--on-peach); font-size: 16px; cursor: pointer; }
 .profile-see-who button::after { content: ""; position: absolute; inset: -4px 0; }
+/* Large text: the button goes under the words. */
+@container (width < 17em) {
+    .profile-see-who p { flex-basis: 100%; box-sizing: content-box; padding: 8px 0 4px; }
+    .profile-see-who button { margin: 0 0 4px auto; }
+}
+/* No room for both prices on one line: the words run on, and each line breaks after "or". */
+@container (17em <= width < 20.7em) or (width < 13.5em) {
+    .profile-see-who p { min-height: 4em; display: block; }
+    .profile-see-who p > span:first-child { display: block; }
+    .profile-see-who-invite > span { display: inline-block; }
+    .profile-see-who p:has(.profile-see-who-invite) { text-wrap: wrap; }
+}
 .profile-new-locked { display: flex; align-items: center; gap: 10px; }
 #profileNew .profile-new-locked > [data-profile-inbox] { flex: 1; min-height: 44px; color: var(--dark-teal); font-size: 15px; }
 :is(.profile-new-locked,.known-empty) .primary-button { width: auto; min-height: 44px; padding: 0 11px; font-size: 16px; }
@@ -284,6 +295,8 @@
 
 /* God Mode and the invite tracker. */
 .profile-v4 #godModeCard .god-mode-title strong { font-size: 22px; font-weight: 400; }
+.profile-v4 #godModeCard .god-mode-title small { color: var(--muted); font-size: 13px; }
+.profile-v4 #godModeCard .god-mode-card.active .god-mode-title small { color: var(--ink); font-size: 16px; }
 .profile-v4 #godModeCard .god-mode-card { padding: 16px; gap: 12px; }
 .profile-v4 #godModeCard .god-mode-title { grid-template-columns: 30px minmax(0,1fr) auto; }
 .profile-v4 #godModeCard .god-mode-card.active { border: 3px solid var(--outline); border-radius: 18px; background: color-mix(in srgb,var(--aqua) 50%,var(--white)); }
@@ -331,7 +344,7 @@
 .visitor-v4 .classmate-profile-card .school-email-slot .school-email-badge { margin: 4px 0; }
 .visitor-v4 .classmate-profile-card .profile-stats-grid { border: 3px solid var(--outline); border-radius: 18px; padding: 10.5px 0; box-shadow: none; margin: 6px 0 0; }
 .visitor-v4 .classmate-profile-card .profile-stat-card { gap: 6px; }
-.visitor-v4 .classmate-profile-card .profile-stat-card strong { font-size: clamp(16px,5.6vw,22px); gap: 8px; }
+.visitor-v4 .classmate-profile-card .profile-stat-card strong { font-size: clamp(16px,5.65vw,22px); gap: 8px; }
 .visitor-v4 .classmate-profile-card .profile-stat-card > span { font-size: 13px; }
 .visitor-v4 .classmate-profile-card .profile-stat-card + .profile-stat-card { border-left: 1px solid var(--divider); }
 .visitor-v4 .visitor-actions { margin-top: 16px; gap: 12px; }

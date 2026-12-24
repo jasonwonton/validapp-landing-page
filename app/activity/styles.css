@@ -132,7 +132,7 @@
     overflow-wrap: anywhere;
 }
 .activity-joiner, .activity-what, .activity-profile-line, .activity-friend-detail { color: var(--muted); }
-.activity-time, .activity-friend-time { color: var(--text-tertiary); }
+.activity-time, .activity-friend-time { color: var(--text-quiet); }
 .activity-time { white-space: nowrap; }
 .activity-profile-line, .activity-friend-time { font-size: 12px; }
 .activity-profile-line, .activity-friend-detail { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }

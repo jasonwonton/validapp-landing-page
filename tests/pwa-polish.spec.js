@@ -163,15 +163,15 @@ test("God Mode actions avoid duplicate icons and overflow dots are centered", as
     await expect(pitch.locator(".god-mode-earn-button img, .god-mode-checkout-button img")).toHaveCount(0);
 });
 
-test("insufficient-aura purchase buttons are black and disabled", async ({ page }) => {
+test("insufficient-aura purchase buttons are grey and disabled, like PurchaseRow", async ({ page }) => {
     await signInToDemo(page, "&aura=50");
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     const buttons = page.locator("#auraPurchases .aura-price-button.insufficient");
     await expect(buttons).toHaveCount(4);
     for (const button of await buttons.all()) {
         await expect(button).toBeDisabled();
-        await expect(button).toHaveCSS("background-color", "rgb(0, 0, 0)");
-        await expect(button).toHaveCSS("color", "rgb(255, 255, 255)");
+        await expect(button).toHaveCSS("background-color", "rgba(142, 142, 147, 0.3)");
+        await expect(button).toHaveCSS("color", "rgb(107, 107, 107)");
     }
 });
 
