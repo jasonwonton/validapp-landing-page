@@ -123,7 +123,7 @@ export function renderLinkCard(href) {
     if (!target) return "";
     // Its own card, filled by link-cards.js once the row is on screen.
     if (target.kind !== "quiz") {
-        const shape = ["post", "profile"].includes(target.kind) ? target.kind : "link";
+        const shape = target.kind === "post" ? "post" : ["profile", "add"].includes(target.kind) ? "person" : "link";
         return `<span class="chat-link-card ${shape}" data-link-card="${target.kind}" data-link-value="${target.value}"></span>`;
     }
     const [icon, title, action] = QUIZ_CARD;

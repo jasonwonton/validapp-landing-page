@@ -1,0 +1,102 @@
+import { expect, test } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
+
+// A link's card in a chat is as tall in every state (loading, loaded, with nothing under its title, not
+// available, not read): its kind decides, never what it says (chat/link-cards.js, link-cards.css).
+
+const LONG = "Maximiliana Featherstonehaugh and everyone she knows ".repeat(4);
+const preview = (more = {}) => ({ available: true, title: "Who gives the best advice?", subtitle: "A line", action: "Open", image_style: "emoji", emoji: "💬", ...more });
+const LINKS = {
+    loaded: preview(), avatar: preview({ image_style: "avatar", initial: "M" }), bare: preview({ subtitle: null }), long: preview({ title: LONG, subtitle: LONG, action: LONG }),
+    gone: { available: false, title: "This link isn't available", subtitle: null, action: null }, failed: "failed", loading: "loading",
+};
+const person = (more = {}) => ({ shows: true, profile: { username: "nightdrives", bio: "late drives, louder songs", ...more } });
+const PROFILES = { loaded: person(), bare: person({ bio: null }), private: person({ bio: "  ", is_private: true }), long: person({ username: LONG.replaceAll(" ", ""), bio: LONG }), gone: null, failed: "failed", loading: "loading" };
+const POSTS = {
+    video: { shows: true, post: { id: "a", kind: "video", caption: LONG, owner: { username: "tidepool" }, counts: { views: 48200 }, media: [{}] } },
+    photos: { shows: true, post: { id: "b", kind: "carousel", caption: "", owner: { username: "tidepool" }, counts: { views: 910 }, media: [{}, {}] } }, gone: null, failed: "failed", loading: "loading",
+};
+
+async function cards(page, kind, states) {
+    await page.goto("/app/?demo=1");
+    await page.evaluate(async ({ cardsPath, linkPath, kind, states }) => {
+        const [{ createLinkCards, ensureCardStyles }, { renderLinkCard }] = await Promise.all([import(cardsPath), import(linkPath)]);
+        const styles = new URL("./styles.css", cardsPath.startsWith("http") ? cardsPath : new URL(cardsPath, location.href));
+        document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: styles.href }));
+        await ensureCardStyles();
+        const answer = (key) => states[key] === "failed" ? Promise.reject(new Error("offline")) : states[key] === "loading" ? new Promise(() => {}) : Promise.resolve(states[key]);
+        const path = { poll: "p", tbh: "tbh", ask: "a", add: "add", post: "v", profile: "u" }[kind];
+        const keys = Object.keys(states), id = (index) => `c3000000-0000-4000-8000-00000000000${index + 1}`;
+        const value = (index) => ["post", "profile"].includes(kind) ? id(index) : kind === "add" ? `demo.person${index}` : `demo-token-${index}`;
+        const timeline = document.body.appendChild(document.createElement("div"));
+        timeline.id = "cards";
+        Object.assign(timeline.style, { position: "fixed", inset: "0", overflow: "auto", zIndex: "9999", background: "var(--aqua)", display: "flex", flexWrap: "wrap", alignContent: "flex-start", gap: "4px" });
+        timeline.innerHTML = keys.map((key, index) => { const url = `https://validapp.lol/${path}/${value(index)}`; return `<article class="chat-message has-card theirs" data-state="${key}"><div class="chat-bubble"><p class="chat-card-link"><a class="chat-valid-card" href="${url}">${renderLinkCard(url)}</a></p></div></article>`; }).join("");
+        const at = (text) => keys[keys.findIndex((_, index) => text.includes(value(index)))];
+        createLinkCards({
+            api: { user: { id: "demo-user" }, sessionRevision: 1, request: (route) => answer(at(decodeURIComponent(route))) }, timeline,
+            forYou: () => ({ linkPreview: (_, wanted) => answer(at(wanted)) }),
+        });
+    }, { cardsPath: modulePath("chat/link-cards.js"), linkPath: modulePath("chat/valid-link.js"), kind, states });
+    await expect(page.locator("#cards .is-loading")).toHaveCount(1);
+    await page.evaluate(() => { for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close(); });
+    return page.locator("#cards .chat-link-card").evaluateAll((all) => all.map((card) => {
+        const box = card.getBoundingClientRect(), pill = card.querySelector(".chat-card-pill")?.getBoundingClientRect();
+        const words = [...card.querySelectorAll("small, b, .chat-card-detail")].map((el) => el.getBoundingClientRect());
+        return {
+            state: card.closest("[data-state]").dataset.state, width: box.width, height: box.height, fits: card.scrollHeight <= card.clientHeight,
+            pill: pill && { left: pill.left - box.left, right: box.right - pill.right, bottom: box.bottom - pill.bottom, height: pill.height },
+            above: pill && pill.top - Math.max(...words.map((word) => word.bottom)), lines: words.length,
+        };
+    }));
+}
+
+const HEIGHTS = { poll: 268, tbh: 248, ask: 248, add: 198, profile: 198 };
+for (const [kind, height] of Object.entries(HEIGHTS)) test(`a ${kind} card is ${height} px in every state`, async ({ page }, info) => {
+    const all = await cards(page, kind, kind === "profile" ? PROFILES : LINKS);
+    for (const card of all) {
+        expect(card, card.state).toMatchObject({ width: 200, height, fits: true });
+        // The button: 12 px in on three sides, 10 or more under the words.
+        for (const side of ["left", "right", "bottom"]) expect(Math.abs(card.pill[side] - 12), `${card.state} ${side}`).toBeLessThanOrEqual(1);
+        expect(card.pill.height).toBe(34);
+        expect(card.above, card.state).toBeGreaterThanOrEqual(9.5);
+    }
+    // A line that isn't there leaves no line behind, and with one the words fill their room.
+    expect(all.find(({ state }) => state === "bare").lines).toBe(2);
+    const filled = all.find(({ state }) => state === "long");
+    expect(Math.abs(filled.above - 10)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: info.outputPath(`${kind}.png`) });
+});
+
+test("a post's card is one size, and says who and what, not how many views", async ({ page }, info) => {
+    const all = await cards(page, "post", POSTS);
+    expect(new Set(all.map(({ width, height }) => `${width} ${Math.round(height)}`)).size).toBe(1);
+    const video = page.locator('[data-state="video"] a');
+    await expect(video).toContainText("@tidepool");
+    await expect(video).not.toContainText("48");
+    await expect(page.locator('[data-state="photos"] a')).not.toContainText("910");
+    expect(await video.getAttribute("aria-label")).not.toMatch(/48|view/i);
+    await expect(video.locator(".ui-icon")).toHaveCount(1); // the big play sign
+    // Name and caption sit at the bottom, as far in from the left as from below.
+    const [left, below] = await video.locator(".chat-post-words").evaluate((el) => {
+        const card = el.closest(".chat-link-card").getBoundingClientRect();
+        return [el.firstElementChild.getBoundingClientRect().left - card.left, card.bottom - el.lastElementChild.getBoundingClientRect().bottom];
+    });
+    expect(Math.abs(left - below)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: info.outputPath("post.png") });
+});
+
+test("a main profile and a For You profile are one card with their own words", async ({ page }) => {
+    await cards(page, "add", { loaded: preview({ title: "Add Maya on Valid", subtitle: "@maya.l", action: "Add", image_style: "avatar", initial: "M" }), failed: "failed", loading: "loading" });
+    await expect(page.locator('[data-state="loaded"] a')).toHaveAttribute("aria-label", "Main profile. Add Maya on Valid. @maya.l");
+    await expect(page.locator('[data-state="failed"] a')).toContainText("Add me on my main");
+    await expect(page.locator('[data-state="failed"] a')).toContainText("Open in Valid");
+    await cards(page, "profile", PROFILES);
+    const profile = page.locator('[data-state="loaded"] a');
+    await expect(profile).toHaveAttribute("aria-label", "For You profile @nightdrives. late drives, louder songs");
+    await expect(profile.locator("small")).toHaveText("For You profile");
+    await expect(profile).toContainText("View profile");
+    await expect(page.locator('[data-state="bare"] .chat-card-detail')).toHaveCount(0);
+    await expect(page.locator('[data-state="private"]')).toContainText("Private For You profile");
+    await expect(page.locator('[data-state="gone"]')).toContainText("This profile isn't available");
+});
