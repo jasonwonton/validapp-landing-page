@@ -1181,10 +1181,10 @@ async function portraitCamera(page, bright = false, flipFacing = null) {
                     ctx.fillStyle = bright ? "#fff" : "#186269";
                     ctx.fillRect(0, 0, canvas.width, canvas.height);
                     ctx.fillStyle = "#ffae94";
-                    for (const x of [0, 696]) ctx.fillRect(x, 0, 24, canvas.height);
+                    for (const x of [0, 600]) ctx.fillRect(x, 0, 120, canvas.height);
                     if (flipFacing) {
                         ctx.fillStyle = "#00ff00";
-                        ctx.fillRect(0, 0, 24, canvas.height);
+                        ctx.fillRect(0, 0, 120, canvas.height);
                     }
                     ctx.beginPath();
                     ctx.arc(360, canvas.height / 2, 118, 0, Math.PI * 2);
@@ -1245,7 +1245,7 @@ for (const [width, height, theme] of [[320, 568, "dark"], [393, 778, "light"]]) 
 }
 
 for (const [width, height] of [[390, 844], [412, 915]]) {
-    test(`the + camera asks for the whole sensor and shows it in the iPhone's 9:16 window at ${width}x${height}, also after Flip`, async ({ page }, testInfo) => {
+    test(`the + camera asks for the whole sensor and fills the phone with it, as on the iPhone, at ${width}x${height}, also after Flip`, async ({ page }, testInfo) => {
         await page.setViewportSize({ width, height });
         await openWithIngest(page);
         await portraitCamera(page);
@@ -1262,7 +1262,7 @@ for (const [width, height] of [[390, 844], [412, 915]]) {
             await expect.poll(() => video.evaluate((v) => v.videoHeight)).toBe(feed);
             await expect(video).toHaveCSS("object-fit", "cover");
             // The screen slides in first.
-            await expect.poll(() => page.locator("[data-fy-rec-frame]").boundingBox()).toEqual({ x: 0, y: 0, width: expect.closeTo(width, 0), height: expect.closeTo(width * 16 / 9, 0) });
+            await expect.poll(() => page.locator("[data-fy-rec-frame]").boundingBox()).toEqual({ x: 0, y: 0, width: expect.closeTo(width, 0), height: expect.closeTo(height, 0) });
             expect(await video.evaluate((v) => getComputedStyle(v).transform !== "none")).toBe(mirrored);
             await testInfo.attach("camera-" + feed, { body: await page.screenshot(), contentType: "image/png" });
         }
@@ -1270,6 +1270,72 @@ for (const [width, height] of [[390, 844], [412, 915]]) {
         for (const video of await page.evaluate(() => asked)) expect(video).toMatchObject({ width: { ideal: 1920 }, height: { ideal: 1440 } });
     });
 }
+
+// Safari on an iPhone can hand the picture over on its side (Jason's report:
+// a wide strip between black bars). Upright, it still fills and records upright.
+test("an upright phone gets an upright picture that fills, from a camera on its side too, and the take is upright", async ({ page, browserName, isMobile }, info) => {
+    test.skip(browserName !== "chromium" || !isMobile, "an upright touch phone, with Chromium's recorder");
+    await page.setViewportSize({ width: 393, height: 852 });
+    await openWithIngest(page, "&fypost=ingest", { long: true });
+    await page.evaluate(() => {
+        localStorage.setItem("valid.camera.recordWithoutSound", "1");
+        Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async () => ({ state: "denied" }) } });
+        Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => {
+            const canvas = Object.assign(document.createElement("canvas"), { width: 1280, height: 720 });
+            const context = canvas.getContext("2d");
+            const stream = canvas.captureStream(10);
+            const draw = () => {
+                const sky = context.createLinearGradient(0, 0, 0, 720);
+                sky.addColorStop(0, "#7fb2c9"); sky.addColorStop(1, "#d9a679");
+                context.fillStyle = sky; context.fillRect(0, 0, 1280, 720);
+                context.fillStyle = "#3f6b52"; context.beginPath(); context.arc(640, 760, 260, 0, 7); context.fill();
+                if (stream.active) requestAnimationFrame(draw);
+            };
+            draw();
+            return stream;
+        } } });
+    });
+    await plus(page).click();
+    const video = page.locator("[data-fy-rec-preview]");
+    await expect.poll(() => video.evaluate((v) => v.videoWidth)).toBe(1280);
+    const fills = async () => {
+        await expect.poll(() => video.boundingBox()).toEqual({ x: 0, y: 0, width: expect.closeTo(393, 0), height: expect.closeTo(852, 0) });
+        await expect(video).toHaveCSS("object-fit", "cover");
+        await expect(page.locator(".is-whole")).toHaveCount(0);
+    };
+    await fills();
+    // 60s is chosen first, as on the iPhone; 3m is a choice.
+    const lengths = page.locator("[data-fy-rec-length]");
+    await expect(lengths).toHaveText(["3m", "60s", "15s"]);
+    await expect(page.getByRole("radio", { name: "60s" })).toHaveAttribute("aria-checked", "true");
+    for (const chip of await lengths.all()) {
+        await expect(chip).toHaveCSS("box-shadow", "none");
+        await expect(chip).toHaveCSS("outline-style", "none");
+    }
+    await page.screenshot({ path: info.outputPath("recorder-393x852.png"), animations: "disabled" });
+    const shutter = page.locator("[data-fy-rec-shutter]");
+    await shutter.click();
+    await expect(page.locator("[data-fy-rec-progress]")).toHaveAttribute("aria-label", /^Recorded [1-9] of 60/);
+    await fills();
+    await page.screenshot({ path: info.outputPath("recording-393x852.png"), animations: "disabled" });
+    await shutter.click();
+    await fills();
+    await page.locator("[data-fy-rec-next]").click();
+    const review = page.locator("[data-fy-step] video.fy-step-video");
+    await expect.poll(() => review.evaluate((v) => [v.videoWidth, v.videoHeight])).toEqual([332, 720]);
+});
+
+test("a video from the library longer than 60 seconds still gets the 3m room", async ({ page }) => {
+    await page.goto("/app/?demo=1");
+    const lengths = await page.evaluate(async (path) => {
+        const { createProject } = await import(path);
+        const project = createProject({ for_you_long_video_enabled: true });
+        const before = project.model.length;
+        const clip = project.model.addLibrary({ source: "a", seconds: 100 });
+        return [before, project.model.length, clip.trimEnd];
+    }, modulePath("for-you/post-project.js"));
+    expect(lengths).toEqual([60, 180, 100]);
+});
 
 test("WebKit Blob storage errors still allow a draft to reopen and post once", async ({ page }) => {
     await openForYou(page);
@@ -1320,15 +1386,15 @@ for (const [theme, actualFacing] of [["dark", "user"], ["light", "environment"]]
         await expect.poll(() => video.evaluate(v => v.videoHeight)).toBe(1280);
         const mirrored = actualFacing === "user";
         expect(await video.evaluate(v => getComputedStyle(v).transform !== "none")).toBe(mirrored);
-        // The window keeps the recording's 9:16 even when the screen turns.
+        // The picture keeps the recording's shape, the upright screen's, even when the screen turns.
         for (const [width, height] of [[844, 390], [390, 844]]) {
             await page.setViewportSize({ width, height });
-            const scale = Math.min(width / 720, height / 1280);
+            const shown = width > height ? height * 444 / 960 : width;
             await expect.poll(() => video.boundingBox()).toEqual({
-                width: expect.closeTo(720 * scale, 0),
-                height: expect.closeTo(1280 * scale, 0),
-                x: expect.closeTo((width - 720 * scale) / 2, 0),
-                y: expect.closeTo(width > height ? (height - 1280 * scale) / 2 : 0, 0),
+                width: expect.closeTo(shown, 0),
+                height: expect.closeTo(height, 0),
+                x: expect.closeTo((width - shown) / 2, 0),
+                y: expect.closeTo(0, 0),
             });
         }
         await shutter.click();
@@ -1337,20 +1403,20 @@ for (const [theme, actualFacing] of [["dark", "user"], ["light", "environment"]]
         await expect(progress).toHaveAttribute("aria-label", /^Recorded [3-9]/);
         await shutter.click();
         await page.locator("[data-fy-rec-next]").click();
-        // Decode the actual recording: the first take is the middle 9:16 of a
-        // 3:4 picture, the second the whole 9:16 one, edge to edge, with its
-        // green stripe on the left, or the right for the selfie lens.
+        // Decode the actual recording: both takes are the middle of the
+        // camera's picture in the screen's shape, edge to edge, with the
+        // second's green stripe on the left, or the right for the selfie lens.
         const review = page.locator("[data-fy-step] video.fy-step-video");
         await expect(review).toBeVisible();
-        await expect.poll(() => review.evaluate((v) => [v.videoWidth, v.videoHeight])).toEqual([540, 960]);
+        await expect.poll(() => review.evaluate((v) => [v.videoWidth, v.videoHeight])).toEqual([444, 960]);
         await expect.poll(() => review.evaluate((v, mirrored) => {
             const canvas = document.createElement("canvas");
-            canvas.width = 540;
+            canvas.width = 444;
             canvas.height = 1;
             const ctx = canvas.getContext("2d");
-            ctx.drawImage(v, 0, 480, 540, 1, 0, 0, 540, 1);
+            ctx.drawImage(v, 0, 480, 444, 1, 0, 0, 444, 1);
             const pixel = x => ctx.getImageData(x, 0, 1, 1).data;
-            const [green, peach] = mirrored ? [531, 8] : [8, 531];
+            const [green, peach] = mirrored ? [435, 8] : [8, 435];
             return pixel(green)[1] > 200 && pixel(green)[0] < 80 && pixel(peach)[0] > 200;
         }, mirrored), { timeout: 8000 }).toBe(true);
     });

@@ -1,19 +1,25 @@
-// The recorder's viewfinder: its picture window and the gestures on it.
+// The recorder's viewfinder: its picture and the gestures on it.
 //
-// iOS: CameraCaptureWindow.swift (the 9:16 window), CameraFocusRing.swift,
-// CameraZoomStopsBar.swift, and ForYouRecorderView's tap, double tap and
-// pinch. A phone's camera is asked for its 4:3 picture, which is the whole
-// sensor, and the middle 9:16 of it is both shown and recorded, so nothing
-// changes size between the preview and the video. (Asking for 1080x1920
+// iOS: ForYouRecorderView.swift (framedPreview: the picture fills the screen
+// and the video takes the screen's shape, recordingAspectRatio),
+// CameraFocusRing.swift, CameraZoomStopsBar.swift, and its tap, double tap
+// and pinch. A phone's camera is asked for its 4:3 picture, which is the
+// whole sensor, and the middle of it, in the screen's shape, is both shown
+// and recorded, so nothing changes size between the preview and the video. (Asking for 1080x1920
 // instead makes Chrome on Android cut a wide strip out of the sensor and
 // turn it on its side: the picture people called "zoomed in".)
-// A wide picture (a webcam, a phone on its side) is shown and recorded whole.
+// A phone held upright always gets an upright picture that fills, even from
+// a browser that hands the camera over on its side. Any other wide picture (a
+// webcam, a phone on its side) is shown and recorded whole.
 
 import { labelledOptics, selectedStopIndex, zoomControl, zoomLabel, zoomRangeOf } from "../camera/zoom-stops.js";
 import { centerCrop } from "../camera/photo-pipeline.js";
 
 const PORTRAIT = 9 / 16;
 const LONG_SIDE = 1280;
+// An upright phone's screen, from the tallest to a tablet's.
+const TALLEST = 0.42;
+const WIDEST = 0.75;
 const DOUBLE_TAP_MS = 300;
 const TAP_TOLERANCE = 12;
 const PINCH_DEAD_ZONE = 0.12;
@@ -24,14 +30,16 @@ export const recorderConstraints = (facing, deviceId = null) => ({
     video: { ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: facing }), width: { ideal: 1920 }, height: { ideal: 1440 } },
 });
 
-/** The part of the camera's picture that is shown and recorded, in its pixels. */
-export function pictureCrop(width, height) {
-    return height >= width ? centerCrop(width, height, PORTRAIT) : { x: 0, y: 0, width, height };
+const uprightPhone = () => matchMedia("(orientation: portrait) and (pointer: coarse)").matches;
+
+/** The part of the camera's picture that is shown and recorded, in its pixels: `shape` is an upright one's width over height. */
+export function pictureCrop(width, height, shape = PORTRAIT) {
+    return height >= width || uprightPhone() ? centerCrop(width, height, shape) : { x: 0, y: 0, width, height };
 }
 
 /** The recording's size for this camera: even sides, never larger than the picture. */
-export function recordingSize(width, height) {
-    const crop = pictureCrop(width || 720, height || 1280);
+export function recordingSize(width, height, shape = PORTRAIT) {
+    const crop = pictureCrop(width || 720, height || 1280, shape);
     const scale = Math.min(1, LONG_SIDE / Math.max(crop.width, crop.height));
     return { width: Math.round(crop.width * scale / 2) * 2, height: Math.round(crop.height * scale / 2) * 2 };
 }
@@ -39,7 +47,7 @@ export function recordingSize(width, height) {
 /** Draws the picture as shown (`effect`: smooth skin on it) onto the recording's canvas, which keeps the first take's shape. */
 export function drawPicture(canvas, video, mirrored, effect = null) {
     const context = canvas.getContext("2d", { alpha: false });
-    const crop = pictureCrop(video.videoWidth, video.videoHeight);
+    const crop = pictureCrop(video.videoWidth, video.videoHeight, canvas.height > canvas.width ? canvas.width / canvas.height : PORTRAIT);
     // A camera turned on its side between takes: the whole picture, on black.
     const scale = Math.min(canvas.width / crop.width, canvas.height / crop.height);
     const width = crop.width * scale;
@@ -73,6 +81,17 @@ export function createViewfinder({ root, video, track, facing, canSwitch, flip, 
     let pinch = null;
     let lastTap = null;
     let applying = 0;
+    // The recording's size once there is one: the picture keeps it.
+    let locked = null;
+
+    /** The upright picture's shape: the recording's, else the whole screen's on a phone. */
+    function shape() {
+        if (locked && locked.height > locked.width) return locked.width / locked.height;
+        return screenShape();
+    }
+    function screenShape() {
+        return uprightPhone() && root.clientHeight ? Math.min(WIDEST, Math.max(TALLEST, root.clientWidth / root.clientHeight)) : PORTRAIT;
+    }
 
     const range = () => zoomRangeOf(capabilities);
     const onUltraWide = () => Boolean(lens) && lens === optics.backUltraWide?.deviceId;
@@ -141,7 +160,7 @@ export function createViewfinder({ root, video, track, facing, canSwitch, flip, 
         ring.classList.add("is-shown");
         const current = track();
         if (!current || !video.videoWidth) return;
-        const crop = pictureCrop(video.videoWidth, video.videoHeight);
+        const crop = pictureCrop(video.videoWidth, video.videoHeight, shape());
         let across = (x - bounds.left) / bounds.width;
         if (facing() === "user") across = 1 - across;
         const point = { x: (crop.x + across * crop.width) / video.videoWidth, y: (crop.y + (y - bounds.top) / bounds.height * crop.height) / video.videoHeight };
@@ -200,7 +219,7 @@ export function createViewfinder({ root, video, track, facing, canSwitch, flip, 
         if (stop) pickStop(stop.dataset.fyZoom);
     });
 
-    return {
+    const viewfinder = {
         /** A camera started: its window, its zoom and the cameras beside it. */
         async started(deviceId = null) {
             lens = deviceId;
@@ -209,7 +228,7 @@ export function createViewfinder({ root, video, track, facing, canSwitch, flip, 
             capabilities = current?.getCapabilities?.() || {};
             const reach = range();
             zoom = Number(current?.getSettings?.().zoom || reach?.min || 1);
-            this.fit();
+            viewfinder.fit(locked);
             // The main camera at 1x, also where the range reaches the ultra-wide.
             if (reach && reach.min < 0.95 && !deviceId && Math.abs(zoom - 1) > 0.01) setZoom(1);
             render();
@@ -220,11 +239,19 @@ export function createViewfinder({ root, video, track, facing, canSwitch, flip, 
         },
         /** The window's shape: the recording's once there is one, else the camera's. */
         fit(size = null) {
-            const { width, height } = size || recordingSize(video.videoWidth, video.videoHeight);
-            root.style.setProperty("--fy-record-aspect", width / height);
-            root.classList.toggle("is-portrait", height > width);
-            root.classList.toggle("is-whole", (height > width) !== (video.videoHeight >= video.videoWidth));
+            locked = size && { width: size.width, height: size.height };
+            const crop = pictureCrop(video.videoWidth || 720, video.videoHeight || 1280, shape());
+            const { width, height } = locked || crop;
+            // A recording's sides are whole even numbers: no hairline beside it for that.
+            const screen = screenShape();
+            root.style.setProperty("--fy-record-aspect", Math.abs(width / height - screen) < 0.005 ? screen : width / height);
+            root.classList.toggle("is-whole", (height > width) !== (crop.height >= crop.width));
         },
+        /** The size a recording starting now has: what is shown. */
+        size: () => recordingSize(video.videoWidth, video.videoHeight, shape()),
         render,
     };
+    // The screen turned or the browser's bars moved: a picture not being recorded follows it.
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (!locked && video.videoWidth) viewfinder.fit(); }).observe(root);
+    return viewfinder;
 }

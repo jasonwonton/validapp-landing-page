@@ -34,7 +34,7 @@ import { createProject, finishProject, importVideos } from "./post-project.js";
 import { openSource } from "./post-editor-sources.js";
 import { EDITOR_ICONS, editorStyles } from "./post-editor-style.js";
 import { SOUND_COPY } from "./post-sound.js";
-import { createViewfinder, drawPicture, recorderConstraints, recordingSize } from "./post-recorder-view.js";
+import { createViewfinder, drawPicture, recorderConstraints } from "./post-recorder-view.js";
 import { MICROPHONE_COPY, clearRecordWithoutSound, microphonePermission, microphonePrompt, recordsWithoutSound, rememberRecordWithoutSound } from "../camera/microphone.js";
 
 const MAX_LIBRARY_BYTES = 512 * 1024 * 1024;
@@ -472,7 +472,7 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
             session = { id: crypto.randomUUID(), seconds: 0 };
             const video = root.querySelector("[data-fy-rec-preview]");
             canvas = document.createElement("canvas");
-            Object.assign(canvas, recordingSize(video.videoWidth, video.videoHeight));
+            Object.assign(canvas, viewfinder.size());
             viewfinder.fit(canvas);
             drawFrame();
             const output = canvas.captureStream(30);
