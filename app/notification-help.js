@@ -20,6 +20,9 @@ import { uiIcon } from "./ui-icons.js";
 export const HELP_AT_KEY = "valid:notification-help:at";
 const TRIED_MS = 24 * 60 * 60_000;
 const DONE_MS = 1800;
+// Back from Android's settings, Chrome gives the page no focus until it is tapped
+// (seen on Android 15), and Site controls may still cover it: a little longer then.
+const DONE_UNFOCUSED_MS = 4000;
 /** Chrome 154 has "Site controls" in its ⋮ menu; from 158 it is the only way in. */
 const SITE_CONTROLS_CHROME = 154;
 
@@ -118,7 +121,8 @@ const THEN_REOPEN = "Then close Valid and open it again.";
 
 /** The line under the steps: what to do next, or what is left when they come back and it is still off. */
 function lastLine(place, { returned = false, tried = false } = {}) {
-    if (place === "android-app") return tried ? "Still off? Do the same with the <strong>Chrome</strong> icon." : THEN_REOPEN;
+    // A Valid that Chrome added as a shortcut has its switch there too, named after the site.
+    if (place === "android-app") return tried ? `Still off? Do the same with the <strong>${/SamsungBrowser\//.test(navigator.userAgent) ? "Samsung Internet" : "Chrome"}</strong> icon, and turn on <strong>${siteName()}</strong> there.` : THEN_REOPEN;
     if (returned && place === "iphone") return "Already on? Close Valid and open it again.";
     if (returned && /^chrome|^android-app-old/.test(place)) return "Still off? Hold the <strong>Chrome</strong> icon, tap <strong>App&nbsp;info</strong>, and turn on <strong>Notifications</strong>.";
     return THEN_RETURN;
@@ -223,10 +227,7 @@ async function present({ notifications, quiet = false, otherAndroid = false, mes
             title.textContent = "Finishing setup…";
             Promise.resolve(notifications.enable()).then((result) => {
                 title.textContent = result?.error ? "Could not finish notification setup." : "Notifications are on";
-                // Site controls may still cover the page: only time spent looking at it counts.
-                const later = () => setTimeout(() => { if (document.hasFocus()) dialog.close(); }, DONE_MS);
-                window.addEventListener("focus", later, { signal });
-                later();
+                setTimeout(() => dialog.close(), document.hasFocus() ? DONE_MS : DONE_UNFOCUSED_MS);
             }, () => dialog.close());
         };
         document.addEventListener("visibilitychange", () => { away ||= document.hidden; check(); }, { signal });
@@ -235,7 +236,7 @@ async function present({ notifications, quiet = false, otherAndroid = false, mes
             .then((status) => status?.addEventListener?.("change", check, { signal }), () => null);
         window.addEventListener("valid:signed-out", () => dialog.close(), { signal });
 
-        dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+        dialog.addEventListener("click", (event) => { if (on || event.target === dialog) dialog.close(); });
         dialog.addEventListener("close", () => {
             leaving.abort();
             dialog.remove();

@@ -467,7 +467,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-switch-profile { min-height: 44px; margin: -8px 0; padding: 0 16px; border: 0; background: none; color: var(--muted); font-size: 14px; cursor: pointer; }
 .fy-switch-profile[hidden] { display: none; }
 .fy-profile-note { max-width: 34ch; margin: 0; color: var(--muted); font-size: 14px; }
-.fy-note-button { min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--dark-teal); font: inherit; text-decoration: underline; cursor: pointer; }
+.fy-note-button { min-height: 44px; margin: -12px 0; padding: 0 6px; border: 0; background: none; color: var(--dark-teal); font: inherit; text-decoration: underline; cursor: pointer; }
 /* The iPhone's For You profile Follow is Six7ActionButtonStyle, raised: a 3 pt
    outline and a solid offset shadow, peach to follow and white otherwise
    (AltPostProfileScreen.swift). */

@@ -138,6 +138,15 @@ for (const how of ["change", "visibilitychange", "focus"]) test(`allowed (${how}
     expect(await page.evaluate(() => [window.__help.enables, window.__help.answer])).toEqual([1, "granted"]);
 });
 
+test("back from Android's settings the page has no focus: it still says so and closes", async ({ page }) => {
+    await openHelp(page, TAB);
+    await expect(sheet(page)).toBeVisible();
+    await page.evaluate(() => { document.hasFocus = () => false; });
+    await allow(page, "visibilitychange");
+    await expect(page.locator(".notification-help h2")).toHaveText("Notifications are on");
+    await expect(page.locator(".notification-help")).toHaveCount(0, { timeout: 7_000 });
+});
+
 test("allowed, but the sign-up fails: it says so and closes", async ({ page }) => {
     await openHelp(page, { ...TAB, error: true });
     await expect(sheet(page)).toBeVisible();
@@ -165,7 +174,19 @@ test("back and still off: the steps stay, with what is left to try", async ({ pa
 
 test("installed, opened again and still off: Chrome's own switch is what is left", async ({ page }) => {
     await openHelp(page, { ...INSTALLED, before: 60_000 });
-    await expect(last(page)).toHaveText("Still off? Do the same with the Chrome icon.");
+    await expect(last(page)).toHaveText("Still off? Do the same with the Chrome icon, and turn on validapp.lol there.");
+});
+
+test("installed from Samsung Internet, that line names Samsung Internet", async ({ page }) => {
+    await openHelp(page, { ...INSTALLED, ua: UA.samsung, before: 60_000 });
+    await expect(last(page)).toHaveText("Still off? Do the same with the Samsung Internet icon, and turn on validapp.lol there.");
+});
+
+test("back on an iPhone and still off: opening Valid again is what is left", async ({ page }) => {
+    await openHelp(page, IPHONE);
+    await expect(sheet(page)).toBeVisible();
+    await comeBack(page);
+    await expect(last(page)).toHaveText("Already on? Close Valid and open it again.");
 });
 
 test("the drawings are for the eye only, and every line reads on its own", async ({ page }) => {
