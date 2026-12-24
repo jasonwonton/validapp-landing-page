@@ -1,2 +1,0 @@
-import"./chunk-3ANLFJ5F.js";var o=new WeakSet;function d(e,s){if(!e||o.has(e)||!window.IntersectionObserver)return;o.add(e);let t,n=new IntersectionObserver(i=>{clearTimeout(t),i.at(-1).isIntersecting&&(t=setTimeout(()=>{let r=document.hidden?[]:s();r.length&&(n.disconnect(),import("./chunk-Q2YYU3OC.js").then(({loadAhead:c})=>c(r)).catch(()=>{}))},1500))},{threshold:.6});n.observe(e)}export{d as whenSeen};
-//# sourceMappingURL=chunk-TZPUXJGA.js.map

@@ -1,2 +1,0 @@
-async function i(n){let e=new TextEncoder().encode(String(n??"").toLowerCase());return[...new Uint8Array(await crypto.subtle.digest("SHA-256",e))].map(t=>t.toString(16).padStart(2,"0")).join("").slice(0,12)}async function s(n,e,{requireHint:r=!1}={}){if(!e)return!1;let t=String(n?.get?.("r")||"").trim().toLowerCase();if(!t)return!r;if(!/^[0-9a-f]{12}$/.test(t)||!globalThis.crypto?.subtle)return!1;try{return await i(e)===t}catch{return!1}}export{i as a,s as b};
-//# sourceMappingURL=chunk-ATVYVIJH.js.map

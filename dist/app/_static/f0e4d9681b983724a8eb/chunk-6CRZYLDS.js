@@ -1,2 +1,0 @@
-function f({getAPI:t,demoMode:e,loadDemo:n}){let r=null;return async function(u,s={}){let o=t();return e?(r||=n().then(c=>c.createDemo(o)),(await r).request(u,s)):o.request(u,s)}}function m(t,e,{retryAfterSeconds:n=null}={}){let r=typeof e=="string"?e:e?.message||"Request failed.";return Object.assign(new Error(r),{name:"APIError",status:t,detail:e,retryAfterSeconds:n})}export{f as a,m as b};
-//# sourceMappingURL=chunk-6CRZYLDS.js.map

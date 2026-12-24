@@ -3,23 +3,29 @@
 // - CSS scroll-snap does the swipe on the compositor; nothing here runs per
 //   scroll frame (an IntersectionObserver says which page is current, and
 //   the heavier work waits for the scroll to settle);
-// - up to three <video> elements (one on low-memory devices). As soon as a
-//   clip plays, the next one loads and shows its first frame off screen, so a
-//   swipe lands on a moving picture. Someone swiping on quickly gets two ahead
-//   in place of the one behind: Safari holds a clip still until much of it is
-//   here. One that is not wanted any more gives its decoder back (src removed);
+// - up to four <video> elements (three on low-memory devices). As soon as a
+//   clip plays, the ones either side load and show their first frame off
+//   screen, so a swipe either way lands on a moving picture. Someone swiping
+//   on quickly, or going back, gets a second one that way. One that is not
+//   wanted any more gives its decoder back (src removed); in Chrome its bytes
+//   stay in the worker's memory (service-worker.js, keptClip), so going back
+//   further asks the network for nothing;
+// - nothing loads and no page is built while a finger is down, and posts
+//   flicked past are not loaded at all: only the one landed on, and its next;
 // - Safari holds the picture still for about 0.3 s while a clip's sound
 //   starts, so there a clip starts muted and its sound comes in with the first
 //   moving frame (startQuietly);
 // - an iPhone loads only a clip's outline until the viewer has tapped, so a
 //   waiting clip there runs muted for one frame (prime), and the first tap
 //   clears every player at once;
+// - Chrome on a phone's mobile data does the same, and starting such a clip
+//   takes a third of a second longer: the same muted frame there;
 // - on a slow link the clip on screen downloads alone until it is 2 s ahead,
 //   then the next one, then the others; if it still runs dry, clips not
 //   loaded yet come as 480p for ten minutes (contract.js, markSlowLink);
 // - photos load only within two pages of the current one, a poster only while
-//   its clip has no picture of its own, and off-screen pages skip rendering
-//   (content-visibility, in styles.css);
+//   its clip has no picture of its own, the last five pages stay built for the
+//   way back, and off-screen pages skip rendering (content-visibility, in styles.css);
 // - the progress line is a compositor animation synced to the video, never
 //   a per-frame style write.
 
@@ -27,14 +33,21 @@ import { isVideoPost } from "./model.js";
 import { postPageMarkup, feedCardMarkup, endPageMarkup } from "./view.js";
 import { linkIsSlow, markSlowLink, pickVideo, setVideoSource } from "./contract.js";
 
-const POOL_SIZE = 3;
+const POOL_SIZE = 4;
 const IMAGE_WINDOW = 2;
+// Pages behind that stay as they are for the way back.
+const KEPT_BEHIND = 5;
+const STILL_WIDTH = 360;
 const SETTLE_IDLE_MS = 140;
 const LEAD_SECONDS = 2;
 // Less than this on a post is swiping on quickly.
 const QUICK_MS = 1500;
 // The next clip loads once this one is well under way, not while it starts.
 const UNDER_WAY_MS = 250;
+// Flicking past posts: one that isn't loaded waits this long for the next flick.
+const FLICK_MS = 250;
+// A finger down this long is holding the clip, not swiping (and its lift can go unheard, if its post went).
+const HOLD_MS = 3000;
 // A loaded clip in Safari moves within 0.4 s of being told to play. One that has not by now is stuck.
 const STUCK_MS = 600;
 // A clip should be moving 1 s after its first bytes. Before those it is only
@@ -44,6 +57,9 @@ const NO_DATA_MS = 4000;
 
 /** Safari is the only one with presentation modes. */
 const isSafari = (video) => "webkitSetPresentationMode" in video;
+
+/** On a phone's mobile data Chrome turns "auto" into this itself: a waiting clip has its first picture, and nothing running to play it with. */
+const outlineOnly = (video) => video.preload === "metadata";
 
 /** Enough is here to play on for a moment: 2 s past the playhead, or the rest of the clip. */
 function hasLead({ buffered, currentTime: at, duration }) {
@@ -91,13 +107,20 @@ export function createPager({
     // Swiping on quickly: when this post came up, and whether the last one was left soon.
     let arrivedAt = 0;
     let quick = false;
+    // Which way they are going: 1 on, -1 back. How many posts in a row were left soon. When a finger went down (0: none is).
+    let heading = 1;
+    let flicks = 0;
+    let touchedAt = 0;
+    let landTimer = null;
+    let flickTimer = null;
+    const touching = () => touchedAt > 0 && performance.now() - touchedAt < HOLD_MS;
     // The post being swiped away. It is still partly on screen, so its player is left alone until the swipe settles.
     let leaving = null;
     // How long clips lately took from their request to a first picture (ms).
     let opening = 0;
     let posterTimer = null;
     let stuckTimer = null;
-    const pool = Array.from({ length: constrained ? 1 : POOL_SIZE }, () => createVideo());
+    const pool = Array.from({ length: constrained ? POOL_SIZE - 1 : POOL_SIZE }, () => createVideo());
     const assigned = new Map();
 
     function createVideo() {
@@ -128,7 +151,8 @@ export function createPager({
                 if (type === "timeupdate" && video.__quiet && Math.abs(video.currentTime - video.__quietFrom) > 0.2) soundIn(video);
                 if (type === "playing" && postId === activePost()?.id) {
                     clearTimeout(nextTimer);
-                    nextTimer = setTimeout(() => { if (live()) loadNeighbours(); }, UNDER_WAY_MS);
+                    // Still sliding: the settle does it.
+                    nextTimer = setTimeout(() => { if (live() && settleTimer === null) loadNeighbours(); }, UNDER_WAY_MS);
                 }
                 if (type === "loadedmetadata" && postId && postId === activePost()?.id) judgeStart(video);
                 // A cold start waits too, at 0: that is judgeStart's to say.
@@ -138,7 +162,7 @@ export function createPager({
         }
         // More arrived, or the browser stopped fetching: the next in line may start.
         for (const type of ["progress", "suspend", "canplay", "error"]) video.addEventListener(type, () => { if (queued && live()) loadNeighbours(); });
-        for (const type of ["suspend", "loadedmetadata"]) video.addEventListener(type, () => prime(video));
+        for (const type of ["suspend", "loadedmetadata", "canplay"]) video.addEventListener(type, () => prime(video));
         return video;
     }
 
@@ -164,13 +188,27 @@ export function createPager({
     function stopLoading() {
         queued = false;
         clearTimeout(settleTimer);
+        settleTimer = null;
         clearTimeout(startTimer);
         clearTimeout(nextTimer);
         clearTimeout(posterTimer);
         clearTimeout(stuckTimer);
+        waitToLand(false);
+        clearTimeout(flickTimer);
     }
+    /** Flicking past posts: the one on screen loads if the next flick doesn't come. */
+    function waitToLand(wait) {
+        clearTimeout(landTimer);
+        landTimer = wait ? setTimeout(() => { landTimer = null; land(); if (settleTimer === null) loadNeighbours(); }, FLICK_MS) : null;
+    }
+    root.addEventListener("touchstart", () => { touchedAt = performance.now(); if (landTimer !== null) waitToLand(false); }, { passive: true, signal: lifetime.signal });
+    for (const type of ["touchend", "touchcancel"]) root.addEventListener(type, ({ touches }) => {
+        if (touches.length) return;
+        touchedAt = 0;
+        if (queued && live()) scheduleSettle();
+    }, { passive: true, signal: lifetime.signal });
     root.addEventListener("scroll", scheduleSettle, { passive: true, signal: lifetime.signal });
-    root.addEventListener("scrollend", () => { clearTimeout(settleTimer); settle(); }, { passive: true, signal: lifetime.signal });
+    root.addEventListener("scrollend", settle, { passive: true, signal: lifetime.signal });
 
     // An iPhone lets a player load ahead and play with sound only after a tap
     // that touched that very player. One tap anywhere clears all of them;
@@ -183,13 +221,17 @@ export function createPager({
     /** A waiting clip that stopped at its outline: play one muted frame, so it is decoded and ready. */
     function prime(video) {
         if (!live() || !video.dataset.postId || video.dataset.postId === activePost()?.id) return;
-        if (!isSafari(video) || video.__priming || !video.paused || video.readyState !== 1 || isLoading(video)) return;
+        if (video.__priming || !video.paused || isLoading(video)) return;
+        if (isSafari(video) ? video.readyState !== 1 : !outlineOnly(video) || video.readyState < 3 || video.currentTime > 0) return;
         const run = video.__priming = {};
         video.muted = true;
         // Refused (Low Power Mode): it stays as it was, with its poster.
         video.play()?.catch?.(() => { if (video.__priming === run) video.__priming = null; });
     }
     function primed(video) {
+        const run = video.__priming;
+        // Chrome says "playing" before anything runs.
+        if (!isSafari(video) && !video.currentTime && !video.paused) return void requestAnimationFrame(() => video.__priming === run && primed(video));
         video.__priming = null;
         video.pause();
         video.muted = !soundOn();
@@ -244,7 +286,7 @@ export function createPager({
     }
 
     function trim(distance) {
-        const nearby = posts.slice(Math.max(0, activeIndex - distance), activeIndex + distance + 1);
+        const nearby = posts.slice(Math.max(0, activeIndex - (distance && !constrained ? KEPT_BEHIND : distance)), activeIndex + distance + 1);
         for (const page of rendered) {
             if (!nearby.some(post => post.id === page.dataset.fyPage)) retire(page);
         }
@@ -361,35 +403,53 @@ export function createPager({
         const post = activePost();
         if (!live()) return;
         leaving = prior?.id;
-        quick = previous >= 0 && index > previous && performance.now() - arrivedAt < QUICK_MS;
+        if (previous >= 0 && index !== previous) heading = index > previous ? 1 : -1;
+        quick = previous >= 0 && index !== previous && performance.now() - arrivedAt < QUICK_MS;
+        flicks = quick ? flicks + 1 : 0;
         arrivedAt = performance.now();
         clearTimeout(nextTimer);
-        // Start the current video at once (it is usually loaded already),
-        // before any page is built. The next one follows once it is under way,
-        // and everything else when the swipe settles.
+        waitToLand(false);
+        clearTimeout(flickTimer);
+        // Start the current video at once (it is usually loaded already).
+        // The ones beside it follow once it is under way, and everything
+        // else, pages included, when the swipe settles.
         for (const [video, postId] of assigned) {
             if (postId !== post?.id) pauseVideo(video);
         }
-        if (post && isVideoPost(post)) {
-            const video = videoFor(post.id) || attach(post, takeFreeVideo(post.id));
-            if (video) playVideo(video);
-        }
-        trim(radius);
-        fillNear(index, 0, 1);
-        // Landed before the clip opened: its poster now, not after the settle.
-        if (post && !videoFor(post.id)?.readyState) loadImages();
+        if (post) fill(post);
+        const video = post && videoFor(post.id);
+        if (video) playVideo(video);
+        // Flicked past, most likely: wait and see. The pages to come still get their posters.
+        if (flicks > 1 && !video) waitToLand(true);
+        else if (!video?.readyState) land();
+        if (quick) flickTimer = setTimeout(() => { if (live()) { fillNear(activeIndex, heading < 0 ? 2 : 0, heading < 0 ? 0 : 2); loadImages(); } }, 0);
         // An instant jump can deliver scrollend before IntersectionObserver.
         // The old page settled, but the new one still has unloaded images.
         scheduleSettle();
         onActive({ post, index, previous: prior, previousIndex: previous });
     }
 
+    /** The post on screen gets its clip, if it isn't loaded, and its poster or photos until then. */
+    function land() {
+        const post = activePost();
+        if (!live() || !post) return;
+        const video = isVideoPost(post) && !videoFor(post.id) && attach(post, takeFreeVideo());
+        if (video) playVideo(video);
+        loadImages();
+    }
+
     function settle() {
+        clearTimeout(settleTimer);
+        settleTimer = null;
         if (activeIndex < 0 || !live()) return;
+        // Caught by the next swipe: look again once that finger is up.
+        if (touching() || (flicks > 1 && performance.now() - arrivedAt < FLICK_MS)) return scheduleSettle();
         leaving = null;
+        const post = activePost();
+        if (landTimer === null && post && isVideoPost(post) && !videoFor(post.id)) land();
         trim(radius);
         fillNear(activeIndex, radius, radius);
-        loadNeighbours();
+        if (landTimer === null) loadNeighbours();
         loadImages();
         onSettled({ index: activeIndex, post: activePost() });
     }
@@ -402,14 +462,16 @@ export function createPager({
      * settles, then on the videos' own events while something is still queued.
      */
     function loadNeighbours() {
-        const [third, fourth] = quick ? [2, -1] : [-1, 2];
-        const wanted = [activeIndex, activeIndex + 1, activeIndex + third, activeIndex + fourth]
-            .filter(index => (!constrained || index === activeIndex) && posts[index] && isVideoPost(posts[index]))
-            .slice(0, pool.length)
-            .map((index) => posts[index].id);
+        if (touching()) { queued = true; return; }
+        // Under a feed card the "current" post is the one after it.
+        const nextIndex = heading < 0 || !activeCard ? activeIndex + heading : activeIndex;
+        const near = (steps) => steps.map((step) => activeIndex + step)
+            .filter(index => posts[index] && isVideoPost(posts[index])).map((index) => posts[index].id);
+        const wanted = near([0, heading, -heading, ...(quick || heading < 0 ? [2 * heading] : [])]).slice(0, pool.length);
+        // Already loaded this near: it stays while its player is not needed.
+        const kept = near([-2, -1, 1, 2]);
         const shownId = activePost()?.id;
-        const behindId = posts[activeIndex - 1]?.id;
-        const nextId = posts[activeCard ? activeIndex : activeIndex + 1]?.id;
+        const nextId = posts[nextIndex]?.id;
         const hungry = () => {
             const video = shownId && videoFor(shownId);
             return Boolean(video) && isLoading(video) && !canPlayOn(video);
@@ -422,14 +484,14 @@ export function createPager({
         const alone = hungry();
         for (const [video, postId] of [...assigned]) {
             if (postId === leaving) continue;
-            if (!(wanted.includes(postId) || postId === behindId) || (alone && postId !== shownId && isLoading(video))) release(video);
+            if (!(wanted.includes(postId) || kept.includes(postId)) || (alone && postId !== shownId && isLoading(video))) release(video);
         }
         queued = false;
         for (const postId of wanted) {
             if (videoFor(postId)) continue;
             if (postId !== shownId && (hungry() || (postId !== nextId && nextOpening()))) { queued = true; return; }
             if (assigned.size === pool.length) {
-                const [spare] = [...assigned].find(([, id]) => !wanted.includes(id) && id !== leaving) || [];
+                const [spare] = [...assigned].find(([, id]) => !wanted.includes(id) && id !== leaving && id !== shownId) || [];
                 if (!spare) return;
                 release(spare);
             }
@@ -515,6 +577,19 @@ export function createPager({
         video.addEventListener("loadedmetadata", () => { video.currentTime = time; }, { once: true, signal: video.__load.signal });
     }
 
+    /** A clip whose player goes to another leaves its last picture as the poster: no black on the way back, and nothing to fetch. */
+    function leavePicture(video, page) {
+        const poster = page?.querySelector("[data-fy-poster]");
+        if (!poster || !rendered.has(page) || video.readyState < 2 || !video.videoWidth) return;
+        const still = document.createElement("canvas");
+        still.width = Math.min(STILL_WIDTH, video.videoWidth);
+        still.height = Math.round(still.width * video.videoHeight / video.videoWidth);
+        try { still.getContext("2d").drawImage(video, 0, 0, still.width, still.height); } catch (_) { return; }
+        still.className = poster.className;
+        still.dataset.fyPoster = "";
+        poster.replaceWith(still);
+    }
+
     /** Free a video, its decoder and pending callbacks before reuse. */
     function release(video) {
         if (!video) return;
@@ -530,6 +605,7 @@ export function createPager({
         video.__progress?.cancel();
         video.__progress = null;
         const page = pages.get(video.dataset.postId);
+        leavePicture(video, page);
         page?.classList.remove("has-frame", "is-playing");
         assigned.delete(video);
         delete video.dataset.postId;
@@ -581,15 +657,16 @@ export function createPager({
 
     /**
      * A clip that shows its own picture needs no poster, and one two swipes
-     * away is not next. The next clip gets the time clips lately took to open,
+     * away is not next, unless they are flicking. The next clip gets the time clips lately took to open,
      * and half as much again (0.4 s at least), before its poster is fetched
      * instead. 0: now.
      */
     function posterWait(page) {
         const id = page.dataset.fyPage;
-        const away = Math.abs(posts.findIndex((post) => post.id === id) - activeIndex);
-        if (page.classList.contains("has-frame") || away > 1) return Infinity;
-        const video = away === 1 && opening < SLOW_START_MS && videoFor(id);
+        const away = (posts.findIndex((post) => post.id === id) - activeIndex) * heading;
+        if (page.classList.contains("has-frame") || away < -1) return Infinity;
+        if (away > 1) return (quick || opening >= SLOW_START_MS) && !videoFor(id) ? 0 : Infinity;
+        const video = away && opening < SLOW_START_MS && videoFor(id);
         return video ? Math.max(0, video.__askedAt + Math.max(400, opening * 1.5) - performance.now()) : 0;
     }
 
@@ -598,12 +675,15 @@ export function createPager({
         if (!live()) return;
         let later = Infinity;
         for (const page of rendered) {
+            // Pages kept for the way back have what they need, or were only flicked past.
+            if (Math.abs(posts.findIndex((post) => post.id === page.dataset.fyPage) - activeIndex) > radius) continue;
             const wait = page.querySelector("[data-fy-poster][data-src]") ? posterWait(page) : 0;
             later = Math.min(later, wait || Infinity);
             if (wait) continue;
             for (const image of page?.querySelectorAll("img[data-src]") || []) {
                 const src = image.dataset.src;
                 image.removeAttribute("data-src");
+                if (page.dataset.fyPage === activePost()?.id) image.fetchPriority = "high";
                 if (src) image.src = src;
             }
         }
