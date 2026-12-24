@@ -1,0 +1,2 @@
+var i="data-valid-runtime-style";function s(t,o){if(t){t.hasAttribute(i)||t.setAttribute(i,"");for(let[r,e]of Object.entries(o))e==null||e===""?t.style.removeProperty(r):t.style.setProperty(r,String(e))}}function u(t,...o){if(t?.hasAttribute(i)){for(let r of o)t.style.removeProperty(r);t.style.length||(t.getAttribute("style"),t.removeAttribute("style"),t.removeAttribute(i))}}export{s as a,u as b};
+//# sourceMappingURL=chunk-CCHX7S4Q.js.map
