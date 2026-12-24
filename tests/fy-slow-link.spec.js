@@ -81,7 +81,7 @@ test.beforeEach(async () => { server = await slowServer(); });
 test.afterEach(async ({ page }) => { await page.close(); server.close(); });
 
 test.describe("downloads take turns", () => {
-    test("the first clip loads alone, then the next, then the one after", async ({ page }) => {
+    test("the first clip loads alone, then the next, and the one after only for someone swiping on quickly", async ({ page }) => {
         server.allow("*", 0);
         await mount(page, server, "vvvv");
         await settled(page);
@@ -91,8 +91,14 @@ test.describe("downloads take turns", () => {
         await settled(page);
         expect(server.requests).toEqual(["0-720p", "1-720p"]);
         server.allow("1-720p");
+        await settled(page);
+        expect(server.requests).toEqual(["0-720p", "1-720p"]);
+        server.allow("2-720p");
+        await page.evaluate(() => { window.pager.scrollToIndex(0, { smooth: false }); });
+        await swipe(page, 1);
         await expect.poll(() => server.requests).toEqual(["0-720p", "1-720p", "2-720p"]);
-        expect(Object.keys(await clips(page))).toEqual(["0", "1", "2"]);
+        await swipe(page, 2);
+        await expect.poll(() => server.requests).toEqual(["0-720p", "1-720p", "2-720p", "3-720p"]);
     });
 
     test("a photo on screen, or next in line, holds nothing up", async ({ page }) => {
@@ -134,19 +140,20 @@ test.describe("downloads take turns", () => {
         await expect.poll(() => server.requests).toEqual(["0-720p", "1-720p"]);
         await swipe(page, 2);
         await settled(page);
-        expect(await clips(page)).toEqual({ 1: "720p" });
+        expect(await clips(page)).toEqual({ 0: "720p", 1: "720p" });
         await swipe(page, 1);
         await expect.poll(() => clips(page)).toEqual({ 0: "720p", 1: "720p playing" });
     });
 
-    test("a phone with one player loads the clip on screen and never a neighbour", async ({ page }) => {
-        await mount(page, server, "vvv", { memory: 2 });
-        await settled(page);
-        expect(server.requests).toEqual(["0-720p"]);
+    test("a phone with little memory has the clips either side, and no more", async ({ page }) => {
+        await mount(page, server, "vvvvvv", { memory: 2 });
+        await expect.poll(() => server.requests).toEqual(["0-720p", "1-720p"]);
         await swipe(page, 1);
         await settled(page);
-        expect(await clips(page)).toEqual({ 1: "720p playing" });
-        expect(server.requests).toEqual(["0-720p", "1-720p"]);
+        expect(await clips(page)).toEqual({ 0: "720p", 1: "720p playing", 2: "720p" });
+        await swipe(page, 2);
+        await settled(page);
+        expect(await clips(page)).toEqual({ 1: "720p", 2: "720p playing", 3: "720p" });
     });
 
     test("a clip that fails to load does not hold up the next one", async ({ page }) => {
@@ -219,7 +226,7 @@ test.describe("480p on a slow link", () => {
         await mount(page, server, "vvv");
         await page.waitForTimeout(2200);
         server.allow("*");
-        await expect.poll(() => server.requests).toEqual(["0-720p", "1-720p", "2-720p"]);
+        await expect.poll(() => server.requests).toEqual(["0-720p", "1-720p"]);
         await page.waitForTimeout(1300);
         expect(await linkIsSlow(page)).toBe(false);
     });
