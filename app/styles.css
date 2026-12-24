@@ -110,8 +110,6 @@ textarea, input, select { scroll-margin-block: 18px; }
 option { font-family: var(--app-font); }
 ::placeholder, ::file-selector-button { font-family: var(--app-font); }
 ::placeholder { color: var(--placeholder); opacity: 1; }
-#feedSearch::placeholder { color: rgba(60,60,67,.3); }
-:root[data-theme="dark"] #feedSearch::placeholder { color: rgba(235,235,245,.3); }
 button { color: inherit; user-select: none; }
 button, a { touch-action: manipulation; }
 button:not(:disabled), a, [role="button"] { -webkit-tap-highlight-color: transparent; }
@@ -1844,12 +1842,12 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .engagement-count-button { height: 44px; display: inline-flex; align-items: center; flex: 0 0 auto; padding: 0 2px; border: 1px solid rgba(0,0,0,.18); border-radius: 999px; background: rgba(var(--surface-rgb),.72); color: var(--muted); font: inherit; cursor: pointer; }
 .engagement-count-button svg { width: 44px; height: 22px; fill: none; stroke: var(--peach); stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; }
 .engagement-count-button strong { width: 40px; font-size: 14px; font-weight: 400; text-align: center; }
-.feed-meta { margin: 0 0 6px; color: var(--gray); font-size: 14px; }
+.feed-meta { margin: 0 0 6px; color: var(--text-quiet); font-size: 14px; }
 .feed-question { margin: 0 0 6px; font-size: 16px; }
 /* FeedItemRow.detailRow / tbhDetailRow: who it is from, and when at the right, under the reaction. */
 .feed-detail-row, .tbh-feed-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--dark-teal); font-size: 13px; }
-.feed-answer, .tbh-feed-meta > span { color: var(--gray); font-size: 12px; overflow-wrap: anywhere; }
-.feed-detail-row time, .tbh-feed-meta time { flex: none; color: var(--text-tertiary); font-size: 12px; white-space: nowrap; }
+.feed-answer, .tbh-feed-meta > span { color: var(--text-quiet); font-size: 12px; overflow-wrap: anywhere; }
+.feed-detail-row time, .tbh-feed-meta time { flex: none; color: var(--text-quiet); font-size: 12px; white-space: nowrap; }
 .feed-skeleton { pointer-events: none; }
 .skeleton-block, .skeleton-copy i { display: block; border-radius: 999px; background: linear-gradient(90deg, rgba(0,63,66,.08), rgba(255,255,255,.82), rgba(0,63,66,.08)); background-size: 220% 100%; animation: skeleton-shimmer 1.1s linear infinite; }
 .skeleton-avatar { width: 60px; height: 60px; border-radius: 50%; }
@@ -1935,7 +1933,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .tbh-row-copy small { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .tbh-row-menu { flex: none; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
 .tbh-row-menu .ui-icon { width: 22px; height: 22px; }
-.tbh-feed-title { margin-bottom: 6px; color: var(--gray); font-size: 14px; }
+.tbh-feed-title { margin-bottom: 6px; color: var(--text-quiet); font-size: 14px; }
 .tbh-feed-title strong { color: var(--ink); }
 .tbh-school .tbh-feed-title { font-size: 16px; }
 .tbh-feed-body { display: -webkit-box; margin-block: -.2em calc(6px - .05em); padding-block: .2em .05em; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 16px; overflow-wrap: anywhere; }
