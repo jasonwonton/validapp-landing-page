@@ -5090,7 +5090,7 @@ function loadSignupParity() {
         setGrade: selectSignupGrade,
         isGradeStepShowing: () => state.signupStep === SIGNUP_STEP.grade,
         goToSchool: () => setSignupStep(SIGNUP_STEP.school),
-        finishGradeStep: () => setSignupStep(SIGNUP_STEP.phone),
+        finishGradeStep: () => setSignupStep(signupStepAfterGrade()),
         setStatus: (text) => { $("#signupStatus").textContent = text; },
     })).then((module) => (signupParity = module), (error) => {
         signupParityPromise = null;
@@ -5100,45 +5100,58 @@ function loadSignupParity() {
 }
 
 // UNDER-13 WEB SIGN-UP SWITCH. Read this before touching it.
-// What it gates: the "< 13" row on the age wheel and the whole parent-approval
+// What it gates: the "< 13" row on the age wheel, the whole parent-approval
 // flow (app/signup/parent-approval/, iOS ParentApprovalView parity), and the
 // `parental_approval_token` sign-up sends. Off (as shipped): no "< 13" row, the
 // approval code is never loaded, no /parent-approvals request is ever made.
 // Only the localhost demo turns it on (?demo=1&under13=1), for tests and
 // screenshots (tests/signup-under13.spec.js proves off = unreachable).
-// The server refuses under-13 web sign-up today. Before this can work, six7 must:
-//   1. app/models/user_profile_schemas.py:175-190 — WebUserProfileCreate has no
-//      parental_approval_token (dropped silently; SignupUserProfileCreate has it
-//      at :172), and validate_web_signup_age (:180-187) refuses every age under
-//      13 with 422; it must accept a token-backed under-13 sign-up (a model
-//      validator or a route check: a field validator can't see the token).
-//   2. app/api/passkey.py:208-300 (POST /auth/passkey/signup/complete) — a new
-//      server-side switch, default off; PARENT_APPROVAL_ENABLED is shared with
-//      iOS and already on, and a client-only switch stops nothing.
-// Turning it on is a child-safety and legal decision that belongs to Jason
+// The server has its own switch, WEB_UNDER_13_SIGNUP_ENABLED, also off: without
+// it the server refuses each step from a browser, and /config doesn't offer the
+// row even in a web app that has this constant on.
+// Turning either on is a child-safety and legal decision that belongs to Jason
 // (consent method, public 13+ Terms/Privacy, COPPA). Do not turn on without
 // his written go.
 const UNDER_13_WEB_SIGNUP = false;
-const under13SignupOn = UNDER_13_WEB_SIGNUP || (demoMode && new URLSearchParams(location.search).get("under13") === "1");
-// { token, age, parentDigits } once a parent approved; memory only.
+const under13SignupBuilt = UNDER_13_WEB_SIGNUP || (demoMode && new URLSearchParams(location.search).get("under13") === "1");
+// { token, age, phone, votes, monitoring } once a parent approved and the child confirmed their own number.
 let parentApproval = null;
 let parentApprovalFlowPromise = null;
 function parentApprovalFor(age) {
-    return under13SignupOn && parentApproval && Number(age) === parentApproval.age ? parentApproval : null;
+    return under13SignupBuilt && parentApproval && Number(age) === parentApproval.age ? parentApproval : null;
 }
-function openParentApproval() {
-    if (!under13SignupOn) return;
+function showUnder13Age() {
+    if (!$('[data-signup-age="12"]')) $('[data-signup-age="0"]').insertAdjacentHTML("afterend", '<button type="button" role="option" aria-selected="false" data-signup-age="12">&lt; 13</button>');
+}
+// Offered once the server says so. A request this browser already opened comes back by itself, as on iOS.
+function offerUnder13() {
+    if (!under13SignupBuilt || !(demoMode || state.config?.web_under_13_signup_enabled === true)) return;
+    showUnder13Age();
+    if (state.signupStep !== SIGNUP_STEP.age || !$("#signupDialog").open) return;
+    try { if (!localStorage.getItem("valid:parent-approval")) return; } catch (_) { return; }
+    openParentApproval({ still: () => state.signupStep === SIGNUP_STEP.age });
+}
+function openParentApproval(options) {
+    if (!under13SignupBuilt) return;
     parentApprovalFlowPromise ||= import("./signup/parent-approval/index.js").then(({ loadParentApproval }) => loadParentApproval({
         getAPI: () => api,
         demoMode,
         getInstallId: deviceInstallationId,
         botCheck: parentCodeCheck,
+        checkNumber: (phone) => api.checkPhoneRegistration(phone, deviceInstallationId()),
+        onHasAccount: () => openSignInSheet({ message: ACCOUNT_EXISTS_MESSAGE }),
         onApproved: (approval) => {
-            parentApproval = approval;
-            renderSignupPhoneWords();
-            setSignupStep(SIGNUP_STEP.contacts);
+            const resumeStep = state.signupResumeStep;
+            state.signupResumeStep = null;
+            selectSignupAge(approval.age, { scroll: false });
+            useParentApproval(approval);
+            setSignupStep(resumeStep || SIGNUP_STEP.contacts);
         },
+        onViewDone: () => setSignupStep(SIGNUP_STEP.welcome),
         onBackToAge: () => {
+            parentApproval = null;
+            $("#signupPhone").value = "";
+            state.signupPhoneVerified = false;
             selectSignupAge(0);
             setSignupStep(SIGNUP_STEP.age);
         },
@@ -5146,20 +5159,25 @@ function openParentApproval() {
         parentApprovalFlowPromise = null;
         throw error;
     });
-    void parentApprovalFlowPromise.then((flow) => flow.open()).catch((error) => {
+    void parentApprovalFlowPromise.then((flow) => flow.open(options)).catch((error) => {
         $("#signupStatus").textContent = userMessage(error, "Couldn’t complete this request. Try again.");
     });
 }
-// PhoneNumberEntryView: an approved child's words, else the usual ones.
-function renderSignupPhoneWords() {
-    const child = Boolean(parentApprovalFor($("#signupAge").value));
-    $('[data-signup-step="4"] h2').textContent = child ? "Your phone number" : "What's your phone number?";
-    $(".signup-phone-hint").textContent = child ? "Use your own number, not your parent's" : "This will be used to identify your account";
+// The child's number was confirmed in that flow: sign-up has no phone or code step for them.
+function useParentApproval(approval) {
+    parentApproval = approval;
+    $("#signupPhone").value = formatSignupPhone(approval.phone);
+    state.signupPhoneVerified = true;
+    state.signupPhoneProof = null;
+    state.signupVerifiedPhone = approval.phone;
+    // The approval itself carries the confirmed number: a kept draft never needs a new code.
+    state.signupVerifiedUntil = Date.now() + SIGNUP_DRAFT_MAX_AGE_MS;
+    state.signupVoteCount = approval.votes;
 }
-function resetParentApproval() {
+function resetParentApproval(receipt = false) {
     parentApproval = null;
-    void parentApprovalFlowPromise?.then((flow) => flow.reset()).catch(() => null);
-    renderSignupPhoneWords();
+    if (receipt) try { localStorage.removeItem("valid:parent-approval"); } catch (_) { /* Nothing kept. */ }
+    void parentApprovalFlowPromise?.then((flow) => flow.reset({ receipt })).catch(() => null);
 }
 
 function selectSignupGrade(value) {
@@ -5241,7 +5259,7 @@ function openSignupDialog() {
     state.signupHeldCredential = null;
     state.signupRetryAt = 0;
     readInviteToken();
-    void loadSignedOutConfig().then(renderSignupConfigOptions);
+    void loadSignedOutConfig().then(renderSignupConfigOptions).then(offerUnder13);
     $('#signupForm').querySelectorAll('button[type="submit"]').forEach(button => { button.disabled = false; });
     $('#signupRecoverAccount').classList.add('hidden');
     $('#signupBrowserHelp').classList.add('hidden');
@@ -5275,7 +5293,7 @@ function openSignupDialog() {
     $("#signupUsernameStatus").replaceChildren();
     $("#signupPasskeyExplainer").classList.remove("hidden");
     $("#signupPasskeyDone").classList.add("hidden");
-    if (under13SignupOn && !$('[data-signup-age="12"]')) $('[data-signup-age="0"]').insertAdjacentHTML("afterend", '<button type="button" role="option" aria-selected="false" data-signup-age="12">&lt; 13</button>');
+    if (draft?.approval) showUnder13Age();
     selectSignupAge($("#signupAge").value || 0, { scroll: false });
     signupParity?.reset();
     resetParentApproval();
@@ -5285,6 +5303,7 @@ function openSignupDialog() {
     // The dialog focuses its first link (Terms); iOS shows no focus here.
     if ($("#signupDialog").contains(document.activeElement) && document.activeElement.matches("a")) document.activeElement.blur();
     if (draft) resumeSignupDraft(draft);
+    offerUnder13();
     requestAnimationFrame(() => selectSignupAge($("#signupAge").value));
 }
 
@@ -5847,9 +5866,18 @@ function setSignupStep(index) {
     saveSignupDraft();
 }
 
+function signupStepAfterGrade() {
+    return parentApprovalFor($("#signupAge").value) ? SIGNUP_STEP.firstName : SIGNUP_STEP.phone;
+}
+
 function signupStepBack() {
     if (state.signupStep === SIGNUP_STEP.grade && signupParity?.backFromMajor()) return;
     let previous = state.signupStep - 1;
+    // An approved child's number is asked in the approval flow, before these steps.
+    if (parentApprovalFor($("#signupAge").value)) {
+        if (previous === SIGNUP_STEP.age) return openParentApproval();
+        if (previous === SIGNUP_STEP.code) return setSignupStep(SIGNUP_STEP.grade);
+    }
     // A verified number skips its code step on the way back.
     if (previous === SIGNUP_STEP.code && (state.signupPhoneVerified || demoMode)) previous = SIGNUP_STEP.phone;
     if (state.signupStep === SIGNUP_STEP.code) clearInterval(state.signupResendTimer);
@@ -5975,8 +6003,7 @@ async function advanceSignup(button) {
             }
         }
         // "< 13": a parent's approval first (iOS's full-screen cover), then on.
-        if (under13SignupOn && Number($("#signupAge").value) === 12 && !parentApproval) return openParentApproval();
-        renderSignupPhoneWords();
+        if (Number($("#signupAge").value) < SIGNUP_MIN_AGE) return openParentApproval();
         setSignupStep(SIGNUP_STEP.contacts);
         return;
     }
@@ -5989,15 +6016,14 @@ async function advanceSignup(button) {
         return;
     }
     // A college goes on to the optional major; an unknown kind goes nowhere.
-    if (stepIndex === SIGNUP_STEP.grade && (!signupParity || signupParity.interceptGradeContinue())) return;
+    if (stepIndex === SIGNUP_STEP.grade) {
+        if (!signupParity || signupParity.interceptGradeContinue()) return;
+        return setSignupStep(signupStepAfterGrade());
+    }
     if (stepIndex === SIGNUP_STEP.phone) {
         const phoneNumber = signupPhoneDigits($("#signupPhone").value);
         if (phoneNumber.length !== 10) {
             $("#signupStatus").textContent = "Enter a valid 10-digit phone number.";
-            return;
-        }
-        if (parentApprovalFor($("#signupAge").value)?.parentDigits === phoneNumber) {
-            $("#signupStatus").textContent = "Use your own phone number, not your parent's.";
             return;
         }
         $("#signupPhone").value = formatSignupPhone(phoneNumber);
@@ -6139,8 +6165,7 @@ async function resendSignupPhoneCode(button) {
 // approved, with its phone proof (only usable for that number, inside that
 // approval, and already as sensitive as the "verified" mark; without it a
 // reload would need a new text). Never the code, the photo, contacts or a
-// passkey. Under 13 (a parent's approval) and a chosen college major start
-// over, as before. Every
+// passkey. A chosen college major starts over, as before. Every
 // sign-in and sign-out clears it, so the next person in this tab starts empty.
 const SIGNUP_DRAFT_KEY = "valid:signup-draft:v2";
 const SIGNUP_DRAFT_MAX_AGE_MS = 30 * 60 * 1000;
@@ -6187,7 +6212,7 @@ function saveSignupDraft() {
     const step = state.signupStep;
     const phone = signupPhoneDigits($("#signupPhone").value);
     if (step < SIGNUP_STEP.phone || step > SIGNUP_STEP.passkey || state.signupAccountCreated
-        || !state.signupSelectedSchool?.id || !(Number($("#signupAge").value) >= 13)
+        || !state.signupSelectedSchool?.id || !(Number($("#signupAge").value) >= 13 || parentApprovalFor($("#signupAge").value))
         || Object.keys(signupParity?.profileExtras() || {}).length) {
         clearSignupDraft();
         return;
@@ -6205,6 +6230,7 @@ function saveSignupDraft() {
         phoneProof: verified ? state.signupPhoneProof || null : null,
         resendAvailableAt: state.signupResendAvailableAt || null,
         resumeStep: signupStepName(state.signupResumeStep),
+        approval: parentApprovalFor($("#signupAge").value) || undefined,
     };
     try { sessionStorage.setItem(SIGNUP_DRAFT_KEY, JSON.stringify(draft)); } catch (_) { /* This page keeps it in memory. */ }
 }
@@ -6220,7 +6246,7 @@ function takeSignupDraft() {
         && age >= 0 && age < SIGNUP_DRAFT_MAX_AGE_MS
         && step >= SIGNUP_STEP.phone && step <= SIGNUP_STEP.passkey
         && draft.school?.id && draft.fields && typeof draft.fields === "object"
-        && Number(draft.fields.signupAge) >= 13;
+        && (Number(draft.fields.signupAge) >= 13 || (under13SignupBuilt && draft.approval));
     if (!usable) {
         clearSignupDraft();
         return null;
@@ -6232,6 +6258,7 @@ function resumeSignupDraft(draft) {
     for (const id of SIGNUP_DRAFT_FIELDS) {
         if (typeof draft.fields[id] === "string") $(`#${id}`).value = draft.fields[id];
     }
+    if (draft.approval) useParentApproval(draft.approval);
     selectSignupAge($("#signupAge").value, { scroll: false });
     selectSignupGrade($("#signupGrade").value);
     selectSignupGender($("#signupGender").value);
@@ -6356,7 +6383,8 @@ async function createAccount(event) {
             api.saveSession(await api.demoSignup({ profile, school_name: school.name }));
         } else {
             const authorize = authAttempt(api);
-            const smsOptIn = state.config?.enable_sms_opt_in_prompt === true
+            // Asked on the phone step, which an approved child doesn't have.
+            const smsOptIn = state.config?.enable_sms_opt_in_prompt === true && !parentApproval
                 ? { smsOptedIn: $("#signupSmsOptInBox").checked, smsOptInRespondedAt: new Date().toISOString() }
                 : {};
             const complete = (made) => completeSignupSafely(api, {
@@ -6389,6 +6417,8 @@ async function createAccount(event) {
         try { history.replaceState({ ...history.state, signupPlayFor: api.user.id }, ""); }
         catch { /* The welcome button still opens Play without history access. */ }
         clearSignupDraft();
+        const approval = parentApproval;
+        resetParentApproval(true);
         if (new URL(location.href).searchParams.get('quiz') === 'rankings') {
             // Keep the signup confirmation immediate. Only the quiz waits for its rating.
             const current = accountScope();
@@ -6408,11 +6438,20 @@ async function createAccount(event) {
         $(".signup-back-button").classList.add("hidden");
         successHaptic();
         setTimeout(() => {
-            if (state.signupAccountCreated && state.signupStep === SIGNUP_STEP.passkey) setSignupStep(SIGNUP_STEP.welcome);
+            if (!state.signupAccountCreated || state.signupStep !== SIGNUP_STEP.passkey) return;
+            // Under 13, last and optional: a parent's number, unless they confirmed one.
+            if (approval && !approval.monitoring) openParentApproval({ account: approval });
+            else setSignupStep(SIGNUP_STEP.welcome);
         }, 1500);
     } catch (error) {
         if (error?.code === "auth_superseded") return;
         reportAuthFailure(error);
+        // Under 13, the approval flow owns the number and the approval: it asks for what is missing.
+        if (parentApproval && (error.status === 428 || needsPhoneReverification(error) || /parent/i.test(String(error?.detail || "")))) {
+            state.signupResumeStep = SIGNUP_STEP.passkey;
+            openParentApproval({ refused: error });
+            return;
+        }
         if (needsPhoneReverification(error)) {
             state.signupPhoneVerified = false;
             state.signupPhoneProof = null;
@@ -6426,11 +6465,6 @@ async function createAccount(event) {
             $("#signupPhoneCode").value = "";
             setSignupStep(SIGNUP_STEP.phone);
             $("#signupStatus").textContent = "Your phone verification expired. Request a new code to finish signup. Your other details are still here.";
-            return;
-        }
-        if (/not your parent/.test(String(error?.detail || error?.message || ""))) {
-            setSignupStep(SIGNUP_STEP.phone);
-            $("#signupStatus").textContent = "Use your own phone number, not your parent's.";
             return;
         }
         const gradeRefusal = signupParity?.gradeRefusal(error);
@@ -6491,7 +6525,7 @@ function resetSignupForm() {
     $("#signupForm").reset();
     selectSignupAge(0, { scroll: false });
     signupParity?.reset();
-    resetParentApproval();
+    resetParentApproval(true);
     selectSignupGrade("");
     selectSignupGender("");
     state.signupPhoneVerified = false;

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
+import { syntheticCamera } from "./fixtures/synthetic-camera.js";
 
 // The bot check before a parent's code is texted (six7 parent_code_guard.py):
 // the web's sign-up check, on each of the three screens that ask for a code.
@@ -101,44 +102,64 @@ test("a teen linking a parent sends the token with the number", async ({ page })
     expect((await page.evaluate(() => window.checks)).rendered).toEqual([{ action: "phone_otp_request", visible: true }]);
 });
 
-// Off in production (app.js UNDER_13_WEB_SIGNUP), so the screen is mounted on its own.
-test("under-13 sign-up: the parent's code request carries the token; leaving during the check texts nothing", async ({ page }) => {
-    await page.goto("/app/?demo=1&signup=1&recap=off");
+// Off in production (app.js UNDER_13_WEB_SIGNUP), so the screens are mounted on their own.
+test("under-13 sign-up: the request, the photo and each code carry their own token; leaving during the check sends nothing", async ({ page }) => {
+    await syntheticCamera(page);
+    await page.goto("/app/?demo=1&signup=1&recap=off&u13Photo=parentcode");
     await expect(page.locator("#signupDialog").getByRole("button", { name: "Get Started!" })).toBeVisible();
     await page.waitForLoadState("networkidle");
     await page.evaluate(async ([path, demoPath]) => {
         const [{ createParentApproval }, { createDemo }] = await Promise.all([import(path), import(demoPath)]);
         const demo = createDemo();
-        window.codeRequests = [];
+        window.sent = [];
         const api = { request: (route, options = {}) => {
-            if (route.endsWith("/phone/request")) window.codeRequests.push(JSON.parse(options.body));
+            const check = options.headers?.["X-Turnstile-Token"] || (typeof options.body === "string" && JSON.parse(options.body).turnstile_token);
+            if (/(photo|\/request)$/.test(route)) window.sent.push([route, check]);
             return demo.request(route, options);
         } };
-        window.approval = createParentApproval({ getAPI: () => api, demoMode: false, getInstallId: () => "test-install-id", onApproved() {}, onBackToAge() {},
-            botCheck: (slot) => { window.checkSlot = Boolean(slot?.isConnected); return new Promise((resolve) => { window.finishCheck = () => resolve("one-use-token"); }); } });
+        let checks = 0;
+        window.approval = createParentApproval({ getAPI: () => api, demoMode: false, getInstallId: () => "test-install-id",
+            checkNumber: async () => ({ vote_count: 0 }), onHasAccount() {}, onApproved() {}, onViewDone() {}, onBackToAge() {},
+            botCheck: (slot) => new Promise((resolve) => {
+                window.checkSlot = Boolean(slot?.isConnected);
+                const answer = () => resolve(`token-${checks += 1}`);
+                if (window.holdChecks) window.finishCheck = answer; else answer();
+            }) });
         await window.approval.open();
     }, [modulePath("signup/parent-approval/index.js"), modulePath("signup/parent-approval/demo.js")]);
     const flow = page.locator("#parentApprovalDialog");
-    const askForCode = async () => {
-        await flow.getByRole("button", { name: "My parent is here" }).click();
-        await flow.getByLabel("I'm their parent or guardian, and I agree.").check();
-        await flow.getByRole("button", { name: "Agree & continue" }).click();
-        await flow.getByRole("button", { name: "Add my number" }).click();
-        await flow.getByLabel("Phone number").fill("4155550199");
-        await flow.getByRole("button", { name: "Add my number" }).click();
-        await expect.poll(() => page.evaluate(() => typeof window.finishCheck)).toBe("function");
+    const photo = async () => {
+        await flow.getByRole("button", { name: "Take photo" }).last().click();
+        await expect(flow.locator('[data-pa-action="shutter"]')).toBeEnabled();
+        await flow.locator('[data-pa-action="shutter"]').click();
+        await flow.getByRole("button", { name: "Use this photo" }).click();
     };
-    await askForCode();
+    await flow.getByRole("button", { name: "My parent is here" }).click();
+    await flow.getByLabel("I'm their parent or guardian, and I agree.").check();
+    await flow.getByRole("button", { name: "Agree & continue" }).click();
+    await photo();
+    await flow.getByLabel("Phone number").fill("4155550199");
+    await flow.getByRole("button", { name: "Text me a code" }).click();
+    await flow.getByLabel("Verification code").fill("123456");
+    await flow.getByRole("button", { name: "Confirm", exact: true }).click();
+    await photo();
+    await flow.getByRole("button", { name: "I’m the kid, let’s go" }).click();
     expect(await page.evaluate(() => window.checkSlot)).toBe(true);
-    await page.evaluate(() => window.finishCheck());
-    await expect(flow.getByRole("heading", { name: "Check your texts." })).toBeVisible();
-    const asked = [{ phone_number: "4155550199", turnstile_token: "one-use-token" }];
-    expect(await page.evaluate(() => window.codeRequests)).toEqual(asked);
 
-    // Another go, closed while the check was still running.
-    await page.evaluate(() => { window.approval.reset(); window.finishCheck = null; void window.approval.open(); });
-    await askForCode();
-    await page.evaluate(() => { window.approval.close(); window.finishCheck(); });
+    // Left while the check was still running: no code is texted.
+    await page.evaluate(() => { window.holdChecks = true; });
+    await flow.getByLabel("Phone number").fill("4155550123");
+    await flow.getByRole("button", { name: "Text me a code" }).click();
+    await expect.poll(() => page.evaluate(() => typeof window.finishCheck)).toBe("function");
+    await flow.getByRole("button", { name: "Back" }).click();
+    await page.evaluate(() => { window.finishCheck(); window.holdChecks = false; });
     await page.waitForTimeout(400);
-    expect(await page.evaluate(() => window.codeRequests)).toEqual(asked);
+    const before = [["/parent-approvals/request", "token-1"], ["/parent-approvals/photo", "token-2"], ["/parent-approvals/phone/request", "token-3"], ["/parent-approvals/photo", "token-4"]];
+    expect(await page.evaluate(() => window.sent)).toEqual(before);
+
+    await flow.getByRole("button", { name: "I’m the kid, let’s go" }).click();
+    await flow.getByLabel("Phone number").fill("4155550123");
+    await flow.getByRole("button", { name: "Text me a code" }).click();
+    await expect(flow.getByRole("heading", { name: "Enter the code we sent you" })).toBeVisible();
+    expect(await page.evaluate(() => window.sent)).toEqual([...before, ["/parent-approvals/child-phone/request", "token-6"]]);
 });

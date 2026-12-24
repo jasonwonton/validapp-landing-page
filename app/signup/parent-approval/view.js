@@ -3,11 +3,9 @@
 // or a big emoji, a title and subtitle, white outlined cards, and the peach
 // button docked at the bottom. Pure functions of the state index.js hands
 // over; every word comes from model.js COPY or the server's notice.
-// index.js listens for [data-pa-action] clicks (back, parent-here, agree,
-// consent, send-code, skip, confirm-code, resend, change-phone, open-camera,
-// shutter, use-photo, retake, retake-instead, confirm-parent, approved,
-// start-over, back-to-age) and input on #parentApprovalPhone /
-// #parentApprovalCode. No inline styles (the CSP allows none).
+// index.js listens for [data-pa-action] clicks and input on
+// #parentApprovalPhone / #parentApprovalCode. No inline styles (the CSP
+// allows none).
 
 import { uiIcon } from "../../ui-icons.js";
 
@@ -21,7 +19,7 @@ function escapeHTML(value) {
 const lines = (text) => escapeHTML(text).replace(/\n/g, "<br>");
 
 function titleBlock(title, subtitle) {
-    return `<div class="pa-title-block"><h2 id="parentApprovalTitle">${lines(title)}</h2><p>${lines(subtitle)}</p></div>`;
+    return `<div class="pa-title-block"><h2 id="parentApprovalTitle" tabindex="-1">${lines(title)}</h2><p>${lines(subtitle)}</p></div>`;
 }
 
 const logo = (small = false) => `<img class="signup-step-logo pa-logo ${small ? "is-small" : ""}" src="../assets/valid_logo.webp" alt="" width="964" height="372" decoding="async">`;
@@ -36,33 +34,34 @@ function card({ title, body, icon }) {
 const primary = (label, action, { disabled = false, busy = false } = {}) => `<button class="primary-button" type="button" data-pa-action="${action}" ${disabled ? "disabled" : ""} ${busy ? 'aria-busy="true"' : ""}>${escapeHTML(label)}</button>`;
 const secondary = (label, action, { disabled = false } = {}) => `<button class="text-button pa-secondary" type="button" data-pa-action="${action}" ${disabled ? "disabled" : ""}>${escapeHTML(label)}</button>`;
 
+const fieldError = (state) => (state.error ? 'aria-invalid="true" aria-describedby="parentApprovalError"' : "");
 function errorLine(state) {
-    return `<p class="pa-error" role="alert" ${state.error ? "" : "hidden"}>${escapeHTML(state.error || "")}</p>`;
+    return `<p id="parentApprovalError" class="pa-error" role="alert" ${state.error ? "" : "hidden"}>${escapeHTML(state.error || "")}</p>`;
 }
 
-/** Sign-up's phone screen with the parent's words (PhoneNumberEntryForm). */
-function phoneForm(state, { title, subtitle, button, note: noteText, footer }) {
+/** Sign-up's phone screen (PhoneNumberEntryForm) with this step's words. */
+function phoneForm(state, { icon = "", title, subtitle, button, placeholder = state.copy.phonePlaceholder, note: noteText = "", footer = "", autocomplete = "off" }) {
     const { copy } = state;
     return {
-        body: `<div class="signup-entry-step signup-phone-step pa-entry">${logo(true)}${titleBlock(title, subtitle)}
-            <label class="pa-field"><span>${escapeHTML(copy.phoneLabel)}</span><input id="parentApprovalPhone" type="tel" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="${escapeHTML(copy.phonePlaceholder)}" value="${escapeHTML(state.phoneDisplay)}"></label>
+        body: `<div class="signup-entry-step signup-phone-step pa-entry">${icon ? emoji(icon) : logo(true)}${titleBlock(title, subtitle)}
+            <label class="pa-field"><span>${escapeHTML(copy.phoneLabel)}</span><input id="parentApprovalPhone" type="tel" inputmode="numeric" autocomplete="${autocomplete}" maxlength="14" placeholder="${escapeHTML(placeholder)}" value="${escapeHTML(state.phoneDisplay)}" ${fieldError(state)}></label>
             ${errorLine(state)}</div>`,
         actions: `${primary(state.busy ? copy.sending : button, "send-code", { disabled: state.busy, busy: state.busy })}
-            <p class="pa-note pa-note-small">${escapeHTML(noteText)}</p>
+            ${noteText ? `<p class="pa-note pa-note-small">${escapeHTML(noteText)}</p>` : ""}
             ${footer}`,
     };
 }
 
-function codeForm(state) {
+function codeForm(state, { title, subtitle, button }) {
     const { copy } = state;
     const attempts = Number(state.codeSession?.attempts_remaining);
     const resend = state.resendSeconds > 0 ? copy.resendIn(state.resendSeconds) : copy.resendCode;
     return {
-        body: `<div class="signup-entry-step signup-code-step pa-entry">${titleBlock(copy.codeTitle, copy.codeSubtitle)}
-            <label class="pa-field"><span>${escapeHTML(copy.codeLabel)}</span><input id="parentApprovalCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="${escapeHTML(copy.codePlaceholder)}" value="${escapeHTML(state.code)}"></label>
+        body: `<div class="signup-entry-step signup-code-step pa-entry">${titleBlock(title, subtitle)}
+            <label class="pa-field"><span>${escapeHTML(copy.codeLabel)}</span><input id="parentApprovalCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="${escapeHTML(copy.codePlaceholder)}" value="${escapeHTML(state.code)}" ${fieldError(state)}></label>
             ${Number.isFinite(attempts) ? `<p class="pa-note pa-note-small">${escapeHTML(copy.attemptsRemaining(attempts))}</p>` : ""}
             ${errorLine(state)}</div>`,
-        actions: `${primary(state.busy ? copy.verifying : (state.codeForPhoto ? copy.confirm : copy.confirmMyNumber), "confirm-code", { disabled: state.busy, busy: state.busy })}
+        actions: `${primary(state.busy ? copy.verifying : button, "confirm-code", { disabled: state.busy, busy: state.busy })}
             ${secondary(resend, "resend", { disabled: state.busy || state.resendSeconds > 0 })}
             ${secondary(copy.changePhone, "change-phone", { disabled: state.busy })}`,
     };
@@ -97,13 +96,20 @@ function photoStep(state) {
 export function stepMarkup(state) {
     const { copy, step } = state;
     switch (step) {
+    // A request opened here before, while its status is read.
+    case "loading":
+        return {
+            body: `${logo()}<h2 id="parentApprovalTitle" class="visually-hidden" tabindex="-1">${escapeHTML(copy.loading)}</h2>
+                ${state.busy ? '<span class="pa-spinner" aria-hidden="true"></span>' : ""}${errorLine(state)}`,
+            actions: state.busy ? "" : primary(copy.tryAgain, "resume"),
+        };
     case "intro":
         return {
             body: `${logo()}${titleBlock(copy.introTitle, copy.introSubtitle)}
                 <div class="pa-cards">${card({ title: copy.handTitle, body: copy.handBody, icon: "phone" })}${card({ title: copy.secondsTitle, body: copy.secondsBody, icon: "trash" })}</div>
                 ${errorLine(state)}`,
-            actions: `${state.policy?.enabled === false ? note(copy.unavailable) : ""}
-                ${primary(copy.parentIsHere, "parent-here", { disabled: state.busy || state.policy?.enabled !== true })}`,
+            actions: `${state.policy && !state.open ? note(copy.unavailable) : ""}
+                ${primary(copy.parentIsHere, "parent-here", { disabled: state.busy || Boolean(state.policy && !state.open) })}`,
         };
     case "notice":
         return {
@@ -115,23 +121,29 @@ export function stepMarkup(state) {
                 ${errorLine(state)}`,
             actions: primary(copy.agree, "agree", { disabled: state.busy || !state.consent, busy: state.busy }),
         };
+    case "parentPhone":
+        return phoneForm(state, { icon: "📱", title: copy.parentPhoneTitle, subtitle: copy.parentPhoneSubtitle, placeholder: copy.parentPhonePlaceholder, button: copy.textMeACode, note: copy.parentPhoneNote, footer: secondary(copy.retakeInstead, "retake", { disabled: state.busy }) });
+    case "parentCode":
+        return codeForm(state, { title: copy.codeTitle, subtitle: copy.codeSubtitle, button: copy.confirm });
+    case "childPhone":
+        return phoneForm(state, { icon: "🎉", title: copy.childPhoneTitle, subtitle: copy.childPhoneSubtitle, placeholder: copy.childPhonePlaceholder, button: copy.textMeACode, autocomplete: "tel-national" });
+    case "childCode":
+        return codeForm(state, { title: copy.childCodeTitle, subtitle: copy.childCodeSubtitle(state.phoneDisplay), button: copy.verifyCode });
+    case "sameNumber":
+        return {
+            body: `${emoji("🙋")}${titleBlock(copy.sameNumberTitle, copy.sameNumberBody)}${errorLine(state)}`,
+            actions: `${primary(copy.parentIsHere, "approve-again", { disabled: state.busy })}${secondary(copy.differentNumber, "different-number", { disabled: state.busy })}`,
+        };
     case "monitoring":
         return phoneForm(state, { title: copy.monitoringTitle, subtitle: copy.monitoringSubtitle, button: copy.addMyNumber, note: copy.monitoringNote, footer: secondary(copy.skip, "skip", { disabled: state.busy }) });
-    case "parentPhone":
-        return phoneForm(state, { title: copy.parentPhoneTitle, subtitle: copy.parentPhoneSubtitle, button: copy.textMeACode, note: copy.parentPhoneNote, footer: secondary(copy.retakeInstead, "retake-instead", { disabled: state.busy }) });
-    case "code":
-        return codeForm(state);
+    case "monitoringCode":
+        return codeForm(state, { title: copy.codeTitle, subtitle: copy.codeSubtitle, button: copy.confirmMyNumber });
     case "photo":
         return photoStep(state);
     case "needsPhoto":
         return {
             body: `${emoji("📸")}${titleBlock(copy.clearerTitle, state.reason || copy.clearerFallback)}${note(copy.previousDeleted)}${errorLine(state)}`,
             actions: primary(copy.retakePhoto, "retake", { disabled: state.busy }),
-        };
-    case "needsParentCode":
-        return {
-            body: `${emoji("📱")}${titleBlock(copy.parentCodeTitle, copy.parentCodeSubtitle)}${note(copy.photoDeleted)}${errorLine(state)}`,
-            actions: `${primary(copy.confirmWithParent, "confirm-parent", { disabled: state.busy })}${secondary(copy.retakePhoto, "retake", { disabled: state.busy })}`,
         };
     case "pending":
         return {

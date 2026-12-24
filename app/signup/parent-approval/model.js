@@ -3,11 +3,19 @@
 // Every user-facing string is the iOS app's, word for word, curly
 // apostrophes and all (six7 ios/Six7/Six7/Views/Onboarding/ParentApprovalView.swift
 // unless noted). This code only runs behind the web's under-13 switch, which
-// is OFF (app.js UNDER_13_WEB_SIGNUP); the server refuses under-13 web
-// sign-up today.
+// is OFF (app.js UNDER_13_WEB_SIGNUP); the server has its own, also off.
+//
+// The order: the child hands the phone over, the parent reads the notice and
+// takes the photo (and confirms a code on their own phone when the photo needs
+// it), then the child confirms their own number. Last, once the account is
+// made, a parent may add a number to see it.
 
 export const COPY = Object.freeze({
     backToAge: "Back to age selection",
+    // The other screens' back circle and the wait for a saved request: sign-up's own words.
+    back: "Back",
+    loading: "Loading…",
+    tryAgain: "Try again",
 
     // Intro (:183-195, :340)
     introTitle: "Ask your parent\nfor a thumbs-up.",
@@ -42,7 +50,8 @@ export const COPY = Object.freeze({
 
     // The number after a photo that couldn't approve alone (:87-105)
     parentPhoneTitle: "Parent’s phone number.",
-    parentPhoneSubtitle: "We’ll text a code to confirm it’s you.",
+    parentPhoneSubtitle: "Use your own number, not your child’s. We’ll text a code to confirm it’s you.",
+    parentPhonePlaceholder: "Parent’s number",
     textMeACode: "Text me a code",
     parentPhoneNote: "You can sign in with this number to read their chats and feed. They’ll see a parent is linked.",
     retakeInstead: "Retake photo instead",
@@ -86,12 +95,6 @@ export const COPY = Object.freeze({
     clearerFallback: "We couldn’t clearly see the face and thumbs-up in the photo. Ask your parent to retake it in good light.",
     previousDeleted: "The previous photo has been deleted.",
 
-    // Needs the parent's code (:314-317, :376-378)
-    parentCodeTitle: "Confirm with your\nparent’s phone.",
-    parentCodeSubtitle: "Photos can be hard to read. We’ll text a quick code to your parent’s phone, then you can retake it.",
-    photoDeleted: "The photo was deleted.",
-    confirmWithParent: "Confirm with parent’s phone",
-
     // Waiting, legacy (:274-282, :360)
     pendingTitle: "You’re all set.\nWe’ll take a look.",
     pendingSubtitle: "Our team is reviewing your parent’s photo. Check here for the result.",
@@ -124,10 +127,18 @@ export const COPY = Object.freeze({
     retakeSmaller: "Please retake the photo at a smaller size.",
     unreachable: "Unable to reach Valid.",
 
-    // The child's own number afterwards (PhoneNumberEntryView.swift:27-30, OnboardingFlowModel.swift:64)
+    // The child's own number, once the phone is handed back
     childPhoneTitle: "Your phone number",
-    childPhoneHint: "Use your own number, not your parent's",
-    childNumberMessage: "Use your own phone number, not your parent's.",
+    childPhoneSubtitle: "Use your own number, not your parent’s. We’ll text you a code.",
+    childPhonePlaceholder: "Your number",
+    // Sign-up's code step (index.html data-signup-step="5")
+    childCodeTitle: "Enter the code we sent you",
+    childCodeSubtitle: (phone) => `Sent to ${phone}`,
+    verifyCode: "Verify Code",
+    // The child's number is the one the parent confirmed
+    sameNumberTitle: "That’s the number we have for your parent.",
+    sameNumberBody: "Ask your parent to approve again with their own phone. Then you can use this number.",
+    differentNumber: "Use a different number",
 });
 
 /** "< 13" is sent as age 12 (AgeWheelPicker), to /parent-approvals/request and in the date of birth. */
@@ -145,15 +156,30 @@ export function phoneDigits(value) {
     return digits.slice(0, 10);
 }
 
-/** The child's own number must not be the approving parent's (OnboardingFlowModel.continueFromPhoneEntry). */
-export function isParentsNumber(childNumber, parentDigits) {
-    return Boolean(parentDigits) && phoneDigits(childNumber).slice(-10) === parentDigits;
+/** "(415) 555-0123", also while it is typed. */
+export function formatPhone(value) {
+    const digits = phoneDigits(value);
+    if (digits.length < 4) return digits;
+    if (digits.length < 7) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;
+    return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
 }
 
 /** What an upload's answer leads to (ParentApprovalModel.photoOutcome). */
 export function photoOutcome(result) {
     if (result?.check !== "retake") return "status";
     return result.needs_parent_code === true ? "parentCode" : "retake";
+}
+
+/**
+ * Where the back circle leads; null leaves for the age step. The request is
+ * kept either way, so choosing "< 13" again comes back to it.
+ */
+export function previousStep(step) {
+    return {
+        notice: "intro", photo: "notice", needsPhoto: "photo", parentPhone: "photo", parentCode: "parentPhone",
+        childPhone: "approved", childCode: "childPhone", sameNumber: "childPhone",
+        monitoringCode: "monitoring",
+    }[step] || null;
 }
 
 /** Which screen a server status shows (ParentApprovalModel.apply). */
@@ -165,6 +191,11 @@ export function stepForStatus(status) {
     case "draft": return "photo";
     default: return "pending";
     }
+}
+
+/** The screen a request's own status shows while it is still good for `step`: the photo until a parent approves, then the approval. */
+export function statusStepFor(step) {
+    return ["approved", "childPhone", "childCode", "sameNumber"].includes(step) ? "approved" : "photo";
 }
 
 /** The photo's size for upload: its longest side at most 1200 px (ApprovalPhoto.encoded). */
@@ -186,10 +217,19 @@ export function errorMessage(error, fallback = COPY.requestFailed) {
     return fallback;
 }
 
-/** A refusal that means the request is over: the screen re-reads its status. */
-export function isExpiredRefusal(error) {
-    const detail = String(typeof error?.detail === "string" ? error.detail : "");
-    return Number(error?.status) === 400 && /approval request has expired/i.test(detail);
+/** The server takes under-13 sign-ups from the web: parent approval is on, and the web's own switch. */
+export function isOpen(policy) {
+    return policy?.enabled === true && policy?.web_signup_enabled === true;
+}
+
+/** The number the child typed is the one the parent confirmed (six7 PARENT_NUMBER_AS_CHILD_NUMBER). */
+export function isSameNumberRefusal(error) {
+    return Number(error?.status) === 400 && /not your parent.s\./.test(String(error?.detail || ""));
+}
+
+/** A refusal after which the request may have moved on: the screen re-reads its status. */
+export function isSettledRefusal(error) {
+    return [400, 409].includes(Number(error?.status));
 }
 
 /** The notice's cards, in iOS's order; optional ones only when the server sends them. */
