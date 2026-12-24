@@ -88,6 +88,7 @@ const APP_SHELL = [
     "./chat/notification-nudge.js",
     "./chat/store.js",
     "./chat/media.js",
+    "./chat/memento-side.js",
     "./chat/photo-paste.js",
     "./chat/photo-groups.js",
     "./chat/photo-group-send.js",

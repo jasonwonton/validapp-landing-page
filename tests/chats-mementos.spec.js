@@ -101,7 +101,7 @@ test("a room never locks: friends' Mementos stay blurred until the viewer posts,
     await page.getByRole("textbox", { name: "Message" }).blur();
 
     const composer = await captureMemento(page);
-    await composer.getByRole("button", { name: /^Send to / }).click();
+    await composer.getByRole("button", { name: "Send to Weekend Crew", exact: true }).click();
     await expect(composer).toBeHidden();
     await expect(card).toBeHidden();
     await expect(hidden).toHaveCount(0);
@@ -124,7 +124,7 @@ test("a Memento stays scoped to the active chat like the released iOS contract",
     const composer = await captureMemento(page);
     await expect(composer.locator(".memento-publish")).toHaveText("Send to Weekend Crew");
     await expect(composer.getByRole("checkbox")).toHaveCount(0);
-    await composer.getByRole("button", { name: /^Send to / }).click();
+    await composer.getByRole("button", { name: "Send to Weekend Crew", exact: true }).click();
     await expect(composer).toBeHidden();
     await expect(page.locator(".chat-message.mine .memento-label")).toHaveCount(1);
     await page.getByRole("button", { name: "Back to chats" }).click();

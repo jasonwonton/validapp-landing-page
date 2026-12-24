@@ -6,7 +6,7 @@
 // - typing: search v2 (Top, Videos, Accounts, Tags, Sounds), the support
 //   card for a self-harm search, and each tap reported (search/tap);
 // - a tag's page (Top / Recent, At <school> / Everywhere) and a sound's
-//   page (Save sound), each a grid that opens the feed's own player.
+//   page (Save sound; naming your own), each a grid that opens the feed's own player.
 // Use this sound opens the recorder with it (post.js useThisSound). Not here: Try it.
 //
 // The tag, sound, Discover and search posts are read under the feed's web
@@ -20,6 +20,7 @@ import { createPostPlayer } from "./controller.js";
 import { isWebOff, linkExpiry, setVideoSource } from "./contract.js";
 import { screenElement, whenHidden } from "./profile.js";
 import { createSoundHero, soundDuration, soundVideo } from "./sound-hero.js";
+import { NAME_FAILED, nameMarkup, nameSheet, soundTitle } from "./sound-name.js";
 import { supportPrompt } from "./support.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { userMessage } from "../user-message.js";
@@ -70,7 +71,6 @@ export const DISCOVER_COPY = Object.freeze({
     saveSound: "Save sound",
     saved: "Saved",
     savedRemove: "Saved. Remove from saved sounds",
-    originalSound: "original sound",
     sound: "Sound",
     loadMore: "Load more",
     gridFailed: "Couldn't load these posts",
@@ -87,7 +87,6 @@ export const trendingSoundLine = (sound) => {
     const uses = `${formatShort(sound.week_uses || 0)} ${Number(sound.week_uses) === 1 ? "use" : "uses"} this week`;
     return sound.owner_username ? `@${sound.owner_username} · ${uses}` : uses;
 };
-const soundTitle = (sound) => (String(sound.title || "").trim() || DISCOVER_COPY.originalSound);
 const recentsKey = (userId) => `valid:forYou.recentSearches.${String(userId).toLowerCase()}`;
 
 export function readRecents(userId, storage = globalThis.localStorage) {
@@ -445,6 +444,31 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             save.setAttribute("aria-label", saved ? DISCOVER_COPY.savedRemove : DISCOVER_COPY.saveSound);
             save.innerHTML = `<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v19l-6-4-6 4Z" fill="${saved ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>${saved ? DISCOVER_COPY.saved : DISCOVER_COPY.save}</span>`;
         }
+        function paintName() {
+            const host = screen.querySelector("[data-fy-sound-name]");
+            const focused = host.contains(document.activeElement);
+            host.innerHTML = nameMarkup(detail);
+            if (focused) host.querySelector("button")?.focus({ preventScroll: true });
+        }
+        let naming = false;
+        async function nameSound() {
+            const title = await nameSheet(detail, request.signal);
+            if (!title || naming || !current()) return;
+            naming = true;
+            try {
+                const kept = await api.renameSound(soundId, title);
+                if (!current()) return;
+                detail.title = kept.title;
+                paintName();
+                const play = screen.querySelector("[data-fy-sound-play]");
+                play.dataset.fySoundTitle = soundTitle(detail);
+                paintPlay(play);
+            } catch (error) {
+                if (current() && isWebOff(error)) { closeScreen(screen); hooks.turnOff(); }
+                else if (current() && accessLost(error)) revoke();
+                else if (current()) void alertSheet({ title: DISCOVER_COPY.sound, message: userMessage(error, NAME_FAILED) });
+            } finally { naming = false; }
+        }
         function renderHeader() {
             const host = screen.querySelector("[data-fy-sound-header]");
             const title = soundTitle(detail);
@@ -458,7 +482,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                     <span class="fy-sound-glyph"></span>
                 </button>
                 <div class="fy-sound-summary">
-                    <h2>${esc(title)}</h2>
+                    <div class="fy-sound-name" data-fy-sound-name></div>
                     ${detail.owner_username ? `<button class="fy-bio-mention" type="button" data-fy-sound-owner>@${esc(detail.owner_username)}</button>` : ""}
                     <p class="fy-tag-count">${esc(stats)}${length ? ` · ${length}` : ""}</p>
                 </div>
@@ -467,6 +491,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                     <button class="fy-sound-save" type="button" data-haptic="light" data-fy-save-sound></button>
                 </div>
             </div>`;
+            paintName();
             paintUse();
             paintSave(host.querySelector("[data-fy-save-sound]"));
             const button = host.querySelector("[data-fy-sound-play]");
@@ -515,6 +540,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
                 if (problem) await alertSheet({ title: DISCOVER_COPY.useSoundFailed, message: problem });
                 return;
             }
+            if (event.target.closest("[data-fy-name-sound]") && detail) return void nameSound();
             if (event.target.closest("[data-fy-save-sound]") && detail) {
                 const next = !detail.saved;
                 const save = event.target.closest("[data-fy-save-sound]");
