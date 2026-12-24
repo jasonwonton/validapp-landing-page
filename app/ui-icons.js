@@ -100,7 +100,7 @@ export function uiIcon(name, className = "ui-icon") {
 // index.html names its icons (<svg data-icon="search"></svg>) and this draws
 // them: at startup, and again when ui-icons-more.js arrives with the rest.
 export function fillIcons(root = globalThis.document) {
-    for (const mark of root?.querySelectorAll("svg[data-icon]") || []) {
+    for (const mark of root?.querySelectorAll?.("svg[data-icon]") || []) {
         if (icons[mark.dataset.icon]) mark.outerHTML = uiIcon(mark.dataset.icon, mark.getAttribute("class") || "ui-icon");
     }
 }
