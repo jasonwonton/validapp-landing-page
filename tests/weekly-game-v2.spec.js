@@ -55,7 +55,8 @@ test('a full Scuba practice round counts real flips, records sprites into the vi
     const score=Number((await page.locator('[data-final-score]').textContent()).match(/^(\d+) flips$/)[1]);
     expect(score).toBeGreaterThanOrEqual(35);expect(score).toBeLessThanOrEqual(52);
     const video=await page.evaluate(async()=>{const v=document.querySelector('[data-replay]');await v.play();const f=document.querySelector('.weekly-game-dialog:not(.weekly-game-home)').videoFile;return{bytes:f.size,name:f.name,width:v.videoWidth,height:v.videoHeight};});
-    expect(video.bytes).toBeGreaterThan(10000);expect(video.name).toMatch(new RegExp(`^valid-scuba-${score}\\.`));expect(video.width).toBe(720);expect(video.height).toBe(1280);
+    expect(video.bytes).toBeGreaterThan(10000);expect(video.name).toMatch(new RegExp(`^valid-scuba-${score}\\.`));// Three quarters the size, or half, where the computer is busy.
+    expect([720,540,360]).toContain(video.width);expect(video.height).toBe(video.width*16/9);
     expect(sprites).toBeGreaterThanOrEqual(5);
     expect(writes).toEqual([]);await expect.poll(()=>tracksEnded(page)).toBe(true);
     await page.evaluate(()=>Object.defineProperty(navigator,'canShare',{value:()=>false,configurable:true}));await page.locator('[data-share]').click();await expect(page.locator('[data-status]')).toContainText('Saved your video');

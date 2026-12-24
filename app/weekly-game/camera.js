@@ -9,11 +9,15 @@ import { GameRecording } from './recording.js';
 import { uiIcon } from '../ui-icons.js';
 import { shareResultFile, snapchatGlyph } from './share.js';
 import { keepBest } from './bests.js';
+import { FULL, effortFor } from './effort.js';
+import { Readout, wantsReadout } from './readout.js';
 
 const cssURL=new URL('./styles.css',import.meta.url).href;
 const text=(root,selector,value)=>{ root.querySelector(selector).textContent=String(value ?? ''); };
 const show=(root,selector,visible)=>{ root.querySelector(selector).hidden=!visible; };
 const color=(v,fallback)=>/^#[a-fA-F0-9]{6}$/.test(v||'')?v:fallback;
+// The picture is laid out on 720 by 1280, whatever size it is drawn and recorded at.
+const WIDTH=720,HEIGHT=1280;
 const clamp=(v,lo,hi,fallback)=>Number.isFinite(v)?Math.min(hi,Math.max(lo,v)):fallback;
 
 /** `onVideo` takes a finished challenge video to where it can be sent; without it there is no Send. */
@@ -23,7 +27,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
     // hand-package-v2 and v4: the game's own script, running in its sandbox host.
     let sandbox=null;
     // What this game watches and listens to, and this round's face and sound (v4).
-    let asks=null,senses=null,ear=null,facing='user';
+    let asks=null,senses=null,ear=null,facing='user',readout=null,effort=FULL,drawnAt=-Infinity,screenMs=0,loopedAt=0;
     const game=()=>sandbox?sandbox.state:scene;
     // rules.game.hands: 0 = the game ignores hands, 1 = one hand is enough (as iOS).
     const handsNeeded=()=>!asks?.hands?0:sandbox?(release.rules.game?.hands===0?0:release.rules.game?.hands===1?1:2):2;
@@ -75,7 +79,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
         <div class="weekly-game-content"><section data-intro class="weekly-game-intro"><span data-eyebrow class="weekly-game-eyebrow">THIS WEEK’S CHALLENGE</span><h1 data-title>Loading game…</h1><img data-instruction hidden alt="How to play the hand challenge" decoding="async" width="220" height="220"><p data-instructions></p><p data-practice class="weekly-game-practice">Practice on web · leaderboard scores stay on iOS for now</p></section>
         <div data-camera class="weekly-game-camera" hidden><video data-source class="weekly-game-source" muted playsinline></video><canvas data-canvas width="720" height="1280" aria-label="Live camera with game score"></canvas><i class="weekly-game-hand" data-hand hidden></i><i class="weekly-game-hand" data-hand hidden></i>
             <div class="weekly-game-panel"><div class="weekly-game-box" data-box><img data-how hidden alt="" decoding="async" width="180" height="180"><strong data-count hidden></strong><p data-line></p><span data-time></span><span data-recording class="weekly-game-recording" hidden>Recording</span><p data-tracking role="status">Looking for hands…</p><p data-notice class="weekly-game-notice" hidden></p></div><button type="button" class="weekly-game-primary" data-start disabled>Start</button><button type="button" class="weekly-game-primary" data-end hidden>End round</button></div></div>
-        <section data-result class="weekly-game-result" hidden><video data-replay loop playsinline aria-label="Your challenge video"></video><button type="button" class="weekly-game-sound" data-sound aria-label="Turn sound on" hidden>${uiIcon('speaker')}</button><div class="weekly-game-panel"><div class="weekly-game-box"><span class="weekly-game-replay-label" data-replay-label>Video replay</span><h2 data-final-score></h2></div><button type="button" class="weekly-game-primary" data-send hidden>Send</button><div class="weekly-game-share-row"><button type="button" class="weekly-game-snapchat" data-share-snapchat>${snapchatGlyph()}<span>Share on Snapchat</span></button></div><div class="weekly-game-share-row secondary"><a class="weekly-game-save" data-download download>Save video</a><button type="button" class="weekly-game-more" data-share>More…</button></div><div class="weekly-game-result-actions"><button type="button" data-leaderboard>Leaderboard</button><button type="button" data-again>Play again</button></div></div></section>
+        <section data-result class="weekly-game-result" hidden><video data-replay loop playsinline aria-label="Your challenge video"></video><button type="button" class="weekly-game-sound" data-sound aria-label="Turn sound on" hidden>${uiIcon('speaker')}</button><div class="weekly-game-panel"><div class="weekly-game-box"><span class="weekly-game-replay-label" data-replay-label>Video replay</span><h2 data-final-score></h2><small data-readout hidden></small></div><button type="button" class="weekly-game-primary" data-send hidden>Send</button><div class="weekly-game-share-row"><button type="button" class="weekly-game-snapchat" data-share-snapchat>${snapchatGlyph()}<span>Share on Snapchat</span></button></div><div class="weekly-game-share-row secondary"><a class="weekly-game-save" data-download download>Save video</a><button type="button" class="weekly-game-more" data-share>More…</button></div><div class="weekly-game-result-actions"><button type="button" data-leaderboard>Leaderboard</button><button type="button" data-again>Play again</button></div></div></section>
         <p data-status class="weekly-game-status" role="status" aria-live="polite">Loading this week’s game…</p>
         <div class="weekly-game-controls"><label data-audio-label><input data-audio type="checkbox" checked> Include my microphone</label><button type="button" data-enable disabled>Enable camera</button><small data-privacy>Your camera stays on this device. You choose whether to share your video.</small></div></div>`;
         dialog.dataset.phase=phase;
@@ -100,6 +104,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
             if(current!==generation)return;
             release=featured.release;challenge=featured.challenge===true;facing='user';
             show(dialog,'[data-eyebrow]',!challenge);show(dialog,'[data-practice]',!challenge);if(challenge)text(dialog,'[data-leaderboard]','Done');
+            if(cameraGameSupport().supported)void import('./ahead.js').then(({loadReader})=>loadReader(watching(release))).catch(()=>{});
             text(dialog,'[data-title]',release?.title || 'Weekly game');text(dialog,'[data-header-title]',release?.title || 'Weekly game');
             pkg=await downloadPackage(release,AbortSignal.any?.([abort.signal,AbortSignal.timeout(30000)]) ?? abort.signal);
             if(current!==generation)return;
@@ -193,7 +198,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
             const notice=wantsAudio && !stream.getAudioTracks().length;show(dialog,'[data-notice]',notice);if(notice)text(dialog,'[data-notice]','Microphone unavailable. Your video will use the game soundtrack.');
             navigator.mediaDevices.enumerateDevices?.().then(list=>{if(current===generation)show(dialog,'[data-flip]',list.filter(d=>d.kind==='videoinput').length>1);}).catch(()=>{});
             if(navigator.wakeLock) navigator.wakeLock.request('screen').then(lock=>{if(current===generation)wakeLock=lock;else void lock.release();}).catch(()=>{});
-            loop(current);
+            effort=FULL;screenMs=loopedAt=0;loop(current);
         } catch(error) {
             if(current!==generation)return;
             interrupt(error.name==='NotAllowedError'?`Camera access was denied. Allow camera ${asks.sound?'and microphone ':''}access in your browser settings, then try again.`:error instanceof DOMException || !error.message?'Could not start the camera. Please retry.':error.message);
@@ -226,16 +231,17 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
         if(document.querySelector('.call-overlay[open]')) {interrupt('Your call interrupted the round. Play again after the call.');return;}
         const now=performance.now(),rules=release.rules;
         if(phase==='countdown' && now-countStart>=rules.countdown_seconds*1000){
-            try {playStart=now;senses?.begin(now);recording.start(dialog.querySelector('[data-canvas]'),pkg.presentation);setPhase('playing');status('Go!');}
+            try {playStart=now;effort=effortFor({lookMs:tracker?.processorMs,screenMs});Object.assign(dialog.querySelector('[data-canvas]'),{width:WIDTH*effort.size,height:HEIGHT*effort.size});tracker?.settle();readout=wantsReadout()?new Readout(tracker,now,effort.size):null;senses?.begin(now);recording.start(dialog.querySelector('[data-canvas]'),pkg.presentation,effort);setPhase('playing');status('Go!');}
             catch(error){interrupt(error.message);return;}
         }
-        if(phase==='playing' && now-playStart>=rules.duration_seconds*1000){setPhase('reaction');recording.stopMusic();status(pkg.presentation.copy?.reaction || 'Time’s up!');}
-        if(phase==='playing')sandbox?.advance(now-playStart);
+        if(phase==='playing' && now-playStart>=rules.duration_seconds*1000){setPhase('reaction');tracker?.roundOver();if(readout){text(dialog,'[data-readout]',readout.line(now));show(dialog,'[data-readout]',true);}recording.stopMusic();status(pkg.presentation.copy?.reaction || 'Time’s up!');}
+        if(phase==='playing'){sandbox?.advance(now-playStart);readout?.drew();}
         if(['reaction','finishing'].includes(phase))sandbox?.flush();
         if(phase==='reaction' && now-playStart>=(rules.duration_seconds+rules.reaction_seconds)*1000){void finishRound(current);return;}
         panel(now);
         if(['ready','countdown','playing'].includes(phase))void tracker?.capture(dialog.querySelector('[data-source]'),now,rules.camera_tracking?.sample_rate_hz || 30,facing==='user');
-        draw(now);
+        if(loopedAt)screenMs+=(Math.min(100,now-loopedAt)-screenMs)*(screenMs?.1:1);loopedAt=now;
+        if(now-drawnAt>=effort.drawEvery){drawnAt=now;draw(now);}
         raf=requestAnimationFrame(()=>loop(current));
     }
     /** The words under the camera, in the app's order: how to play, the countdown, then one line while it records. */
@@ -258,7 +264,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
         start.hidden=phase!=='ready';start.disabled=!canStart(now);end.hidden=!['countdown','playing'].includes(phase);
         const ends=phase==='countdown'?'Cancel countdown':'End round';if(end.textContent!==ends)end.textContent=ends;
         // Green rings on the hands being followed: on the screen, never in the video.
-        const canvas=dialog.querySelector('[data-canvas]'),scale=Math.min(canvas.clientWidth/canvas.width,canvas.clientHeight/canvas.height),w=canvas.width*scale,h=canvas.height*scale;
+        const canvas=dialog.querySelector('[data-canvas]'),scale=Math.min(canvas.clientWidth/WIDTH,canvas.clientHeight/HEIGHT),w=WIDTH*scale,h=HEIGHT*scale;
         const seen=asks.hands && ['ready','countdown','playing'].includes(phase) && now-lastHandsTime<(tracker?.fresh(300) ?? 300)?lastHands:[];
         dialog.querySelectorAll('[data-hand]').forEach((ring,i)=>{
             const x=seen[i*2],y=seen[i*2+1];ring.hidden=x===undefined;if(ring.hidden)return;
@@ -267,13 +273,14 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
     }
     /** The part of the camera the game sees, and where it sits on the canvas. */
     function placed() {
-        const {width:w,height:h}=dialog.querySelector('[data-canvas]'),video=dialog.querySelector('[data-source]'),part=cameraPart(video.videoWidth,video.videoHeight,asks.fill);
+        const w=WIDTH,h=HEIGHT,video=dialog.querySelector('[data-source]'),part=cameraPart(video.videoWidth,video.videoHeight,asks.fill);
         const fit=video.videoWidth?Math.min(w/part.width,h/part.height):0,fw=part.width*fit,fh=part.height*fit;
         return {part,fit,fw,fh,ox:(w-fw)/2,oy:(h-fh)/2};
     }
     const onCanvas=(x,y)=>{const {fw,fh,ox,oy}=placed();return {x:ox+x*fw,y:oy+(1-y)*fh};};
     function draw(now) {
-        const canvas=dialog.querySelector('[data-canvas]'),ctx=canvas.getContext('2d'),video=dialog.querySelector('[data-source]'),w=canvas.width,h=canvas.height;
+        const canvas=dialog.querySelector('[data-canvas]'),ctx=canvas.getContext('2d'),video=dialog.querySelector('[data-source]'),w=WIDTH,h=HEIGHT;
+        ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
         ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
         const {part,fit,fw,fh,ox,oy}=placed();
         if(fit){ctx.save();if(facing==='user'){ctx.translate(w,0);ctx.scale(-1,1);}ctx.drawImage(video,part.x,part.y,part.width,part.height,ox,oy,fw,fh);ctx.restore();}
@@ -281,10 +288,10 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
         const label=(value,x,y,size=40)=>{ctx.font=`${size}px Jua, sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=5;ctx.strokeStyle='rgba(0,0,0,.65)';ctx.strokeText(value,x,y);ctx.fillText(value,x,y);};
         ctx.fillStyle=color(c.color,'#FFFFFF');
         if(['playing','reaction'].includes(phase) && sandbox && fit){
-            const lead=(now-playStart)/1000-sandbox.spriteTime;let drawn=0;
+            const at=(now-playStart)/1000;let drawn=0;
             for(const placed of sandbox.state.sprites){
                 const image=sandbox.spriteImages.get(placed.key);if(!image || placed.alpha<MIN_SPRITE_ALPHA)continue;
-                const s=advanceSprite(placed,lead),sw=fw*s.width,sh=sw*image.naturalHeight/image.naturalWidth;
+                const s=sandbox.lead.ahead(advanceSprite(placed,at-sandbox.spriteTime),at),sw=fw*s.width,sh=sw*image.naturalHeight/image.naturalWidth;
                 ctx.save();ctx.globalAlpha=s.alpha;ctx.translate(ox+s.x*fw,oy+(1-s.y)*fh);ctx.rotate(s.rotation);ctx.drawImage(image,-sw/2,-sh/2,sw,sh);ctx.restore();drawn++;
             }
             if(canvas.dataset.sprites!==String(drawn))canvas.dataset.sprites=String(drawn);
@@ -324,7 +331,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
             stopCapture();setPhase('result');revoke();videoURL=URL.createObjectURL(blob);
             const extension=blob.type.includes('mp4')?'mp4':'webm';dialog.videoFile=new File([blob],`valid-${release.game_id}-${scene.score}.${extension}`,{type:blob.type});
             dialog.durationMs=recordedMs;dialog.querySelector('[data-canvas]').toBlob(picture=>{if(current===generation && picture)dialog.poster=new File([picture],'chat-video-thumbnail.jpg',{type:'image/jpeg'});},'image/jpeg',.8);
-            show(dialog,'[data-send]',Boolean(challenge && onVideo));
+            show(dialog,'[data-send]',Boolean(onVideo));
             const replay=dialog.querySelector('[data-replay]');
             // The last picture stays up until the video starts.
             replay.poster=dialog.querySelector('[data-canvas]').toDataURL('image/jpeg',.7);replay.src=videoURL;

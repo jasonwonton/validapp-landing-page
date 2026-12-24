@@ -306,6 +306,9 @@ for (const theme of ["light", "dark"]) {
         await expect(sign("Noah", "Muted")).toBeVisible();
         await expect(sign("Noah", "Poor connection")).toBeVisible();
         await expect(sign("Noah", "Speaking")).toBeHidden();
+        // CallParticipantListView: green, gray and orange.
+        await expect(sign("Maya", "Speaking").locator("svg")).toHaveCSS("color", "rgb(52, 199, 89)");
+        await expect(sign("Noah", "Poor connection").locator("svg")).toHaveCSS("color", "rgb(255, 149, 0)");
         // Six or fewer people have no large tile to pin.
         await expect(roster(page).getByRole("button", { name: /^Pin / })).toHaveCount(0);
         await page.screenshot({ path: info.outputPath("participant-signs-" + theme + ".png"), animations: "disabled", scale: "css" });
@@ -318,6 +321,28 @@ for (const theme of ["light", "dark"]) {
         await expect(sign("Noah", "Poor connection")).toBeHidden();
     });
 }
+
+test("every row in the list has the same height, also muted on a poor connection", async ({ page }) => {
+    await joinGroup(page);
+    // More than six people: rows have the pin too, their fullest.
+    await page.evaluate(({ noah }) => {
+        const room = window.callRoom, first = room.remoteParticipants.get(noah);
+        for (let index = 0; index < 5; index++) {
+            const identity = `77777777-7777-4777-8777-77777777777${index}`;
+            room.remoteParticipants.set(identity, { ...first, identity, name: "Person " + index, sid: "sid-" + index });
+        }
+        Object.assign(first, { isMicrophoneEnabled: false, connectionQuality: "poor" });
+        for (const event of ["ParticipantConnected", "TrackMuted"]) room.handlers.get(event)?.(first);
+    }, { noah });
+    await expect(roster(page).getByRole("button", { name: "Pin Noah" })).toBeVisible();
+    for (const width of [360, 390, 412]) {
+        await page.setViewportSize({ width, height: 800 });
+        const heights = await roster(page).locator(".call-roster-person").evaluateAll((rows) => rows.slice(1).map((row) => Math.round(row.getBoundingClientRect().height)));
+        expect(heights, `rows at ${width}`).toEqual(heights.map(() => heights[1]));
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: test.info().outputPath("rows.png"), animations: "disabled", scale: "css" });
+});
 
 test("only a friend can be removed as one, after a question, and the call goes on", async ({ page }) => {
     await joinGroup(page, { friends: true });

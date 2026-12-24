@@ -2,6 +2,8 @@
 // sandbox frame (see scripts/weekly-game/build-camera-host.mjs) and talks JSON
 // only. Mirrors iOS CameraPackageEngine: one call in flight, at most ten new
 // evidence rows per call, every response bounded and checked before use.
+import { HandLead } from './hand-lead.js';
+
 const bridge = 'valid-weekly-camera';
 export const MAX_SPRITES = 96, MAX_SPRITE_IMAGES = 64, MAX_SPRITE_LEAD = .25, MIN_SPRITE_ALPHA = .03, MAX_SENSE_ROWS = 16;
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -104,7 +106,7 @@ export class CameraPackageSandbox {
     }
     resetRound() {
         this.generation++; this.inFlight = false; this.rows = []; this.sentCount = 0; this.hands = []; this.face = []; this.sound = []; this.pendingTime = 0; this.askedAt = -Infinity;
-        this.state = { score: 0, prompt: '', targets: [], sprites: [] }; this.spriteTime = 0; this.ready = false; this.error = null; this.lastHaptic = -Infinity;
+        this.state = { score: 0, prompt: '', targets: [], sprites: [] }; this.spriteTime = 0; this.lead = new HandLead(); this.ready = false; this.error = null; this.lastHaptic = -Infinity;
     }
     /** Start a round (iOS reset → start). Resolves once the package answered. */
     async start(seed) {
@@ -122,6 +124,7 @@ export class CameraPackageSandbox {
         if (this.error || !Number.isFinite(elapsedMs) || elapsedMs < 0) return;
         if (row) this.rows.push(row);
         if (elapsedMs < this.duration * 1000 && hands.length <= 4) {
+            this.lead.look(hands, elapsedMs / 1000);
             this.hands.push([Math.round(elapsedMs), hands.length / 2, ...hands.map(v => Math.round(Math.min(1, Math.max(0, v)) * 10000))]);
             if (this.hands.length > 16) this.hands.splice(0, this.hands.length - 16);
         }
@@ -166,7 +169,7 @@ export class CameraPackageSandbox {
     }
     apply(next, time) {
         const scored = next.score > this.state.score;
-        this.state = next; this.spriteTime = time;
+        this.state = next; this.spriteTime = time; this.lead.answered(next.sprites, time);
         const now = performance.now();
         if (next.haptic && now - this.lastHaptic > 120) { this.lastHaptic = now; this.onHaptic(next.haptic); }
         this.onChange(this.state, scored);

@@ -8,6 +8,8 @@ import { pathToFileURL } from "node:url";
 import { bundleApp } from "../bundle-app.mjs";
 
 const INDEX = `<!DOCTYPE html><html><head>
+    <meta name="valid-app-version" content="web-v88">
+    <script src="crash-reports.js"></script>
     <script src="preferences.js"></script>
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="stylesheet" href="styles.css">
@@ -18,7 +20,7 @@ const INDEX = `<!DOCTYPE html><html><head>
 </body></html>
 `;
 const WORKER = 'const CACHE_PREFIX = "valid-web-";\nconst CACHE_NAME = `${CACHE_PREFIX}v88`;\n'
-    + 'const APP_SHELL = [\n    "./",\n    "./styles.css",\n    "./preferences.js",\n    "./app.js",\n    "./shared.js",\n    "./chat/styles.css",\n    "./chat/room.js",\n    "./manifest.webmanifest",\n    "../assets/icon.png",\n];\n'
+    + 'const APP_SHELL = [\n    "./",\n    "./styles.css",\n    "./crash-reports.js",\n    "./preferences.js",\n    "./app.js",\n    "./shared.js",\n    "./chat/styles.css",\n    "./chat/room.js",\n    "./manifest.webmanifest",\n    "../assets/icon.png",\n];\n'
     + 'self.addEventListener("fetch", () => {});\n';
 
 async function fixture() {
@@ -26,6 +28,7 @@ async function fixture() {
     const files = {
         "app/index.html": INDEX,
         "app/service-worker.js": WORKER,
+        "app/crash-reports.js": "(() => { window.reporter = 'web-unknown'; })();\n",
         "app/preferences.js": "(() => { const themeKey = 'valid:appearance'; document.documentElement.dataset.theme = themeKey; })();\n",
         "app/styles.css": "body { background: url(\"../assets/logo.png\"); color: red; }\n",
         "app/chat/styles.css": ".room { background: url(../../assets/room.webp); }\n",
@@ -58,6 +61,11 @@ test("the release bundle keeps lazy code lazy, shares one module instance and ge
         assert.match(html, new RegExp(`<link rel="stylesheet" href="${manifest.stylesheet}">`));
         assert.match(html, new RegExp(`<script type="module" src="${manifest.entry}"></script>`));
         assert.match(html, /<script src="\/app\/_static\/[a-f0-9]{20}\/preferences-[a-f0-9]{10}\.js"><\/script>/);
+        // Crash reports are the top of that same file; the other pages' copy knows the version.
+        assert.doesNotMatch(html, /crash-reports/);
+        assert.match(await readFile(path.join(output, manifest.assets["/app/crash-reports.js"].slice(1)), "utf8"), /^window\.reporter="web-unknown";[\s\S]*valid:appearance/);
+        assert.equal(manifest.assets["/app/crash-reports.js"], manifest.assets["/app/preferences.js"]);
+        assert.equal((await readFile(path.join(output, "app/crash-reports.js"), "utf8")).trim(), 'window.reporter="web-v88";');
         assert.match(html, /<script src="\/app\/_static\/[a-f0-9]{20}\/local-config-[a-f0-9]{10}\.js"><\/script>/);
         for (const url of manifest.startup) assert.match(html, new RegExp(`<link rel="modulepreload" href="${url}">`));
         assert.match(html, /<link rel="manifest" href="manifest.webmanifest">/);

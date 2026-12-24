@@ -25,6 +25,10 @@ const webTracking = rules => {
 
 // The web hears loudness and pitch, but can't name a sound (a moo, a bark) yet. A game
 // that also watches the face still plays without that; one that only listens can't.
+// Air Circle's published file names some drawings with capital letters, which this player
+// and the iPhone's both refuse: it stops at the first finished circle. Hidden until a
+// corrected file is published (that one has another hash and needs nothing here).
+const BROKEN_PACKAGES = new Set(['e8aa864fd3f9c418177ae668fb78fea0272dc88627e3c12e081d921955064bc0']);
 const needsNamedSounds = rules => Boolean(rules?.game?.listen?.length) && rules.game.face !== true;
 
 export function webPlayable(release) {
@@ -34,7 +38,7 @@ export function webPlayable(release) {
         // v2 and v4 scripts run in a prebuilt sandbox host, which exists only
         // for our published, mirrored packages.
         return isSandboxed(release) && release.score_validator === 'self-reported-v1'
-            && Number.isInteger(release.max_score) && Boolean(CAMERA_HOSTS[release.bundle?.sha256]) && webTracking(release.rules) && !needsNamedSounds(release.rules);
+            && Number.isInteger(release.max_score) && Boolean(CAMERA_HOSTS[release.bundle?.sha256]) && webTracking(release.rules) && !needsNamedSounds(release.rules) && !BROKEN_PACKAGES.has(release.bundle.sha256);
     }
     if (release.runtime === 'web-v1') {
         // Update notices (update-required-v1), touch games (self-reported-v1) and
@@ -51,7 +55,7 @@ export function webPlayable(release) {
 // update notice, which names no game.
 export function weeklyGameEntry(release) {
     if (webPlayable(release)) return 'play';
-    if (!releaseShape(release) || typeof release.title !== 'string' || !release.title.trim()) return null;
+    if (!releaseShape(release) || typeof release.title !== 'string' || !release.title.trim() || BROKEN_PACKAGES.has(release.bundle?.sha256)) return null;
     if (release.runtime === 'camera-v1') return 'app-only';
     if (release.runtime === 'web-v1' && release.score_validator !== 'update-required-v1' && release.game_id !== 'update-required') return 'app-only';
     return null;

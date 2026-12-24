@@ -189,10 +189,16 @@ export async function bundleApp({ repositoryRoot: checkout, outputRoot, exposeMo
     };
 
     // --- Classic scripts in index.html -------------------------------------
-    const preferences = (await transform(await readFile(path.join(appRoot, "preferences.js"), "utf8"), {
+    // Crash reports come first, in the same file as the preferences: no extra request.
+    const minifyScript = async (relative) => (await transform(await readFile(path.join(appRoot, relative), "utf8"), {
         loader: "js", minify: true, target: APP_TARGET, charset: "utf8",
     })).code;
-    const preferencesName = await writeHashed(staging, "preferences", ".js", preferences);
+    const crashReports = await minifyScript("crash-reports.js");
+    const preferencesName = await writeHashed(staging, "preferences", ".js", crashReports + await minifyScript("preferences.js"));
+    // The home page and the Smartest School pages load their own copy, which has no page version to read.
+    const webVersion = index.match(/name="valid-app-version" content="(web-v\d+)"/)?.[1];
+    if (!webVersion || crashReports.split('"web-unknown"').length !== 2) throw new Error("crash-reports.js needs the web version in one place");
+    await writeFile(path.join(outputApp, "crash-reports.js"), crashReports.replace('"web-unknown"', `"${webVersion}"`));
     // Production uses the same-origin /api/v1 proxy; index.html still loads this file.
     const localConfigName = await writeHashed(staging, "local-config", ".js", "// Production uses the same-origin /api/v1 proxy.\n");
 
@@ -225,6 +231,7 @@ export async function bundleApp({ repositoryRoot: checkout, outputRoot, exposeMo
         if (!html.includes(`data-route-${route[1]}="${file}"`)) throw new Error("Missing route chunk: " + file);
     }
     const scripts = { "preferences.js": preferencesName, "local-config.js": localConfigName, "app.js": entryChunk };
+    html = html.replace(/\n[ \t]*<script src="crash-reports\.js"><\/script>/, "");
     html = html.replace(/<script (type="module" )?src="([^"]+)"><\/script>/g, (match, module, src) => {
         if (!scripts[src]) throw new Error(`index.html loads an unknown script: ${src}`);
         return `<script ${module || ""}src="${prefix}${scripts[src]}"></script>`;
@@ -241,7 +248,7 @@ export async function bundleApp({ repositoryRoot: checkout, outputRoot, exposeMo
     for (const entry of sourceShell) {
         const relative = path.posix.normalize(entry.replace(/^\.\//, ""));
         if (entry === "./" || !/\.(js|css)$/.test(relative) || relative.startsWith("../")) add(entry);
-        else if (relative === "preferences.js") add(prefix + preferencesName);
+        else if (relative === "preferences.js" || relative === "crash-reports.js") add(prefix + preferencesName);
         else if (relative.endsWith(".css")) {
             if (!cssOutputs[relative]) throw new Error(`APP_SHELL lists a stylesheet the build did not emit: ${entry}`);
             add(prefix + cssOutputs[relative]);
@@ -263,6 +270,7 @@ export async function bundleApp({ repositoryRoot: checkout, outputRoot, exposeMo
     for (const [relative, name] of Object.entries(moduleOutput)) assets[`/app/${relative}`] = prefix + name;
     for (const [relative, name] of Object.entries(cssOutputs)) assets[`/app/${relative}`] = prefix + name;
     assets["/app/preferences.js"] = prefix + preferencesName;
+    assets["/app/crash-reports.js"] = prefix + preferencesName;
     assets["/app/local-config.js"] = prefix + localConfigName;
     assets["/app/calls/livekit.bundle.js"] = prefix + livekitName;
     const exports = Object.fromEntries(Object.entries(exportingOutput).map(([relative, name]) => [`/app/${relative}`, prefix + name]));

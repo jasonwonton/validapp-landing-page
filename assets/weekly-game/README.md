@@ -87,9 +87,29 @@ found both hands itself (`scripts/weekly-game/slow-phone.js`). On a test machine
 slowed to a cheap phone's pace, Berry Catch went from 0 to 7 points. One-hand games
 keep the hand reader: the body reader can't follow a single raised hand.
 
+Air Circle is hidden (`BROKEN_PACKAGES` in `compat.js`): its published file names
+drawings with capital letters, which the iPhone and the web both refuse.
+
 A camera game this player can't run still appears in the Feed, opening a friendly
 "play it in the Valid app" state with the school leaderboard. Web rounds are
 practice. Challenges have no ranking anywhere; a player's best stays on their device.
+
+### On slower phones
+
+- `app/weekly-game/reader-chip.js`: the reader starts on the processor. If that can't keep
+  up with the camera, the graphics chip looks at the same few pictures beside it before the
+  round, and takes over if it is clearly quicker and finds the same points. The answer is
+  kept in `localStorage`. If the chip lets go mid-round, the processor steps back in.
+- `app/weekly-game/effort.js`: a slow phone draws 30 pictures a second and records a
+  smaller, lighter video (540 or 360 wide). A smaller picture for the reader itself was
+  measured too, and saved nothing.
+- `app/weekly-game/hand-lead.js`: a blade or basket on the player's hand is drawn a little
+  ahead, from the last two looks. Only the drawing: games are told, and score, measured
+  places alone. Below about eight looks a second it does more harm than good, so it stops.
+- `app/weekly-game/ahead.js`: fetches the reader once a game is likely, never with data
+  saver on or on a slow line.
+- `?readout=1` shows one line after a round: looks a second, which chip, and both chips'
+  times. Private test addresses show it always.
 
 ## Love Flap / Rose Flight
 

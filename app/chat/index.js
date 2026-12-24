@@ -1603,7 +1603,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     const closeRowMenus = () => document.querySelectorAll("dialog.chat-row-menu, dialog.chat-block-sheet, dialog.report-flow").forEach((dialog) => dialog.open ? dialog.close() : dialog.remove());
 
     let listGeneration = 0;
-    const mainUnread = () => store.state.chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0);
+    // ChatNotificationBadgeStore, and the server's chat_badge_total_sql: unread
+    // messages plus one for each waiting invitation. app.js counts it so at launch.
+    const mainUnread = () => store.state.chats.reduce((total, chat) => total + (chat.membership_status === "invited" ? 1 : Number(chat.unread_count || 0)), 0);
     let social;
     let socialEpoch = 0;
     function resetSocial() {
@@ -5180,7 +5182,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
     // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null } = {}) {
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null, video = null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
         const context = { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent, day1, inviteNumbers };
         document.activeElement?.blur();
@@ -5201,6 +5203,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             $(".chat-media-file-input").multiple = false;
             $("[data-chat-media-dialog]").classList.add("is-shoot-first");
             $("[data-chat-media-dialog]").showModal();
+            // A finished game: straight to the review, and Retake is the camera.
+            if (video) { void prepareSelectedChatMedia(video.file, { durationMsHint: video.durationMs, poster: video.poster }); return true; }
             void startChatCamera();
             $('[data-chat-camera]').focus({ preventScroll: true });
         }

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { moduleRoute } from "./fixtures/app-modules.js";
 
-// app/preferences.js: script errors, unhandled promises and files that didn't
+// app/crash-reports.js: script errors, unhandled promises and files that didn't
 // load reach /client-logs from the live site only, with no words from the page.
 // The service worker is off so that these routes see every request.
 test.use({ serviceWorkers: "block" });
@@ -21,10 +21,19 @@ window.boom = (kind, value) => setTimeout(() => kinds[kind](value));
 /** The real app on the live site's address, signed out; `boom.js` stands for one of the app's own files. */
 async function open(page, { config = null, path = "/app/?signin=1", setup = null } = {}) {
     const reports = [], origin = test.info().project.use.baseURL;
+    // Safari's engine now and then shows this stand-in an empty body. A real server got the whole
+    // report 240 times out of 240 (2026-12-24), so then the test reads what the page sent.
+    await page.addInitScript(() => {
+        const send = window.fetch;
+        window.sentReports = [];
+        window.fetch = function (address, init) { if (String(address).endsWith("/client-logs")) window.sentReports.push(init.body); return send.apply(this, arguments); };
+    });
+    let received = 0;
     await page.route(`${SITE}/**`, async (route) => {
         const url = new URL(route.request().url());
         if (url.pathname === "/api/v1/client-logs") {
-            const report = route.request().postDataJSON();
+            const position = received++;
+            const report = route.request().postDataJSON() ?? JSON.parse(await page.evaluate((at) => window.sentReports[at], position));
             if (report.event.startsWith("web.")) reports.push({ ...report, headers: await route.request().allHeaders() });
             return route.fulfill({ status: 201, json: {} });
         }
@@ -201,4 +210,80 @@ test("the app hands over its settings and the open screen", async ({ page }) => 
     await expect.poll(() => page.evaluate(() => window.handed.screen())).toBe("feed");
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.handed.screen())).toBe("profile");
+});
+
+/** One of the pages outside the app, on the live site's address. `answers` replaces some of its own files or server answers. */
+async function openPage(page, path, answers = {}) {
+    const reports = [], asked = [], origin = test.info().project.use.baseURL;
+    await page.route((url) => url.origin !== SITE && url.protocol.startsWith("http"), (route) => route.abort());
+    await page.route(`${SITE}/**`, async (route) => {
+        const url = new URL(route.request().url());
+        asked.push(url.pathname);
+        if (url.pathname === "/api/v1/client-logs") {
+            reports.push({ ...route.request().postDataJSON(), headers: await route.request().allHeaders() });
+            return route.fulfill({ status: 201, json: {} });
+        }
+        if (url.pathname in answers) return answers[url.pathname] === null ? route.abort() : route.fulfill(answers[url.pathname]);
+        if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, json: {} });
+        return route.fulfill({ response: await route.fetch({ url: `${origin}${url.pathname}${url.search}` }) });
+    });
+    await page.goto(`${SITE}${path}`);
+    return { reports, asked };
+}
+const script = (body) => ({ contentType: "text/javascript", body });
+const what = ({ event, context }) => [event, context.error_code, context.underlying_error_code, context.route];
+const PAGES = [
+    { name: "home", path: "/", file: "home.js", at: "/assets/site/home.js", style: "/assets/landing.css" },
+    { name: "quiz", path: "/app/quiz/", file: "guest.js", at: "/quiz/guest.js", style: "/quiz/style.css" },
+];
+for (const { name, path, file, at, style } of PAGES) {
+    test(`${name} page: a script error is reported at once, with the page's name and nothing about the visitor`, async ({ page }) => {
+        const { reports } = await openPage(page, `${path}?c=c0ffee00-1111-4222-8333-444455556666`, { [at]: script(`throw new RangeError(${JSON.stringify(PRIVATE)});`) });
+        await expect.poll(() => reports.length).toBe(1);
+        const [{ headers, id, occurred_at: _at, ...report }] = reports;
+        const { app_version: version, client_instance_id: number, build_number: build, underlying_error_code: place, device_model: _family, ...context } = report.context;
+        expect({ ...report, context }).toEqual({ event: "web.script_error", severity: "error", message: "Web app error.", breadcrumbs: [], context: {
+            distribution_channel: "web_pwa", environment: "production", bundle_id: `web.${name}`, flow: "web_errors", stage: "script", error_code: "RangeError", route: name } });
+        // A package knows its version; the source files only get one from the build.
+        expect(version).toMatch(process.env.PLAYWRIGHT_DIST ? /^web-v\d+$/ : /^web-unknown$/);
+        expect(build).toBe(version.match(/\d+/)?.[0] || "0");
+        expect(place).toMatch(new RegExp(`^${file.replace(".", "\\.")}:\\d+:\\d+$`));
+        expect(number).toMatch(/^[0-9a-f]{64}$/);
+        expect(JSON.stringify(report)).not.toMatch(/Maya|Cruz|4155550123|c0ffee00|https?:/);
+        expect(headers.cookie).toBeUndefined();
+        expect(headers.referer).toBeUndefined();
+        // The number is made up for this report; nothing stays in the browser.
+        expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
+    });
+
+    test(`${name} page: its script or styles not arriving is reported`, async ({ page }) => {
+        const { reports } = await openPage(page, path, { [at]: null, [style]: null });
+        await expect.poll(() => reports.map(what).sort()).toEqual([
+            ["web.file_failed", "script_not_loaded", file, name], ["web.file_failed", "style_not_loaded", style.split("/").pop(), name]]);
+    });
+
+    test(`${name} page: a slow stylesheet, a blocked counter and someone else's script are not reported`, async ({ page }) => {
+        await page.route(`${SITE}${style}*`, async (route) => { await new Promise((resolve) => setTimeout(resolve, 1200)); return route.fallback(); });
+        const { reports, asked } = await openPage(page, path, { "/assets/public-analytics.js": null });
+        await page.waitForLoadState("load");
+        await page.evaluate(() => { const tag = document.createElement("script"); tag.src = "https://elsewhere.example/ad.js"; document.head.append(tag); });
+        await page.waitForTimeout(600);
+        expect(reports.map(what)).toEqual([]);
+        // Asked for once, and it never holds up the page: deferred, before the page's own script.
+        expect(asked.filter((address) => address === "/app/crash-reports.js")).toHaveLength(1);
+        expect(await page.locator('script[src="/app/crash-reports.js"]').evaluate((tag) => tag.defer && !tag.async)).toBe(true);
+    });
+
+    test(`${name} page works the same when crash reporting itself doesn't arrive`, async ({ page }) => {
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.name));
+        const { reports } = await openPage(page, path, { "/app/crash-reports.js": null });
+        await expect(page.locator(name === "home" ? ".vs-phone" : "main button").first()).toBeVisible();
+        expect([errors, reports]).toEqual([[], []]);
+    });
+}
+test("a quiz link reports a broken hand-off before it leaves the page", async ({ page }) => {
+    const { reports } = await openPage(page, "/quiz/?c=c0ffee00-1111-4222-8333-444455556666", { "/quiz/open.js": script("Promise.reject(Object.assign(new Error('Maya'), { status: 503 })); setTimeout(() => location.replace('/app/quiz/'), 50);") });
+    await page.waitForURL("**/app/quiz/");
+    await expect.poll(() => reports.map(what)).toEqual([["web.promise_failed", "api_5xx", expect.stringMatching(/^(open\.js:\d+:\d+|unknown)$/), "quiz_link"]]);
 });

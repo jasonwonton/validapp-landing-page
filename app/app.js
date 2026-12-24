@@ -458,7 +458,7 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
     try {
         const result = await api.getWeeklyGame();
         if (generation !== weeklyGameGeneration || !api.user?.id) return;
-        const [{ weeklyGameEntry }, { gameArtMarkup }] = await Promise.all([import('./weekly-game/compat.js'), import('./weekly-game/home.js')]);
+        const [{ weeklyGameEntry }, { gameArtMarkup }, { whenSeen }] = await Promise.all([import('./weekly-game/compat.js'), import('./weekly-game/home.js'), import('./weekly-game/ahead.js')]);
         if (generation !== weeklyGameGeneration) return;
         weeklyGameState.artMarkup = gameArtMarkup;
         weeklyGameState.featured = result || null;
@@ -477,6 +477,7 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
         }
         weeklyGameState.loadedAt = Date.now();
         renderWeeklyGameEntry();
+        whenSeen(document.querySelector('#weeklyGameRoot'), () => weeklyGameHidden() ? [] : [...weeklyGameState.slots.map(slot => slot.release), result?.release].filter(release => release?.runtime === 'camera-v1' && weeklyGameEntry(release) === 'play').slice(0, 1));
         void refreshWeeklyGameRanks(generation, { force: forceRanks });
     } catch (_) { /* Feed remains usable if the optional game request fails. */ }
 }
@@ -489,7 +490,9 @@ async function openWeeklyGame({ release = null, launch = false } = {}) {
         const { createWeeklyGame } = await import('./weekly-game/index.js');
         if (api.user?.id !== userId) return;
         // Closing a game refreshes its rank on the Inbox row.
-        weeklyGame ||= createWeeklyGame({ api, getProfilePhoto: () => state.profile?.profile_picture_url, onClose: () => { void refreshWeeklyGame({ forceRanks: true }); } });
+        weeklyGame ||= createWeeklyGame({ api, getProfilePhoto: () => state.profile?.profile_picture_url, onClose: () => { void refreshWeeklyGame({ forceRanks: true }); },
+            // A finished round goes to the camera's own review, then Send to. Chats takes web videos only through the ingest.
+            sending: () => (chatsOn() || storiesOn()) && state.config?.enable_web_media_ingest === true ? (video) => void openCamera({ video }) : null });
         await weeklyGame.open({ release, launch });
     } catch (error) { showToast(userMessage(error, 'Could not open the weekly game.')); }
     finally { weeklyGameOpening = false; }
@@ -10863,8 +10866,8 @@ async function refreshMementoDay({ force = false } = {}) {
         if (!current()) return;
         const chats = response?.items || response || [];
         mementoDay.setChats(chats);
-        // The Chats badge from the start; once Chats has opened, it counts its own.
-        if (!state.chatsCountUnread) renderChatUnreadBadge(chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0));
+        // The Chats badge from the start; once Chats has opened, it counts its own (mainUnread, the same way).
+        if (!state.chatsCountUnread) renderChatUnreadBadge(chats.reduce((total, chat) => total + (chat.membership_status === "invited" ? 1 : Number(chat.unread_count || 0)), 0));
     } catch (_) {
         mementoDayLoadedAt = 0;
     }
@@ -10892,19 +10895,19 @@ function preloadCameraRoute() {
     return preloadRoute("chats").then((route) => (chatsRouteModule = route));
 }
 
-async function openCamera({ startsWithStory = false, day1 = null } = {}) {
+async function openCamera({ startsWithStory = false, day1 = null, video = null } = {}) {
     if (!api.user?.id || !(chatsOn() || storiesOn())) return false;
     const status = mementosOn() ? mementoDay.status() : null;
     // CameraTabState.opening: no answer yet counts as due. The day-one step
     // (memento/day-one.js) always opens the Memento camera.
-    const mementoAvailable = mementosOn() && !startsWithStory && (Boolean(day1) || (status?.isDue ?? true));
+    const mementoAvailable = mementosOn() && !startsWithStory && !video && (Boolean(day1) || (status?.isDue ?? true));
     // Synchronous once loaded, so the camera is asked for inside the tap.
     const route = chatsRouteModule || await preloadCameraRoute().catch(() => null);
     if (!route) { showToast("The camera needs a connection to load. Try again."); return false; }
     const view = route.ensureView(chatsRouteContext());
     return view.openCaptureFlow({
         mode: mementoAvailable ? "memento" : "snap",
-        startsWithStory, mementoAvailable, day1,
+        startsWithStory, mementoAvailable, day1, video,
         inviteNumbers: contactNumbers,
         postedChatIds: () => mementoDay.postedChatIds(),
         mementoDay: () => mementoDay.status(),

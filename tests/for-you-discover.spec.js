@@ -191,11 +191,16 @@ test("video pages resume in the player and recover an expired cursor once", asyn
     const screen = await searchVideos(page, "expired");
     await screen.locator(".fy-tile").last().click();
     const player = page.locator(".fy-list-screen:not(.hidden)");
-    await expect.poll(async () => (await searchRequests(page)).length, { timeout: 2500 }).toBe(3);
+    await expect.poll(async () => (await searchRequests(page)).length, { timeout: 2500 }).toBeGreaterThanOrEqual(3);
     await player.locator("[data-fy-close]").click();
-    await screen.getByRole("button", { name: "Load more" }).click();
-    await expect(screen.locator(".fy-tile")).toHaveCount(6);
-    expect((await searchRequests(page)).at(-1).path).toContain("&cursor=new");
+    // Settling on the last video after the restart asks for the new page by itself; before it, Load more does.
+    const tiles = screen.locator(".fy-tile");
+    await expect(async () => {
+        if (await tiles.count() < 6) await screen.getByRole("button", { name: "Load more" }).click({ timeout: 500 });
+        await expect(tiles).toHaveCount(6, { timeout: 500 });
+    }).toPass();
+    // Either way each page is asked for once.
+    expect((await searchRequests(page)).map(r => new URLSearchParams(r.path.split("?")[1]).get("cursor"))).toEqual([null, "next", null, "new"]);
 });
 
 test("video pages discard a previous query’s late support reply", async ({ page }) => {
