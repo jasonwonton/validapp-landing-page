@@ -3,17 +3,16 @@
 
 /* Profile entry row (iOS VaultProfileRow). */
 #memoriesEntry { margin-top: 28px; }
-.vault-entry { width: 100%; min-height: 72px; display: grid; grid-template-columns: 42px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 13px 14px; border: var(--line); border-radius: 16px; background: rgba(var(--surface-rgb), .9); color: var(--ink); cursor: pointer; font: inherit; text-align: left; }
+.vault-entry { width: 100%; min-height: 72px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 14px; border: 2px solid var(--outline); border-radius: 16px; background: rgba(var(--surface-rgb), .9); color: var(--ink); cursor: pointer; font: inherit; text-align: left; }
 .vault-entry:active { opacity: var(--button-pressed-opacity); }
-.vault-entry-icon { width: 42px; height: 42px; display: grid; place-items: center; }
-.vault-entry-icon .vault-glyph { width: 30px; height: 30px; }
 .vault-entry-copy { display: grid; gap: 3px; min-width: 0; }
 .vault-entry-copy strong { font-size: 1rem; font-weight: 400; }
 .vault-entry-copy small { color: var(--muted); font-size: .8125rem; }
 .vault-entry-thumbs { display: flex; }
 .vault-entry-thumb { width: 40px; height: 40px; display: block; margin-left: -10px; border: 2px solid var(--outline); border-radius: 10px; background: rgba(0, 0, 0, .1); object-fit: cover; }
 .vault-entry-thumb:first-child { margin-left: 0; }
-.vault-entry-chevron { color: var(--muted); font-size: 2rem; line-height: 1; }
+.vault-entry-chevron { display: grid; color: var(--muted); }
+.vault-entry-chevron .ui-icon { width: 16px; height: 16px; }
 
 /* Full-screen Memories / Vault. */
 .vault-screen:not(.hidden) { display: flex; flex-direction: column; overflow: hidden; }

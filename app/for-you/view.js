@@ -4,44 +4,47 @@
 import {
     COPY, followBadge, formatShort, isVideoPost, likeCount, likedByLine, ownerLine, relationTag, spokenCount,
 } from "./model.js";
+import { uiIcon } from "../ui-icons.js";
 
 export const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 
-const svg = (body, viewBox = "0 0 24 24") => `<svg class="fy-icon" viewBox="${viewBox}" aria-hidden="true" focusable="false">${body}</svg>`;
+const svg = (body, viewBox = "0 0 24 24") => `<svg class="fy-icon" viewBox="${viewBox}" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
+const shared = (name) => uiIcon(name, "fy-icon");
+// The app's one icon family (ui-icons.js). Each note names the iPhone's symbol.
 export const ICONS = {
-    repost: svg('<path d="M4 11V9a3 3 0 0 1 3-3h11m0 0-3-3m3 3-3 3M20 13v2a3 3 0 0 1-3 3H6m0 0 3 3m-3-3 3-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'),
-    heart: svg('<path d="M12 21.2 10.6 20C5.4 15.3 2 12.2 2 8.4 2 5.3 4.4 3 7.4 3c1.7 0 3.4.8 4.6 2.1C13.2 3.8 14.9 3 16.6 3 19.6 3 22 5.3 22 8.4c0 3.8-3.4 6.9-8.6 11.6L12 21.2Z" fill="currentColor"/>'),
-    comment: svg('<path d="M12 3c5.5 0 9.5 3.6 9.5 8.2 0 4.6-4 8.2-9.5 8.2-1 0-2-.1-2.9-.4L4 21l1.3-4.2C3.5 15.3 2.5 13.4 2.5 11.2 2.5 6.6 6.5 3 12 3Z" fill="currentColor"/><circle cx="7.8" cy="11.2" r="1.3" fill="#000" opacity=".55"/><circle cx="12" cy="11.2" r="1.3" fill="#000" opacity=".55"/><circle cx="16.2" cy="11.2" r="1.3" fill="#000" opacity=".55"/>'),
-    // SF Symbol arrowshape.turn.up.right.fill (ForYouRail.swift's Share).
-    share: svg('<path d="M13.5 4.5v4C6.8 9 3.5 13.2 3 19.5c2.2-3.3 5.3-4.8 10.5-4.8v4.3L21 11.8l-7.5-7.3Z" fill="currentColor"/>'),
-    more: svg('<circle cx="5" cy="12" r="2.1" fill="currentColor"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/><circle cx="19" cy="12" r="2.1" fill="currentColor"/>'),
-    play: svg('<path d="M7 4.5v15l12.5-7.5L7 4.5Z" fill="currentColor"/>'),
-    muted: svg('<path d="M3 9.5h3.8L11.5 5v14l-4.7-4.5H3v-5Z" fill="currentColor"/><path d="m15.5 9.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>'),
-    plus: svg('<path d="M12 6v12M6 12h12" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/>'),
-    check: svg('<path d="m6.5 12.5 3.5 3.5 7.5-8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
-    person: svg('<circle cx="12" cy="12" r="11" fill="currentColor" opacity=".35"/><circle cx="12" cy="9.5" r="4" fill="currentColor"/><path d="M4.8 19.2c1.6-3 4.1-4.4 7.2-4.4s5.6 1.4 7.2 4.4" fill="currentColor"/>'),
-    close: svg('<path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/>'),
-    back: svg('<path d="M15 5 8 12l7 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
-    eye: svg('<path d="M12 5.5c4.6 0 8.3 3.3 9.5 6.5-1.2 3.2-4.9 6.5-9.5 6.5S3.7 15.2 2.5 12C3.7 8.8 7.4 5.5 12 5.5Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/>'),
-    flag: svg('<path d="M5 21V4m0 0h11l-2 4 2 4H5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
-    heartSlash: svg('<path d="M12 20.5 10.6 19.3C5.6 14.8 2.5 12 2.5 8.4 2.5 5.6 4.7 3.5 7.4 3.5c1.7 0 3.4.8 4.6 2.1 1.2-1.3 2.9-2.1 4.6-2.1 2.7 0 4.9 2.1 4.9 4.9 0 3.6-3.1 6.4-8.1 10.9L12 20.5Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 3.5 20 20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
-    hand: svg('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v5c0 4.4-3.1 8-7.5 8-3 0-4.8-1.4-6.3-3.6L3.4 13a1.6 1.6 0 0 1 2.6-1.8L8 14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
+    // arrow.2.squarepath, ellipsis.bubble.fill and arrowshape.turn.up.right.fill (ForYouRail.swift).
+    repost: svg('<path d="M18.75 8.25l2.25-2.25L18.75 3.75M3 12A6 6 0 0 1 9 6H21M5.25 15.75L3 18l2.25 2.25M21 12a6 6 0 0 1-6 6H3"/>'),
+    heart: shared("heart-filled"),
+    comment: svg('<g transform="translate(-1.9 -1.8) scale(1.16)"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6.4 2.6h11.2A4.6 4.6 0 0 1 22.2 7.2v6.6a4.6 4.6 0 0 1-4.6 4.6h-6.5l-4 3.5a1 1 0 0 1-1.65-.75V18.3A4.6 4.6 0 0 1 1.8 13.8V7.2A4.6 4.6 0 0 1 6.4 2.6ZM5.9 10.5a1.45 1.45 0 1 0 2.9 0 1.45 1.45 0 0 0-2.9 0ZM10.55 10.5a1.45 1.45 0 1 0 2.9 0 1.45 1.45 0 0 0-2.9 0ZM15.2 10.5a1.45 1.45 0 1 0 2.9 0 1.45 1.45 0 0 0-2.9 0Z"/></g>'),
+    share: svg('<g transform="translate(-1 -1) scale(1.08)"><path fill="currentColor" stroke-width="1" d="M22.28 11.03l-7.5 7.5A.75.75 0 0 1 13.5 18V14.27c-5.35.31-9.02 3.78-10.05 4.88h0a1.12 1.12 0 0 1-1.94-.9c.35-3.03 2-5.94 4.66-8.19 2.21-1.88 4.9-3.07 7.33-3.28V3a.75.75 0 0 1 1.28-.53l7.5 7.5A.75.75 0 0 1 22.28 11.03Z"/></g>'),
+    more: shared("more"),
+    play: shared("play"),
+    muted: svg('<path fill="currentColor" stroke="none" d="M20.8 19.75a.75.75 0 1 1-1.11 1L15.75 16.41v4.56a.78.78 0 0 1-.37.67 .75.75 0 0 1-.84-.05L7.99 16.5H3.75a1.5 1.5 0 0 1-1.5-1.5V9A1.5 1.5 0 0 1 3.75 7.5H7.65L4.7 4.25A.75.75 0 0 1 5.8 3.25ZM18.8 15a.77.77 0 0 0 .7-.77V9.78A.77.77 0 0 0 18.8 9a.75.75 0 0 0-.8.75v4.5A.75.75 0 0 0 18.8 15ZM15.09 11.24a.38.38 0 0 0 .66-.26V3.02a.77.77 0 0 0-.27-.6 .75.75 0 0 0-.94-.01L10.48 5.56a.38.38 0 0 0-.04.55ZM21.7 7.5A.77.77 0 0 0 21 8.28v7.44a.77.77 0 0 0 .7.78 .75.75 0 0 0 .8-.75V8.25A.75.75 0 0 0 21.7 7.5Z"/>'),
+    plus: shared("plus"),
+    check: shared("check"),
+    person: shared("tab-profile-filled"),
+    close: shared("close"),
+    back: shared("back"),
+    eye: svg('<path d="M12 5.25C4.5 5.25 1.5 12 1.5 12s3 6.75 10.5 6.75 10.5-6.75 10.5-6.75S19.5 5.25 12 5.25Z"/><circle cx="12" cy="12" r="3.75"/>'),
+    flag: shared("flag"),
+    heartSlash: svg('<path d="M12 21S2.25 15.75 2.25 9.56A5.06 5.06 0 0 1 7.31 4.5c2.12 0 3.93 1.15 4.69 3 .76-1.85 2.57-3 4.69-3a5.06 5.06 0 0 1 5.06 5.06C21.75 15.75 12 21 12 21ZM3.75 3L20.25 21"/>'),
+    hand: shared("tab-play"),
     grid: svg('<path d="M3 3h5v5H3zM9.5 3h5v5h-5zM16 3h5v5h-5zM3 9.5h5v5H3zM9.5 9.5h5v5h-5zM16 9.5h5v5h-5zM3 16h5v5H3zM9.5 16h5v5h-5zM16 16h5v5h-5z" fill="currentColor"/>'),
-    stack: svg('<rect x="7" y="7" width="13" height="13" rx="2.5" fill="currentColor"/><path d="M4 16V6.5A2.5 2.5 0 0 1 6.5 4H16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>'),
-    // SF Symbol music.note (ForYouCarouselParts.swift).
-    music: svg('<path d="M11 17.2a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM11 17.2V3.5c.5 3.4 6 3.9 6 8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
-    // CreatorBadge.swift: SF Symbol checkmark.seal.fill.
-    seal: svg('<path d="M12 2.2l2.3 1.7 2.8-.3 1.1 2.6 2.6 1.1-.3 2.8 1.7 2.3-1.7 2.3.3 2.8-2.6 1.1-1.1 2.6-2.8-.3L12 21.8l-2.3-1.7-2.8.3-1.1-2.6-2.6-1.1.3-2.8L1.8 12l1.7-2.3-.3-2.8 2.6-1.1 1.1-2.6 2.8.3L12 2.2Z" fill="currentColor"/><path d="m8 12.2 2.7 2.7L16.2 9.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
-    // SF Symbols bell / bell.fill (ForYouPostBellButton).
-    bell: svg('<path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.6L4.8 15.4c-.4.7.1 1.6.9 1.6h12.6c.8 0 1.3-.9.9-1.6l-1.7-2.8V9A5.5 5.5 0 0 0 12 3.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9.8 19.3a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
-    bellFill: svg('<path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.6L4.8 15.4c-.4.7.1 1.6.9 1.6h12.6c.8 0 1.3-.9.9-1.6l-1.7-2.8V9A5.5 5.5 0 0 0 12 3.5Z" fill="currentColor"/><path d="M9.8 19.3a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
-    // SF Symbol wifi.exclamationmark (ProfileLoadErrorCard).
+    stack: svg('<path fill="currentColor" stroke="none" d="M18.75 8.25V18.75a1.5 1.5 0 0 1-1.5 1.5H3.75a1.5 1.5 0 0 1-1.5-1.5V8.25A1.5 1.5 0 0 1 3.75 6.75H17.25A1.5 1.5 0 0 1 18.75 8.25Zm1.5-4.5H6a.75.75 0 0 0 0 1.5H20.25V16.5a.75.75 0 0 0 1.5 0V5.25A1.5 1.5 0 0 0 20.25 3.75Z"/>'),
+    // music.note (ForYouCarouselParts.swift).
+    music: svg('<path fill="currentColor" stroke="none" d="M19.72 5.28l-7.5-2.25A.75.75 0 0 0 11.25 3.75V13.9A4.5 4.5 0 1 0 12.75 17.25V4.76l6.53 1.96a.75.75 0 1 0 .44-1.44Z"/>'),
+    // checkmark.seal.fill (CreatorBadge.swift).
+    seal: shared("seal-check"),
+    // bell and bell.fill (ForYouPostBellButton).
+    bell: shared("bell"),
+    bellFill: svg('<path fill="currentColor" stroke="none" d="M20.79 16.49C20.27 15.6 19.5 13.06 19.5 9.75a7.5 7.5 0 1 0-15 0c0 3.31-.77 5.85-1.29 6.74A1.5 1.5 0 0 0 4.5 18.75H8.33a3.75 3.75 0 0 0 7.34 0H19.5a1.5 1.5 0 0 0 1.29-2.26ZM12 20.25a2.25 2.25 0 0 1-2.12-1.5h4.24A2.25 2.25 0 0 1 12 20.25Z"/>'),
+    // wifi.exclamationmark (ProfileLoadErrorCard).
     wifiOff: svg('<path d="M3 9.5a13 13 0 0 1 18 0M6.2 12.8a8.5 8.5 0 0 1 11.6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 15v3.2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21" r="1.3" fill="currentColor"/>'),
-    // SF Symbol clock.arrow.circlepath (Watch history, Recent).
-    clock: svg('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.8h3.8M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
-    search: svg('<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'),
-    personMinus: svg('<circle cx="10" cy="8.5" r="4" fill="currentColor"/><path d="M3 20c1.2-3.4 3.8-5.2 7-5.2s5.8 1.8 7 5.2" fill="currentColor"/><path d="M16.5 10h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
-    lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="2.2" fill="none"/>'),
+    // clock.arrow.circlepath (Watch history, Recent).
+    clock: svg('<path d="M12 7.5v4.5l3.75 2.25M6.75 9.75H2.25V5.25M6.34 18A8.25 8.25 0 1 0 6.17 6.17L2.25 9.75"/>'),
+    search: shared("search"),
+    personMinus: svg('<circle cx="10.12" cy="9.38" r="5.62"/><path d="M2.25 18.75c1.93-2.29 4.65-3.75 7.88-3.75s5.94 1.46 7.87 3.75M18.75 12.75h4.5"/>'),
+    lock: shared("lock-filled"),
 };
 
 // CreatorBadgeMark is the same fixed blue on surfaces and over media.

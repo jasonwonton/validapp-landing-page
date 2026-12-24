@@ -18,7 +18,7 @@ export const EDITOR_ICONS = {
     // scissors
     scissors: svg(`<circle cx="6" cy="6.5" r="2.8" ${line}/><circle cx="6" cy="17.5" r="2.8" ${line}/><path d="M8.4 8 20 17M8.4 16 20 7" ${line}/>`),
     // speedometer
-    speed: svg(`<path d="M4.5 18a9 9 0 1 1 15 0" ${line}/><path d="m12 14 4-5" ${line}/><circle cx="12" cy="14" r="1.6" fill="currentColor"/>`),
+    speed: svg(`<circle cx="12" cy="12" r="9" ${line}/><path d="m12 13 3.2-4" ${line}/><circle cx="12" cy="13.2" r="1.7" fill="currentColor"/><path d="M7.2 12h.01M8.7 8.5h.01M12 7h.01M16.8 12h.01" ${line}/>`),
     // speaker.wave.2.fill / speaker.slash.fill
     speaker: svg(`<path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4v-5Z" fill="currentColor"/><path d="M15 9.2a4 4 0 0 1 0 5.6M17.6 6.6a7.6 7.6 0 0 1 0 10.8" ${line}/>`),
     speakerOff: svg(`<path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4v-5Z" fill="currentColor"/><path d="m4 4 16 16" ${line}/>`),

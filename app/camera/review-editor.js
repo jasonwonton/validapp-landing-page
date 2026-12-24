@@ -6,6 +6,7 @@
 // their text and every client draws them at the same place.
 import { activeMentionQuery, captionMentionMarkup, insertMention, mentionMatches, reconcileMentions, spokenCaption, validatedMentions } from "./caption-mentions.js";
 import { storyShareCandidates } from "../stories/share-people.js";
+import { uiIcon } from "../ui-icons.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { applyReviewFilter, cycleFilterIndex, loadReviewFilters, REVIEW_FILTERS } from "./review-filters.js";
 import { drawScaled } from "./photo-pipeline.js";
@@ -48,12 +49,7 @@ const identity = () => ({ scale: 1, rotation: 0, cx: 0.5, cy: 0.5 });
 const isIdentity = (t) => Math.abs(t.scale - 1) < 0.001 && Math.abs(t.rotation) < 0.0001 && Math.abs(t.cx - 0.5) < 0.0001 && Math.abs(t.cy - 0.5) < 0.0001;
 const sameTransform = (a, b) => a.scale === b.scale && a.rotation === b.rotation && a.cx === b.cx && a.cy === b.cy;
 
-const glyphs = {
-    pencil: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20l1.2-4.8L16 4.4a2 2 0 0 1 2.8 0l.8.8a2 2 0 0 1 0 2.8L8.8 18.8Z M14 6.5l3.5 3.5"/></svg>',
-    check: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7"/></svg>',
-    undo: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12"/></svg>',
-    trash: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15"/></svg>',
-};
+const glyphs = { pencil: uiIcon("edit"), check: uiIcon("check"), undo: uiIcon("undo"), trash: uiIcon("trash") };
 
 // Draws the photo the way the review shows it: centre of `transform` in the
 // middle of the frame, then turned and scaled about it (PhotoZoomCompositor).
