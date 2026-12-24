@@ -18,14 +18,14 @@ export function configureShareCards(context) {
 export async function shareDetailImage({ item, reply, platform, label, imageOnly, linkCopy, pollURL }, view, files) {
     const { current, busy, finish, status, message } = view;
     const { copyShareLink, downloadShareFile } = files;
-    const file = await (reply ? createAnonymousAnswerShareFile(item) : createPollShareFile(item));
+    const file = await (reply ? createAnonymousAnswerShareFile(item, reply.answer, platform) : createPollShareFile(item));
     if (!current()) return;
     const payload = { files: [file] };
     const supported = navigator.share && navigator.canShare?.(payload);
     const copied = await (linkCopy || (!reply && !supported && copyShareLink(pollURL)));
     if (!current()) return;
     if (!imageOnly) {
-        payload.title = reply ? `Share your Valid reply to ${label}` : `Share to ${label}`;
+        payload.title = reply?.answer ? `Share your Valid reply to ${label}` : `Share to ${label}`;
         if (!reply) payload.text = `A poll on Valid · ${pollURL}`;
     }
 
@@ -37,6 +37,7 @@ export async function shareDetailImage({ item, reply, platform, label, imageOnly
             finish(copied ? `Poll photo saved and link copied. Open ${label} to post it.` : `Poll photo saved. Open ${label} to post it.`);
             return;
         }
+        if (copied) reply?.linkCopied();
         message.textContent = `Download started. Choose the image in ${label}.`;
         status.replaceChildren(message);
     }
@@ -74,8 +75,10 @@ export async function shareDetailImage({ item, reply, platform, label, imageOnly
         }
         if (!current()) return;
         finish();
-        if (reply) api.trackAskShare(api.user.id, platform).catch(() => null);
-        else showToast(copied ? "Poll photo shared • Link copied" : "Poll photo shared");
+        if (reply) {
+            if (copied) reply.linkCopied();
+            reply.handedOff(copied, file);
+        } else showToast(copied ? "Poll photo shared • Link copied" : "Poll photo shared");
     }
 
     if (supported) await handoff(true);
@@ -365,92 +368,101 @@ function drawAnonymousAnswerStoryCard(context, { badge, text, fill, y, height, p
     context.fillText(badge, x + 12, y + 12);
 }
 
-export async function createAnonymousAnswerShareFile(question) {
+/**
+ * iOS AnonymousQuestionAnswerStoryCard, at its own 900 × 1600 frames. Without
+ * an `answer` it is the question alone, to answer on the Story. Snapchat's and
+ * Instagram's have the Link sticker's slot; a TikTok Story can't carry a link.
+ */
+export async function createAnonymousAnswerShareFile(question, answer, platform) {
     await document.fonts?.ready;
     const canvas = document.createElement("canvas");
     canvas.width = 900;
     canvas.height = 1600;
     const context = canvas.getContext("2d");
     const centerX = canvas.width / 2;
+    const slot = platform === "tiktok" ? null : ASK_SLOTS[platform];
 
     context.fillStyle = "#ccf7f4";
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = "rgba(255,184,214,.62)";
-    context.beginPath();
-    context.arc(830, -440, 260, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = "rgba(255,177,94,.46)";
-    context.beginPath();
-    context.arc(-180, 1500, 240, 0, Math.PI * 2);
-    context.fill();
+    for (const [x, y, radius, color] of [[830, 100, 260, "rgba(255,184,214,.62)"], [60, 1500, 240, "rgba(255,177,94,.46)"]]) {
+        context.fillStyle = color;
+        context.beginPath();
+        context.arc(x, y, radius, 0, Math.PI * 2);
+        context.fill();
+    }
 
     const askerLabel = question.provenance_label || "Anonymous";
-    context.font = '30px "Jua", "Apple Color Emoji", sans-serif';
-    const labelWidth = Math.min(760, Math.max(210, context.measureText(askerLabel).width + 56));
-    context.fillStyle = "#ffb8d6";
-    canvasRoundedRect(context, centerX - labelWidth / 2, 118, labelWidth, 60, 30);
-    context.fill();
-    context.strokeStyle = "#000000";
-    context.lineWidth = 5;
-    context.stroke();
-    context.fillStyle = "#000000";
+    const labelTop = slot ? 216 : answer ? 228 : 301;
+    context.font = '28px "Jua", "Apple Color Emoji", sans-serif';
+    const labelWidth = Math.min(772, context.measureText(askerLabel).width + 52);
+    fillAskBox(context, centerX - labelWidth / 2, labelTop, labelWidth, 52, 26, ASK_PINK);
+    outlineAskBox(context, 5);
+    context.fillStyle = ASK_INK;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText(askerLabel, centerX, 149);
+    context.fillText(askerLabel, centerX, labelTop + 27);
 
+    const questionTop = labelTop + 78;
+    const questionHeight = !answer ? 460 : slot ? 330 : 390;
     drawAnonymousAnswerStoryCard(context, {
         badge: "M",
         text: question.body,
-        fill: "#ffffff",
-        y: 220,
-        height: 390,
-        preferredSize: String(question.body || "").length > 130 ? 45 : 54,
+        fill: ASK_PAPER,
+        y: questionTop,
+        height: questionHeight,
+        preferredSize: String(question.body || "").length > 130 ? 44 : 52,
     });
-
-    context.strokeStyle = "#ffb15e";
-    context.fillStyle = "#ffb15e";
-    context.lineWidth = 18;
-    context.lineCap = "round";
-    context.beginPath();
-    context.moveTo(centerX, 642);
-    context.lineTo(centerX, 692);
-    context.stroke();
-    context.beginPath();
-    context.moveTo(centerX - 22, 676);
-    context.lineTo(centerX, 702);
-    context.lineTo(centerX + 22, 676);
-    context.closePath();
-    context.fill();
-
-    drawAnonymousAnswerStoryCard(context, {
-        badge: "R",
-        text: question.answer_text,
-        fill: "#ffb15e",
-        y: 730,
-        height: 500,
-        preferredSize: String(question.answer_text || "").length > 260 ? 42 : 55,
-    });
-
-    const username = state.profile?.username || api.user?.username;
-    if (username) {
-        context.fillStyle = "#3d7777";
-        context.font = '34px "Jua", sans-serif';
-        context.textAlign = "center";
-        context.textBaseline = "top";
-        context.fillText(`@${username}`, centerX, 1262);
+    if (answer) {
+        const arrowY = questionTop + questionHeight + 53;
+        drawAskArrow(context, centerX, arrowY, ASK_PEACH, 0, false);
+        drawAnonymousAnswerStoryCard(context, {
+            badge: "R",
+            text: answer,
+            fill: ASK_PEACH,
+            y: arrowY + 54,
+            height: slot ? 350 : 410,
+            preferredSize: answer.length > 220 ? 40 : 50,
+        });
     }
 
+    if (slot) {
+        const link = printedAskLink(state.askLink);
+        const slotTop = 1442 - (link ? 93 : 0) - slot.height / 1.2;
+        const cueY = slotTop - 32;
+        context.font = '34px "Jua", sans-serif';
+        context.fillStyle = ASK_INK;
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText("send me anonymous messages", centerX, cueY + 2);
+        const arrowX = context.measureText("send me anonymous messages").width / 2 + 31;
+        // The slot and the arrows are drawn at the Ask Me picture's 1.2 scale.
+        context.save();
+        context.scale(1 / 1.2, 1 / 1.2);
+        drawAskArrow(context, (centerX - arrowX) * 1.2, cueY * 1.2, ASK_PINK, -12, false);
+        drawAskArrow(context, (centerX + arrowX) * 1.2, cueY * 1.2, ASK_PINK, 12, false);
+        drawAskSlot(context, { ...slot, top: slotTop * 1.2 }, link);
+        context.restore();
+    }
+
+    // The handle, then valid_logo fitted in 170 × 64, side by side.
+    const username = state.profile?.username || api.user?.username;
+    const handle = username ? `@${username}` : "";
+    context.font = '30px "Jua", sans-serif';
+    const handleWidth = handle ? context.measureText(handle).width + 18 : 0;
+    const footerLeft = centerX - (handleWidth + 170) / 2;
+    context.fillStyle = "#3d7777";
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.fillText(handle, footerLeft, 1505);
     const logo = await loadShareArtwork(new URL("/assets/valid_logo.png", import.meta.url).href);
     if (logo) {
-        const logoWidth = 250;
-        const logoHeight = Math.min(96, logoWidth * (logo.naturalHeight / logo.naturalWidth));
-        context.drawImage(logo, centerX - logoWidth / 2, 1390, logoWidth, logoHeight);
+        const logoWidth = Math.min(170, 64 * (logo.naturalWidth / logo.naturalHeight));
+        const logoHeight = logoWidth * (logo.naturalHeight / logo.naturalWidth);
+        context.drawImage(logo, footerLeft + handleWidth + (170 - logoWidth) / 2, 1504 - logoHeight / 2, logoWidth, logoHeight);
     } else {
-        context.fillStyle = "#000000";
-        context.font = '58px "Jua", sans-serif';
-        context.textAlign = "center";
-        context.textBaseline = "top";
-        context.fillText("Valid", centerX, 1390);
+        context.fillStyle = ASK_INK;
+        context.font = '52px "Jua", sans-serif';
+        context.fillText("Valid", footerLeft + handleWidth, 1505);
     }
 
     const blob = await canvasBlob(canvas);
@@ -509,11 +521,11 @@ function drawAskBubble(context, centerX, centerY, width, height, color, degrees)
     });
 }
 
-function drawAskArrow(context, centerX, centerY, color, degrees) {
+function drawAskArrow(context, centerX, centerY, color, degrees, shadow = true) {
     drawTurned(context, centerX, centerY, degrees, () => {
         context.lineCap = context.lineJoin = "round";
         context.lineWidth = 11.6;
-        for (const [x, y, ink] of [[4, 5, "rgba(0,0,0,.22)"], [0, 0, color]]) {
+        for (const [x, y, ink] of [...(shadow ? [[4, 5, "rgba(0,0,0,.22)"]] : []), [0, 0, color]]) {
             context.strokeStyle = ink;
             context.beginPath();
             context.moveTo(x, y - 22.6);

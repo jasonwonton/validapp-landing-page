@@ -16,6 +16,9 @@ the network. Inference runs in a bounded, single-in-flight browser worker.
   SHA-256 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff` (3,758,596 bytes).
   Model documentation: https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker
   The lens worker shares this directory's 0.10.32 runtime and wasm.
+- `face_detector.tflite` is that package's own face detector (`unzip -p
+  face_landmarker.task face_detector.tflite`), 229,746 bytes, for the sticker
+  maker (`scripts/stickers/subject-worker.js`): it counts the people in a photo.
 - The tracker bundle is built by `node scripts/weekly-game/build-tracker.mjs`.
   Its filename contains a content hash. Retain previous tracker bundles for open
   clients. The generated `app/weekly-game/tracker-asset.js` pins that exact file.

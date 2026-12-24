@@ -328,7 +328,7 @@
     font-size: 17px;
     white-space: nowrap;
 }
-.friend-profile-button .ui-icon { width: 18px; height: 18px; }
+.friend-profile-button > svg { width: 18px; height: 18px; }
 .friend-profile-button.is-add { background: var(--peach); color: var(--on-peach); }
 .friend-profile-button.is-quiet { background: var(--white); color: var(--ink); }
 .friend-profile-button.is-remove { background: var(--white); color: var(--danger-text); }
