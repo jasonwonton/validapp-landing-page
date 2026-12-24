@@ -2921,7 +2921,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (refreshedMediaMessages.size > 200) refreshedMediaMessages.delete(refreshedMediaMessages.values().next().value);
         const latest = await fetchVideoMessage(chatId, message);
         if (!latest || chatId !== store.state.activeChatId || !current()) return false;
-        store.updateMessage(chatId, { ...message, ...latest });
+        store.updateMessage(chatId, { ...withServerReactions(message, latest), ...latest });
         renderMessages(false, { preservePosition: true });
         return true;
     }
@@ -2944,7 +2944,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const key = `${chatId}:${current.id}`;
         clearTimeout(videoRefreshes.get(key)?.timer);
         videoRefreshes.delete(key);
-        store.updateMessage(chatId, { ...current, ...latest });
+        store.updateMessage(chatId, { ...withServerReactions(current, latest), ...latest });
         if (store.state.activeChatId === chatId) renderMessages(false, { preservePosition: true });
         return store.messages(chatId).find((item) => item.id === current.id) || null;
     }
