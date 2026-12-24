@@ -39,10 +39,10 @@ export function openPostSheet({ className = "", label, html, onReady = () => {} 
 /**
  * The iPhone's confirmationDialog / validActionSheet: the title, an optional
  * line, one button per action (`role`: "primary", "destructive" or plain),
- * and Cancel. Resolves the chosen action's `value`, or null.
+ * and Cancel. Resolves the chosen action's `value`, or null. "save" is felt once the draft is kept (saveDraft).
  */
 export function actionSheet({ title, message = "", actions, cancelLabel = "Cancel", className = "" }) {
-    const rows = actions.map((action, index) => `<button type="button" class="fy-post-action${action.role ? ` is-${action.role}` : ""}" data-fy-post-choice="${index}">${esc(action.label)}</button>`).join("");
+    const rows = actions.map((action, index) => `<button type="button" class="fy-post-action${action.role ? ` is-${action.role}` : ""}" data-fy-post-choice="${index}"${action.value === "save" ? ' data-haptic="manual"' : ""}>${esc(action.label)}</button>`).join("");
     return openPostSheet({
         className: `fy-post-action-sheet ${className}`,
         label: title,

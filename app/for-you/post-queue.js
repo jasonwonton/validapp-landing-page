@@ -361,7 +361,6 @@ async function run(job, mark) {
         void removeJob(job.id);
         tappedAt.set(job.id, job.createdAt);
         sent.push({ id: job.id, userId: job.userId, identityId: job.identityId, createdAt: job.createdAt, stack: isStack(job), cover: coverOf(job), sentAt: Date.now(), reads: 0 });
-        if (job.userId === host?.getUserId()) window.ValidPreferences?.haptic?.("success");
         const note = job.droppedSound ? SOUND_DROPPED : postedNote(job.pickedAudience, post?.audience, job.setting);
         // Its own tile, on screen, says as much by turning into the post.
         if (note !== POST_COPY.postedToForYou || !tileShown(job.id)) showPosted(note, false);

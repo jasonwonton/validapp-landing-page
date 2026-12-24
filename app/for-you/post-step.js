@@ -196,7 +196,7 @@ export function createPostStep(flow, { model, back }) {
                     <button type="button" class="fy-round is-over-media" data-fy-step-back aria-label="${POST_COPY.back}">${POST_ICONS.back}</button>
                     <div class="fy-step-identity" data-fy-step-identity-host></div>
                     <div class="fy-step-top-end">
-                        <button type="button" class="fy-step-capsule" data-fy-step-save aria-label="Save draft">${POST_ICONS.save}<span>Save</span></button>
+                        <button type="button" class="fy-step-capsule" data-haptic="manual" data-fy-step-save aria-label="Save draft">${POST_ICONS.save}<span>Save</span></button>
                         ${video && model.videoPath !== "ingest" ? `<button type="button" class="fy-step-capsule" data-fy-step-cover aria-label="${POST_COPY.cover}">${POST_ICONS.photo}<span>${POST_COPY.cover}</span></button>` : ""}
                     </div>
                 </div>
@@ -216,12 +216,12 @@ export function createPostStep(flow, { model, back }) {
                     <div class="fy-step-ask" data-fy-step-ask hidden>
                         <strong>${POST_COPY.askTitle}</strong>
                         <p>${POST_COPY.askLine}</p>
-                        <div><button type="button" class="fy-step-ask-add" data-fy-step-ask-add>${POST_COPY.askAdd}</button><button type="button" class="fy-step-ask-post" data-fy-step-ask-post>${POST_COPY.askPostAnyway}</button></div>
+                        <div><button type="button" class="fy-step-ask-add" data-fy-step-ask-add>${POST_COPY.askAdd}</button><button type="button" data-haptic="manual" class="fy-step-ask-post" data-fy-step-ask-post>${POST_COPY.askPostAnyway}</button></div>
                     </div>
                     <div data-fy-step-comments-host></div>
                     <div class="fy-step-actions">
                         <button type="button" class="fy-step-audience" data-fy-step-audience></button>
-                        <button type="button" class="fy-step-post" data-fy-step-post>${POST_COPY.post}</button>
+                        <button type="button" class="fy-step-post" data-haptic="manual" data-fy-step-post>${POST_COPY.post}</button>
                     </div>
                 </div>
             </div>
@@ -600,6 +600,7 @@ export function createPostStep(flow, { model, back }) {
         if (asksForCaption(model.caption, askedForCaption)) {
             askedForCaption = true;
             asking = true;
+            window.ValidPreferences?.haptic?.("light");
             render();
             root.querySelector("[data-fy-step-ask-add]")?.focus({ preventScroll: true });
             return;
@@ -660,6 +661,8 @@ export function createPostStep(flow, { model, back }) {
             if (video && model.reply?.target === "comment" && model.reply.comment_id) body.reply_to_comment_id = model.reply.comment_id;
             if (video && model.reply?.target === "post" && model.reply.post_id) body.reply_to_post_id = model.reply.post_id;
             await flow.post({ draftId: model.draftId, identityId: current.id, kind: video ? "video" : "carousel", media, body, pickedAudience: picked, setting });
+            // Felt as Post hands it over; its upload is silent (ForYouRecorderPostScreen, ForYouCarouselPostScreen).
+            window.ValidPreferences?.haptic?.("success");
             recordRecentTags(userId, model.caption);
         } catch (error) {
             posting = false;
