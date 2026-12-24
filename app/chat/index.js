@@ -5126,6 +5126,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (chatMediaPublishing || mementoPublishing) return false;
         const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent, day1, inviteNumbers };
         document.activeElement?.blur();
+        renderCameraFriends(!startsWithStory);
         if (mode === "memento") {
             mementoFromTab = context;
             shootFirst = null;
@@ -5161,6 +5162,32 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
     }
 
+    // The Camera tab's own cameras have Add friends (CameraTabHost), not the
+    // Story rail's + nor a chat's.
+    function renderCameraFriends(fromTab) {
+        const sheets = [$("[data-chat-media-dialog]"), $("[data-memento-dialog]")];
+        const friends = fromTab ? getFriends?.() : null;
+        for (const sheet of sheets) {
+            sheet.classList.toggle("is-camera-tab", fromTab);
+            if (!friends) sheet.querySelector(".camera-friends")?.setAttribute("hidden", "");
+        }
+        if (friends) Promise.all([friends, loadLiveCamera().then(camera => camera.ensureCameraStyles())])
+            .then(([people]) => sheets.forEach(sheet => people.mountCamera(sheet, () => openCameraFriends(people)))).catch(() => null);
+    }
+
+    // The Friends page takes the camera's place; Back brings the same camera
+    // back. Leaving it for a chat ends the visit.
+    function openCameraFriends(people) {
+        const context = shootFirst || mementoFromTab;
+        if (!context || !people.enabled() || chatMediaPublishing || mementoPublishing) return;
+        const mode = shootFirst ? "snap" : "memento";
+        const sheet = $(shootFirst ? "[data-chat-media-dialog]" : "[data-memento-dialog]");
+        // Without its context, the closing sheet's close event does not end the flow.
+        shootFirst = mementoFromTab = null;
+        void people.open({ onClosed: ({ left }) => left ? endCaptureFlow(context) : openCaptureFlow({ ...context, mode }) });
+        sheet.close();
+    }
+
     function switchCameraMode(mode) {
         const context = shootFirst || mementoFromTab;
         if (!context || chatMediaPublishing || mementoPublishing) return;
@@ -5177,9 +5204,15 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     function finishCaptureFlow(kind) {
         const context = kind === "snap" ? shootFirst : mementoFromTab;
         if (!context) return;
-        if (kind === "snap") { shootFirst = null; $("[data-chat-media-dialog]").classList.remove("is-shoot-first"); }
+        if (kind === "snap") shootFirst = null;
         else mementoFromTab = null;
+        endCaptureFlow(context);
+    }
+
+    function endCaptureFlow(context) {
+        $("[data-chat-media-dialog]").classList.remove("is-shoot-first");
         renderCameraModeBars(null);
+        renderCameraFriends(false);
         context.onClose?.();
     }
 

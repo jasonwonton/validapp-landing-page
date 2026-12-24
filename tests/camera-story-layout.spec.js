@@ -43,7 +43,9 @@ for (const [width, height] of [[320, 568], [390, 844]]) {
         const camera = page.getByRole("dialog", { name: "Send media" });
         await box(camera.locator("header [data-close-chat-media]"), 16, 12);
         await box(camera.locator(".live-camera-flip"), width - 60, 12);
-        await box(camera.locator(".live-camera-flash"), width - 116, 12);
+        // The Camera tab: Add friends left of the flip, the flash under it (CameraTopRightControls).
+        await box(camera.getByRole("button", { name: /^Add friends/ }), width - 116, 12);
+        await box(camera.locator(".live-camera-flash"), width - 60, 68);
         const shutter = camera.getByRole("button", { name: "Take photo", exact: true });
         const rail = camera.locator(".lens-carousel-slot");
         await expect(rail).toBeVisible();

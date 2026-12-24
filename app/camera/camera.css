@@ -146,6 +146,18 @@
     height: 20px;
 }
 .chat-sheet.is-capturing .live-camera-flash { top: max(12px, env(safe-area-inset-top)); right: 72px; }
+/* The Camera tab (CameraTopRightControls): Add friends left of the flip, the
+   flash under it. The Memento camera keeps its flash in the corner. */
+.chat-camera-sheet.is-camera-tab.is-capturing .live-camera-flash { top: calc(max(12px, env(safe-area-inset-top)) + 56px); right: 16px; }
+.camera-friends { display: none; }
+.is-camera-tab.is-capturing .camera-friends:not([hidden]) { position: absolute; z-index: 6; top: max(12px, env(safe-area-inset-top)); right: 72px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; cursor: pointer; }
+.memento-sheet.is-camera-tab.is-capturing .camera-friends:not([hidden]) { background: rgba(255,255,255,.14); }
+/* No flash on this camera: its corner is free. */
+.memento-sheet.is-camera-tab:has(.live-camera-flash[hidden]) .camera-friends:not([hidden]) { right: 16px; }
+.camera-friends .nav-icon-wrap, .camera-friends .ui-icon { width: 20px; height: 20px; }
+.camera-friends .tab-badge { top: -10px; left: 18px; right: auto; }
+/* It steps aside for a clip, and once a Memento's first photo is taken. */
+.is-capturing:has(.live-camera:is(.is-recording, .is-second)) .camera-friends { visibility: hidden; }
 .chat-camera-sheet:has(.review-stage) .chat-photo-tools { inset-inline: 16px; }
 .chat-camera-sheet:has(.review-stage) .chat-review-tools { right: 16px; }
 .chat-camera-sheet .chat-photo-tools button { background: rgba(0,0,0,.45); }
