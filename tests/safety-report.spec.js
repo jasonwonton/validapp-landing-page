@@ -19,7 +19,7 @@ async function openMayaProfile(page, query = "") {
     const profile = page.locator("#classmateProfileDialog");
     await expect(profile).toBeVisible();
     await profile.getByRole("button", { name: "More profile actions" }).click();
-    await profile.getByRole("menuitem", { name: "Report" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Report", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Report Maya" })).toBeVisible();
     // The details step is titled with the chosen category, so follow the sheet itself.
     return page.locator("dialog.report-flow");

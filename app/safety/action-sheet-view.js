@@ -10,6 +10,7 @@ export const ACTION_ICONS = {
     flag: svg('<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>'),
     block: svg('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M14 10.5V6a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L3 15a1.5 1.5 0 0 1 2.4-1.8L8 16"/>'),
     unblock: svg('<path d="M3 3l18 18"/><path d="M11 10V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M17 13V6a1.5 1.5 0 0 1 3 0v7"/><path d="M8 12V8"/><path d="M18.4 18.4A7 7 0 0 1 13 20h-.5a6 6 0 0 1-5-2.7L5 14"/>'),
+    "person-minus": svg('<circle cx="10" cy="7.5" r="3.5"/><path d="M3.5 20v-1.5a5 5 0 0 1 5-5h3M15.5 17h6"/>'),
     trash: svg('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>'),
     send: svg('<path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4Z"/>'),
     reply: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),

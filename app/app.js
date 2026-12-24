@@ -4337,10 +4337,6 @@ function renderClassmateProfile() {
     if (redesigned) ensureProfileStyles();
     $("#classmateProfileDialog").classList.toggle("visitor-v4", redesigned);
     $("#classmateProfileDialog .classmate-profile-header > strong").textContent = "Profile";
-    // PersonSafetyAction.available: Unblock in Block's place, and not red.
-    const blockRow = $("#classmateProfileDialog .detail-overflow-menu [data-block-classmate]");
-    blockRow.textContent = blocked ? PERSON_SAFETY_COPY.unblock : PERSON_SAFETY_COPY.block;
-    blockRow.classList.toggle("is-unblock", blocked);
     $("#classmateAllTimePollsHeading").textContent = redesigned ? "Known for" : "Top Polls All Time";
     const allTime = state.selectedClassmateTopQuestionsAllTime;
     // Their all-time top three, or this week's while they have none.
@@ -4507,6 +4503,25 @@ function backToClassmates() {
         openSchoolRoster({ restore: true });
     }
     state.directorySelection = null;
+}
+
+/** The profile's "…", the iPhone's sheet (PersonSafetyAction.available): Remove friend while friends, Report, Block or Unblock. */
+async function openClassmateMenu() {
+    const profile = state.selectedClassmateProfile;
+    if (!profile?.user_id) return;
+    const shown = () => String(state.selectedClassmateProfile?.user_id) === String(profile.user_id) && !$("#classmateProfileDialog").classList.contains("hidden");
+    const [flows, people] = await Promise.all([safetyFlows(), friendsPromise?.catch(() => null)]);
+    if (!flows || !shown()) return;
+    const choice = await flows.actionSheet({ title: displayName(profile), actions: [
+        ...(people?.profileIsFriend() ? [{ value: "unfriend", label: "Remove friend", icon: "person-minus" }] : []),
+        { value: "report", label: PERSON_SAFETY_COPY.report, icon: "flag" },
+        blocksClassmate(profile)
+            ? { value: "block", label: PERSON_SAFETY_COPY.unblock, icon: "unblock" }
+            : { value: "block", label: PERSON_SAFETY_COPY.block, icon: "block", destructive: true },
+    ] });
+    if (!choice || !shown()) return;
+    if (choice === "unfriend") void people.unfriendProfile();
+    else void moderateSelectedClassmate(choice);
 }
 
 async function moderateSelectedClassmate(action) {
@@ -12755,10 +12770,9 @@ function bindEvents() {
     });
     $("#feedbackButton").addEventListener("click", () => openFeedbackDialog());
     $("#classmateProfileDialog").addEventListener("click", (event) => {
-        const menuButton = event.target.closest("[data-toggle-classmate-menu]");
-        if (menuButton) toggleDetailActionMenu(menuButton);
-        if (event.target.closest("[data-report-classmate]")) { closeDetailActionMenus(); moderateSelectedClassmate("report"); }
-        if (event.target.closest("[data-block-classmate]")) { closeDetailActionMenus(); moderateSelectedClassmate("block"); }
+        if (event.target.closest("[data-classmate-menu]")) void openClassmateMenu();
+        // Unblock beside a blocked person's name.
+        if (event.target.closest("[data-block-classmate]")) void moderateSelectedClassmate("block");
         const poll = event.target.closest("[data-top-poll]");
         const allTime = state.selectedClassmateTopQuestionsAllTime, weekly = state.selectedClassmateTopQuestionsWeekly;
         if (poll) openTopPoll(poll.dataset.topPoll, poll.closest("#classmateWeeklyPolls") || !allTime?.length ? weekly : allTime);
