@@ -1885,9 +1885,9 @@ export class DemoAPI {
             provider: pastDue ? "none" : this.demoGodMode ? this.demoGodModeProvider : "none",
             expires_at: this.demoGodMode ? ago(-4 * 24 * 60) : null,
             stripe_status: pastDue ? "past_due" : stripe ? "active" : null,
-            cancel_at_period_end: false,
-            manage: pastDue ? "stripe_portal" : null,
-            web_checkout: this.demoWebCheckout(),
+            cancel_at_period_end: stripe && this.demoGodModeCancelled === true,
+            manage: pastDue || stripe ? "stripe_portal" : this.demoGodMode && this.demoGodModeProvider === "apple" ? "app_store" : null,
+            web_checkout: pastDue ? { available: false, reason: "stripe_billing" } : this.demoWebCheckout(),
         };
     }
 
@@ -1950,6 +1950,7 @@ export class DemoAPI {
     }
 
     async unsubscribeFromGodMode() {
+        this.demoGodModeCancelled = true;
         return {
             provider: "stripe",
             cancel_at_period_end: true,

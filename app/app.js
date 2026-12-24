@@ -3290,12 +3290,16 @@ function hasActiveGodMode() {
     return api.user?.subscribed_user === true;
 }
 
-// Only Stripe subscriptions can be cancelled here; App Store and granted God
-// Mode get a 409 from the unsubscribe route, so the button stays hidden.
-function hasStripeGodMode() {
+// Who bills this account's God Mode: "stripe" is cancelled here, "apple" on
+// Apple's own page (the unsubscribe route answers 409). Granted God Mode has
+// nothing to manage.
+function godModeProvider() {
     const billing = state.godModeBilling;
-    return hasActiveGodMode() && billing?.userId === api.user?.id && billing.provider === "stripe";
+    return hasActiveGodMode() && billing?.userId === api.user?.id ? billing.provider : null;
 }
+
+const hasStripeGodMode = () => godModeProvider() === "stripe";
+const hasAppStoreGodMode = () => godModeProvider() === "apple";
 
 // A slow Profile read must not replace a newer answer from the open paywall.
 let billingRead = 0;
@@ -3319,7 +3323,9 @@ async function refreshGodModeBilling() {
             webPriceLabel: billing?.web_checkout?.price_label || null,
             webPlans: billing?.subscribed === true ? null : godModeWebPlansFrom(billing),
         };
+        // Null is Stripe not answering; only a clear "no" means it renews again.
         if (billing?.cancel_at_period_end === true) state.godModeCancellation = billing;
+        else if (billing?.cancel_at_period_end === false) state.godModeCancellation = null;
         // Billing can restore a missed webhook. Let an older Profile read finish
         // first, then verify the entitlement on the current account.
         if (billing?.subscribed === true && !hasActiveGodMode()) {
@@ -3444,7 +3450,18 @@ function godModeCheckoutLabelHTML() {
     return `<strong>Start God Mode</strong><small id="godModeCheckoutPrice" class="god-mode-checkout-price"><b>${billed}</b>${perWeek}</small>`;
 }
 
+// GodModeBillingStatus.webBillingBlocksPurchase: the web subscription still
+// bills with nothing to show for it. The fix is the card, never a second purchase.
+function godModeWebPaymentFailed() {
+    const billing = state.godModeBilling;
+    return billing?.userId === api.user?.id && billing?.manage === "stripe_portal" && billing.blocked !== "subscribed"
+        && ["past_due", "unpaid", "paused", "incomplete"].includes(billing.stripeStatus);
+}
+
 function godModePaymentHTML() {
+    if (godModeWebPaymentFailed()) {
+        return `<button class="god-mode-checkout-button" type="button" data-manage-billing><span><strong>Fix your card</strong><small>Your web God Mode payment didn't go through. Update it in Stripe to turn God Mode back on.</small></span></button>`;
+    }
     const reason = checkoutBlock();
     if (!reason) return `<button class="god-mode-checkout-button" type="button" data-plan="${godModeWebPlans() ? state.godModePlan : ""}" data-start-god-mode><span>${godModeCheckoutLabelHTML()}</span></button>`;
     if (reason === "stripe_billing" && state.godModeBilling.manage === "stripe_portal") {
@@ -3493,16 +3510,20 @@ function selectGodModePlan(plan) {
     $(`[data-god-mode-plan="${plan}"]`)?.focus({ preventScroll: true });
 }
 
+// The paywall's payment button waits for this answer, or for its failure.
+async function refreshPaywallBilling() {
+    const current = accountScope();
+    await refreshGodModeBilling();
+    if (current() && $("#godModePitchDialog").open && !state.godModeCheckoutBusy) renderGodModePitchActions();
+}
+
 function renderGodModePitch() {
     const weeklyReveals = godModeRevealsPerWeek();
     // GodModeBenefit.offered: Memify's card last while the server offers it.
     const memify = Boolean(godModeMemify?.memifyOffered(api.user?.id));
     // Every open reads the server's plans: the yearly can start or stop
     // being sold between opens.
-    const current = accountScope();
-    void refreshGodModeBilling().then(() => {
-        if (current() && $("#godModePitchDialog").open && !state.godModeCheckoutBusy) renderGodModePitchActions();
-    });
+    void refreshPaywallBilling();
     const content = $("#godModePitchTemplate").content.cloneNode(true);
     for (const count of content.querySelectorAll("[data-weekly-reveals]")) count.textContent = weeklyReveals;
     if (!memify) for (const node of content.querySelectorAll("[data-needs-memify]")) node.remove();
@@ -3742,6 +3763,13 @@ function auraCost(kind) {
     if (kind === "targeted") return Math.max(0, Number(state.config?.targeted_visibility_boost_cost ?? 200));
     if (kind === "nominate") return Math.max(0, Number(state.config?.nomination_aura_cost ?? 100));
     return questionSubmissionCost();
+}
+
+// TargetedBoostSheetView.targetedBoostDurationText.
+function targetedBoostDuration() {
+    const days = Number(state.config?.targeted_visibility_boost_duration_days ?? 1);
+    if (days <= 0) return "until they vote";
+    return days === 1 ? "for 24 hours (or until they vote)" : `for ${days} days (or until they vote)`;
 }
 
 function tbhRequestsEnabled() {
@@ -4149,14 +4177,14 @@ function openAuraSpend(kind, target = null) {
     const aura = Math.max(0, Number(state.profile?.aura_points || 0));
     if (aura < cost) return showToast(`You need ${cost.toLocaleString()} aura.`);
     const details = kind === "tbh"
-        ? [`Request a TBH from ${target.first_name}?`, "If they answer, your name and their TBH will be public in School. Their name stays private."]
+        ? [`Request a TBH from ${target.first_name}?`, "They'll see that you requested it. If they answer, your name and their TBH will be public in School for classmates to see and react to. Their name stays private."]
         : kind === "global"
         ? ["Get Boosted", "Jump to the top of your classmates' polls for 5 days or until you get voted 10 times."]
         : kind === "reveal"
             ? ["Reveal who sent this?", `Spend ${cost.toLocaleString()} aura to see who voted for you.`]
             : kind === "nominate"
             ? [`Nominate ${displayName(target.candidate)}?`, "They'll see they got nominated for this poll. Your name stays private."]
-            : ["Boost toward your crush", `Show up more often in ${displayName(target)}'s polls. They will not be told.`];
+            : [`Target ${target.first_name}`, `Jump to the top of ${target.first_name}'s polls ${targetedBoostDuration()}.`];
     state.pendingAuraPurchase = { kind, target };
     const spendIcon = $("#auraSpendIcon");
     const person = kind === "nominate" ? target.candidate : target;
@@ -4258,12 +4286,13 @@ async function openSchoolRoster({ targeted = false, targetBack = false, restore 
     // The sheet contents are parked outside the dialog until it opens.
     dialog.showModal();
     const title = dialog.querySelector("h2");
-    title.textContent = targeted ? (targetBack ? "Target someone back 💘" : "Choose your crush") : "Classmates";
+    title.textContent = targeted ? (targetBack ? "Target someone back 💘" : "Target Classmates") : "Classmates";
+    if (targeted) $("#targetedBoostNote").textContent = `Jump to the top of your classmate's polls ${targetedBoostDuration()}.`;
     if (!restore) search.value = "";
     search.parentElement.classList.remove("hidden");
     signal.addEventListener("abort", () => list.replaceChildren(), { once: true });
     dialog.addEventListener("close", () => { if (!dialog.open) rosterVisit.abort(); }, { signal });
-    status.textContent = "Loading classmates...";
+    status.textContent = "Loading classmates…";
     requestAnimationFrame(() => {
         if (current() && dialog.contains(document.activeElement)) document.activeElement.blur();
     });
@@ -10018,12 +10047,20 @@ function renderProfileEditorHub() {
         : "<strong>Profile changes are available every 14 days</strong><span>Change any combination below. Nothing is saved until you review and confirm everything.</span>";
 }
 
-// GodModeSubscriptionRow.swift, for web (Stripe) billing: a failed payment
-// shows the full "Payment failed — update your card" row; a healthy
-// subscription a quiet "Manage God Mode" (the plan sheet); one set to cancel
-// "God Mode ends Oct 8".
+// GodModeSubscriptionRow.swift: a failed web payment shows the full "Payment
+// failed — update your card" row; a healthy subscription a quiet "Manage God
+// Mode" (the plan sheet); one set to cancel "God Mode ends Oct 8", straight to
+// where they can resubscribe.
+//
+// cancel_at_period_end is about the web subscription whenever there is one, so
+// it says nothing then about an App Store one (reportsAppleWillNotRenew).
+function godModeCancelling() {
+    return state.godModeCancellation?.cancel_at_period_end === true
+        && !(hasAppStoreGodMode() && state.godModeBilling.stripeStatus);
+}
+
 function godModeEndsAt() {
-    if (state.godModeCancellation?.cancel_at_period_end !== true) return null;
+    if (!godModeCancelling()) return null;
     return state.godModeCancellation.subscription_expires_at || state.godModeCancellation.expires_at || null;
 }
 
@@ -10031,9 +10068,8 @@ function renderGodModeManageEntry() {
     const needsPayment = godModeNeedsPaymentUpdate();
     $("#godModeBillingRow").classList.toggle("hidden", !needsPayment);
     const button = $("#godModeUnsubscribeButton");
-    const cancelling = state.godModeCancellation?.cancel_at_period_end === true;
-    button.classList.toggle("hidden", needsPayment || !hasStripeGodMode());
-    button.disabled = cancelling;
+    const cancelling = godModeCancelling();
+    button.classList.toggle("hidden", needsPayment || !(hasStripeGodMode() || hasAppStoreGodMode()));
     const endsAt = formatBillingShortDate(godModeEndsAt());
     $("#godModeUnsubscribeLabel").textContent = cancelling
         ? (endsAt ? `God Mode ends ${endsAt}` : "Won\u2019t renew")
@@ -10041,23 +10077,32 @@ function renderGodModeManageEntry() {
 }
 
 // GodModePlan.statusLine: "Renews Oct 15 · on the web" while Stripe says it
-// renews, "Active through Oct 15 · on the web" otherwise.
+// renews, "Active through Oct 15 · on the web" otherwise. Only the iPhone can
+// ask the App Store whether it renews, so here that is always "Active through".
 function godModePlanStatusLine() {
     const billing = state.godModeBilling;
     const date = formatBillingShortDate(billing?.expiresAt || api.user?.subscription_expires_at);
-    const renews = ["active", "trialing"].includes(billing?.stripeStatus || "") && billing?.cancelAtPeriodEnd !== true;
+    const appStore = hasAppStoreGodMode();
+    const renews = !appStore && ["active", "trialing"].includes(billing?.stripeStatus || "") && billing?.cancelAtPeriodEnd !== true;
     const stateLine = date ? (renews ? `Renews ${date}` : `Active through ${date}`) : "Active";
-    return `${stateLine} \u00b7 on the web`;
+    return `${stateLine} \u00b7 ${appStore ? "App Store" : "on the web"}`;
 }
 
 function openGodModePlan() {
-    if (!hasStripeGodMode() || state.godModeCancellation?.cancel_at_period_end === true) return;
+    const appStore = hasAppStoreGodMode();
+    if (!appStore && !hasStripeGodMode()) return;
+    // GodModeManageTap.leave: there is nothing left to cancel, only to resubscribe.
+    if (godModeCancelling()) return appStore ? openAppStoreSubscriptions() : void openGodModeBillingPortal($("#godModeUnsubscribeButton"));
     $("#godModePlanStatus").textContent = godModePlanStatusLine();
     const unsubscribe = $("#godModePlanUnsubscribe");
     unsubscribe.disabled = false;
     unsubscribe.removeAttribute("aria-busy");
     $("#godModePlanDialog").showModal();
 }
+
+// Set while the person is at Stripe or Apple: what they changed there is read
+// again when they come back (GodModeSubscriptionRow.refreshesOnReturn).
+let billingReturn = null;
 
 async function openGodModeBillingPortal(row = $("#godModeBillingRow"), status = $("#profileGodModeStatus")) {
     if (row.disabled) return;
@@ -10070,6 +10115,7 @@ async function openGodModeBillingPortal(row = $("#godModeBillingRow"), status = 
     try {
         const { url } = await api.createGodModeBillingPortal(api.user.id);
         if (!current()) return portalWindow?.close();
+        billingReturn = current;
         if (portalWindow) portalWindow.location.replace(url);
         else window.location.href = url;
     } catch (error) {
@@ -10081,6 +10127,15 @@ async function openGodModeBillingPortal(row = $("#godModeBillingRow"), status = 
             row.removeAttribute("aria-busy");
         }
     }
+}
+
+// Apple's own subscriptions page: on an iPhone it opens in the App Store.
+const APP_STORE_SUBSCRIPTIONS = "https://apps.apple.com/account/subscriptions";
+
+function openAppStoreSubscriptions() {
+    billingReturn = accountScope();
+    // The free-week check can outlast the tap, and a late tab is blocked.
+    if (!window.open(APP_STORE_SUBSCRIPTIONS, "_blank")) window.location.href = APP_STORE_SUBSCRIPTIONS;
 }
 
 async function godModeRetentionOffer(current) {
@@ -10166,7 +10221,31 @@ async function offerGodModeFreeWeek(offer, current) {
     return true;
 }
 
+// "Unsubscribe" for an App Store subscription: Apple's page does it. Taking the
+// free week needs the iPhone's StoreKit, so a browser only warns about losing
+// one, and holds the cancel up for 3 s at most (WebGodModeCheckout.manageStep).
+async function unsubscribeInAppStore() {
+    const current = accountScope();
+    const offer = await Promise.race([godModeRetentionOffer(current), new Promise((resolve) => setTimeout(resolve, 3000))]);
+    if (!current()) return;
+    if (offer?.reason === "in_free_week" && await confirmUnsubscribe("You'll lose your free week.") !== "secondary") return;
+    if (current()) openAppStoreSubscriptions();
+}
+
+// Keeping is the primary action; unsubscribing stays a full, clearly labeled
+// button right below it.
+function confirmUnsubscribe(message) {
+    return choiceSheet({
+        className: "billing-choice",
+        title: "Unsubscribe from God Mode?",
+        message,
+        confirmLabel: "Keep God Mode",
+        secondaryLabel: "Unsubscribe",
+    });
+}
+
 async function unsubscribeFromGodMode() {
+    if (hasAppStoreGodMode()) return unsubscribeInAppStore();
     if (!hasStripeGodMode()) return;
     const current = accountScope();
     const offer = await godModeRetentionOffer(current);
@@ -10176,17 +10255,9 @@ async function unsubscribeFromGodMode() {
     } else {
         // Cancelling during the free week takes it back (server-enforced).
         const inFreeWeek = offer?.reason === "in_free_week";
-        // Keeping is the primary action; unsubscribing stays a full,
-        // clearly labeled button right below it.
-        const choice = await choiceSheet({
-            className: "billing-choice",
-            title: "Unsubscribe from God Mode?",
-            message: inFreeWeek
-                ? "You'll lose your free week."
-                : "You’ll keep God Mode through the end of your current billing period, and then it won’t renew.",
-            confirmLabel: "Keep God Mode",
-            secondaryLabel: "Unsubscribe",
-        });
+        const choice = await confirmUnsubscribe(inFreeWeek
+            ? "You'll lose your free week."
+            : "You’ll keep God Mode through the end of your current billing period, and then it won’t renew.");
         if (choice !== "secondary") return;
     }
     if (!current()) return;
@@ -10199,6 +10270,8 @@ async function unsubscribeFromGodMode() {
     try {
         const result = await api.unsubscribeFromGodMode(api.user.id);
         if (!current()) return;
+        // A billing read sent before the cancel would say it still renews.
+        billingRead += 1;
         state.godModeCancellation = result;
         const ending = formatBillingShortDate(result.subscription_expires_at);
         status.textContent = ending
@@ -10210,9 +10283,11 @@ async function unsubscribeFromGodMode() {
         if (!current()) return;
         status.classList.remove("is-neutral");
         status.textContent = friendlyErrorMessage(error, "Could not unsubscribe from God Mode.");
-        button.disabled = false;
     } finally {
-        if (current()) button.removeAttribute("aria-busy");
+        if (current()) {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+        }
     }
 }
 
@@ -11811,7 +11886,7 @@ function installNativeSheetGestures() {
     }
     // Sheets drag down on every phone, iPhone included (styles.css: dialog.modal at <=470px).
     for (const dialog of $$("dialog.modal, #godModePitchDialog")) {
-        if (dialog.dataset.sheetGesture === "1" || dialog.classList.contains("reaction-picker-dialog")) continue;
+        if (dialog.dataset.sheetGesture === "1" || dialog.id === "auraSpendDialog" || dialog.classList.contains("reaction-picker-dialog")) continue;
         dialog.dataset.sheetGesture = "1";
         let startY = null;
         let dragDistance = 0;
@@ -13494,6 +13569,8 @@ function bindEvents() {
     $("#auraSpendDialog").addEventListener("close", () => {
         state.pendingAuraPurchase = null;
     });
+    // AuraSpendConfirmationModal: a tap on the dimmed screen around the card cancels.
+    $("#auraSpendDialog").addEventListener("click", ({ target, currentTarget }) => { if (target === currentTarget) currentTarget.close(); });
     $("#deleteAccountForm").addEventListener("submit", requestAccountDeletion);
     $("#deleteAccountButton").addEventListener("click", () => void beginAccountDeletion());
     $("#cancelDeletionButton").addEventListener("click", cancelAccountDeletion);
@@ -13667,6 +13744,9 @@ function bindEvents() {
             const invite = rewardReturn;
             rewardReturn = null;
             if (invite?.current() && invite.visible()) void refreshInviteStatus(invite.visible);
+            const billing = billingReturn;
+            billingReturn = null;
+            if (billing?.()) void refreshPaywallBilling();
             refreshWebPushStatus();
             refreshAskSafetyState();
             refreshFeedIfStale(FEED_FOREGROUND_REFRESH_MS);

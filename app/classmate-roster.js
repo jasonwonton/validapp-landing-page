@@ -122,6 +122,7 @@ export async function mountRoster(options) {
             `${displayName(p)} ${p.username || ""} ${p.grade || ""}`.toLowerCase().includes(query)) : eligible;
         offset = 0;
         if (matches.length) appendBatch();
+        else if (targeted) list.innerHTML = '<div class="empty-card"><strong>No classmates yet</strong><p>Invite more classmates to unlock targeted boosts.</p></div>';
         else status.textContent = query ? "No matching classmates." : "No classmates are visible yet.";
     }
 

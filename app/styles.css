@@ -1947,7 +1947,9 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .tbh-detail-card blockquote { margin: 0; padding: 20px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); text-align: left; font-size: 18px; line-height: 1.38; }
 .tbh-detail-card > small { max-width: 390px; justify-self: center; color: var(--dark-teal); font-size: 13px; line-height: 1.35; }
 
-#auraSpendDialog { width: min(370px, calc(var(--visual-viewport-width, 100%) - 30px)); border: 3px solid var(--outline); border-radius: 28px; background: var(--white); box-shadow: 0 16px 40px rgba(0,0,0,.24); }
+/* AuraSpendConfirmationModal: a centred card, never a phone's bottom sheet, so no grabber or drag either. */
+#auraSpendDialog { inset: 0; width: min(370px, calc(var(--visual-viewport-width, 100%) - 30px)); margin: auto; transform: none; border: 3px solid var(--outline); border-radius: 28px; background: var(--white); box-shadow: 0 16px 40px rgba(0,0,0,.24); }
+#auraSpendDialog::before { display: none; }
 #auraSpendDialog::backdrop { background: rgba(0,0,0,.45); backdrop-filter: none; }
 #auraSpendDialog .aura-spend-content { gap: 14px; padding: 22px; }
 #auraSpendDialog .aura-spend-icon { width: 72px; height: 72px; border: 2px solid var(--outline); }

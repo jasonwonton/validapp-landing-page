@@ -1000,15 +1000,15 @@
         <div id="reactorList" class="reactor-list"></div>
     </dialog>
 
-    <dialog id="targetedBoostDialog" class="modal classmate-picker-dialog" aria-label="Choose your crush">
+    <dialog id="targetedBoostDialog" class="modal classmate-picker-dialog" aria-labelledby="targetedBoostTitle">
         <div class="classmate-picker-shell">
             <div class="sheet-heading classmate-picker-heading">
                 <button class="sheet-heading-control" aria-label="Close" type="button" data-close-dialog>Close</button>
-                <h2>Choose your crush</h2>
+                <h2 id="targetedBoostTitle">Target Classmates</h2>
                 <span aria-hidden="true"></span>
             </div>
-            <p class="classmate-picker-note">Jump to the top of your crush's polls for 5 days (or until they vote).</p>
-            <label class="feed-search classmate-picker-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span><input id="targetedBoostSearch" type="search" placeholder="Search classmates..." autocomplete="off"></label>
+            <p id="targetedBoostNote" class="classmate-picker-note"></p>
+            <label class="feed-search classmate-picker-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span><input id="targetedBoostSearch" type="search" placeholder="Search classmates" autocomplete="off"></label>
             <p id="targetedBoostStatus" class="status-message" role="status"></p>
             <div id="targetedBoostList" class="classmate-picker-list"></div>
         </div>
