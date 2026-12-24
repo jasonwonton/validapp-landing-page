@@ -7800,7 +7800,7 @@ async function saveAnonymousAnswer() {
         renderAnonymousInbox();
         renderAnonymousQuestionDialog();
         const confirmationButton = $("#anonymousAnswerButton");
-        confirmationButton.innerHTML = `${uiIcon("check")}Reply sent`;
+        confirmationButton.innerHTML = `${uiIcon("checkmark-circle-filled")}Reply sent`;
         clearTimeout(saveAnonymousAnswer.confirmationTimer);
         saveAnonymousAnswer.confirmationTimer = setTimeout(() => {
             if (String(state.selectedAnonymousQuestionId) !== String(question.id)) return;

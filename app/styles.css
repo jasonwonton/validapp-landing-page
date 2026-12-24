@@ -1701,7 +1701,7 @@ html:not([data-contacts-offered]) [data-choose-friends] { display: none; }
 .anonymous-detail-content > .status-message:empty { display: none; }
 .anonymous-detail-content > .status-message.share-progress { color: var(--muted); }
 .anonymous-detail-content #anonymousAnswerButton { min-height: var(--button-height-large); }
-#anonymousAnswerButton .ui-icon { width: 18.75px; height: 18.75px; --weight: 6.4; }
+#anonymousAnswerButton .ui-icon { width: 1.25em; height: 1.25em; margin-inline-end: 8px; }
 body.detail-screen-open { overflow: hidden; }
 /* Interactive edge swipe-back (app.js installEdgeSwipeBack). */
 .detail-screen.swipe-tracking, .detail-screen.swipe-settling { animation: none; transform: translateX(var(--swipe-x, 0px)); box-shadow: -10px 0 28px rgba(0,0,0,.22); }
