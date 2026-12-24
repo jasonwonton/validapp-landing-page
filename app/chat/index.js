@@ -7,7 +7,7 @@ import { appendPage, requestBody } from "../search/paging.js";
 import { cameraStreamRequest, releaseStreamRequest } from "../camera/stream-request.js";
 import { planTokenFromURL } from "../routes/plan-link.js";
 import { bindMessageActions, messageActionsMarkup } from './actions.js';
-import { HISTORY_MODES, canSaveMessage, historyVisible, createHistoryReceipts } from './history.js';
+import { HISTORY_MODES, canSaveMessage, historyVisible, createClearedHistory, createHistoryReceipts } from './history.js';
 import { viewOncePresentation } from './view-once.js';
 import { bindOpenedTimes, createRoomClock, openedStatusMarkup, quoteAuthor, quoteMarkup, readStatusMarkup, sendingStatusMarkup, withViewOnceReceipts } from "./message-status.js";
 import { presenceLabel } from "./presence.js";
@@ -113,6 +113,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     });
     const store = createChatStore();
     const hiddenChats = createHiddenChats();
+    const clearedHistory = createClearedHistory();
     const drafts = createDrafts();
     const messageWindow = createMessageWindow();
     const callsService = callService({ api, getUser, getConfig, showToast });
@@ -2308,7 +2309,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         const avatar = conversationAvatarMarkup(chat);
         const invited = chat.membership_status === "invited";
         const callsEnabled = callsEnabledForRows();
-        const status = chatInboxStatus(chat, { callsEnabled, hasSendFailure: failedChatIds.has(chat.id) || photoGroups?.hasFailed(chat.id), isSending: (sendingChatCounts.get(chat.id) || 0) > 0 });
+        const sending = (sendingChatCounts.get(chat.id) || 0) > 0;
+        const status = chatInboxStatus(chat, { callsEnabled, hasSendFailure: failedChatIds.has(chat.id) || photoGroups?.hasFailed(chat.id), isSending: sending, hidesHistoryPreview: !sending && clearedHistory.hidesPreview(userId(), chat) });
         const pending = !invited && Number(chat.unopened_view_once_count) > 0 && chat.next_view_once_room_sequence != null;
         const missed = !invited && callsEnabled && chat.unacknowledged_missed_call_id;
         const count = Number(chat.unopened_view_once_count);
@@ -2525,7 +2527,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (current?.user_id !== person.user_id) return;
         if (!ready) return showToast("Couldn’t load the profile. Try again.");
         if (isBlocked(viewer, person.user_id)) return showToast("Profile unavailable");
-        return openProfile(current, { unavailableToast: true });
+        return openProfile(current);
     }
 
     let roomCall;
@@ -2842,7 +2844,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         // ChatRoomEmptyConversation: a new chat opens on words, not a camera.
         if (!items.length && store.state.loadingRoom) timeline.innerHTML = `<div class="chat-room-empty"><p>Loading messages…</p></div>`;
         else if (!items.length) {
-            const cleared = Boolean(store.state.detail?.chat?.history_cleared_at);
+            const cleared = clearedHistory.clearedAt(userId(), store.state.activeChatId) > 0;
             timeline.innerHTML = `<div class="chat-room-empty"><span class="chat-room-empty-icon" aria-hidden="true">${uiIcon('chat')}</span><strong>${cleared ? "History cleared" : `Say hi ${SAY_HI_WAVE}`}</strong><p>${cleared ? "You\u2019re still in the chat. Send a message to keep talking." : "Your conversation starts here."}</p></div>`;
         }
         renderReplyDraft();
@@ -6657,8 +6659,24 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         void historyReceipts?.close();
         receiptUser = userId();
         historyReceipts = receiptUser ? createHistoryReceipts({ api, userId: receiptUser,
-            onChange: chatId => { if (chatId === store.state.activeChatId) void handleRealtimeEvent({ type: 'chat_history_changed', chat_id: chatId }); },
+            onChange: chatId => {
+                if (chatId === store.state.activeChatId) void handleRealtimeEvent({ type: 'chat_history_changed', chat_id: chatId });
+                else void noteClearedOnLeaving(chatId);
+            },
         }) : null;
+    }
+
+    function noteClearedHistory(uid, chatId, items, first = true) {
+        if (clearedHistory.note(uid, chatId, items, { first }) && uid === userId() && store.state.chats.length) drawChatRows();
+    }
+
+    // Leaving cleared something ("Clear after leaving"), and the room is no
+    // longer open to say so. The newest hundred rows hold the newest cleared one.
+    async function noteClearedOnLeaving(chatId) {
+        const uid = userId();
+        const last = Number(store.state.chats.find(chat => chat.id === chatId)?.last_room_sequence) || 0;
+        const page = await api.getChatHistory(uid, chatId, Math.max(0, last - 100)).catch(() => null);
+        if (Array.isArray(page?.items)) noteClearedHistory(uid, chatId, page.items);
     }
 
     // One pass per frame, however many scroll, resize and render callbacks ask.
@@ -6707,11 +6725,15 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
             const messages = store.messages(chatId).filter(m => Number.isSafeInteger(m.room_sequence));
             const capturedIds = new Set(messages.map(m => m.id));
             const max = Math.max(0, ...messages.map(m => m.room_sequence));
-            let after = Math.max(0, Math.min(...messages.map(m => m.room_sequence), 1 + max) - 1);
+            // A room with everything cleared has no message to start from: its newest hundred rows.
+            const start = messages.length ? Math.min(...messages.map(m => m.room_sequence)) - 1 : Number(store.state.detail.chat.last_room_sequence || 0) - 100;
+            let after = Math.max(0, start), first = true;
             const metadata = new Map();
             let mode;
             do {
                 const page = await api.getChatHistory(uid, chatId, after);
+                if (Array.isArray(page.items)) noteClearedHistory(uid, chatId, page.items, first);
+                first = false;
                 if (!current()) return;
                 if (!HISTORY_MODES.some(item => item.value === page.mode) || !Array.isArray(page.items)) throw new Error('Invalid chat history response');
                 mode = page.mode;

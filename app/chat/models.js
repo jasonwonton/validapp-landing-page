@@ -112,7 +112,7 @@ function inboxMessagePreview(chat, regularUnreadCount) {
 
 // ChatInboxRowModel.status (iOS 1.6033 status line), highest precedence first.
 // Returns { kind, type?, count?, text?, video? }.
-export function chatInboxStatus(chat, { callsEnabled = false, hasSendFailure = false, isSending = false } = {}) {
+export function chatInboxStatus(chat, { callsEnabled = false, hasSendFailure = false, isSending = false, hidesHistoryPreview = false } = {}) {
     if (hasSendFailure) return { kind: "failed" };
     if (chat.membership_status === "invited") {
         if (isGroupChatSummary(chat)) {
@@ -126,6 +126,7 @@ export function chatInboxStatus(chat, { callsEnabled = false, hasSendFailure = f
     if (Number(chat.accepted_count || 0) < 2 && Number(chat.pending_count || 0) > 0) return { kind: "plain", text: "Waiting for them to accept" };
     if (callsEnabled && chat.unacknowledged_missed_call_id) return { kind: "missedCall", video: chat.unacknowledged_missed_call_media_type === "video" };
     const regularUnread = Math.max(0, Number(chat.regular_unread_count ?? chat.unread_count ?? 0));
+    if (hidesHistoryPreview) return { kind: "plain", text: regularUnread > 0 ? `${regularUnread} unread · Open chat` : "History cleared" };
     const separated = chat.last_regular_message_kind !== undefined;
     const latestIsMine = separated ? chat.last_regular_message_is_mine === true : chat.last_message_is_mine === true;
     const latestKind = separated ? chat.last_regular_message_kind : chat.last_message_kind;
