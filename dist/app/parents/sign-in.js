@@ -11,9 +11,10 @@ import { errorText, formatPhone, phoneDigits, resendSeconds } from "./model.js";
  * @param {object} options
  * @param {ReturnType<import("./client.js").createParentClient>} options.client
  * @param {string} [options.message] shown under the number, e.g. why the last session ended
+ * @param {(slot: Element) => Promise<string|null>} [options.botCheck] app.js parentCodeCheck
  * @param {(token: string) => Promise<void>} options.onOpen "Open parent view"
  */
-export async function openParentSignIn({ client, message = "", onOpen }) {
+export async function openParentSignIn({ client, botCheck = null, message = "", onOpen }) {
     if (document.querySelector("#parentSignInDialog")) return;
     await ensureStyles();
     if (document.querySelector("#parentSignInDialog")) return;
@@ -59,6 +60,8 @@ export async function openParentSignIn({ client, message = "", onOpen }) {
             button({ class: "text-button sign-in-secondary", text: COPY.changeNumber, on: { click: () => changeNumber() } })),
     };
     const content = h("div", { class: "sign-in-content" });
+    // Empty, and not shown, unless the bot check needs a tap.
+    const check = h("div", { class: "signup-turnstile", "aria-label": "Security verification" });
     const dialog = h("dialog", { id: "parentSignInDialog", class: "modal sign-in-sheet parents-sign-in", "aria-labelledby": "parentSignInTitle" },
         h("div", { class: "sheet-heading sign-in-heading" },
             button({ class: "sheet-heading-control", text: COPY.cancel, on: { click: () => dialog.close() } }), h("span", { "aria-hidden": "true" }), h("span", { "aria-hidden": "true" })),
@@ -66,7 +69,7 @@ export async function openParentSignIn({ client, message = "", onOpen }) {
 
     function show(name) {
         clearInterval(timer);
-        content.replaceChildren(sections[name]);
+        content.replaceChildren(sections[name], check);
         // The dialog is named by the step it shows.
         dialog.querySelectorAll("#parentSignInTitle").forEach((title) => title.removeAttribute("id"));
         sections[name].querySelector("h2").id = "parentSignInTitle";
@@ -114,7 +117,10 @@ export async function openParentSignIn({ client, message = "", onOpen }) {
         const phone = again ? state.phone : phoneDigits(phoneField.value);
         if (phone.length !== 10) return;
         const sent = await busy(async () => {
-            state.session = await client.requestCode(phone);
+            const token = await botCheck?.(check);
+            // Cancelled during the check: no code is texted.
+            if (!dialog.isConnected) return;
+            state.session = await client.requestCode(phone, token);
             Object.assign(state, { phone, sentAt: Date.now() });
         }, again ? codeStatus : phoneStatus, COPY.sendFailed);
         if (!sent) return;

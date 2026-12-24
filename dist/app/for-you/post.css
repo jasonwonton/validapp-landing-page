@@ -18,25 +18,58 @@
 .fy-post-screen .fy-spinner.is-small, .fy-post-sheet .fy-spinner.is-small { width: 16px; height: 16px; border-width: 2px; }
 
 /* ---- Recorder ---------------------------------------------------------------------- */
-.fy-rec { position: absolute; inset: 0; display: grid; grid-template-rows: auto 1fr auto; background: #000; }
-.fy-rec-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
-.fy-rec-preview.is-mirrored { transform: scaleX(-1); }
-.fy-rec-top { position: relative; display: flex; padding: calc(env(safe-area-inset-top) + 14px) max(12px, env(safe-area-inset-left)) 0; }
-.fy-rec-top .fy-round svg { filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }
-.fy-rec-rail { position: absolute; top: calc(env(safe-area-inset-top) + 76px); right: max(12px, env(safe-area-inset-right)); display: grid; gap: 18px; }
-.fy-rec-rail-button {
-    display: grid; justify-items: center; gap: 4px; width: 56px; min-height: 56px; padding: 4px 0;
-    border: 0; background: none; color: #fff; font-size: 12px; cursor: pointer; text-shadow: 0 1px 3px rgba(0,0,0,.45);
+.fy-rec { position: absolute; inset: 0; display: grid; grid-template-rows: auto 1fr auto; background: #000; touch-action: none; -webkit-user-select: none; user-select: none; }
+/* The picture: edge to edge on an upright phone (ForYouRecorderView's
+   framedPreview), behind the status bar. What it shows is what is recorded. */
+.fy-rec-frame { position: absolute; inset: 0; margin: auto; overflow: hidden; background: #000; }
+@supports (width: 1cqw) {
+    .fy-rec { container-type: size; }
+    .fy-rec-frame { width: min(100cqw, 100cqh * var(--fy-record-aspect, .5625)); height: min(100cqh, 100cqw / var(--fy-record-aspect, .5625)); }
 }
-.fy-rec-rail-button svg { filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }
-.fy-rec-bottom { position: relative; grid-row: 3; display: grid; justify-items: center; gap: 12px; padding: 0 28px calc(env(safe-area-inset-bottom) + 24px); }
+.fy-rec-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* A camera turned on its side between takes keeps its whole picture. */
+.fy-rec.is-whole .fy-rec-preview { object-fit: contain; }
+.fy-rec.is-whole .lens-overlay { display: none; }
+.fy-rec-preview.is-mirrored { transform: scaleX(-1); }
+.fy-rec-focus { position: absolute; width: 72px; height: 72px; margin: -36px 0 0 -36px; border: 2px solid var(--peach); border-radius: 14px; box-sizing: border-box; pointer-events: none; opacity: 0; }
+.fy-rec-focus.is-shown { animation: fy-rec-focus .5s ease-out; }
+@keyframes fy-rec-focus { 0% { transform: scale(1.35); opacity: 0; } 20% { opacity: 1; } 40% { transform: scale(1); opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; } }
+.fy-rec-zoom { display: flex; align-items: center; gap: 6px; }
+.fy-rec-zoom[data-kind=stops] { padding: 4px; border-radius: 999px; background: rgba(0,0,0,.25); }
+.fy-rec.is-recording .fy-rec-zoom, .fy-rec-zoom[hidden] { display: none; }
+.fy-rec-zoom button {
+    position: relative; isolation: isolate; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
+    background: none; color: #fff; font: 700 13px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.fy-rec-zoom button::before { content: ""; position: absolute; z-index: -1; width: 34px; height: 34px; border-radius: 22px; background: rgba(0,0,0,.45); }
+.fy-rec-zoom button.is-on { color: #ffd60a; font-size: 14px; }
+.fy-rec-zoom button.is-on::before, .fy-rec-zoom[data-kind=wide] button::before { width: 44px; height: 44px; background: rgba(0,0,0,.62); }
+.fy-rec-zoom[data-kind=toggle] button { font-size: 14px; }
+.fy-rec-zoom[data-kind=toggle] button::before { width: 44px; height: 36px; background: rgba(0,0,0,.55); }
+.fy-rec-zoom svg { width: 20px; height: 20px; }
+.fy-rec-top { position: relative; display: flex; padding: calc(env(safe-area-inset-top) + 14px) max(16px, env(safe-area-inset-left)) 0; }
+/* Plain white symbols with a shadow over the picture, as on the iPhone. */
+.fy-rec-top .fy-round { background: none; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }
+.fy-rec-rail { position: absolute; top: calc(env(safe-area-inset-top) + 86px); right: max(12px, env(safe-area-inset-right)); display: grid; gap: 6px; }
+.fy-rec-rail .fy-rec-rail-button {
+    display: grid; place-content: center; justify-items: center; gap: 4px; width: 56px; min-height: 56px; padding: 4px 0;
+    border: 0; background: none; color: #fff; font-size: 12px; cursor: pointer; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45));
+}
+.fy-rec-rail-button svg { width: 30px; height: 30px; }
+.fy-rec-bottom { position: relative; grid-row: 3; display: grid; justify-items: center; gap: 18px; padding: 0 28px calc(env(safe-area-inset-bottom) + 24px); }
 .fy-rec-message { max-width: min(100%, 420px); margin: 0; padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 15px; text-align: center; }
 .fy-rec-retry { min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--peach); color: var(--on-peach) !important; font-size: 16px; cursor: pointer; }
-.fy-rec-bar { display: flex; width: 100%; min-height: 96px; align-items: center; }
-.fy-rec-upload {
+/* Keep the record target fixed when Upload disappears and Next replaces Drafts. */
+.fy-rec-bar {
+    display: grid; grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr);
+    width: 100%; min-height: 96px; align-items: center;
+}
+.fy-rec-bar .fy-rec-upload {
+    grid-area: 1 / 1; justify-self: start;
     display: grid; justify-items: center; gap: 4px; min-width: 60px; min-height: 60px; padding: 0;
     border: 0; background: none; color: #fff; font-size: 12px; cursor: pointer; text-shadow: 0 1px 3px rgba(0,0,0,.45);
 }
+.fy-rec-bar .fy-rec-upload svg { width: 30px; height: 30px; }
 
 /* ---- Carousel composer ---------------------------------------------------------------- */
 .fy-car {
@@ -106,7 +139,7 @@
 .fy-car-looks { justify-content: flex-start; }
 .fy-chip {
     flex: none; min-height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(255,255,255,.14);
-    background-clip: content-box; border-block: 6px solid transparent; color: #fff; font-size: 14px; cursor: pointer;
+    background-clip: padding-box; border-block: 6px solid transparent; color: #fff; font-size: 14px; cursor: pointer;
 }
 .fy-chip.is-on { background-color: var(--peach); color: var(--on-peach) !important; }
 .fy-car-hint { margin: 0; text-align: center; font-size: 12px; color: rgba(255,255,255,.7); }
@@ -314,6 +347,12 @@
     position: fixed; z-index: 75; left: 0; right: 0; top: 0; display: flex; justify-content: center;
     padding: calc(env(safe-area-inset-top) + 6px) 14px 0; pointer-events: none;
 }
+/* A retained upload can stay here indefinitely. Keep the profile gear
+   reachable and leave settings and their sign-out control unobstructed. */
+body:has(#profilePanel.profile-v4:not(.hidden)) .fy-post-status-host {
+    top: auto; bottom: calc(76px + var(--safe-bottom) - var(--layout-viewport-gap, 0px));
+}
+body.detail-screen-open:has(#profilePanel.profile-v4:not(.hidden)) .fy-post-status-host { visibility: hidden; }
 .fy-post-status {
     display: flex; align-items: center; gap: 10px; max-width: min(100%, 520px); padding: 6px 6px 6px 10px; border-radius: 20px;
     background: color-mix(in srgb, var(--white) 88%, transparent); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
@@ -369,8 +408,9 @@
 /* ---- Drafts (ForYouDraftsScreen.swift) ---- */
 .fy-step-top-end { display: grid; justify-items: end; gap: 8px; }
 .fy-step-capsule:disabled { opacity: .5; cursor: default; }
-.fy-rec-drafts-host { margin-left: auto; display: flex; }
-.fy-rec-drafts { display: grid; justify-items: center; gap: 4px; width: 60px; min-height: 64px; padding: 0; border: 0; background: none; color: #fff; font-size: 12px; cursor: pointer; }
+.fy-rec-drafts-host, .fy-rec-next { grid-area: 1 / 3; justify-self: end; }
+.fy-rec-drafts-host:empty { display: none; }
+.fy-rec-bar .fy-rec-drafts { display: grid; justify-items: center; gap: 4px; width: 60px; min-height: 64px; padding: 0; border: 0; background: none; color: #fff; font-size: 12px; cursor: pointer; }
 .fy-rec-drafts-cover { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; overflow: hidden; background: rgba(255,255,255,.2); box-shadow: inset 0 0 0 2px #fff; }
 .fy-rec-drafts-cover img { width: 100%; height: 100%; object-fit: cover; }
 .fy-rec-drafts-cover svg { width: 18px; height: 18px; }
@@ -400,15 +440,17 @@
 .fy-rec-progress i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--peach); }
 .fy-rec-progress b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; }
 .fy-rec-top { padding-top: calc(env(safe-area-inset-top) + 24px); }
-.fy-rec.is-recording .fy-rec-top, .fy-rec-rail.is-hidden { opacity: 0; pointer-events: none; }
+.fy-rec.is-recording .fy-rec-top, .fy-rec-rail.is-hidden { visibility: hidden; }
 .fy-rec-rail-button:disabled { opacity: .5; }
 .fy-rec-countdown { position: absolute; inset: 0; display: grid; place-items: center; font-size: 120px; line-height: 1; color: #fff; text-shadow: 0 4px 16px rgba(0,0,0,.5); pointer-events: none; }
 .fy-rec-lengths { display: flex; gap: 12px; }
-.fy-rec-lengths .fy-chip { background-color: rgba(0,0,0,.45); }
-.fy-rec-bar { position: relative; justify-content: space-between; }
-.fy-rec-bar .fy-rec-upload[hidden] + span + .fy-rec-shutter { margin-left: 60px; }
+.fy-rec-lengths .fy-chip {
+    min-width: 56px; padding: 0 12px; border-block-width: 7px; background: none;
+    font-size: 16px; color: #fff; opacity: .6; text-shadow: 0 1px 3px rgba(0,0,0,.6);
+}
+.fy-rec-lengths .fy-chip.is-on { background: rgba(0,0,0,.45) padding-box; color: #fff !important; opacity: 1; }
 .fy-rec-shutter {
-    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center;
+    grid-area: 1 / 2; position: relative; display: grid; place-items: center;
     width: 96px; height: 96px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; touch-action: none;
 }
 .fy-rec-shutter::before { content: ""; position: absolute; width: 86px; height: 86px; border: 6px solid rgba(255,255,255,.9); border-radius: 50%; box-sizing: border-box; }
@@ -417,7 +459,7 @@
 .fy-rec-shutter:disabled { opacity: .4; }
 .fy-rec-mic-off { position: absolute; right: 2px; bottom: 2px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #000; color: #fff; }
 .fy-rec-mic-off svg { width: 16px; height: 16px; }
-.fy-rec-next { margin-left: auto; display: grid; place-items: center; width: 60px; height: 60px; padding: 0; border: 0; background: none; cursor: pointer; }
+.fy-rec-next { display: grid; place-items: center; width: 60px; height: 60px; padding: 0; border: 0; background: none; cursor: pointer; }
 .fy-rec-next svg { width: 52px; height: 52px; padding: 13px; border-radius: 50%; background: var(--peach); color: var(--on-peach); box-sizing: border-box; }
 @media (prefers-reduced-motion: reduce) { .fy-rec-shutter > span { transition: none; } }
 
@@ -442,6 +484,17 @@
 .fy-send-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-radius: 16px; background: color-mix(in srgb, var(--dark-teal) 10%, var(--white)); font-size: 14px; }
 .fy-send-notice p { flex: 1 1 200px; margin: 0; }
 .fy-send-notice button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 15px; cursor: pointer; }
+.fy-send-sound { display: flex; align-items: center; min-height: 52px; padding: 0 4px 0 12px; border: 1px solid var(--outline); border-radius: 14px; background: var(--white); }
+.fy-send-sound button { border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.fy-send-sound-play { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0; text-align: left; }
+.fy-send-sound-play > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.fy-send-sound :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 400; }
+.fy-send-sound small { font-size: 12px; color: var(--muted); }
+.fy-send-sound-play > svg { width: 18px; height: 18px; color: var(--dark-teal); }
+.fy-send-sound .fy-sound-disc-art { flex: none; box-sizing: border-box; width: 28px; height: 28px; }
+.fy-send-sound .fy-sound-disc-art svg { width: 14px; height: 14px; padding: 1px; border-radius: 50%; background: var(--peach); color: var(--on-peach); }
+.fy-send-sound-off { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+.fy-send .fy-send-sound-off svg { width: 14px; height: 14px; color: var(--muted); }
 .fy-send-caption textarea {
     box-sizing: border-box; width: 100%; min-height: 64px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
     border-radius: 16px; background: var(--white); color: var(--ink); font: inherit; font-size: 16px; resize: vertical;

@@ -24,33 +24,39 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
      * Follow / Add, asking "Do you know {name}?" first when the card says so.
      * `source`: "link" | "qr" only on the profile an add link opened.
      */
-    async function follow(person, { confirmLabel = COPY.follow, source = null } = {}) {
+    async function follow(person, { confirmLabel = COPY.follow, source = null, signal, current = () => true } = {}) {
         if (store.asksBefore(person)) {
             const first = firstName(person);
-            const yes = await confirmSheet({ title: checkTitle(first), message: addCheckMessage(first), confirmLabel, cancelLabel: COPY.cancel });
+            const yes = await confirmSheet({ signal, title: checkTitle(first), message: addCheckMessage(first), confirmLabel, cancelLabel: COPY.cancel });
             if (!yes) return { ok: false, cancelled: true };
         }
+        if (!current()) return { ok: false, cancelled: true };
         return store.add(person, { source });
     }
 
-    /** Follow back / Add back, asking first when their request carries a warning. */
-    async function followBack(person, { confirmLabel = COPY.followBack } = {}) {
+    function requestCard(person) {
         // Their request card when it is listed, else the lookup card's own
         // flags: the warning never depends on the list (AddPeopleModel+Safety.swift:8-21).
         const listed = store.incoming().find((item) => sameId(item.user_id, person.user_id));
         const looked = store.card(person.user_id);
         const usable = looked && !looked.notFound && !looked.failed && sameId(looked.user_id, person.user_id) ? looked : null;
-        const card = listed || (usable ? {
+        return listed || (usable ? {
             ...person,
             connection: usable.connection ?? person.connection ?? null,
             requester_is_adult: usable.requester_is_adult === true || person.requester_is_adult === true,
             requester_is_college: usable.requester_is_college === true || person.requester_is_college === true,
         } : person);
+    }
+
+    /** Follow back / Add back, asking first when their request carries a warning. */
+    async function followBack(person, { confirmLabel = COPY.addBack, signal, current = () => true } = {}) {
+        const card = requestCard(person);
         const lines = warningLines(card);
         if (lines.length) {
-            const yes = await confirmSheet({ title: checkTitle(firstName(card)), message: acceptCheckMessage(lines), confirmLabel, cancelLabel: COPY.cancel });
+            const yes = await confirmSheet({ signal, title: checkTitle(firstName(card)), message: acceptCheckMessage(lines), confirmLabel, cancelLabel: COPY.cancel });
             if (!yes) return { ok: false, cancelled: true };
         }
+        if (!current()) return { ok: false, cancelled: true };
         return store.accept(card);
     }
 
@@ -86,56 +92,68 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
 
     /**
      * Unfriend. `name` is what the title says (the profile says the first
-     * name; the lists say the whole name). `via` picks the route.
+     * name; the lists say the whole name). `via` picks the route; `signal`
+     * takes the question away (the call it was asked in has ended).
      */
-    async function unfriend(person, { name = displayName(person), via = "friends" } = {}) {
+    async function unfriend(person, { name = displayName(person), via = "friends", signal } = {}) {
         const yes = await confirmSheet({
-            title: COPY.unfriendTitle(name), message: COPY.unfriendMessage,
+            signal, title: COPY.unfriendTitle(name), message: COPY.unfriendMessage,
             confirmLabel: COPY.removeFriend, cancelLabel: COPY.cancel, destructive: true,
         });
         if (!yes) return { ok: false, cancelled: true };
         return store.unfriend(person, { via });
     }
 
-    /** The shared person sheet (PersonSafetyActions): Remove friend (friends only), Report, Block. */
-    async function personMenu(person) {
+    /**
+     * The shared person sheet (PersonSafetyActions): Remove friend (friends only), Report, Block.
+     * `extras`: the surface's own rows, above them (PersonActionsRequest.extras); one picked, or a
+     * report or block that went through, is the result's `choice`.
+     */
+    async function personMenu(person, { extras = [] } = {}) {
         const userId = getUserId();
         if (!userId) return { ok: false };
+        const api = getAPI(), revision = api.sessionRevision;
+        const current = () => userId === getUserId() && api === getAPI() && revision === api.sessionRevision;
+        const cancelled = { ok: false, cancelled: true };
         // app.js's safetyFlows(): null (after its offline toast) when the module can't load.
         const safetyModule = await safety();
-        if (!safetyModule) return { ok: false, cancelled: true };
+        if (!safetyModule || !current()) return cancelled;
         const { actionSheet, reportPerson } = safetyModule;
         const isFriend = store.relation(person.user_id) === "added";
-        const choice = await actionSheet({
-            title: displayName(person),
-            actions: [
-                ...(isFriend ? [{ value: "unfriend", label: COPY.removeFriend }] : []),
-                { value: "report", label: PERSON_SAFETY_COPY.report, icon: "flag" },
-                { value: "block", label: PERSON_SAFETY_COPY.block, icon: "block", destructive: true },
-            ],
-        });
+        const shared = [
+            ...(isFriend ? [{ value: "unfriend", label: COPY.removeFriend, icon: "person-minus" }] : []),
+            { value: "report", label: PERSON_SAFETY_COPY.report, icon: "flag" },
+            { value: "block", label: PERSON_SAFETY_COPY.block, icon: "block", destructive: true },
+        ];
+        if (extras.length) shared[0].divider = true;
+        const choice = await actionSheet({ title: displayName(person), actions: [...extras, ...shared] });
+        if (!current()) return cancelled;
+        if (extras.some(({ value }) => value === choice)) return { ok: true, choice };
         if (choice === "unfriend") return unfriend(person);
         if (choice === "report") {
             // Report {first}: the server blocks them too, so they leave every list.
             const sent = await reportPerson({
-                api: getAPI(), viewerId: userId, reportedUserId: person.user_id, firstName: firstName(person),
+                api, viewerId: userId, reportedUserId: person.user_id, firstName: firstName(person),
                 photosEnabled: getConfig?.()?.enable_report_photos === true, userMessage,
             });
+            if (!current()) return cancelled;
             if (sent) { store.forget(person.user_id); onBlocked?.(person.user_id); }
-            return { ok: Boolean(sent) };
+            return { ok: Boolean(sent), choice };
         }
         if (choice === "block") {
-            if (!await confirmBlock(firstName(person))) return { ok: false, cancelled: true };
+            if (!await confirmBlock(firstName(person)) || !current()) return cancelled;
             try {
-                await getAPI().blockUser(userId, person.user_id);
+                await api.blockUser(userId, person.user_id);
+                if (!current()) return cancelled;
                 store.forget(person.user_id);
                 onBlocked?.(person.user_id);
-                return { ok: true };
+                return { ok: true, choice };
             } catch (error) {
+                if (!current()) return cancelled;
                 return { ok: false, message: userMessage(error, "Could not block this profile.") };
             }
         }
-        return { ok: false, cancelled: true };
+        return cancelled;
     }
 
     /** A friend's Chat: their room from the card, else the 1:1 opened now (created_from "friends"). */
@@ -153,5 +171,5 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
         }
     }
 
-    return { follow, followBack, removeRequest, cancelRequest, unfollow, unfriend, personMenu, chatRoom };
+    return { requestCard, follow, followBack, removeRequest, cancelRequest, unfollow, unfriend, personMenu, chatRoom };
 }

@@ -10,7 +10,7 @@
 // browser": the PUT target and headers come from the server's session and
 // go straight to storage, as chat media and Stories do.
 
-import { clientVersion } from "./contract.js";
+import { clientHeaders, clientVersion } from "./contract.js";
 import { IngestFailedError, ingestBaseType, uploadIngest, waitForIngest } from "../media-ingest.js";
 
 // The server's caps for a post's ingest, as its last create answered them
@@ -49,9 +49,7 @@ export function createPostAPI({ getAPI, getUserId, getConfig = null }) {
 
     async function call(path, { method = "GET", body, timeoutMs } = {}) {
         const owner = getUserId();
-        const headers = {};
-        const version = clientVersion();
-        if (version) headers["X-Client-Version"] = version;
+        const headers = clientHeaders();
         const options = { method, headers };
         if (body !== undefined) options.body = JSON.stringify(body);
         if (timeoutMs) options.timeoutMs = timeoutMs;
@@ -143,6 +141,31 @@ export function createPostAPI({ getAPI, getUserId, getConfig = null }) {
         /** Privacy's "Who can see my posts and stories"; null when it can't be read. */
         contentAudience() { return call(`/users/${u()}/content-audience`).catch(() => null); },
         discover() { return call(`/users/${u()}/discover`); },
+
+        // ---- sounds (post-sound.js; six7 ios ForYouDiscoverAPI.swift, app/api/discover.py) ----
+        /** The library from a random place, page by page; `tail`: one page of its long tail (the random sound). */
+        soundCatalog({ cursor = null, tail = false } = {}) {
+            const query = tail ? "?tail=true" : cursor ? `?cursor=${enc(cursor)}` : "";
+            return call(`/users/${u()}/sound-catalog${query}`);
+        },
+        savedSounds() { return call(`/users/${u()}/saved-sounds`).then((answer) => answer?.sounds || []); },
+        searchSounds(text) { return call(`/users/${u()}/sounds?${new URLSearchParams({ q: text })}`).then((answer) => answer?.sounds || []); },
+        /** A sound's page: whether it can be used, and a short-lived link to its audio. */
+        sound(soundId) { return call(`/users/${u()}/sounds/${enc(soundId)}`); },
+        soundImpressions(requestId, sections) { return call(`/users/${u()}/sound-picker/impressions`, { method: "POST", body: { request_id: requestId, sections } }); },
+        /**
+         * The sound's bytes, to mix into a video. Needs the media host to
+         * let this site read them (CORS); playing it doesn't.
+         */
+        async soundFile(detail) {
+            const owner = getUserId();
+            if (isDemo()) return (await demoBackend()).soundFile(detail.audio_url);
+            const response = await fetch(detail.audio_url, { mode: "cors", credentials: "omit", headers: detail.audio_request_headers || {}, signal: AbortSignal.timeout(30_000) });
+            if (!response.ok) throw failure("sound", response.status);
+            const file = await response.blob();
+            if (getUserId() !== owner) throw failure("The account changed", 0);
+            return file;
+        },
 
         /**
          * One photo (or a video with its poster) to the profile's media:

@@ -70,7 +70,7 @@ async function store(mode, run, name = STORE) {
             transaction = database.transaction(name, mode);
             const result = run(transaction.objectStore(Array.isArray(name) ? name[0] : name), transaction);
             transaction.oncomplete = () => resolve(result?.result ?? null);
-            transaction.onerror = () => reject(transaction.error);
+            transaction.onerror = event => reject(event.target.error || transaction.error);
             transaction.onabort = () => reject(transaction.error || new Error("aborted"));
         } catch (error) {
             // A synchronous exception on the second write must not commit the first.
@@ -79,6 +79,44 @@ async function store(mode, run, name = STORE) {
         }
     });
 }
+
+// In some WebKit sessions IndexedDB accepts ArrayBuffers but rejects
+// Blob/File backing storage. Retry only that failure, never quota, denial
+// or a failed draft deletion. Bound the extra working set on small phones.
+const blobStorageError = error => error?.name === "UnknownError" && /preparing Blob\/File data/i.test(error.message);
+async function portableRecord(record) {
+    let budget = 32 * 1024 * 1024;
+    const converted = new Map();
+    async function bytes(blob) {
+        if (!(blob instanceof Blob)) return blob;
+        if (!converted.has(blob)) {
+            budget -= blob.size;
+            if (budget < 0) throw new Error("Media too large for in-memory conversion");
+            converted.set(blob, { bytes: await blob.arrayBuffer(), type: blob.type });
+        }
+        return converted.get(blob);
+    }
+    const result = { ...record };
+    if (record.media) {
+        result.media = [];
+        for (const item of record.media) result.media.push({ ...item, blob: await bytes(item.blob), poster: await bytes(item.poster) });
+    } else {
+        result.cover = await bytes(record.cover);
+        result.photos = [];
+        for (const photo of record.photos || []) result.photos.push({ ...photo, data: await bytes(photo.data) });
+        if (record.video) result.video = { ...record.video, file: await bytes(record.video.file), poster: await bytes(record.video.poster) };
+        if (record.sound) result.sound = { ...record.sound, file: await bytes(record.sound.file) };
+        if (record.project) {
+            const sources = [];
+            for (const source of record.project.sources) sources.push({ ...source, blob: await bytes(source.blob) });
+            const { sound } = record.project;
+            result.project = { ...record.project, sources, sound: sound && { ...sound, file: await bytes(sound.file) } };
+        }
+    }
+    return result;
+}
+
+const asBlob = value => value?.bytes instanceof ArrayBuffer ? new Blob([value.bytes], { type: value.type }) : value;
 
 // Moving a draft into the outbox must either commit both writes or keep the draft.
 const saveJob = (job, draftId = null) => store("readwrite", (jobs, transaction) => {
@@ -109,8 +147,8 @@ export const drafts = {
             read.onsuccess = () => {
                 const cursor = read.result;
                 if (!cursor) return;
-                const { id, kind, updatedAt, photos, video, cover } = cursor.value;
-                result.push({ id, kind, updatedAt, photoCount: photos?.length, durationMs: video?.durationMs, cover });
+                const { id, kind, updatedAt, photos, video, project, cover } = cursor.value;
+                result.push({ id, kind, updatedAt, photoCount: photos?.length, durationMs: video?.durationMs ?? (project ? project.seconds * 1000 : undefined), cover: asBlob(cover) });
                 cursor.continue();
             };
         }, DRAFTS);
@@ -118,12 +156,29 @@ export const drafts = {
     },
     async get(userId, id) {
         const draft = await store("readonly", (items) => items.get(id), DRAFTS).catch(() => null);
-        return draft?.userId === userId ? draft : null;
+        if (!draft || draft.userId !== userId || host?.getUserId() !== userId) return null;
+        for (const photo of draft.photos || []) photo.data = asBlob(photo.data);
+        if (draft.video) {
+            draft.video.file = asBlob(draft.video.file);
+            draft.video.poster = asBlob(draft.video.poster);
+        }
+        draft.cover = asBlob(draft.cover);
+        for (const sound of [draft.sound, draft.project?.sound]) if (sound) sound.file = asBlob(sound.file);
+        for (const source of draft.project?.sources || []) source.blob = asBlob(source.blob);
+        return draft;
     },
     async save(draft) {
         if (!host || host.getUserId() !== draft.userId) throw new Error("account changed");
         if (!(await db())) throw new Error("no storage");
-        if (!await store("readwrite", (items) => items.put(draft), DRAFTS)) throw new Error("draft not stored");
+        const put = value => store("readwrite", items => items.put(value), DRAFTS);
+        const mark = generation;
+        const saved = await put(draft).catch(async error => {
+            if (!blobStorageError(error)) throw error;
+            const record = await portableRecord(draft);
+            if (mark !== generation || host?.getUserId() !== draft.userId) throw new Error("account changed");
+            return put(record);
+        });
+        if (!saved) throw new Error("draft not stored");
     },
     async remove(ids) {
         if (!(await db())) throw new Error("no storage");
@@ -205,7 +260,15 @@ export async function enqueuePost({ userId, identityId, kind, media, body, picke
     // Kept on this device before anything is sent; if it can't be (storage
     // full), the post isn't started (ForYouPostQueue+Job.swift:118-121).
     try {
-        const saved = await saveJob(job, draftId);
+        const saved = await saveJob(job, draftId).catch(async error => {
+            if (!blobStorageError(error)) throw error;
+            const portable = await portableRecord(job);
+            if (current !== generation || userId !== host?.getUserId()) throw new Error("account changed");
+            // All later checkpoints keep this representation synchronously,
+            // so a late conversion cannot recreate a discarded job.
+            job.media = portable.media;
+            return saveJob(job, draftId);
+        });
         if (draftId && !saved) return false;
     } catch (_) { return false; }
     if (current !== generation || userId !== host?.getUserId()) return false;
@@ -222,6 +285,9 @@ export function retryFailed() {
     render();
     resume({ tapped: true });
 }
+
+/** For the sign-out sheet (settings/sign-out-sheet.js): the account's posts not made yet. */
+export const unsentPosts = () => mine().map((job) => ({ sending: Boolean(turn) && ["posting", "waiting"].includes(job.state) }));
 
 export function discardFailed() {
     for (const job of mine().filter((item) => item.state === "failed" || item.state === "limit")) {
@@ -277,7 +343,7 @@ async function run(job, mark) {
         jobs = jobs.filter((item) => item !== job);
         void removeJob(job.id);
         if (job.userId === host?.getUserId()) window.ValidPreferences?.haptic?.("success");
-        showPosted(postedNote(job.pickedAudience, post?.audience, job.setting), false);
+        showPosted(job.droppedSound ? SOUND_DROPPED : postedNote(job.pickedAudience, post?.audience, job.setting), false);
         return false;
     } catch (error) {
         if (mark !== generation) return true;
@@ -318,15 +384,45 @@ async function checkOwner(job, mark, { identity = false } = {}) {
     }
 }
 
+// ForYouPostPublisher.soundDroppedNote / videoSoundUnavailableLine.
+const SOUND_DROPPED = "Posted without its sound. That sound isn't available to use.";
+const SOUND_GONE = "That sound isn't available anymore. Pick another sound to post this video.";
+
+/**
+ * A video whose sound was refused goes to Drafts without its audio (the sound
+ * is mixed into it), to be given another; its burned-in texts stay with it.
+ */
+async function keepWithoutSound(job, mark) {
+    const [item] = job.media;
+    const blob = asBlob(item.blob);
+    const source = crypto.randomUUID();
+    const seconds = (item.durationMs || 0) / 1000;
+    const { body } = job;
+    if (mark !== generation) throw Object.assign(new Error("cancelled"), { cancelled: true });
+    await drafts.save({
+        id: crypto.randomUUID(), userId: job.userId, updatedAt: Date.now(), kind: "video", photos: [], video: null, cover: asBlob(item.poster) || null,
+        reply: body.reply_to_comment_id || body.reply_to_post_id ? { kind: "reply", target: body.reply_to_comment_id ? "comment" : "post", comment_id: body.reply_to_comment_id, post_id: body.reply_to_post_id } : null,
+        caption: body.caption || "", audience: body.audience || null, identityId: job.identityId, commentsByProfile: body.comments_from ? { [job.identityId]: body.comments_from } : {},
+        project: {
+            length: seconds > 60 ? 180 : 60, keepsSilent: false, texts: [], burned: body.text_overlays || [], seconds, sound: null, needsSound: true,
+            clips: [{ id: crypto.randomUUID(), source, from: 0, to: seconds, trimStart: 0, trimEnd: seconds, speed: 1, muted: true, library: false }],
+            sources: [{ id: source, blob, name: blob.type.includes("mp4") ? "video.mp4" : "video.webm", type: blob.type, library: false, seconds, silent: false }],
+        },
+    });
+}
+
 async function attemptJob(job, mark) {
     const api = host.postAPI;
     await checkOwner(job, mark, { identity: true });
     for (const item of job.media) {
         if (item.assetId) continue;
         await checkOwner(job, mark);
-        const send = () => (item.path === "ingest"
-            ? api.uploadIngest(job.identityId, item, { signal: job.controller.signal })
-            : api.uploadMedia(job.identityId, item, { signal: job.controller.signal }));
+        const send = () => {
+            const upload = { ...item, blob: asBlob(item.blob), poster: asBlob(item.poster) };
+            return item.path === "ingest"
+                ? api.uploadIngest(job.identityId, upload, { signal: job.controller.signal })
+                : api.uploadMedia(job.identityId, upload, { signal: job.controller.signal });
+        };
         try {
             item.assetId = await send().catch((error) => { throw ingestRefusal(error); });
         } catch (error) {
@@ -341,8 +437,21 @@ async function attemptJob(job, mark) {
         void saveJob(job).catch(() => null);
     }
     await checkOwner(job, mark, { identity: true });
-    const post = await api.createPost(job.identityId, {
+    const create = () => api.createPost(job.identityId, {
         ...job.body, post_id: job.id, kind: job.kind, media_asset_ids: job.media.map((item) => item.assetId),
+    });
+    const post = await create().catch(async (error) => {
+        // The sound can't be reused by this account any more (ForYouPostPublisher.isSoundUnavailable).
+        if (errorCode(error) !== "sound_unavailable" || !job.body.sound_id) throw error;
+        if (job.kind === "video") {
+            await keepWithoutSound(job, mark);
+            throw Object.assign(error, { note: SOUND_GONE });
+        }
+        // Photos go out without it.
+        const { sound_id: _id, sound_start_ms: _start, sound_pick: _pick, ...rest } = job.body;
+        Object.assign(job, { body: rest, droppedSound: true });
+        void saveJob(job).catch(() => null);
+        return create();
     });
     // The post's id and its profile prove which profile posted it.
     if (String(post?.id) !== job.id || post?.owner?.identity_kind !== "alt" || String(post?.owner?.user_id) !== String(job.identityId)) {

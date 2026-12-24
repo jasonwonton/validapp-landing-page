@@ -1,6 +1,6 @@
 // Only this server list may associate a friend's name with a For You handle.
 // Keep it in the open screen, never in the main-profile or search caches.
-import { CREATOR_MARK, esc, ICONS } from "./view.js";
+import { CREATOR_MARK, SCHOOL_MARK, esc, ICONS } from "./view.js";
 import { ACTION_TITLE } from "./follow-lists-model.js";
 import { unfollowConfirm } from "./follow-lists.js";
 import { suggestionConsentCard } from "./profile-edit.js";
@@ -38,7 +38,7 @@ export async function showSuggestions({ identity, setupAPI, screens, screen, whe
             return `<li class="fy-setup-card fy-blocks-row">
                 <span class="fy-setup-avatar" data-size="44" aria-hidden="true">${ICONS.person}</span>
                 <span class="fy-manage-link-text">
-                    <span class="fy-find-user"><b>@${esc(row.username)}</b>${row.creator_badge ? CREATOR_MARK : ""}</span>
+                    <span class="fy-find-user"><b>@${esc(row.username)}</b>${row.creator_badge ? CREATOR_MARK : ""}${row.school_email_verified ? SCHOOL_MARK : ""}</span>
                     ${row.friend_first_name ? `<small>Your friend ${esc(row.friend_first_name)}</small>` : ""}
                 </span>
                 <button type="button" class="fy-follows-action${action === "follow" ? " is-primary" : ""}" data-friend="${esc(row.id)}"

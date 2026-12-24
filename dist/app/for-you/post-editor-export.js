@@ -27,10 +27,12 @@ export function exportType() {
 const cancelled = () => Object.assign(new Error("cancelled"), { cancelled: true });
 
 /**
- * @returns {Promise<{ file: File, durationMs: number }>} rejects with
- *   `cancelled` when `signal` aborts, else with what failed.
+ * @param {object} options `videoBitsPerSecond`: how closely the picture is
+ *   kept, a For You post's when not given.
+ * @returns {Promise<{ file: File, durationMs: number, soundPlayed: boolean }>}
+ *   rejects with `cancelled` when `signal` aborts, else with what failed.
  */
-export async function exportVideo({ model, sources, sound = null, canvas, host, onProgress = () => {}, signal }) {
+export async function exportVideo({ model, sources, sound = null, canvas, host, onProgress = () => {}, signal, videoBitsPerSecond = null }) {
     const type = exportType();
     if (!type) throw new Error("unsupported");
     const { clips, texts } = model;
@@ -74,10 +76,9 @@ export async function exportVideo({ model, sources, sound = null, canvas, host, 
             audio = new AudioContext();
             output = audio.createMediaStreamDestination();
             stream.addTrack(output.stream.getAudioTracks()[0]);
-            await audio.resume();
         }
         const chunks = [];
-        recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: total > 60 ? 5_000_000 : 7_000_000, audioBitsPerSecond: 128_000 });
+        recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: videoBitsPerSecond || (total > 60 ? 5_000_000 : 7_000_000), audioBitsPerSecond: 128_000 });
         recorder.addEventListener("dataavailable", (event) => { if (event.data?.size) chunks.push(event.data); });
         // Kept awake: a phone left alone would switch its screen off part way.
         wake = await navigator.wakeLock?.request?.("screen").catch(() => null);
@@ -128,7 +129,8 @@ export async function exportVideo({ model, sources, sound = null, canvas, host, 
                 onError: reject,
             });
             alive();
-            player.load({ clips, sound }).then(() => {
+            // Sound that never starts (no speaker, a busy one) ends here, by Close or as stuck.
+            Promise.resolve(audio?.resume()).then(() => player.load({ clips, sound })).then(() => {
                 draw(0);
                 recorder.start(1000);
                 recorder.pause();
@@ -142,7 +144,7 @@ export async function exportVideo({ model, sources, sound = null, canvas, host, 
         const base = (recorder.mimeType || type).split(";")[0];
         const blob = new Blob(chunks, { type: base });
         if (!blob.size) throw new Error("empty");
-        return { file: new File([blob], base.includes("mp4") ? "video.mp4" : "video.webm", { type: base }), durationMs: Math.round(total * 1000) };
+        return { file: new File([blob], base.includes("mp4") ? "video.mp4" : "video.webm", { type: base }), durationMs: Math.round(total * 1000), soundPlayed: player.soundPlayed };
     } catch (error) {
         throw signal?.aborted ? cancelled() : error;
     } finally {

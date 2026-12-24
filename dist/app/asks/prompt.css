@@ -90,7 +90,9 @@
     font-size: 14px;
 }
 .ask-prompt-dice { width: 16px; height: 16px; color: var(--peach); }
-.ask-prompt-preview:active .ask-prompt-switch { opacity: var(--button-pressed-opacity); }
+.ask-prompt-preview:disabled { opacity: 1; cursor: default; }
+.ask-prompt-preview:disabled .ask-prompt-switch { opacity: var(--button-disabled-opacity); }
+.ask-prompt-preview:active:not(:disabled) .ask-prompt-switch { opacity: var(--button-pressed-opacity); }
 .ask-prompt-detail {
     margin: 0;
     color: var(--muted);

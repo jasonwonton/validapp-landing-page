@@ -3,15 +3,18 @@
 // follow button, Block, and the 3-column grid whose posts open in the same
 // player as the feed. Loaded the first time a profile opens.
 
+import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { isOffAnswer, isWebOff } from "./contract.js";
 import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profileStats, watchOnlyLine } from "./model.js";
-import { forYouConfig, forYouSetupAPI, profilesChanged } from "./profile-gate.js";
+import { forYouScreens, forYouConfig, forYouSetupAPI, profilesChanged } from "./profile-gate.js";
 import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
-import { ICONS, avatarMarkup, esc } from "./view.js";
+import { announce } from "./reply-access.js";
+import { replyTiles } from "./reply-tiles.js";
+import { CREATOR_MARK, ICONS, SCHOOL_MARK, avatarMarkup, esc } from "./view.js";
 import { shareSheet } from "./share.js";
-import { PROFILE_MORE_COPY, bellMarkup, bioMarkup, favoriteSongMarkup, loadFailedMarkup, openPhoto, setBell } from "./profile-more.js";
+import { PROFILE_MORE_COPY, bellAlerts, bellMarkup, bioMarkup, favoriteSongMarkup, loadFailedMarkup, openPhoto, setBell } from "./profile-more.js";
 
 // ProfileLoadErrorCard: a read that fails, or runs past 8 s, says so.
 const PROFILE_LOAD_BUDGET_MS = 8000;
@@ -35,6 +38,8 @@ export function whenHidden(screen) {
         const observer = new MutationObserver(() => {
             if (!screen.classList.contains("hidden")) return;
             observer.disconnect();
+            // The screen under it is seen again: its video replies ask for a new minute.
+            announce(true);
             resolve();
         });
         observer.observe(screen, { attributes: true, attributeFilter: ["class"] });
@@ -45,6 +50,8 @@ export function whenHidden(screen) {
 const ownIcon = (body) => `<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
 const LIKED_ICON = ownIcon('<path d="M12 20.5 10.6 19.3C5.6 14.8 2.5 12 2.5 8.4 2.5 5.6 4.7 3.5 7.4 3.5c1.7 0 3.4.8 4.6 2.1 1.2-1.3 2.9-2.1 4.6-2.1 2.7 0 4.9 2.1 4.9 4.9 0 3.6-3.1 6.4-8.1 10.9L12 20.5Z" fill="none" stroke="currentColor" stroke-width="2"/>');
 const EYE_ICON = ownIcon('<path d="M12 5.5c4.6 0 8.3 3.3 9.5 6.5-1.2 3.2-4.9 6.5-9.5 6.5S3.7 15.2 2.5 12C3.7 8.8 7.4 5.5 12 5.5Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>');
+// SF Symbol bubble.left.fill (ForYouMessageProfileButton).
+const BUBBLE = ownIcon('<path d="M12 3.5c5.5 0 9.5 3.3 9.5 7.7s-4 7.7-9.5 7.7c-.9 0-1.8-.1-2.6-.3L4.5 21.5l.9-4.3c-1.8-1.4-2.9-3.5-2.9-6C2.5 6.8 6.5 3.5 12 3.5Z" fill="currentColor"/>');
 const OWN_COPY = {
     onlyYouLiked: "Only you can see what you liked",
     onlyYouReposts: "Only you can see reposts with a lock",
@@ -57,10 +64,11 @@ function tileMarkup(post, index, handle, privateRepost = false) {
     const views = Number(post.counts?.views) || 0;
     // ForYouPostGridView.spoken: the post's own author (a repost's isn't this profile).
     const by = post.owner?.username ? `@${post.owner.username}` : handle;
-    const label = `Post by ${by}, ${views} views${post.pinned ? ", pinned" : privateRepost ? ", only you can see this repost" : ""}`;
+    const privatePost = post.audience === "only_me" && post.owner?.is_mine;
+    const label = `Post by ${by}, ${views} views${privatePost ? ", only me" : ""}${post.pinned ? ", pinned" : privateRepost ? ", only you can see this repost" : ""}`;
     return `<button class="fy-tile" type="button" data-fy-tile="${index}" aria-label="${esc(label)}">
         ${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}
-        ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : privateRepost ? `<span class="fy-tile-lock">${ICONS.lock}</span>` : ""}
+        ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : privatePost || privateRepost ? `<span class="fy-tile-lock">${ICONS.lock}</span>` : ""}
         ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}
         <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
     </button>`;
@@ -77,19 +85,25 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
      * (from a comment's author: with `onReportComment`, ⋯ has "Report
      * comment"), else public.
      */
-    async function openProfile({ owner, sourcePost, sourceComment = null, sourceCommentId = null, onReportComment = null, dwell }) {
+    async function openProfile({ owner, sourcePost, sourceComment = null, sourceCommentId = null, onReportComment = null, dwell, fromChat }) {
+        if (fromChat && !fromChat.current()) return;
         const identityId = owner.user_id;
         // A push names only the profile: its handle shows once it loads.
         const handle = owner.username ? `@${owner.username}` : "";
         const screen = screenElement("fy-profile-screen", handle);
         const commentId = sourcePost ? null : sourceCommentId || sourceComment?.id || null;
         const visit = {
-            screen, identityId, profile: null, posts: [], cursor: null, loadingPosts: null, loaded: false, dwell,
+            screen, identityId, fromChat, profile: null, posts: [], cursor: null, loadingPosts: null, loaded: false, dwell,
             removed: new Set(), blocked: new Set(),
             sourcePostId: sourcePost?.id || null, sourceCommentId: commentId, onReportComment,
             tab: "posts", byTab: {}, privateRepostIds: new Set(), own: null, bellNotice: null, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader),
         };
         open.add(visit);
+        visit.replies = replyTiles({
+            screen, api, mediaKeys, hooks,
+            tiles: () => [...screen.querySelectorAll("[data-fy-tile]")].map((tile) => [tile, visit.posts[tile.dataset.fyTile]]),
+            draw: (post, tile) => tileOf(visit, post, tile.dataset.fyTile),
+        });
         screen.innerHTML = `<header class="fy-screen-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
                 <strong data-fy-title>${esc(handle)}</strong>
@@ -104,13 +118,28 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 <div class="fy-profile-grid-host" data-fy-grid-host><span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span></div>
             </div>`;
         bindProfile(visit);
+        if (fromChat) screen.querySelector("[data-fy-close]").dataset.focusOnOpen = "";
         openScreen(screen);
+        fromChat?.opened(screen);
         const closed = whenHidden(screen);
+        let importsEnabled = config()?.for_you_tiktok_import_enabled === true;
+        const syncImport = () => {
+            const next = config()?.for_you_tiktok_import_enabled === true;
+            if (importsEnabled === next) return;
+            importsEnabled = next;
+            if (!visit.profile || !visit.own) return;
+            renderHeader(visit);
+            if (visit.loaded && visit.tab === "posts" && !visit.posts.length) renderGrid(visit);
+        };
+        if (visit.isMine) window.addEventListener("valid:config-refreshed", syncImport);
         void loadProfile(visit);
         await closed;
+        window.removeEventListener("valid:config-refreshed", syncImport);
         visit.loadingPosts = null;
         visit.read = null;
+        visit.history?.close();
         visit.tileObserver?.disconnect();
+        visit.replies.stop();
         if (visit.cover) URL.revokeObjectURL(visit.cover);
         open.delete(visit);
         dwell?.settle(performance.now());
@@ -159,18 +188,27 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         try {
             const setupAPI = await forYouSetupAPI();
             const list = await setupAPI?.profiles();
-            const acting = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === mine.identity_id);
-            if (!acting || visit.actingHandle === acting.username) return;
+            const profiles = Array.isArray(list) ? list : list?.identities || [];
+            const acting = profiles.find((item) => item.id === mine.identity_id);
+            if (!acting || !open.has(visit) || visit.isMine || selection()?.identity_id !== acting.id) return;
             visit.actingHandle = acting.username;
             visit.actingIdentityId = acting.id;
-            if (visit.profile) renderHeader(visit);
+            visit.canSwitch = profiles.length > 1;
+            // A header rebuild between pointerdown and click discards the Message press.
+            const link = visit.screen.querySelector("[data-fy-switch-profile]");
+            if (link) link.hidden = !visit.canSwitch;
+            const follow = visit.screen.querySelector('.fy-profile-header [data-fy-follow-action="follow"]');
+            if (!follow || !visit.profile) return;
+            const { title, label } = followButton(visit);
+            follow.textContent = title;
+            follow.setAttribute("aria-label", label);
         } catch (_) { /* the plain title */ }
     }
 
     /** Followers and Following open the lists: yours always; others' while the server has them and you use For You as a profile. */
     const listsOpen = (visit) => visit.isMine || (forYouConfig().for_you_follow_lists_enabled === true && canFollow(selection()));
 
-    function followMarkup(visit) {
+    function followButton(visit) {
         const { profile } = visit;
         const handle = `@${profile.username}`;
         const mineSelected = selection();
@@ -178,12 +216,35 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const hasProfile = hasForYouProfile(mineSelected);
         const button = profileFollowButton({ ...profile, can_follow: true });
         const follows = button.action === "follow";
-        const title = follows && visit.actingHandle && hasProfile ? `${button.label} as @${visit.actingHandle}` : button.label;
+        const title = follows && visit.actingHandle && hasProfile && visit.actingIdentityId === mineSelected.identity_id ? `${button.label} as @${visit.actingHandle}` : button.label;
         const label = button.label === COPY.followBack ? `${COPY.followBack} ${handle}` : title;
-        const hint = { follow: profile.follows_you ? "Follow this profile back" : "Follow this profile", unfollow: "Unfollow", cancel: "Cancel your follow request" }[button.action];
-        const disabled = follows && profile.can_follow === false && hasProfile;
+        return { title, label, button, disabled: follows && profile.can_follow === false && hasProfile };
+    }
+
+    function followMarkup(visit) {
+        const { title, label, button, disabled } = followButton(visit);
+        const hint = { follow: visit.profile.follows_you ? "Follow this profile back" : "Follow this profile", unfollow: "Unfollow", cancel: "Cancel your follow request" }[button.action];
         return `<button class="fy-follow-button${button.primary ? " is-primary" : ""}" type="button" data-fy-follow-action="${button.action}" aria-label="${esc(label)}" aria-description="${esc(hint)}"${disabled ? " disabled" : ""}>${esc(title)}</button>
+            <button class="fy-switch-profile" type="button" data-fy-switch-profile${visit.canSwitch ? "" : " hidden"}>Switch profile</button>
             ${disabled ? `<p class="fy-profile-note">${COPY.followUnavailable}</p>` : ""}`;
+    }
+
+    /** Switch profile under Follow: pick another of your profiles to follow it as. */
+    async function switchProfile(visit) {
+        if (visit.switching) return;
+        visit.switching = true;
+        const before = selection()?.identity_id;
+        try {
+            const { openManageProfiles } = await import("./profiles-manage.js");
+            if (!open.has(visit)) return;
+            await openManageProfiles();
+            if (!open.has(visit)) return;
+            // Whether it is followed is the active profile's answer.
+            if (selection()?.identity_id !== before) await loadProfile(visit);
+            else await loadActing(visit);
+        } catch {
+            if (open.has(visit)) await alertSheet({ title: "Couldn’t load this. Try again.", confirmLabel: COPY.ok });
+        } finally { visit.switching = false; }
     }
 
     function canImport(visit) {
@@ -225,7 +286,11 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const title = screen.querySelector("[data-fy-title]");
         if (visit.fromHeader) {
             // ForYouMyProfileScreen: its title switches profiles (ProfileAccountTitle).
-            title.innerHTML = `<button class="fy-title-switch" type="button" data-fy-switcher aria-label="${esc(`For You, ${handle}`)}" aria-description="Switches accounts"><span>${esc(handle)}</span><svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>`;
+            // Late counts and avatar reads can repaint the header mid-tap.
+            // Keep the actual pressed button while the handle is unchanged.
+            if (title.querySelector("[data-fy-switcher]")?.getAttribute("aria-label") !== `For You, ${handle}`) {
+                title.innerHTML = `<button class="fy-title-switch" type="button" data-fy-switcher data-haptic="selection" aria-haspopup="dialog" aria-label="${esc(`For You, ${handle}`)}" aria-description="Switches accounts"><span class="fy-title-tag" aria-hidden="true">For You</span><span>${esc(handle)}</span><svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>`;
+            }
         } else {
             title.textContent = handle;
         }
@@ -237,32 +302,54 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             const list = item.label === "Following" ? "following" : /^Followers?$/.test(item.label) ? "followers" : null;
             const inner = `<dt>${esc(item.label)}</dt><dd>${esc(item.value)}</dd>`;
             return list && tappable
-                ? `<div><button class="fy-profile-stat-button" type="button" data-fy-follow-list="${list}" aria-description="Shows the list">${inner}</button></div>`
+                ? `<div><button class="fy-profile-stat-button" type="button" data-haptic="selection" data-fy-follow-list="${list}" aria-description="Shows the list">${inner}</button></div>`
                 : `<div>${inner}</div>`;
         };
         screen.querySelector("[data-fy-bell-slot]").innerHTML = visit.isMine ? "" : bellMarkup(profile);
         const share = `<button class="fy-share-profile-button" type="button" data-fy-share-profile>${PROFILE_MORE_COPY.shareProfile}</button>`;
-        let actions;
+        const notice = visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}</p>` : "";
+        let actions, message = "";
         if (visit.isMine) actions = `<div class="fy-own-actions"><button class="fy-follow-button" type="button" data-fy-edit-profile>Edit profile</button>${share}</div>
             ${canImport(visit) && visit.own.emptyPosts === false ? '<button type="button" class="fy-follow-button fy-import-button" data-fy-import><img alt="" decoding="async" src="../assets/app/tiktok-icon-black-square.webp">Import from TikTok</button>' : ""}`;
         else if (watchOnly) actions = `<p class="fy-profile-note">${esc(watchOnly)}</p>`;
-        else actions = followMarkup(visit);
+        else {
+            actions = followMarkup(visit) + notice;
+            const mutual = profile.is_mutual_follow && profile.accepts_messages;
+            if (forYouScreens()?.chatEnabled?.() && selection()?.for_you_mode === "profile" && selection().identity_id
+                && (mutual || profile.messages_everyone)) {
+                message = `<button type="button" data-fy-message="${esc(selection().identity_id)}" class="fy-follow-button${mutual ? " is-primary" : ""}">${BUBBLE}Message</button>`;
+            }
+        }
         const header = `<div class="fy-profile-header">
             ${profile.avatar_url ? `<button class="fy-photo-button" type="button" data-fy-photo aria-label="${esc(handle)}">${avatarMarkup(profile, { size: "profile" })}</button>` : avatarMarkup(profile, { size: "profile" })}
-            <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>` : ""}</h2>
+            <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? CREATOR_MARK : ""}</h2>
             ${profile.is_mutual_follow ? `<span class="fy-pill-label">${COPY.mutuals}</span>` : ""}
+            ${profile.school_email_verified ? `<button class="fy-school-pill" type="button" data-fy-school-email aria-haspopup="dialog" aria-label="School email verified, more information">${SCHOOL_MARK}<span>School email verified</span></button>` : ""}
             ${stats.length ? `<dl class="fy-profile-stats">${stats.map(stat).join("")}</dl>` : ""}
             ${profile.bio ? `<p class="fy-profile-bio">${bioMarkup(profile.bio, profile.bio_mentions)}</p>` : ""}
             ${favoriteSongMarkup(profile.favorite_song)}
             ${actions}
-            ${visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}</p>` : ""}
-            ${visit.isMine ? "" : share}
+            ${visit.isMine ? notice : `<div class="fy-profile-pair">${message}${share}</div>`}
         </div>`;
         const body = screen.querySelector("[data-fy-profile-body]");
         const existing = body.querySelector(".fy-profile-header");
         const template = document.createElement("template");
         template.innerHTML = header.trim();
-        existing.replaceWith(template.content.firstElementChild);
+        const next = template.content.firstElementChild;
+        const actionsRow = existing.querySelector(".fy-own-actions");
+        const newRow = next.querySelector(".fy-own-actions");
+        // Keep the actual buttons connected through avatar, song, bio and
+        // stats reads. Removing one between pointerdown and click loses taps.
+        if (actionsRow && newRow && existing.dataset.identity === visit.identityId) {
+            const children = [...next.children];
+            const split = children.indexOf(newRow);
+            for (const child of [...existing.children]) if (child !== actionsRow) child.remove();
+            actionsRow.before(...children.slice(0, split));
+            actionsRow.after(...children.slice(split + 1));
+        } else {
+            next.dataset.identity = visit.identityId;
+            existing.replaceWith(next);
+        }
     }
 
     async function openLists(visit, list) {
@@ -302,7 +389,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (!open.has(visit) || visit.identityId !== identity.id) return;
         const saved = await openProfileEditor({
             identity, setupAPI,
-            onImport: canImport(visit) ? (fresh) => importVideos(visit, fresh) : null,
+            onImport: fresh => importVideos(visit, fresh), canImport: () => canImport(visit),
         });
         if (saved) void loadProfile(visit);
         return undefined;
@@ -357,21 +444,32 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     /**
      * The eye and the 7-day count at the top right (ForYouProfileViewsButton):
-     * only with saves on and once someone looked. A tap says what it counts.
+     * older servers offer the count only. History stays reachable at zero.
      */
     function renderViews(visit) {
         const button = visit.screen.querySelector("[data-fy-views]");
         const count = Number(visit.own?.identity?.profile_views_7d) || 0;
-        const shown = Boolean(visit.own?.saves) && count > 0;
+        const shown = visit.own?.identity?.profile_view_history_available === true || (Boolean(visit.own?.saves) && count > 0);
         button.hidden = !shown;
         if (!shown) return;
         const spoken = `${count.toLocaleString("en-US")} ${count === 1 ? "profile view" : "profile views"} in the last 7 days`;
-        button.setAttribute("aria-label", spoken);
+        button.setAttribute("aria-label", count ? spoken : "Profile views");
         button.dataset.note = `${spoken}.`;
         button.innerHTML = `${EYE_ICON}<span>${formatShort(count)}</span>`;
     }
 
-    function toggleViewsNote(visit) {
+    async function toggleViewsNote(visit) {
+        const identity = visit.own?.identity;
+        if (identity?.profile_view_history_available === true) {
+            const [{ openViews }, setupAPI, { ensureSetupStyles }] = await Promise.all([
+                import("./profile-views.js"), forYouSetupAPI(), import("./setup.js"),
+            ]);
+            await ensureSetupStyles();
+            if (open.has(visit) && identity === visit.own?.identity && setupAPI && !visit.history?.open) {
+                visit.history = openViews(identity, setupAPI);
+            }
+            return;
+        }
         const button = visit.screen.querySelector("[data-fy-views]");
         let note = visit.screen.querySelector("[data-fy-views-note]");
         if (note) { note.remove(); button.setAttribute("aria-expanded", "false"); return; }
@@ -390,28 +488,41 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     async function loadPosts(visit, first = false) {
         if (visit.loadingPosts || (!first && !visit.cursor)) return;
-        const request = Symbol("grid");
+        // A GET can snapshot the grid before a write and arrive after its queue
+        // has settled. Keep only changes overlapping this page, never the queue.
+        const request = { likes: new Map(), reposts: new Map() };
+        const sameSession = api.shareSession(api.account());
+        const current = () => visit.loadingPosts === request && sameSession();
         visit.loadingPosts = request;
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         try {
             const tab = visit.tab;
+            const actor = selection();
             const page = await fetchTab(visit, tab, first ? null : visit.cursor);
-            if (visit.loadingPosts !== request) return;
+            if (!current()) return;
             for (const id of page?.private_repost_ids || []) visit.privateRepostIds.add(id);
             const keep = await playable(page);
-            if (visit.loadingPosts !== request) return;
+            if (!current()) return;
             const fresh = (page?.posts || []).filter(keep).filter((post) => visible(visit, post)).filter((post) => !visit.posts.some((item) => item.id === post.id));
             if (canImport(visit) && tab === "posts" && !visit.posts.length && !fresh.length) {
                 await import("./setup.js").then(({ ensureSetupStyles }) => ensureSetupStyles()).catch(() => {});
             }
-            if (visit.loadingPosts !== request) return;
+            if (!current()) return;
             visit.loaded = true;
+            const switched = actor !== selection();
+            if (switched) fresh.forEach(hooks.hearts.invalidate);
+            for (const post of fresh) {
+                const heart = request.likes.get(post.id);
+                if (heart && !switched) hooks.hearts.apply(post, heart);
+                const repost = request.reposts.get(post.id);
+                if (repost) hooks.reposts.apply(post, { saved: repost.saved_by_me, count: repost.counts.saves });
+            }
             visit.posts.push(...fresh);
             visit.cursor = page?.next_cursor || null;
             renderGrid(visit);
             for (const player of listPlayers) if (player.visit === visit) player.setPosts(visit.posts.slice(), { end: null });
         } catch (error) {
-            if (visit.loadingPosts !== request) return;
+            if (!current()) return;
             const code = error?.detail?.code || error?.detail?.detail?.code;
             if (isWebOff(error)) hooks.turnOff();
             else if (code === "for_you_profile_private") renderPrivate(visit);
@@ -437,12 +548,22 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         return setupAPI.ownPosts(visit.identityId, { cursor });
     }
 
+    function tileOf(visit, post, index) {
+        const own = visit.isMine && visit.own;
+        return tileMarkup(post, index, `@${visit.profile?.username || ""}`, Boolean(own) && visit.tab === "reposts" && visit.privateRepostIds.has(post.id));
+    }
+
     function renderGrid(visit) {
         const host = visit.screen.querySelector("[data-fy-grid-host]");
-        const handle = `@${visit.profile?.username || ""}`;
         const names = tabsFor(visit);
+        const tabButtons = names.map(([name, icon, label]) => {
+            const privacy = name === "liked" ? ` aria-description="${OWN_COPY.onlyYouLiked}"` : "";
+            return `<button class="fy-grid-tab" type="button" role="tab" data-haptic="${visit.tab === name ? "manual" : "selection"}" data-fy-grid-tab="${name}" aria-label="${label}" aria-selected="${visit.tab === name}"${privacy}>
+                ${icon}${name === "liked" ? ICONS.lock : ""}
+            </button>`;
+        });
         const tabs = names.length
-            ? `<div class="fy-grid-tabs" role="tablist">${names.map(([name, icon, label]) => `<button class="fy-grid-tab" type="button" role="tab" data-fy-grid-tab="${name}" aria-label="${label}" aria-selected="${visit.tab === name}">${icon}</button>`).join("")}</div>`
+            ? `<div class="fy-grid-tabs" role="tablist">${tabButtons.join("")}</div>`
             : `<div class="fy-grid-tabs" aria-hidden="true">${ICONS.grid}</div>`;
         const own = visit.isMine && visit.own;
         // "Only you can see …" over your Liked, and over Reposts holding a locked one.
@@ -452,9 +573,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const showDraftsTile = own && visit.tab === "posts" && visit.draftCount > 0;
         // Keep the header stable across tabs. Empty profiles get the prompt on Posts instead.
         const emptyPosts = visit.posts.length === 0;
-        if (canImport(visit) && visit.tab === "posts" && visit.loaded && own.emptyPosts !== emptyPosts) {
+        if (own && visit.tab === "posts" && visit.loaded && own.emptyPosts !== emptyPosts) {
             own.emptyPosts = emptyPosts;
-            renderHeader(visit);
+            if (canImport(visit)) renderHeader(visit);
         }
         const prompt = canImport(visit) && own.emptyPosts && visit.tab === "posts" ? `<div class="fy-setup-card fy-import-prompt">
             <h3>Have TikToks? Bring them here.</h3>
@@ -489,8 +610,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             </button>`);
         }
         const have = grid.querySelectorAll("[data-fy-tile]").length;
-        grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileMarkup(post, have + offset, handle, Boolean(own) && visit.tab === "reposts" && visit.privateRepostIds.has(post.id))).join(""));
+        grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileOf(visit, post, have + offset)).join(""));
         [...grid.querySelectorAll("[data-fy-tile]")].slice(have).forEach((tile) => visit.tileObserver.observe(tile));
+        visit.replies.sync();
     }
 
     function visible(visit, post) {
@@ -508,36 +630,143 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         renderGrid(visit);
     }
 
+    // ProfileTabSwipe.swift. Only a rendered neighbor is reachable, so a
+    // private profile, a loading header or a single-tab grid stays inert.
+    function bindTabSwipe(visit) {
+        const { screen } = visit;
+        const body = screen.querySelector("[data-fy-profile-body]");
+        let pan = null;
+        function reset() {
+            if (pan?.next && pan.motion) {
+                clearRuntimeStyles(pan.tab, "--fy-tab-shift");
+                clearRuntimeStyles(pan.grid, "translate");
+            }
+            pan = null;
+        }
+        body.addEventListener("touchstart", (event) => {
+            reset();
+            const touch = event.touches[0];
+            if (event.touches.length !== 1 || touch.clientX <= 44 || event.defaultPrevented) return;
+            const tab = body.querySelector('[data-fy-grid-tab][aria-selected="true"]');
+            if (!tab) return;
+            pan = {
+                tab, read: visit.read, grid: body.querySelector("[data-fy-grid]"),
+                motion: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+                x: touch.clientX, y: touch.clientY, samples: [[touch.clientX, event.timeStamp]],
+            };
+        }, { passive: true });
+        body.addEventListener("touchmove", (event) => {
+            if (!pan) return;
+            if (!event.cancelable || event.touches.length !== 1 || !pan.tab.isConnected) return reset();
+            const { clientX: x, clientY: y } = event.touches[0];
+            const dx = x - pan.x;
+            if (!pan.next) {
+                if (Math.max(Math.abs(dx), Math.abs(y - pan.y)) < 8) return;
+                if (Math.abs(dx) <= Math.abs(y - pan.y)) return reset();
+                pan.next = dx < 0 ? pan.tab.nextElementSibling : pan.tab.previousElementSibling;
+                if (!pan.next?.matches("[data-fy-grid-tab]")) return reset();
+                pan.step = dx < 0 ? 1 : -1;
+                pan.width = body.clientWidth;
+            }
+            // Keep vertical scrolling, pinch zoom and the browser's edge
+            // gesture native. A claimed swipe must not also open its tile.
+            event.preventDefault();
+            pan.samples = [...pan.samples.slice(-4), [x, event.timeStamp]];
+            if (pan.motion) {
+                const shift = Math.max(0, Math.min(1, -pan.step * dx / pan.width));
+                setRuntimeStyles(pan.tab, { "--fy-tab-shift": `${pan.step * shift * pan.tab.clientWidth}px` });
+                setRuntimeStyles(pan.grid, { translate: `${dx * 0.35}px` });
+            }
+        }, { passive: false });
+        body.addEventListener("touchcancel", reset, { passive: true });
+        body.addEventListener("touchend", (event) => {
+            const drag = pan;
+            reset();
+            if (!drag?.next || event.touches.length || !drag.tab.isConnected || drag.read !== visit.read
+                || screen.classList.contains("hidden") || visit.tab !== drag.tab.dataset.fyGridTab) return;
+            const touch = event.changedTouches[0];
+            const { step, samples } = drag;
+            const distance = (drag.x - touch.clientX) * step;
+            const [x, time] = samples[0];
+            const speed = (x - touch.clientX) * step / Math.max(1, event.timeStamp - time);
+            if (distance <= Math.abs(touch.clientY - drag.y) * 1.5 || !(distance > 60 || (distance > 24 && speed > 0.6))) return;
+            const next = drag.next.dataset.fyGridTab;
+            if (!tabsFor(visit).some(([name]) => name === next)) return;
+            window.ValidPreferences?.haptic?.("selection");
+            switchTab(visit, next);
+            if (drag.motion) body.querySelector("[data-fy-grid]")?.animate(
+                { translate: [`${step * drag.width * 0.25}px`, "0px"] }, { duration: 240, easing: "ease-out" });
+        }, { passive: true });
+    }
+
     function bindProfile(visit) {
+        bindTabSwipe(visit);
         const { screen } = visit;
         screen.addEventListener("click", async (event) => {
             if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
             if (event.target.closest("[data-fy-retry-profile]")) return loadProfile(visit);
             if (event.target.closest("[data-fy-retry-grid]")) return loadPosts(visit, true);
+            const message = event.target.closest("[data-fy-message]");
+            if (message) {
+                // The room below already owns the draft and this profile’s conversation.
+                if (visit.fromChat) return closeScreen(screen);
+                message.disabled = true;
+                try {
+                    await forYouScreens()?.openChat({ identityId: message.dataset.fyMessage, peerId: visit.identityId,
+                        opensAsRequest: !(visit.profile.is_mutual_follow && visit.profile.accepts_messages),
+                        peerHandle: visit.profile.username, requestId: visit.messageId ||= crypto.randomUUID() });
+                } catch (_) {
+                    if (message.isConnected) await alertSheet({ title: "Couldn't open this chat." });
+                } finally { message.disabled = false; }
+                return;
+            }
             if (event.target.closest("[data-fy-profile-menu]")) return profileMenu(visit);
             if (event.target.closest("[data-fy-drafts-tile]")) return showDrafts(visit);
             if (event.target.closest("[data-fy-views]")) return toggleViewsNote(visit);
             if (!event.target.closest("[data-fy-views-note]")) visit.screen.querySelector("[data-fy-views-note]")?.remove();
             if (event.target.closest("[data-fy-photo]")) return void openPhoto(visit.profile);
             if (event.target.closest("[data-fy-share-profile]")) return void shareSheet({ profile: { identityId: visit.identityId, handle: visit.profile?.username || "" }, api, chatsEnabled: api.chatsEnabled() });
+            if (event.target.closest("[data-fy-school-email]")) return void import("../settings/school-email-badge.js").then(m => m.showSchoolEmailExplanation()).catch(() => null);
             if (event.target.closest("[data-fy-bell]")) return void toggleBell(visit);
             const mention = event.target.closest("[data-fy-mention]");
-            if (mention) return void openProfile({ owner: { user_id: mention.dataset.fyMention, identity_kind: "alt" } });
+            if (mention) {
+                mention.dataset.haptic = "selection";
+                return void openProfile({ owner: { user_id: mention.dataset.fyMention, identity_kind: "alt" } });
+            }
             const gridTab = event.target.closest("[data-fy-grid-tab]");
             if (gridTab) return switchTab(visit, gridTab.dataset.fyGridTab);
             const follow = event.target.closest("[data-fy-follow-action]");
             if (follow) return followAction(visit, follow);
             const list = event.target.closest("[data-fy-follow-list]");
             if (list) return openLists(visit, list.dataset.fyFollowList);
+            if (event.target.closest("[data-fy-switch-profile]")) return switchProfile(visit);
             if (event.target.closest("[data-fy-import]")) return importVideos(visit);
-            if (event.target.closest("[data-fy-edit-profile]")) return editProfile(visit);
+            if (event.target.closest("[data-fy-edit-profile]")) {
+                if (visit.editing || visit.switching) return;
+                visit.editing = true;
+                try { return await editProfile(visit); } finally { visit.editing = false; }
+            }
             if (event.target.closest("[data-fy-switcher]")) {
+                if (visit.switching || visit.editing) return;
+                visit.switching = true;
                 // A switch shows the new profile here (ForYouMyProfileScreen follows the gate).
                 return import("./profile-switcher.js").then(async ({ openSwitcher, switcherStore }) => {
-                    await openSwitcher();
+                    if (!open.has(visit)) return;
+                    await openSwitcher({ onImport: canImport(visit) ? (fresh) => importVideos(visit, fresh) : null });
+                    if (!open.has(visit)) return;
                     await switcherStore().load();
                     const active = switcherStore().active();
-                    if (!active || active.id === visit.identityId || visit.screen.classList.contains("hidden")) return;
+                    if (!active || !open.has(visit) || screen.classList.contains("hidden")) return;
+                    if (active.id === visit.identityId) {
+                        // Edits from the switcher can change the visible account
+                        // without selecting a different one. Dismissal alone
+                        // must leave the current tab and scroll position intact.
+                        const previous = visit.own?.identity;
+                        if (previous && (previous.favorite_song?.track_id !== active.favorite_song?.track_id
+                            || ["username", "bio", "avatar_version", "has_avatar", "is_private"]
+                                .some(field => previous[field] !== active[field]))) void loadProfile(visit);
+                        return;
+                    }
                     // The same page, now the new profile (iOS redraws it in place: .id(active.id)).
                     visit.identityId = active.id;
                     visit.profile = null;
@@ -549,7 +778,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                     visit.tileObserver?.disconnect();
                     visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<span class="fy-spinner fy-spinner-dark" role="status" aria-label="${COPY.loadingProfile}"></span>`;
                     void loadProfile(visit);
-                });
+                }).finally(() => { visit.switching = false; });
             }
             const tile = event.target.closest("[data-fy-tile]");
             if (tile) return openList(visit, Number(tile.dataset.fyTile));
@@ -571,18 +800,36 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         else { renderGrid(visit); void loadPosts(visit, true); }
     }
 
-    /** The bell (ForYouPostBell): a tap flips it; the line under Follow says what changed. */
+    /** The line under Follow. The iPhone shows what changed for 3 seconds; how to allow notifications stays. */
+    function bellLine(visit, text, stays = false) {
+        clearTimeout(visit.bellTimer);
+        visit.bellNotice = text;
+        renderHeader(visit);
+        if (text && !stays) visit.bellTimer = setTimeout(() => { if (open.has(visit)) bellLine(visit, null); }, 3_000);
+    }
+
+    /** The bell (AltPostProfileScreen.setBell): a tap flips it for the selected profile's follow. */
     async function toggleBell(visit) {
         const { profile } = visit;
         const button = visit.screen.querySelector("[data-fy-bell]");
         if (!profile || button?.disabled) return;
         button.disabled = true;
-        const result = await setBell(api, profile, selection()?.identity_id || null);
+        const alerts = profile.post_notifications === true ? null : bellAlerts(config(), hooks.notifications()).catch(() => "off");
+        const { on, error } = await setBell(api, profile, selection()?.identity_id || null);
         if (button.isConnected) button.disabled = false;
-        if (!result) return;
-        profile.post_notifications = result.on;
-        visit.bellNotice = result.on ? PROFILE_MORE_COPY.bellOn(profile.username) : PROFILE_MORE_COPY.bellOff(profile.username);
-        renderHeader(visit);
+        if (!open.has(visit) || visit.profile !== profile || error?.staleAccount) return;
+        if (error) {
+            // Not following any more (409), or switched off (404): the profile says whether to show the bell.
+            if (error.status === 409 || error.status === 404) await loadProfile(visit);
+            if (error.status !== 409 && open.has(visit) && visit.profile) bellLine(visit, PROFILE_MORE_COPY.bellFailed, true);
+            return;
+        }
+        profile.post_notifications = on;
+        bellLine(visit, on ? null : PROFILE_MORE_COPY.bellOff(profile.username));
+        const alert = on ? await alerts : null;
+        if (!alert || !open.has(visit) || visit.profile !== profile || profile.post_notifications !== true) return;
+        if (alert === "on") bellLine(visit, PROFILE_MORE_COPY.bellOn(profile.username));
+        else bellLine(visit, alert === "blocked" ? PROFILE_MORE_COPY.bellBlocked : PROFILE_MORE_COPY.bellNotEnabled, true);
     }
 
     async function followAction(visit, button) {
@@ -610,6 +857,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (!state) return;
         const wasFollowing = profile.is_following;
         Object.assign(profile, { is_following: state.following, requested: state.requested });
+        if (!state.following) visit.bellNotice = null;
         if (Number.isFinite(profile.followers) && wasFollowing !== state.following) profile.followers += state.following ? 1 : -1;
         renderHeader(visit);
         if (state.following && profile.is_private && !visit.posts.length) void loadPosts(visit, true);
@@ -636,6 +884,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             dialog.tabIndex = -1;
             dialog.focus({ preventScroll: true });
         });
+        if (visit.fromChat && !open.has(visit)) return;
         if (choice === "report-comment") return void visit.onReportComment?.();
         if (choice !== "block") return;
         const hasProfile = Boolean(selection()?.identity_id);
@@ -644,13 +893,17 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             message: `${COPY.blockProfileMessage}${hasProfile ? " You can undo this in For You profiles." : ""}`,
             confirmLabel: COPY.block, cancelLabel: COPY.cancel, destructive: true,
         });
-        if (!ok) return;
+        if (!ok || (visit.fromChat && !open.has(visit))) return;
         try {
             await api.blockProfile(visit.identityId, { sourcePostId: visit.sourcePostId, sourceCommentId: visit.sourceCommentId });
         } catch (error) {
+            if (visit.fromChat && !open.has(visit)) return;
             if (isOffAnswer(error) && error?.status === 403) return hooks.turnOff();
             return alertSheet({ title: COPY.blockFailed, confirmLabel: COPY.ok });
         }
+        // Back can remove this profile from ownerBlocked's open visits
+        // while the confirmed block is in flight. Its room still needs to close.
+        if (!open.has(visit)) visit.fromChat?.blocked();
         hooks.blockOwner(visit.identityId, { alt: true });
     }
 
@@ -684,19 +937,38 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.dwell?.openedPost();
         player.setPosts(visit.posts.slice(), { end: null });
         requestAnimationFrame(() => {
+            if (!listPlayers.has(player)) return;
             player.pager.scrollToIndex(index, { smooth: false });
-            requestAnimationFrame(() => { if (!document.hidden) player.show(); root.focus({ preventScroll: true }); });
+            requestAnimationFrame(() => {
+                if (!listPlayers.has(player)) return;
+                player.show();
+                root.focus({ preventScroll: true });
+            });
         });
         await whenHidden(screen);
         player.destroy();
         listPlayers.delete(player);
+        if (visit.postsDirty && open.has(visit)) refreshOwnPosts(visit);
         if (visit.repostsDirty && open.has(visit)) refreshReposts(visit);
+        if (visit.likesDirty && open.has(visit)) refreshLikes(visit);
         visit.dwell?.move("profile", performance.now());
         screen.remove();
     }
 
-    // Refetch lock badges and membership from the server. Keep the playing
-    // post in place if the viewer removes it from inside the Reposts list.
+    // Page order, cursor and lock badges can all change after a pin or an
+    // audience change. Refresh once on return, without moving the player.
+    function refreshOwnPosts(visit) {
+        delete visit.byTab.posts;
+        visit.postsDirty = visit.tab === "posts" && players().some(player => player.visit === visit);
+        if (visit.tab === "posts" && !visit.postsDirty) switchTab(visit, "posts", true);
+    }
+
+    function refreshLikes(visit) {
+        delete visit.byTab.liked;
+        visit.likesDirty = visit.tab === "liked" && players().some(player => player.visit === visit);
+        if (visit.tab === "liked" && !visit.likesDirty) switchTab(visit, "liked", true);
+    }
+
     function refreshReposts(visit) {
         delete visit.byTab.reposts;
         if (visit.tab !== "reposts") return;
@@ -708,8 +980,41 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
 
     return {
         open: openProfile,
+        selectionChanged() {
+            for (const visit of open) {
+                visit.posts.forEach(hooks.hearts.invalidate);
+                for (const grid of Object.values(visit.byTab)) grid.posts.forEach(hooks.hearts.invalidate);
+            }
+        },
+        ownerChanged(post, change) {
+            if (!("pinned" in change || "audience" in change)) return;
+            for (const visit of open) {
+                for (const grid of [visit, ...Object.values(visit.byTab)]) {
+                    const copy = grid.posts.find(item => item.id === post.id);
+                    if (copy) Object.assign(copy, change);
+                }
+                if (visit.isMine && visit.identityId === post.owner.user_id) refreshOwnPosts(visit);
+            }
+        },
+        likeChanged(id, state, actor) {
+            for (const visit of open) {
+                visit.loadingPosts?.likes.set(id, { liked: state.liked, likes: state.likes });
+                for (const grid of [visit, ...Object.values(visit.byTab)]) {
+                    const copy = grid.posts.find(item => item.id === id);
+                    if (copy) hooks.hearts.apply(copy, state);
+                }
+                if (visit.isMine && visit.identityId === actor) refreshLikes(visit);
+            }
+        },
         repostsChanged(id, state) {
             for (const visit of open) {
+                if (visit.loadingPosts) {
+                    // A PUT may publish a queued Undo as its preview. Let the
+                    // queue correct this tiny copy too if that Undo is refused.
+                    const copy = { id };
+                    hooks.reposts.apply(copy, state);
+                    visit.loadingPosts.reposts.set(id, copy);
+                }
                 for (const grid of [visit, ...Object.values(visit.byTab)]) {
                     const post = grid.posts.find((item) => item.id === id);
                     if (post) hooks.reposts.apply(post, state);
@@ -720,7 +1025,6 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         players,
         isOpen: () => open.size > 0,
         resume() {
-            for (const player of listPlayers) if (player.wasShown) { player.wasShown = false; player.show(); }
             for (const visit of open) visit.dwell?.setActive(true, performance.now());
         },
         ownerBlocked(identityId) {
@@ -728,6 +1032,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 if (visit.identityId === identityId) {
                     for (const player of listPlayers) if (player.visit === visit) closeScreen(player.screen);
                     closeScreen(visit.screen);
+                    visit.fromChat?.blocked();
                 } else {
                     visit.blocked.add(identityId);
                     purgeGrid(visit);
@@ -738,7 +1043,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             for (const visit of open) visit.dwell?.setActive(false, performance.now());
         },
         postRemoved(postId) {
+            for (const player of listPlayers) {
+                if (!player.posts.length && player.visit.posts.some(item => item.id === postId)) closeScreen(player.screen);
+            }
             for (const visit of open) {
+                if (visit.isMine && visit.tab === "posts" && visit.posts.some(item => item.id === postId)
+                    && visit.profile?.posts > 0) {
+                    visit.profile.posts -= 1;
+                    renderHeader(visit);
+                }
                 visit.removed.add(postId);
                 purgeGrid(visit);
             }

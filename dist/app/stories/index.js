@@ -74,7 +74,7 @@ function displayName(author = {}) {
 
 // The Story rail's + opens the live camera with My Story ticked in Send to
 // (FeedView onCreate → CameraFirstFlowView(startsWithStory: true)).
-export function createStoriesView({ root, api, getUser, getProfile = getUser, getConfig = () => null, escapeHTML, showToast, onCreate = null, openProfile = null }) {
+export function createStoriesView({ root, api, getUser, getProfile = getUser, getConfig = () => null, escapeHTML, showToast, onCreate = null, openProfile = null, offerAdds = null }) {
     let authors = [];
     let loading = false;
     let lastLoaded = 0;
@@ -146,14 +146,19 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
     window.addEventListener(STORY_QUEUE_EVENT, () => void refreshPostStatus());
     window.addEventListener("valid:capture-sent", (event) => { if (event.detail?.kind === "story") void activate({ force: true }); });
 
+    // Chats open Stories while the Feed panel is display:none. A modal
+    // under that panel can play and record a view without ever appearing.
+    const viewerRoot = document.createElement("div");
+    document.body.append(viewerRoot);
+
     // The viewer, its sheets, and their gestures load on first use.
     function loadViewer() {
         viewerPromise ||= import("./viewer.js").then(({ createStoryViewer }) => createStoryViewer({
-            root, api, getUser, getConfig, escapeHTML, showToast, displayName,
+            root: viewerRoot, api, getUser, getConfig, escapeHTML, showToast, displayName,
             safeURL: (value) => safeURL(value, api),
             onViewed: () => renderRail(),
             onChanged: () => activate({ force: true }),
-            openProfile,
+            openProfile, offerAdds,
         })).catch((error) => {
             viewerPromise = null;
             throw error;
@@ -194,7 +199,7 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
         $(".stories-rail").innerHTML = ownStory + visibleAuthors.filter(author => !author.is_owner).map((author) => {
             const name = displayName(author);
             const label = `${name}'s Story${author.has_unviewed ? ", new" : ""}`;
-            return `<button type="button" data-story-author="${authors.indexOf(author)}" class="story-author-button ${author.has_unviewed ? "unviewed" : ""}" aria-label="${escapeHTML(label)}">${avatarMarkup(name, author.profile_picture_url)}<small>${escapeHTML(name)}</small></button>`;
+            return `<button type="button" data-story-author="${authors.indexOf(author)}" class="story-author-button ${author.has_unviewed ? "unviewed" : ""}" aria-label="${escapeHTML(label)}">${avatarMarkup(name, author.profile_picture_url)}<small>${escapeHTML(author.first_name?.trim() || name)}</small></button>`;
         }).join("");
         warmRailWhenIdle(visibleAuthors);
     }
@@ -226,7 +231,6 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
         const revision = api.sessionRevision;
         const current = () => generation === loadGeneration && getUser()?.id === userId && api.sessionRevision === revision;
         loading = true;
-        $(".stories-status").textContent = authors.length ? "Refreshing…" : "Loading…";
         try {
             const result = await api.getStories(userId);
             if (!current()) return;
@@ -253,7 +257,7 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
         lastLoaded = 0;
         authors = [];
         postStatus = null;
-        void viewerPromise?.then((viewer) => viewer.close()).catch(() => null);
+        void viewerPromise?.then((viewer) => viewer.resetForAccount()).catch(() => null);
         void sequencePromise?.then((opener) => opener.close()).catch(() => null);
         $(".story-failed-sheet")?.close?.();
         renderRail();
@@ -316,10 +320,13 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
 
     // A Story message tapped in a chat (ChatStoryViewer): the Story in its person's run.
     async function openStoryMessage(message) {
-        sequencePromise ||= import("./sequence.js").then(({ createStorySequenceOpener }) => createStorySequenceOpener({ root, api, getUser, loadViewer, loadBlockedUserIds }))
+        const owner = getUser()?.id;
+        const revision = api.sessionRevision;
+        sequencePromise ||= import("./sequence.js").then(({ createStorySequenceOpener }) => createStorySequenceOpener({ root: viewerRoot, api, getUser, loadViewer, loadBlockedUserIds }))
             .catch((error) => { sequencePromise = null; throw error; });
         try {
             const opener = await sequencePromise;
+            if (getUser()?.id !== owner || revision !== api.sessionRevision) return;
             await opener.open(message);
         } catch (error) {
             // The module itself failed to load: the placeholder's words (StorySequenceViewer).
@@ -336,7 +343,8 @@ export function createStoriesView({ root, api, getUser, getProfile = getUser, ge
     // Chats open a Story message here: `valid:open-story-message` with `{ message }`,
     // cancelable; a handled event is cancelled so the sender knows it opened.
     window.addEventListener("valid:open-story-message", (event) => {
-        if (!event.detail?.message || !getUser()?.id) return;
+        const config = getConfig();
+        if (!event.detail?.message || !getUser()?.id || config?.enable_web_stories === false || config?.enable_stories === false) return;
         event.preventDefault();
         void openStoryMessage(event.detail.message);
     });

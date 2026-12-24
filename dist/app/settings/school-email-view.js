@@ -11,14 +11,14 @@ export const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (ch
 // SchoolEmailBookShape and SchoolEmailCheckShape: a gray outline for the
 // owner's action; teal with mint pages and a check once verified.
 const BOOK = '<path class="school-email-book" d="M12.5 4Q7.5 .4 1.5 2V16Q7.5 14.4 12.5 18ZM12.5 4Q17.5 .4 23.5 2V16Q17.5 14.4 12.5 18Z"/>';
-const mark = (style) => `<svg class="school-email-mark is-${style}" viewBox="0 0 25 20" aria-hidden="true" focusable="false">${BOOK}${style === "action" ? "" : '<path class="school-email-check" d="M15 10 17.25 12 21.25 7.2"/>'}</svg>`;
+export const badgeMark = (style) => `<svg class="school-email-mark is-${style}" viewBox="0 0 25 20" aria-hidden="true" focusable="false">${BOOK}${style === "action" ? "" : '<path class="school-email-check" d="M15 10 17.25 12 21.25 7.2"/>'}</svg>`;
 
 /** The owner's row under the school: the outlined Verify action (and its first-time hint), or the badge. */
 export function profileRowMarkup(kind, { hint = false } = {}) {
     if (kind === "verified") {
-        return `<button class="school-email-badge" type="button" data-school-email="explain" aria-label="${escapeHTML(COPY.badgeLabel)}">${mark("verified")}<span>${escapeHTML(COPY.badge)}</span></button>`;
+        return `<button class="school-email-badge" type="button" data-school-email="explain" aria-label="${escapeHTML(COPY.badgeLabel)}">${badgeMark("verified")}<span>${escapeHTML(COPY.badge)}</span></button>`;
     }
-    return `<button class="school-email-verify" type="button" data-school-email="open" aria-label="${escapeHTML(COPY.verifyLabel)}">${mark("action")}<span>${escapeHTML(COPY.verify)}</span></button>
+    return `<button class="school-email-verify" type="button" data-school-email="open" aria-label="${escapeHTML(COPY.verifyLabel)}">${badgeMark("action")}<span>${escapeHTML(COPY.verify)}</span></button>
         ${hint ? `<span class="school-email-hint">${escapeHTML(COPY.hint)}<button type="button" data-school-email="dismiss-hint" aria-label="${escapeHTML(COPY.dismissHint)}">${uiIcon("close")}</button></span>` : ""}`;
 }
 
@@ -56,7 +56,7 @@ const STEPS = {
         <div class="school-email-links">${resend}${link("change", COPY.changeEmail)}</div>
         ${NOT_NOW}
     </form>`,
-    verified: () => `<div class="school-email-center">${mark("verified")}${title(COPY.verified)}</div>`,
+    verified: () => `<div class="school-email-center">${badgeMark("verified")}${title(COPY.verified)}</div>`,
     unavailable: () => `<div class="school-email-center"><p id="schoolEmailTitle" tabindex="-1">${escapeHTML(COPY.unavailable)}</p></div>`,
     none: () => `<div class="school-email-page">${title(COPY.noneTitle)}<p>${escapeHTML(COPY.noneBody)}</p>${primary(COPY.done, 'type="button" data-school-email="back"')}</div>`,
 };
@@ -73,5 +73,5 @@ export function requestMarkup(requested) {
 
 /** What the badge means, and what it doesn't (SchoolEmailExplanationSheet). */
 export function explanationMarkup() {
-    return `<div class="school-email-explanation">${mark("verified")}${title(COPY.badge)}<p>${escapeHTML(COPY.explanation)}</p><p class="form-hint">${escapeHTML(COPY.explanationOptional)}</p>${primary(COPY.done, 'type="button" data-school-email="close"')}</div>`;
+    return `<div class="school-email-explanation">${badgeMark("verified")}${title(COPY.badge)}<p>${escapeHTML(COPY.explanation)}</p><p class="form-hint">${escapeHTML(COPY.explanationOptional)}</p>${primary(COPY.done, 'type="button" data-school-email="close"')}</div>`;
 }

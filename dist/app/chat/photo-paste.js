@@ -5,7 +5,7 @@ import { userMessage } from "../user-message.js";
 // ChatRoomPhotoPasteBanner + ChatRoomComposerPhotoPreview. Only the file
 // supplied by the paste event is read. Neither the clipboard nor a URL in
 // its text/HTML is queried. The draft never leaves memory before Send.
-export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, sendText, showToast }) {
+export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, sendText, keepText = null, showToast, claim = null }) {
     const input = composer.querySelector("textarea");
     const send = composer.querySelector(".chat-send-button");
     const slot = document.createElement("div");
@@ -31,6 +31,8 @@ export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, s
         // A photo may carry a text representation. Never paste it as a link
         // instead, including into a text-only invitation.
         event.preventDefault();
+        // Photos are already picked above the keyboard: this one joins them.
+        if (claim?.(source)) return;
         const current = scope();
         if (!current() || draft?.sending) return;
         clear();
@@ -44,12 +46,7 @@ export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, s
             const photo = await pipeline.preparePhotoFile(source, pipeline.chatPhotoProfile(getConfig()));
             if (item !== draft || !current()) return;
             item.photo = { file: photo.file, thumbnail: photo.preview, previewHash: photo.previewHash };
-            item.url = URL.createObjectURL(photo.file);
-            slot.innerHTML = `<button type="button" class="chat-paste-preview" aria-label="Preview selected photo"><img alt=""></button>
-                <span><strong>Photo ready</strong><small>Add a message or send it now</small></span>
-                <button type="button" aria-label="Remove photo">${uiIcon("close")}</button>`;
-            slot.querySelector("img").src = item.url;
-            send.disabled = false;
+            showReady(item);
         } catch (error) {
             if (item !== draft) return;
             clear();
@@ -58,6 +55,23 @@ export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, s
             if (item === draft && !current()) clear();
         }
     });
+
+    function showReady(item) {
+        item.url = URL.createObjectURL(item.photo.file);
+        slot.classList.remove("hidden");
+        slot.innerHTML = `<button type="button" class="chat-paste-preview" aria-label="Preview selected photo"><img alt=""></button>
+                <span><strong>Photo ready</strong><small>Add a message or send it now</small></span>
+                <button type="button" aria-label="Remove photo">${uiIcon("close")}</button>`;
+        slot.querySelector("img").src = item.url;
+        send.disabled = false;
+    }
+
+    // A photo prepared elsewhere: the last one left of several picked.
+    function hold(photo, current) {
+        clear();
+        const item = draft = { current, isDraft: () => draft === item, photo };
+        showReady(item);
+    }
 
     slot.addEventListener("click", event => {
         const button = event.target.closest("button");
@@ -76,13 +90,14 @@ export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, s
         const item = draft;
         if (!item?.photo || item.sending) return;
         if (!item.current()) return clear();
-        const text = input.value, submittedRevision = revision;
+        const text = input.value, submittedRevision = revision, keep = keepText?.();
         item.sending = true;
         send.disabled = true;
         slot.querySelectorAll("button").forEach(button => { button.disabled = true; });
         try {
             const delivered = await publish(item);
-            if (draft !== item) return;
+            // The room was left before the photo finished: its text waits there, unsent.
+            if (draft !== item) return void (text.trim() && keep?.(text));
             // On a queued retry, leave accompanying text in the composer.
             // A later edit, reply, or another room must never be auto-sent.
             if (item.queued) clear();
@@ -96,5 +111,5 @@ export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, s
         }
     }
 
-    return { clear, submit, active: () => Boolean(draft), revalidate: () => { if (draft && !draft.current()) clear(); } };
+    return { clear, hold, submit, active: () => Boolean(draft), revalidate: () => { if (draft && !draft.current()) clear(); } };
 }

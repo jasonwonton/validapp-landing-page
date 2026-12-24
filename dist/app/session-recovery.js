@@ -8,6 +8,11 @@ export function confirmsInvalidSession(response, payload) {
             'Invalid or expired session token', 'User for session not found'].includes(payload?.detail);
 }
 
+/** What the sign-in sheet says once the server ended the session (iOS SessionRecoveryPolicy.signedOutNotice). */
+export const signedOutNotice = (reason) => (reason === 'User for session not found'
+    ? 'This account was deleted, so you were signed out. You can sign up again with your number.'
+    : 'You were signed out. Log in again.');
+
 export async function fetchSessionRequest(url, options, { retry = false, timeoutMs = 15000,
     signal, fetcher = fetch, now = () => performance.now() } = {}) {
     const deadline = now() + Math.max(1, timeoutMs);

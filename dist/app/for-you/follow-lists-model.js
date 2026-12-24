@@ -24,6 +24,7 @@ export const LIST_COPY = {
     followBack: "Follow back",
     followingButton: "Following",
     requested: "Requested",
+    message: "Message",
     you: "You",
     mutual: "Mutual",
     known: { friend: "Friend", follows_you: "Follows you", following: "Following" },
@@ -65,19 +66,24 @@ export function sortOptions(list, own) {
 
 export const initialSort = (list, own) => (own && list === "followers" ? "newest" : "default");
 
+// The server checks the pair, including message requests and blocks. A mutual
+// follow alone never grants chat, including on an older response without the bit.
+const canMessage = (row, chat) => chat && row.can_message === true && !row.is_self;
+
 /** ForYouFollowRowAction.others: nothing without a profile to act as. */
-export function othersAction(row, showsFollow) {
+export function othersAction(row, showsFollow, chat = false) {
     if (!showsFollow) return null;
     if (!row.is_following) return row.is_requested ? "requested" : "follow";
-    return "following";
+    return canMessage(row, chat) ? "message" : "following";
 }
 
-/** ForYouFollowRowAction.own (For You chat isn't on the web: no Message). */
-export function ownAction(row, list) {
+/** ForYouFollowRowAction.own: Follow back and Requested take precedence. */
+export function ownAction(row, list, chat = false) {
     if (list === "followers") {
         if (row.is_requested) return "requested";
         if (!row.is_mutual) return "followBack";
     }
+    if (canMessage(row, chat)) return "message";
     return list === "following" ? "following" : null;
 }
 
@@ -88,4 +94,4 @@ export function sectionHeader(rows, index) {
     return !rows[index].known_as && rows[index - 1].known_as ? LIST_COPY.everyoneElse : null;
 }
 
-export const ACTION_TITLE = { follow: LIST_COPY.follow, followBack: LIST_COPY.followBack, following: LIST_COPY.followingButton, requested: LIST_COPY.requested };
+export const ACTION_TITLE = { follow: LIST_COPY.follow, followBack: LIST_COPY.followBack, following: LIST_COPY.followingButton, requested: LIST_COPY.requested, message: LIST_COPY.message };

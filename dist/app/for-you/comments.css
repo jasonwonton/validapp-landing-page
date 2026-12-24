@@ -20,7 +20,7 @@
 /* The post shows whole above the comments (controller.js stagePost): no dimming over it. */
 .fy-comments-sheet::backdrop { background: transparent; }
 .fy-page .fy-media { transform-origin: 50% 0; transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
-.fy-page.fy-commenting :is(.fy-info, .fy-rail, .fy-progress, .fy-sound-hint, .fy-paused, .fy-pill) { opacity: 0; pointer-events: none; transition: opacity .2s; }
+.fy-page.fy-commenting :is(.fy-info, .fy-rail, .fy-reply-hit, .fy-progress, .fy-sound-hint, .fy-paused, .fy-pill) { opacity: 0; pointer-events: none; transition: opacity .2s; }
 body:has(.fy-comments-sheet[open]) .fy-layer .fy-header { opacity: 0; transition: opacity .2s; }
 .fy-comments-sheet [hidden] { display: none; }
 :where(.fy-comments-sheet) button { font: inherit; color: inherit; }
@@ -57,9 +57,8 @@ button.fy-c-handle::before { content: ""; position: absolute; inset: -14px -4px 
 .fy-c-handle { display: inline-flex; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
 .fy-c-handle-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 span.fy-c-handle { cursor: default; }
-.fy-c-creator-mark, .fy-c-school-mark { display: inline-grid; flex: none; }
-.fy-c-creator-mark .fy-icon { width: 13px; height: 13px; }
-.fy-c-school-mark .fy-icon { width: 14px; height: 11px; }
+.fy-c-meta .fy-creator-star .fy-icon { width: 11px; height: 11px; }
+.fy-c-meta .fy-c-school-mark .fy-icon { width: 14px; height: 11px; }
 .fy-c-whom { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fy-c-whom i { display: inline-grid; color: var(--fy-c-tertiary); font-style: normal; }
 .fy-c-whom i .fy-icon { width: 7px; height: 7px; }
@@ -69,8 +68,8 @@ span.fy-c-handle { cursor: default; }
 .fy-c-more { position: relative; display: grid; place-items: center; width: 30px; height: 22px; padding: 0; border: 0; background: none; color: var(--fy-c-tertiary); cursor: pointer; }
 .fy-c-more::before { content: ""; position: absolute; inset: -11px -10px -4px; }
 .fy-c-more .fy-icon { width: 16px; height: 16px; }
-.fy-c-text { position: relative; z-index: 1; margin: 0; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-touch-callout: none; border-radius: 6px; transition: background-color .15s; }
-.fy-c-text[data-c-press] { user-select: none; -webkit-user-select: none; }
+.fy-c-text { position: relative; z-index: 1; margin: 0; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; border-radius: 6px; transition: background-color .15s; }
+[data-c-press] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .fy-c-text.is-held { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .fy-c-held { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 2px 0 0; color: var(--muted); font-size: 12px; }
 .fy-c-held .fy-icon { width: 14px; height: 14px; }
@@ -264,3 +263,16 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 @media (prefers-reduced-motion: reduce) {
     .fy-comments-sheet, .fy-comments-sheet[open], .fy-page .fy-media, .fy-c-toast, .fy-c-nudge, .fy-c-send, .fy-c-like.is-liked .fy-icon { animation: none; transition: none; }
 }
+
+.fy-c-film-head { display: flex; align-items: center; justify-content: space-between; min-height: 40px; font-size: 15px; }
+.fy-c-film-head button, .fy-c-watch-chip { background: none; padding: 0; border: 0; color: var(--dark-teal); font: inherit; font-size: 14px; cursor: pointer; }
+.fy-c-film-head button { min-height: 44px; }
+.fy-c-films { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 14px; }
+.fy-c-films button { position: relative; overflow: hidden; flex: 0 0 88px; height: 88px; border-radius: 14px; border: 0; background: #132328; color: white; cursor: pointer; }
+.fy-c-films img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fy-c-films span { position: absolute; inset: auto 0 0; text-align: left; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 18px 7px 7px; background: linear-gradient(transparent, #000b); }
+.fy-c-films .fy-icon { position: relative; width: 24px; height: 24px; filter: drop-shadow(0 1px 3px #0008); }
+.fy-c-films [data-c-video-reply] { background: var(--mint); color: var(--ink); border: 1px solid var(--outline); }
+.fy-c-films [data-c-video-reply] .fy-icon { width: 32px; height: 32px; filter: none; }
+.fy-c-watch-chip { display: flex; align-items: center; gap: 4px; width: fit-content; padding: 8px 10px; margin: 4px 0 6px; background: var(--mint); border-radius: 20px; }
+.fy-c-watch-chip .fy-icon { width: 14px; height: 14px; }

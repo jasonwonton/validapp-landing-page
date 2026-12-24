@@ -9,6 +9,8 @@ import { storyShareCandidates } from "../stories/share-people.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { applyReviewFilter, cycleFilterIndex, loadReviewFilters, REVIEW_FILTERS } from "./review-filters.js";
 import { drawScaled } from "./photo-pipeline.js";
+import { createReviewClip } from "./review-clip.js";
+import { uiIcon } from "../ui-icons.js";
 
 export const MAX_CAPTIONS = 6;
 export const CAPTION_LIMIT = 160;
@@ -53,6 +55,10 @@ const glyphs = {
     check: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7"/></svg>',
     undo: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12"/></svg>',
     trash: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15"/></svg>',
+    // speaker.slash.fill
+    speakerOff: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4v-5Z" fill="currentColor" stroke="none"/><path d="m4 4 16 16"/></svg>',
+    // BeamedNotesShape (CameraChrome.swift): two open heads under one beam.
+    sound: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="6.6" cy="17.6" rx="2.7" ry="2.1" transform="rotate(-20 6.6 17.6)"/><ellipse cx="16.6" cy="15.6" rx="2.7" ry="2.1" transform="rotate(-20 16.6 15.6)"/><path d="M9.1 16.7V6.4M19.1 14.7V4.4"/><path d="M8.15 5.4 20.05 3v2.5L8.15 7.9Z" fill="currentColor" stroke-width=".6"/></svg>',
 };
 
 // Draws the photo the way the review shows it: centre of `transform` in the
@@ -96,12 +102,19 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
     const stage = document.createElement("div");
     stage.className = "review-stage";
     stage.dataset.reviewStage = "";
-    stage.innerHTML = `<canvas class="review-photo" role="img" aria-label="Photo preview" tabindex="0"></canvas><canvas class="review-drawing" aria-hidden="true"></canvas><div class="review-guides" aria-hidden="true"><i class="review-guide-v" hidden></i><i class="review-guide-h" hidden></i></div><div class="review-captions"></div><div class="review-mention-strip" role="listbox" aria-label="Mention someone" hidden></div><p class="review-filter-name" aria-hidden="true"></p><p class="visually-hidden review-filter-status" aria-live="polite"></p><span class="review-duration" hidden></span>`;
+    stage.innerHTML = `<canvas class="review-photo" role="img" aria-label="Photo preview" tabindex="0"></canvas><canvas class="review-drawing" aria-hidden="true"></canvas><div class="review-guides" aria-hidden="true"><i class="review-guide-v" hidden></i><i class="review-guide-h" hidden></i></div><div class="review-captions"></div><div class="review-mention-strip" role="listbox" aria-label="Mention someone" hidden></div><p class="review-filter-name" aria-hidden="true"></p><p class="visually-hidden review-filter-status" aria-live="polite"></p>`;
+    // A clip's chips and its pause (CaptureReviewSurface's overlay): on the preview, as a wide clip's own frame is lower.
+    const clipLayer = document.createElement("div");
+    clipLayer.className = "review-clip";
+    clipLayer.innerHTML = `<div class="review-clip-labels"><span class="review-duration" role="img"></span><span class="review-sound-added" role="img" aria-label="Sound added" hidden>${glyphs.sound}Sound</span><span class="review-no-sound" role="img" aria-label="This video has no sound" hidden>${glyphs.speakerOff}No sound</span><button type="button" class="review-clip-offer" hidden></button></div><button type="button" class="review-clip-pause"></button>`;
+    const offerButton = clipLayer.querySelector(".review-clip-offer");
+    const pauseButton = clipLayer.querySelector(".review-clip-pause");
     const photoCanvas = stage.querySelector(".review-photo");
     const drawingCanvas = stage.querySelector(".review-drawing");
     const captionLayer = stage.querySelector(".review-captions");
     const mentionStrip = stage.querySelector(".review-mention-strip");
     const drawButton = toolColumn.querySelector("[data-photo-draw]");
+    const soundButton = toolColumn.querySelector("[data-photo-sound]");
     const undoZoomButton = toolColumn.querySelector("[data-undo-zoom]");
     const feedback = (kind) => { try { haptic?.(kind); } catch (_) { /* optional */ } };
 
@@ -130,6 +143,9 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
     const pointers = new Map();
     let gesture = null;
     let frame = 0;
+    let clip = null; // the clip under review, playing (review-clip.js)
+    let clipSounded = false; // a sound was added to it
+    let clipSilent = false; // its own file has no audio track
 
     function stageSize() { return { width: stage.clientWidth, height: stage.clientHeight }; }
     function layout() {
@@ -138,7 +154,9 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         if (!width || !height) return;
         let w = width, h = width / aspect;
         if (h > height) { h = height; w = height * aspect; }
-        setRuntimeStyles(stage, { left: `${(width - w) / 2}px`, top: `${(height - h) / 2}px`, width: `${w}px`, height: `${h}px` });
+        const cameraWindow = Math.abs(aspect - 9 / 16) < 0.01 && w === width;
+        stage.classList.toggle("is-camera-window", cameraWindow);
+        setRuntimeStyles(stage, { left: `${(width - w) / 2}px`, top: `${cameraWindow ? 0 : (height - h) / 2}px`, width: `${w}px`, height: `${h}px` });
         const ratio = Math.min(2, devicePixelRatio || 1);
         for (const canvas of [photoCanvas, drawingCanvas]) {
             const cw = Math.max(1, Math.round(w * ratio)), ch = Math.max(1, Math.round(h * ratio));
@@ -405,27 +423,31 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
     // minus you and anyone blocked, loaded once per camera at the first "@".
     // Kept per account: another account in this tab never sees this one's classmates.
     let mentionPeople = null, mentionLoad = null, mentionQuery = null, mentionUserId = null;
+    let mentionRead = null, mentionRevision;
     function forgetMentionPeople() {
+        mentionRead?.abort();
+        mentionRead = null;
         mentionPeople = null;
         mentionLoad = null;
         mentionUserId = null;
     }
     function currentMentionPeople() {
-        return mentionUserId !== null && String(api?.user?.id ?? "") === mentionUserId ? mentionPeople : null;
+        return mentionRevision === api?.sessionRevision && mentionUserId !== null && String(api?.user?.id ?? "") === mentionUserId ? mentionPeople : null;
     }
     function loadMentionPeople() {
         const userId = api?.user?.id;
         if (!userId) return;
-        if (mentionUserId !== String(userId)) forgetMentionPeople();
+        if (mentionRevision !== api.sessionRevision || mentionUserId !== String(userId)) forgetMentionPeople();
         if (mentionPeople || mentionLoad) return;
         mentionUserId = String(userId);
+        mentionRevision = api.sessionRevision;
+        mentionRead = new AbortController();
         const load = mentionLoad = storyShareCandidates({
-            classmates: api.getClassmates(userId, "", 500),
-            contacts: [], blocked: api.getBlockedUsers ? api.getBlockedUsers(userId) : [], savedYou: [],
+            api, signal: mentionRead.signal, contacts: [], savedYou: [],
             userId, storyOwnerUserId: userId, includesContacts: false,
         }).then((people) => {
             // A load that finishes for another account (or after a reset) is dropped.
-            if (load === mentionLoad && mentionUserId === String(api?.user?.id ?? "")) mentionPeople = people;
+            if (load === mentionLoad && mentionRevision === api.sessionRevision && mentionUserId === String(api?.user?.id ?? "")) mentionPeople = people;
         }, () => null).finally(() => {
             // A failed load is tried again at the next "@" (CaptionMentionDirectory.loadIfNeeded).
             if (load !== mentionLoad) return;
@@ -679,11 +701,54 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         if (event.key === "ArrowLeft") { event.preventDefault(); cycleFilter(-1); }
     });
 
+    // Add sound (CameraReviewEditingTools), lit while a sound is on the clip.
+    function renderSound(on) {
+        clipSounded = on;
+        renderClip();
+        soundButton.classList.toggle("selected", on);
+        soundButton.setAttribute("aria-label", on ? "Sound options" : "Add sound");
+        soundButton.setAttribute("aria-description", on ? "Edit, change or remove the sound" : "Choose a sound on Valid or from a video");
+    }
+    soundButton.innerHTML = glyphs.sound;
+    renderSound(false);
+
+    function renderClip() {
+        clipLayer.querySelector(".review-sound-added").hidden = !clipSounded;
+        clipLayer.querySelector(".review-no-sound").hidden = clipSounded || !clipSilent;
+        // With nothing to hear there is no sound to offer. The words are the Story viewer's.
+        const offer = clip?.offer === "sound" && clipSilent && !clipSounded ? null : clip?.offer || null;
+        offerButton.hidden = !offer;
+        offerButton.innerHTML = offer === "play" ? `${uiIcon("play")}Tap to play` : `${glyphs.speakerOff}Tap to unmute`;
+        const paused = Boolean(clip?.paused);
+        pauseButton.classList.toggle("is-paused", paused && !offer);
+        pauseButton.setAttribute("aria-label", paused ? "Play" : "Pause");
+        pauseButton.innerHTML = uiIcon(paused ? "play" : "pause-fill");
+    }
+    // ReviewVideoDuration.
+    function renderDuration(durationMs) {
+        const seconds = durationMs > 0 ? (durationMs / 1000).toFixed(1) : null;
+        const label = clipLayer.querySelector(".review-duration");
+        label.textContent = seconds ? `${seconds}s` : "…";
+        label.setAttribute("aria-label", seconds ? `Video is ${seconds} seconds` : "Measuring video length");
+    }
+    offerButton.addEventListener("click", (event) => {
+        clip?.tapped();
+        // It goes away: the keyboard goes on from the pause beside it.
+        if (event.detail === 0) pauseButton.focus({ preventScroll: true });
+    });
+    pauseButton.addEventListener("click", () => clip?.toggle());
+    stage.addEventListener("click", () => clip?.tapped());
+    document.addEventListener("visibilitychange", () => clip?.hold("page", document.hidden));
+
     function clearStage() {
+        clip?.close();
+        clip = null;
+        clipSilent = false;
         stage.remove();
+        clipLayer.remove();
         for (const node of [...captionLayer.children]) node.remove();
-        stage.querySelector(".review-duration").hidden = true;
         stage.querySelector("video")?.remove();
+        renderSound(false);
     }
     function resetState() {
         mode = null;
@@ -731,7 +796,8 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
                 filters = await loadReviewFilters(api);
             }
         },
-        loadVideo(url, { durationMs = null } = {}) {
+        /** `file`: the same clip, looked into for "No sound". */
+        loadVideo(url, { durationMs = null, file = null } = {}) {
             resetState();
             clearStage();
             mode = "video";
@@ -739,28 +805,38 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
             photoCanvas.hidden = true;
             drawingCanvas.hidden = true;
             const video = document.createElement("video");
-            video.src = url;
-            video.muted = true;
             video.loop = true;
-            video.autoplay = true;
             video.playsInline = true;
-            video.controls = true;
             video.setAttribute("aria-label", "Video preview");
             stage.prepend(video);
+            const shown = clip = createReviewClip(video, { onChange: () => { if (clip === shown) renderClip(); } });
+            clip.hold("page", document.hidden);
             aspect = 3 / 4;
             video.addEventListener("loadedmetadata", () => {
                 if (video.videoWidth && video.videoHeight) { aspect = video.videoWidth / video.videoHeight; layout(); }
             }, { once: true });
-            if (Number(durationMs) > 0) {
-                const pill = stage.querySelector(".review-duration");
-                pill.textContent = `${(Number(durationMs) / 1000).toFixed(1)}s`;
-                pill.hidden = false;
-            }
-            preview.replaceChildren(stage);
+            // A recording that doesn't say its length: known once it has played through.
+            if (!(durationMs > 0)) video.addEventListener("durationchange", () => { if (Number.isFinite(video.duration)) renderDuration(video.duration * 1000); });
+            renderDuration(durationMs);
+            preview.replaceChildren(stage, clipLayer);
             drawButton.hidden = true;
             layout();
-            void video.play?.().catch(() => {});
+            void clip.show(url);
+            // ReviewVideoSoundLabel.hasNoSound: read from the file, and a file that can't be read says nothing.
+            if (file) void import("../for-you/post-editor-sources.js").then(({ hasAudioTrack }) => hasAudioTrack(file)).then((heard) => {
+                if (clip !== shown) return;
+                clipSilent = heard === false;
+                renderClip();
+            }).catch(() => {});
         },
+        /** The same clip with a sound laid under it, or without it again: what is written on it stays. */
+        replaceVideo(url, { sounded = false } = {}) {
+            if (mode !== "video") return;
+            renderSound(sounded);
+            void clip.show(url);
+        },
+        /** Stops the clip while a sheet plays its own copy of it (iOS isPlaybackEnabled). */
+        holdVideo(on) { clip?.hold("sheet", on); },
         reset() { resetState(); clearStage(); },
         beginCaption,
         finishCaption,

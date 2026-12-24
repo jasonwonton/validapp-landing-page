@@ -1,4 +1,4 @@
-import { isWebOff } from "./contract.js";
+import { isWebOff, setVideoSource } from "./contract.js";
 
 // One visit to a photo post owns one lookup and one track. The upright
 // disc, photo and swipe gestures remain available if audio is refused.
@@ -103,7 +103,7 @@ export function carouselSound({ post, page, api, mediaKeys, sound, turnOff, paus
                 sync();
             }, { once: true, signal });
             audio.preload = "auto";
-            audio.src = url;
+            setVideoSource(audio, url, { request_headers: detail.audio_request_headers });
             waiting();
         } catch (error) {
             if (!current() || signal.aborted) return;

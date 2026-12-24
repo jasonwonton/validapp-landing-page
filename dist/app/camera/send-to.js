@@ -5,6 +5,7 @@
 //
 //   const choice = await openSendTo({ api, userId, config, mode: "capture", startsWithStory: true });
 //   if (choice) queue(choice.story, choice.tags, choice.chatIds);
+import { schoolPeople } from "../classmate-directory.js";
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { escapeChatHTML as escapeHTML, isGroupChatSummary, normalizeChat, safeMediaURL, streakAtRisk, streakBroken, streakTimeLeft } from "../chat/models.js";
@@ -19,6 +20,8 @@ const START_CHAT_CONCURRENCY = 6;
 const CAPTURE_CHAT_PAGES = 5;
 const MEMENTO_CHAT_PAGES = 10;
 const CHAT_PAGE_SIZE = 100;
+const PEOPLE_BATCH = 50;
+const MORE_PEOPLE = '<button type="button" class="secondary-button" data-more-people>Load more</button>';
 
 // MementoAudienceLimits: /config daily_entry_max_audience_chats, clamped to
 // 1...500; builds before that field used 10.
@@ -111,6 +114,28 @@ export function sendSummary(names) {
     return names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} +${names.length - 2}`;
 }
 
+// SendToSelection.selectAllCeiling: the most one Select all chooses.
+const SELECT_ALL_CEILING = 100;
+
+// MementoAudienceMemory: the chats the last Memento sent from Send To went to,
+// chat ids only, per account on this browser.
+const lastTimeKey = (userId) => `valid:memento-last-audience:${userId}`;
+export function rememberAudience(userId, chatIds) {
+    try { localStorage.setItem(lastTimeKey(userId), JSON.stringify([...chatIds].map(String))); } catch (_) { /* No row next time. */ }
+}
+export function recallAudience(userId) {
+    try {
+        const ids = JSON.parse(localStorage.getItem(lastTimeKey(userId)) || "[]");
+        return new Set(Array.isArray(ids) ? ids.map(String) : []);
+    } catch (_) { return new Set(); }
+}
+
+// SendToLastTime.subtitle: "Crew, Ana, Ben and 20 more".
+export function lastTimeSubtitle(names) {
+    const head = names.slice(0, 3).join(", ");
+    return names.length > 3 ? `${head} and ${names.length - 3} more` : head;
+}
+
 const activity = (chat) => Math.max(...[chat.last_message_at, chat.unacknowledged_missed_call_at].map((value) => Date.parse(value) || 0))
     || Date.parse(chat.updated_at) || 0;
 const normalizedQuery = (value) => String(value || "").trim().toLowerCase().replace(/^@/, "");
@@ -132,7 +157,7 @@ let sheetSequence = 0;
  * @param {() => Map<string, string> | null} [options.inviteNumbers] memento: phone hash → number for
  *   contacts picked in this tab; only those can be offered as invites (held in memory, never stored).
  * @param {boolean} [options.isDay1] the day-one step or the Camera tab's "Start a streak".
- * @param {{ blob: Blob, kind: "photo" | "video", durationMs?: number, poster?: Blob, cameraFilterId?: string | null } | null} [options.forYouMedia]
+ * @param {{ blob: Blob, kind: "photo" | "video", durationMs?: number, poster?: Blob, cameraFilterId?: string | null, cameraChallenge?: { game: string } | null, sound?: object | null } | null} [options.forYouMedia]
  *   capture: the final file (the one chats get) for Post to For You; without it the row is not offered.
  * @returns {Promise<{ story: boolean, tags: string[], chatIds: string[], chats: object[], started: object[], counts: object | null, forYou: boolean } | null>}
  */
@@ -142,13 +167,19 @@ export function openSendTo({
     picks = null, onShown = null, inviteNumbers = null, isDay1 = false,
     forYouMedia = null,
 } = {}) {
+    const read = new AbortController();
+    const revision = api.sessionRevision;
+    const current = () => !read.signal.aborted && api.sessionRevision === revision && String(api.user?.id) === String(userId);
     const memento = mode === "memento";
     const id = `send-to-${++sheetSequence}`;
     const cap = memento ? mementoAudienceCap(config) : Infinity;
     const kept = keptChat ? normalizeChat(keptChat) : null;
+    const remembered = memento ? recallAudience(userId) : new Set();
     const state = {
-        loading: true, error: "", query: "", working: false,
+        loading: true, error: "", query: "", working: false, limit: PEOPLE_BATCH, peopleFailed: false,
         chats: kept ? [kept] : [], people: [], classmates: [], blocked: new Set(),
+        // GET contacts and the school as they were last read, for when one can't be read again.
+        lastRead: { contacts: [], classmates: [] },
         story: !memento && allowsStory && startsWithStory, tags: [],
         chosenChats: new Set(kept ? [kept.id] : []), chosenPeople: new Set(),
         // Pick order, for "Send to Maya" (the last name chosen).
@@ -223,7 +254,7 @@ export function openSendTo({
             { key: "invites", title: inviteCopy.title, note: inviteCopy.note, invites: state.invites },
             { key: "streaks", title: "Save your streaks", chats: streaks },
             { key: "best", title: "Best friends", chats: best },
-            { key: "recent", title: "Recent chats", chats: recent, selectAll: memento },
+            { key: "recent", title: "Recent chats", chats: recent },
             { key: "people", title: recent.length ? "Start a chat with" : "People", people: state.people.filter((person) => !picked.has(person.id)) },
         ];
     }
@@ -238,6 +269,51 @@ export function openSendTo({
     // Select all covers Save your streaks, Best friends and Recent chats, in list order.
     function selectAllIds() {
         return sections().filter((section) => section.chats).flatMap((section) => section.chats).filter(selectable).map((chat) => chat.id);
+    }
+
+    // MementoAudienceMemory.lastTime: only chats still offered today, and up to
+    // the cap; the row shows for a send that went to several chats.
+    function lastTimeIds() {
+        if (normalizedQuery(state.query)) return [];
+        // The home chat counts as one of the several, but is ticked already (SendToLastTime.showsRow).
+        const ids = selectAllIds().filter((chatId) => remembered.has(chatId)).slice(0, cap);
+        return ids.length > 1 ? ids.filter((chatId) => chatId !== kept?.id) : [];
+    }
+
+    const selectAllLimit = Math.min(cap, SELECT_ALL_CEILING);
+    // SendToSelection.allSelected: everything covered is chosen, or as many as one tap chooses.
+    const allSelected = (ids) => ids.length > 0 && (ids.every((chatId) => state.chosenChats.has(chatId))
+        || (chosenCount() >= selectAllLimit && ids.some((chatId) => state.chosenChats.has(chatId))));
+
+    // SendToRecipientList.groupRow.
+    function groupRow(kind, title, subtitle, icon, on) {
+        return `<button type="button" class="send-to-row send-to-group ${on ? "is-on" : ""}" data-send-to-group="${kind}" aria-pressed="${on}" aria-label="${title}" aria-description="${escapeHTML(subtitle)}"><span class="send-to-avatar send-to-group-icon" aria-hidden="true">${uiIcon(icon)}</span><span class="send-to-row-copy"><strong>${title}</strong><small>${escapeHTML(subtitle)}</small></span>${mark(on)}</button>`;
+    }
+
+    // Contacts on the web (contacts/index.js): shown where Choose Friends can open.
+    function findFriendsRow() {
+        if (!allowsChats || state.query.trim()) return "";
+        return `<button type="button" class="send-to-row" data-choose-friends><span class="send-to-avatar send-to-group-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><span class="send-to-row-copy"><strong>Find your friends</strong><small>Choose from your contacts</small></span>${uiIcon("next")}</button>`;
+    }
+
+    function quickRows() {
+        const all = selectAllIds(), last = lastTimeIds();
+        let rows = "";
+        if (last.length) {
+            const chats = chatById();
+            rows += groupRow("last", "Same as last time", lastTimeSubtitle(last.map((chatId) => chats.get(chatId).display_name)), "clock", allSelected(last));
+        }
+        if (all.length > 1) {
+            const on = allSelected(all);
+            const cutOff = chosenCount() >= selectAllLimit && all.some((chatId) => !state.chosenChats.has(chatId));
+            const friends = config?.friends_enabled === true && state.chats.some((chat) => !isGroupChatSummary(chat) && chat.friendship === "friends");
+            rows += groupRow("all", on ? "Deselect all" : "Select all",
+                !cutOff ? `All ${all.length} ${friends ? "friends and chats" : "chats"}`
+                    : cap <= SELECT_ALL_CEILING ? `Selected ${selectAllLimit} \u2014 the most per send`
+                        : `Selected the first ${selectAllLimit} \u2014 tap anyone else to add them`,
+                "group", on);
+        }
+        return rows;
     }
 
     function avatar(name, url) {
@@ -279,7 +355,7 @@ export function openSendTo({
         const slot = $(".send-to-story-slot");
         if (memento || !allowsStory) { slot.innerHTML = ""; return; }
         const tags = state.tags.length;
-        slot.innerHTML = `<button type="button" class="send-to-row send-to-story ${state.story ? "selected" : ""}" data-send-to-story aria-pressed="${state.story}" aria-label="My Story" aria-description="${state.story ? "Selected" : "Not selected"}"><span class="send-to-avatar send-to-story-icon" aria-hidden="true">${uiIcon("circle-dashed")}</span><span class="send-to-row-copy"><strong>My Story</strong><small>Your school sees it for 24 hours</small></span>${mark(state.story)}</button>${state.story ? `<button type="button" class="send-to-tag-row" data-send-to-tags>${uiIcon("person-badge-plus")}<span>${tags ? `Tagged ${tags}` : "Tag classmates"}</span>${uiIcon("next")}</button>` : ""}`;
+        slot.innerHTML = `<button type="button" class="send-to-row send-to-story ${state.story ? "selected" : ""}" data-send-to-story aria-pressed="${state.story}" aria-label="My Story" aria-description="${state.story ? "Selected" : "Not selected"}"><span class="send-to-avatar send-to-story-icon" aria-hidden="true">${uiIcon("circle-dashed")}</span><span class="send-to-row-copy"><strong>My Story</strong><small>Your school sees it for 24 hours</small></span>${mark(state.story)}</button>${state.story ? `<button type="button" class="send-to-tag-row" data-send-to-tags${state.loading || state.peopleFailed ? " disabled" : ""}>${uiIcon("person-badge-plus")}<span>${tags ? `Tagged ${tags}` : "Tag classmates"}</span>${uiIcon("next")}</button>` : ""}`;
     }
 
     function renderList() {
@@ -289,19 +365,19 @@ export function openSendTo({
             return;
         }
         const groups = sections().filter((section) => (section.chats || section.people || section.invites).length);
+        const retry = state.peopleFailed ? `<p class="send-to-empty">Couldn't load people.</p><button type="button" class="secondary-button" data-retry-people>Try again</button>` : "";
         if (!groups.length) {
-            list.innerHTML = `<p class="send-to-empty">${state.error ? escapeHTML(state.error) : state.query.trim() ? "No matches." : "No one to send to yet."}</p>`;
+            if (retry) { list.innerHTML = retry; return; }
+            list.innerHTML = `<p class="send-to-empty">${state.error ? escapeHTML(state.error) : state.query.trim() ? "No matches." : "No one to send to yet."}</p>` + findFriendsRow();
             return;
         }
-        const allIds = memento ? selectAllIds() : [];
-        const allChosen = allIds.length > 0 && allIds.every((chatId) => state.chosenChats.has(chatId));
-        list.innerHTML = groups.map((section) => {
-            const rows = section.chats ? section.chats.map(chatRow) : section.invites ? section.invites.map(inviteRow) : section.people.map(personRow);
-            const selectAll = section.selectAll && allIds.length > 1
-                ? `<button type="button" class="send-to-select-all" data-send-to-select-all="${allChosen ? "off" : "on"}">${allChosen ? "Deselect all" : "Select all"}</button>` : "";
+        const find = findFriendsRow();
+        list.innerHTML = retry + quickRows() + groups.map((section) => {
+            const rows = section.chats ? section.chats.map(chatRow) : section.invites ? section.invites.map(inviteRow) : section.people.slice(0, state.limit).map(personRow);
+            if (section.people?.length > state.limit) rows.push(MORE_PEOPLE);
             const note = section.note ? `<p class="send-to-section-note">${escapeHTML(section.note)}</p>` : "";
-            return `<section class="send-to-section" aria-label="${escapeHTML(section.title)}"><header><h3>${escapeHTML(section.title)}</h3>${selectAll}</header>${note}${rows.join("")}</section>`;
-        }).join("") + (Number.isFinite(cap) && full() ? `<p class="send-to-cap">You can send to ${cap} at a time.</p>` : "");
+            return `${section.key === "people" ? find : ""}<section class="send-to-section" aria-label="${escapeHTML(section.title)}"><header><h3>${escapeHTML(section.title)}</h3></header>${note}${rows.join("")}</section>`;
+        }).join("") + (groups.some((section) => section.key === "people") ? "" : find) + (Number.isFinite(cap) && full() ? `<p class="send-to-cap">You can send to ${cap} at a time.</p>` : "");
     }
 
     function chosen() {
@@ -370,24 +446,28 @@ export function openSendTo({
     }
 
     function togglePerson(personId) {
-        if (state.working) return;
+        if (state.working || !state.people.some(person => person.id === personId)) return;
         if (state.chosenPeople.has(personId)) state.chosenPeople.delete(personId);
         else if (!full()) { state.chosenPeople.add(personId); state.order.push(`person:${personId}`); }
         haptic?.("selection");
         render();
     }
 
-    function selectAll(on) {
-        if (on) {
-            for (const chatId of selectAllIds()) {
-                if (full()) break;
+    // SendToSelection.toggleAll: from the top of the list up to the limit; again, untick them.
+    function toggleGroup(kind) {
+        if (state.working) return;
+        const ids = kind === "last" ? lastTimeIds() : selectAllIds();
+        if (allSelected(ids)) {
+            for (const chatId of ids) if (chatId !== kept?.id) state.chosenChats.delete(chatId);
+        } else {
+            for (const chatId of ids) {
+                if (chosenCount() >= selectAllLimit) break;
                 if (!state.chosenChats.has(chatId)) { state.chosenChats.add(chatId); state.order.push(`chat:${chatId}`); }
             }
-        } else {
-            state.chosenChats = new Set(kept ? [kept.id] : []);
         }
         haptic?.("selection");
         render();
+        $(`[data-send-to-group="${kind}"]`)?.focus({ preventScroll: true });
     }
 
     async function load() {
@@ -396,6 +476,7 @@ export function openSendTo({
             if (!allowsChats) return [];
             const rows = [];
             for (let page = 0; page < pages; page++) {
+                if (!current()) return [];
                 const result = await api.getChats(userId, CHAT_PAGE_SIZE, page * CHAT_PAGE_SIZE);
                 const items = Array.isArray(result) ? result : result?.items || [];
                 rows.push(...items);
@@ -403,14 +484,8 @@ export function openSendTo({
             }
             return rows;
         };
-        const [chats, classmates, contacts, blocked] = await Promise.allSettled([
-            loadChats(),
-            allowsChats || allowsStory ? api.getClassmates(userId, "", 500) : Promise.resolve([]),
-            allowsChats && api.getAllContacts ? api.getAllContacts(userId) : Promise.resolve([]),
-            api.getBlockedUsers ? api.getBlockedUsers(userId) : Promise.resolve([]),
-        ]);
-        state.loading = false;
-        state.blocked = new Set((blocked.status === "fulfilled" && Array.isArray(blocked.value) ? blocked.value : []).map((user) => String(user.user_id || user.id || user.blocked_user_id)));
+        const [chats, people] = await Promise.allSettled([loadChats(), readPeople()]);
+        if (!current()) return dialog.close();
         const chatRows = (chats.status === "fulfilled" ? chats.value : []).map(normalizeChat)
             // CaptureFlowModel: accepted chats with nobody the viewer blocked;
             // MementoAudience.eligible: active chats that take a Memento today.
@@ -418,23 +493,80 @@ export function openSendTo({
             .filter((chat) => !memento || (chat.status === "active" && chat.is_memento_eligible_today !== false));
         if (kept && !chatRows.some((chat) => chat.id === kept.id)) chatRows.unshift(kept);
         state.chats = chatRows;
-        const classmateRows = classmates.status === "fulfilled" ? (Array.isArray(classmates.value) ? classmates.value : classmates.value?.items || []) : [];
-        state.classmates = classmateRows.filter((person) => !state.blocked.has(String(person.user_id || person.id)));
+        if (people.status === "fulfilled") applyPeople(people.value);
+        else state.peopleFailed = true;
+        await loadInvites();
+        if (!current()) return dialog.close();
+        state.loading = false;
+        if (chats.status === "rejected" && !state.chats.length && !state.people.length) state.error = userMessage(chats.reason, "Couldn't load your chats.");
+        render();
+    }
+
+    async function readPeople() {
+        const [classmates, contacts, blocked] = await Promise.allSettled([
+            allowsChats || allowsStory ? schoolPeople(api, userId, read.signal) : [],
+            allowsChats && api.getAllContacts ? api.getAllContacts(userId) : [],
+            api.getBlockedUsers?.(userId),
+        ]);
+        return { classmates, contacts, blocked };
+    }
+
+    function applyPeople({ classmates, contacts, blocked }, retry = false) {
+        // Unlike accepted chats, raw contacts and day-one picks have no server block marker,
+        // so nobody new is offered without the block list. What was here stays, chosen people too.
+        const blockedId = person => person?.user_id || person?.id || person?.blocked_user_id;
+        if (!Array.isArray(blocked.value) || blocked.value.some(person => !blockedId(person))) {
+            state.peopleFailed = true;
+            return;
+        }
+        state.picked = [];
+        state.pickReasons.clear();
+        state.people = [];
+        state.blocked = new Set(blocked.value.map(person => String(blockedId(person))));
+        const chatRows = state.chats;
+        state.peopleFailed = classmates.status === "rejected";
+        if (classmates.status === "fulfilled") state.lastRead.classmates = (classmates.value || []).filter(person => person?.user_id || person?.id);
+        if (contacts.status === "fulfilled") state.lastRead.contacts = Array.isArray(contacts.value) ? contacts.value : [];
+        const { classmates: classmateRows, contacts: contactRows } = state.lastRead;
+        state.classmates = classmateRows.filter(person => !state.blocked.has(String(person.user_id || person.id)));
         if (allowsChats) {
             const partners = new Set(chatRows.filter((chat) => !isGroupChatSummary(chat))
                 .map((chat) => String((chat.member_previews || []).find((member) => String(member.user_id) !== String(userId))?.user_id || "")).filter(Boolean));
-            const contactRows = contacts.status === "fulfilled" && Array.isArray(contacts.value) ? contacts.value : [];
             // People with no one-to-one chat yet: contacts first, then classmates, then mutuals.
             state.people = mergeChatPeople(classmateRows, contactRows, userId)
                 .filter((person) => !partners.has(person.id) && !state.blocked.has(person.id))
                 .sort((a, b) => Number(b.contact) - Number(a.contact) || Number(b.school_mate) - Number(a.school_mate)
                     || b.mutual - a.mutual || a.name.localeCompare(b.name));
         }
-        if (picks?.length) applyPicks(picks);
-        await loadInvites();
-        if (chats.status === "rejected" && !state.chats.length && !state.people.length) state.error = userMessage(chats.reason, "Couldn't load your chats.");
+        if (picks?.length) applyPicks(picks, !retry);
+        if (retry) {
+            const available = personById();
+            for (const id of state.chosenPeople) if (!available.has(id)) state.chosenPeople.delete(id);
+        }
+    }
+
+    async function retryPeople() {
+        if (!state.peopleFailed || state.loading || state.working) return;
+        state.peopleFailed = false;
+        state.loading = true;
+        render();
+        const directory = await readPeople();
+        if (!current()) return dialog.close();
+        if (state.working) { state.peopleFailed = true; state.loading = false; return; }
+        applyPeople(directory, true);
+        state.loading = false;
         render();
     }
+
+    // Friends picked over this sheet join it; everyone already chosen stays chosen.
+    window.addEventListener("valid:contacts-changed", async () => {
+        if (!allowsChats || state.loading || state.working) return;
+        const directory = await readPeople();
+        if (!current() || state.loading || state.working) return;
+        applyPeople(directory, true);
+        await loadInvites();
+        if (current() && !state.working) render();
+    }, { signal: read.signal });
 
     // GET memento-invite-contacts, matched to the numbers this tab holds.
     // Nothing is asked when the tab holds none (no address book here).
@@ -443,9 +575,7 @@ export function openSendTo({
         if (!numbers?.size || !api.getMementoInviteContacts) return;
         try {
             state.invites = rankInviteContacts(await api.getMementoInviteContacts(userId), numbers);
-        } catch (_) {
-            state.invites = [];
-        }
+        } catch (_) { /* The list read before stays. */ }
     }
 
     // DailyHighlightComposerView.startChatsThenSend: the chosen contacts get a
@@ -482,7 +612,7 @@ export function openSendTo({
     // DailyHighlightComposerView.applyPicks: each pick with no one-to-one chat
     // joins the people (first, with why) and is chosen; someone the viewer
     // already has a chat with is left to that chat's row.
-    function applyPicks(list) {
+    function applyPicks(list, select) {
         const partners = new Set(state.chats.filter((chat) => !isGroupChatSummary(chat))
             .map((chat) => String((chat.member_previews || []).find((member) => String(member.user_id) !== String(userId))?.user_id || "")).filter(Boolean));
         for (const pick of list.slice(0, 5)) {
@@ -494,7 +624,7 @@ export function openSendTo({
             }
             state.pickReasons.set(id, pickReasonLine(pick.reason));
             state.picked.push(id);
-            if (!full() && !state.chosenPeople.has(id)) { state.chosenPeople.add(id); state.order.push(`person:${id}`); }
+            if (select && !full() && !state.chosenPeople.has(id)) { state.chosenPeople.add(id); state.order.push(`person:${id}`); }
         }
     }
 
@@ -504,7 +634,7 @@ export function openSendTo({
         const failed = [];
         const queue = [...people];
         const worker = async () => {
-            while (queue.length) {
+            while (queue.length && current()) {
                 const person = queue.shift();
                 if (state.started.has(person.id)) continue;
                 if (!state.requestIds.has(person.id)) state.requestIds.set(person.id, crypto.randomUUID());
@@ -547,6 +677,7 @@ export function openSendTo({
         const finish = (value) => {
             if (settled) return;
             settled = true;
+            read.abort();
             resolve(value);
             dialog.close();
         };
@@ -565,6 +696,7 @@ export function openSendTo({
                     confirmLabel: "Invite & send",
                     cancelLabel: "Cancel",
                 });
+                if (!current()) return finish(null);
                 if (!yes) return;
             }
             const counts = picks || isDay1 ? day1SendCounts({ picked: state.picked, chosenPeople: state.chosenPeople, chosenChats: state.chosenChats.size, invites: state.chosenInvites.size }) : null;
@@ -572,6 +704,7 @@ export function openSendTo({
             renderBar();
             if (state.chosenInvites.size) {
                 const invited = await inviteContacts();
+                if (!current()) return finish(null);
                 if (!invited.ok) {
                     state.working = false;
                     render();
@@ -582,6 +715,7 @@ export function openSendTo({
             }
             renderBar();
             const failed = people.length ? await startChats(people) : [];
+            if (!current()) return finish(null);
             state.working = false;
             if (failed.length) {
                 render();
@@ -600,6 +734,8 @@ export function openSendTo({
                     const post = { blob: forYouMedia.blob, kind: forYouMedia.kind };
                     if (forYouMedia.kind === "video") Object.assign(post, { durationMs: forYouMedia.durationMs, poster: forYouMedia.poster });
                     if (forYouMedia.cameraFilterId) post.cameraFilterId = forYouMedia.cameraFilterId;
+                    if (forYouMedia.cameraChallenge) post.cameraChallenge = forYouMedia.cameraChallenge;
+                    if (forYouMedia.sound) post.sound = forYouMedia.sound;
                     if (!(await state.forYou.post(post))) throw new Error("post_declined");
                     state.forYouPosted = true;
                 } catch (error) {
@@ -611,9 +747,12 @@ export function openSendTo({
                 }
                 state.working = false;
             }
+            if (!current()) return finish(null);
             const list = sections().filter((section) => section.chats).flatMap((section) => section.chats);
             const order = new Map(list.map((chat, index) => [chat.id, index]));
             const chats = chosen().chats.sort((a, b) => Number(isKept(b)) - Number(isKept(a)) || (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+            // The home chat alone is a plain "Send to Crew": it would replace a wide list.
+            if (memento && chats.some((chat) => !isKept(chat))) rememberAudience(userId, chats.map((chat) => chat.id));
             haptic?.("success");
             const chosenIds = new Set(chats.map((chat) => chat.id));
             const started = [...state.started.values()].filter((chat) => chosenIds.has(chat.id));
@@ -623,23 +762,27 @@ export function openSendTo({
         dialog.addEventListener("click", (event) => {
             const target = event.target.closest("button");
             if (!target || target.disabled) return;
+            if (!current()) return finish(null);
+            if (target.matches("[data-retry-people]")) return void retryPeople();
+            if (target.matches("[data-more-people]")) { state.limit += PEOPLE_BATCH; return renderList(); }
             if (target.matches("[data-send-to-cancel]")) return finish(null);
             if (target.matches("[data-send-to-confirm]")) return void confirm();
             if (target.matches("[data-send-to-story]")) { state.story = !state.story; haptic?.("selection"); return render(); }
             if (target.matches("[data-send-to-tags]")) return void openTags();
-            if (target.matches("[data-send-to-clear]")) { search.value = ""; state.query = ""; render(); return search.focus(); }
-            if (target.dataset.sendToSelectAll) return selectAll(target.dataset.sendToSelectAll === "on");
+            if (target.matches("[data-send-to-clear]")) { search.value = ""; state.query = ""; state.limit = PEOPLE_BATCH; render(); return search.focus(); }
+            if (target.dataset.sendToGroup) return toggleGroup(target.dataset.sendToGroup);
             if (target.dataset.sendToChat) return toggleChat(target.dataset.sendToChat);
             if (target.dataset.sendToPerson) return togglePerson(target.dataset.sendToPerson);
             if (target.dataset.sendToInvite) return toggleInvite(target.dataset.sendToInvite);
         });
-        search.addEventListener("input", () => { state.query = search.value; render(); });
+        search.addEventListener("input", () => { state.query = search.value; state.limit = PEOPLE_BATCH; render(); });
         // No dismissing while chats are being started (interactiveDismissDisabled).
         dialog.addEventListener("cancel", (event) => { event.preventDefault(); if (!state.working) finish(null); });
         // A session that ends in place takes the sheet (and the row) with it.
         const onSessionEnd = () => { state.working = false; finish(null); };
         window.addEventListener("valid:session-expired", onSessionEnd);
         dialog.addEventListener("close", () => {
+            read.abort();
             window.removeEventListener("valid:session-expired", onSessionEnd);
             state.forYou?.destroy?.();
             state.forYou = null;
@@ -648,7 +791,8 @@ export function openSendTo({
         }, { once: true });
 
         async function openTags() {
-            const tags = await openStoryTags({ api, classmates: state.classmates, loading: state.loading, selected: state.tags });
+            const tags = await openStoryTags({ api, classmates: state.classmates, signal: read.signal, selected: state.tags });
+            if (!current()) return finish(null);
             if (tags) state.tags = tags;
             render();
         }
@@ -678,11 +822,12 @@ export function openSendTo({
 }
 
 // StoryTagPeopleView: classmates to notify when the Story posts.
-export function openStoryTags({ api, classmates = [], loading = false, selected = [] } = {}) {
+export function openStoryTags({ api, classmates = [], signal, selected = [] } = {}) {
     const dialog = document.createElement("dialog");
     const id = `story-tags-${++sheetSequence}`;
     dialog.className = "send-to-sheet story-tags-sheet";
     dialog.setAttribute("aria-labelledby", `${id}-title`);
+    let limit = PEOPLE_BATCH;
     const chosen = [...selected];
     let query = "";
     dialog.innerHTML = `
@@ -700,14 +845,13 @@ export function openStoryTags({ api, classmates = [], loading = false, selected 
     function render() {
         const q = normalizedQuery(query);
         const rows = people.filter((person) => !q || [person.name, person.username].some((value) => String(value || "").toLowerCase().includes(q)));
-        $(".send-to-list").innerHTML = loading && !people.length ? `<p class="send-to-empty">Finding classmates…</p>`
-            : rows.length ? rows.map((person) => {
+        $(".send-to-list").innerHTML = rows.length ? rows.slice(0, limit).map((person) => {
                 const on = chosen.includes(person.id);
                 const disabled = !on && chosen.length >= STORY_TAG_LIMIT;
                 const image = safeMediaURL(person.avatar, api);
                 const initial = escapeHTML(person.name.slice(0, 1));
                 return `<button type="button" class="send-to-row ${on ? "selected" : ""}" data-tag-person="${escapeHTML(person.id)}" aria-pressed="${on}"${disabled ? " disabled" : ""}><span class="send-to-avatar" aria-hidden="true">${image ? mediaImageMarkup(image, { initials: initial }) : `<span>${initial}</span>`}</span><span class="send-to-row-copy"><strong>${escapeHTML(person.name)}</strong>${person.username ? `<small>@${escapeHTML(person.username)}</small>` : ""}</span><span class="send-to-mark ${on ? "selected" : ""}" aria-hidden="true">${uiIcon(on ? "checkmark-circle-filled" : "circle-outline")}</span></button>`;
-            }).join("") : `<p class="send-to-empty">${q ? "No matches." : "No classmates yet."}</p>`;
+            }).join("") + (rows.length > limit ? MORE_PEOPLE : "") : `<p class="send-to-empty">${q ? "No matches." : "No classmates yet."}</p>`;
         $(".send-to-send-title").textContent = chosen.length ? `Tag ${chosen.length}` : "No tags";
     }
     return new Promise((resolve) => {
@@ -715,6 +859,7 @@ export function openStoryTags({ api, classmates = [], loading = false, selected 
         dialog.addEventListener("click", (event) => {
             const target = event.target.closest("button");
             if (!target || target.disabled) return;
+            if (target.matches("[data-more-people]")) { limit += PEOPLE_BATCH; return render(); }
             if (target.matches("[data-tags-cancel]")) return dialog.close();
             if (target.matches("[data-tags-confirm]")) { result = [...chosen]; return dialog.close(); }
             const personId = target.dataset.tagPerson;
@@ -724,8 +869,14 @@ export function openStoryTags({ api, classmates = [], loading = false, selected 
             else if (chosen.length < STORY_TAG_LIMIT) chosen.push(personId);
             render();
         });
-        $(".send-to-search input").addEventListener("input", (event) => { query = event.target.value; render(); });
-        dialog.addEventListener("close", () => { resolve(result); dialog.remove(); }, { once: true });
+        $(".send-to-search input").addEventListener("input", (event) => { query = event.target.value; limit = PEOPLE_BATCH; render(); });
+        const dismiss = () => dialog.close();
+        signal?.addEventListener("abort", dismiss, { once: true });
+        dialog.addEventListener("close", () => {
+            signal?.removeEventListener("abort", dismiss);
+            resolve(result);
+            dialog.remove();
+        }, { once: true });
         document.body.append(dialog);
         dialog.showModal();
         render();

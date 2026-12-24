@@ -2,22 +2,19 @@
 .personal-inbox-controls:has(+ .ask-segment-host:not([hidden])) {
     margin-bottom: 8px;
 }
-.ask-segment-host { margin-bottom: 8px; }
+/* AskInboxControls: Six7SegmentedControl (compact) takes what the pill leaves. */
 .ask-segment-control {
-    width: fit-content;
-    max-width: 100%;
+    flex: 1 1 130px;
     padding: 4px;
     margin: 0;
-    border-width: 2px;
-    border-radius: 999px;
-    box-shadow: none;
+    border-radius: 16px;
 }
 .ask-segment {
     position: relative;
     min-height: 32px;
-    padding: 0 14px;
+    padding: 0 8px;
     border: 0;
-    border-radius: inherit;
+    border-radius: 8px;
     background: transparent;
     color: var(--ink);
     font-size: 15px;
@@ -35,7 +32,7 @@
 .ask-segment-host:not([hidden]) ~ #feedList .feed-empty-artwork { margin: 0; }
 .ask-load-more[hidden] { display: none; }
 
-/* The row and avatar shell share the Received geometry. Only the actions differ. */
+/* AskMessageFeedRow: photo and title open the profile, the rest opens the message. */
 #feedList > .ask-sent-row { cursor: default; }
 .ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 .ask-sent-recipient, .ask-sent-asked-title {
@@ -102,8 +99,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 /* The Ask Me filter's last line: Received | Sent, then Ask a classmate */
 .ask-inbox-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .ask-classmates-pill {
-    position: relative;
-    min-height: 40px;
+    min-height: 44px;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -115,139 +111,169 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
     font-size: 15px;
     cursor: pointer;
 }
-.ask-classmates-pill::after { content: ""; position: absolute; inset: -2px 0; }
 .ask-classmates-pill .ui-icon { width: 15px; height: 15px; }
 .ask-classmates-pill:active { opacity: var(--button-pressed-opacity); }
 
-/* The Inbox's Ask Me card (AskLinkInboxRow.swift AskMeInboxCard): All and the Ask Me filter. */
-/* The card says what Ask Me is, so the filter's description line goes (FeedView+Header). */
-.personal-inbox-controls:has(+ .ask-segment-host[data-filter="ask_me"]:not([hidden])) #personalInboxDescription { display: none; }
-.ask-segment-host { margin: 10px 0 8px; }
-.ask-card {
+/* Ask Me's card (AskMePictureCard.swift): the profile's, and the Inbox's on
+   the Ask Me filter and on an empty All. */
+.profile-ask {
     display: grid;
     gap: 12px;
     padding: 16px;
     border: 2px solid var(--outline);
-    border-radius: 22px;
+    border-radius: 12px;
     background: var(--white);
+    color: var(--ink);
+    container-type: inline-size;
 }
-.ask-card-top { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.profile-ask header { display: flex; align-items: center; min-width: 0; margin-block: -6px; }
+.profile-ask h3 { margin: 0 auto 0 10px; font-size: 22px; font-weight: 400; line-height: 1.2; }
+.profile-ask p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.3; }
 .ask-card-badge {
     position: relative;
-    width: 44px;
-    height: 44px;
+    width: 32px;
+    height: 32px;
     display: grid;
+    flex: none;
     place-items: center;
     border: 2px solid var(--outline);
     border-radius: 50%;
     background: var(--mint);
     color: var(--peach);
-    font-size: 22px;
+    font-size: 18px;
 }
 .ask-card-dot {
     position: absolute;
-    right: -2px;
-    bottom: -2px;
+    right: -4px;
+    bottom: -4px;
     width: 13px;
     height: 13px;
     border: 2px solid var(--white);
     border-radius: 50%;
-    background: var(--muted);
+    background: linear-gradient(var(--muted), var(--muted)), var(--white);
 }
 .ask-card-dot.on { background: #34c759; }
-.ask-card-copytext { min-width: 0; display: grid; gap: 2px; }
-.ask-card-copytext strong { color: var(--ink); font-size: 20px; font-weight: 400; }
-.ask-card-copytext small { color: var(--muted); font-size: 13px; line-height: 1.35; }
-.ask-card-switch {
-    min-width: 52px;
-    min-height: 44px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    cursor: pointer;
-}
-.ask-card-switch[aria-checked="true"] .settings-switch { background: var(--peach); }
-.ask-card-switch[aria-checked="true"] .settings-switch > span { transform: translateX(18px); }
-.ask-card-switch:disabled { opacity: var(--button-disabled-opacity); cursor: default; }
-.ask-card-actions { display: grid; gap: 12px; }
-.ask-card-theme {
+:is(.profile-ask, .ask-picture-actions) button:where(:not(.ask-segment, .ask-classmates-pill)) {
     min-height: 44px;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 12px;
-    border: 1.5px solid rgba(0, 0, 0, .22);
-    border-radius: 999px;
-    background: rgba(var(--surface-rgb), .88);
-    color: var(--ink);
-    cursor: pointer;
-    text-align: left;
-}
-:root[data-theme="dark"] .ask-card-theme { border-color: rgba(255, 255, 255, .22); }
-.ask-card-theme-label { min-width: 0; flex: 1; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.ask-card-theme small { color: var(--muted); font-size: 12px; }
-.ask-card-dice { width: 16px; height: 16px; flex: none; color: var(--peach); }
-/* ViewThatFits: side by side when both labels fit on one line, else stacked. */
-.ask-card-stories { display: flex; flex-wrap: wrap; gap: 8px; }
-.ask-card-stories > .ask-card-story { flex: 1 1 auto; white-space: nowrap; }
-.ask-card-story {
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
     justify-content: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+}
+:is(.profile-ask, .ask-picture-actions) button:disabled { opacity: .42; cursor: default; }
+:is(.profile-ask, .ask-picture-actions) button[aria-busy="true"] { opacity: 1; }
+.profile-ask header button { flex: none; width: 45px; min-height: 45px; color: var(--dark-teal); }
+.profile-ask header svg { width: 23px; height: 23px; }
+.profile-ask header [role="switch"] { width: 54px; justify-content: flex-end; }
+.profile-ask [aria-checked="true"] .settings-switch { background: var(--dark-teal); }
+.profile-ask [aria-checked="true"] .settings-switch > span { background: var(--white); transform: translateX(18px); }
+.profile-ask-story { display: grid; grid-template-columns: min(40%, 120px) minmax(0, 1fr); gap: 12px; align-items: start; }
+/* With Received | Sent under it, the smaller picture. */
+.profile-ask-story.compact { grid-template-columns: 96px minmax(0, 1fr); }
+.profile-ask button[data-ask-preview] {
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    aspect-ratio: 9 / 16;
+    overflow: hidden;
+    border: 2px solid var(--outline);
+    border-radius: 12px;
+    background: var(--mint);
+    font-size: 14px;
+    text-align: center;
+}
+:is(.profile-ask, .ask-picture-art) canvas { width: 100%; height: auto; display: block; }
+.profile-ask-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; align-items: start; padding: 0 3px 4px 0; }
+:is(.profile-ask-actions, .ask-picture-actions) button[data-share-link],
+:is(.profile-ask-actions, .ask-picture-actions) button[data-profile-prompt] {
     gap: 6px;
-    padding: 5px 8px;
     border: 2px solid var(--outline);
     border-radius: 999px;
     background: var(--white);
-    color: var(--ink);
     font-size: 15px;
-    cursor: pointer;
 }
-
-.ask-card-platform, .ask-card-spinner { width: 24px; height: 24px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
+.profile-ask-actions button[data-profile-prompt] { grid-column: 1 / -1; justify-self: center; padding: 0 14px; }
+.profile-ask-actions button[data-share-link] { min-height: 46px; border-width: 3px; box-shadow: 3px 4px 0 var(--outline); }
+.profile-ask-actions button:active:not(:disabled) { transform: translate(1px, 2px); box-shadow: none; }
+.ask-card-dice { width: 17px; height: 17px; flex: none; color: var(--peach); }
+.ask-card-platform, .ask-card-platform .share-platform-art, .ask-card-spinner { width: 22px; height: 22px; display: grid; flex: none; place-items: center; overflow: hidden; border-radius: 6px; }
 .ask-card-platform.snapchat { background: #fffc00; }
 .ask-card-platform :is(img, svg) { width: 100%; height: 100%; }
 .ask-card-spinner::before { content: ""; width: 18px; height: 18px; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ask-card-spin .8s linear infinite; }
 @keyframes ask-card-spin { to { transform: rotate(360deg); } }
-.ask-card-row { display: flex; align-items: center; justify-content: space-between; margin: -4px 0; }
-.ask-card-copy, .ask-card-settings {
-    min-width: 44px;
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: 15px;
-    cursor: pointer;
-}
-.ask-card-copy .ui-icon, .ask-card-settings [data-ui-icon="gear"] { width: 18px; height: 18px; }
-:is(.ask-card-story, .ask-card-copy, .ask-card-settings, .ask-card-theme):disabled { opacity: var(--button-disabled-opacity); cursor: default; }
-.ask-card-story[aria-busy="true"] { opacity: 1; }
-.ask-card-legacy { display: flex; gap: 8px; }
-.ask-card-pill {
-    min-height: 44px;
-    flex: 1;
-    padding: 0 14px;
-    border: 2px solid var(--outline);
-    border-radius: 999px;
-    background: var(--white);
-    color: var(--ink);
-}
-.ask-card-pill.filled { background: var(--peach); color: var(--on-peach); }
-.ask-card-settings.ask-card-pill { flex: 0 0 auto; }
 .ask-card-divider { width: 100%; height: 0; margin: 0; border: 0; border-top: 1px solid rgba(0, 0, 0, .12); }
 :root[data-theme="dark"] .ask-card-divider { border-top-color: rgba(255, 255, 255, .14); }
-.ask-card-last .ask-inbox-controls { gap: 10px; }
-/* AskInboxControls: the compact control and the pill share one line where they fit. */
-.ask-card-last .ask-segment { padding: 0 11px; font-size: 14px; }
-.ask-card-last .ask-classmates-pill { padding: 0 12px; font-size: 14px; }
-.ask-card :is(button):active:not(:disabled) { opacity: var(--button-pressed-opacity); }
+@container (max-width: 290px) {
+    .profile-ask-story { gap: 8px; }
+    .profile-ask-actions { gap: 8px; grid-template-columns: 1fr; }
+    .profile-ask-actions button { font-size: 14px; }
+    .profile-ask-actions button[data-profile-prompt] { width: 100%; padding: 0 4px; }
+    .profile-ask h3 { margin-left: 5px; font-size: 17px; }
+}
+
+/* The Inbox: the card says what Ask Me is, so the filter's description line
+   goes (FeedView+Header), and it is as wide as the rows under it. */
+.personal-inbox-controls:has(+ .ask-segment-host[data-filter="ask_me"]:not([hidden])) #personalInboxDescription { display: none; }
+.ask-segment-host { margin: 10px 0 8px; }
+
+/* The picture full screen (AskStoryPicturePreview.swift). */
+.ask-picture-screen { overflow: hidden; background: #000; touch-action: none; }
+.ask-picture-screen:not(.hidden) { display: grid; place-items: center; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); animation: none; }
+.ask-picture-body {
+    --ask-picture-width: min(100vw, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 78px) * 9 / 16));
+    width: 100%;
+    display: grid;
+    justify-items: center;
+    transform: translateY(var(--ask-drag, 0)) scale(var(--ask-drag-scale, 1));
+}
+.ask-picture-body.settling { transition: transform .34s cubic-bezier(.2, .8, .2, 1); }
+.ask-picture-frame { position: relative; width: var(--ask-picture-width); aspect-ratio: 9 / 16; cursor: pointer; }
+.ask-picture-art { width: 100%; height: 100%; display: grid; place-items: center; overflow: hidden; border-radius: 22px; background: #ccf7f4; color: #000; font-size: 28px; text-align: center; }
+.ask-picture-close { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; isolation: isolate; }
+.ask-picture-close::before { content: ""; position: absolute; z-index: -1; inset: 4px; border: 2px solid var(--outline); border-radius: 50%; background: var(--white); }
+.ask-picture-close .ui-icon { width: 16px; height: 16px; }
+.ask-picture-actions { width: min(100%, 440px); height: 78px; display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+.ask-picture-actions button[data-profile-prompt] { padding: 0 14px; }
+.ask-picture-actions button[data-share-link] { min-height: 46px; flex: 1; }
+
 /* AskLinkSheet: Done on the trailing side (confirmationAction). */
 .ask-link-settings-screen .ask-link-settings-done { justify-self: end; min-width: 44px; min-height: 44px; }
+
+/* An opened message (AnonymousQuestionDetailView): its share bar stays in view above the keyboard. */
+#anonymousAnswerForm { display: flex; flex-direction: column; }
+#anonymousAnswerForm > .anonymous-detail-content { flex: 1; padding-bottom: 16px; }
+.anonymous-share-bar {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    display: grid;
+    gap: 8px;
+    padding: 10px max(16px, calc((100% - 528px) / 2)) calc(8px + env(safe-area-inset-bottom));
+    border-top: 1px solid color-mix(in srgb, var(--outline) 15%, transparent);
+    background: var(--aqua);
+}
+.anonymous-share-bar > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.25; }
+.anonymous-share-bar > #anonymousShareNotice { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 15px; }
+.anonymous-share-bar > #anonymousShareNotice:empty { display: none; }
+.anonymous-copy-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 46px;
+    border: 2px solid var(--outline);
+    border-radius: 14px;
+    background: var(--white);
+    color: var(--ink);
+    font-size: 16px;
+    cursor: pointer;
+}
+.anonymous-copy-link .ui-icon, #anonymousShareNotice .ui-icon { flex: none; width: 20px; height: 20px; }
+.anonymous-copy-link .ui-icon { color: var(--peach); }
+.anonymous-copy-link.copied .ui-icon, #anonymousShareNotice .ui-icon { color: light-dark(#33b34d, #61d98f); }

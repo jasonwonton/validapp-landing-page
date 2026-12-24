@@ -32,8 +32,8 @@ export const PERSON_SAFETY_COPY = Object.freeze({
 });
 
 /** "Block {first}?" with what blocking does; true when confirmed. */
-export function confirmBlock(firstName) {
-    return confirmSheet({
+export function confirmBlock(firstName, { signal } = {}) {
+    return confirmSheet({ signal,
         title: PERSON_SAFETY_COPY.blockTitle(firstName), message: PERSON_SAFETY_COPY.blockMessage,
         confirmLabel: PERSON_SAFETY_COPY.block, destructive: true,
     });
