@@ -154,12 +154,8 @@ test("signup school search lists, filters, and falls back from 50 nearby schools
     await expect(dialog.locator("[data-signup-school]")).toHaveCount(50);
     await dialog.getByPlaceholder("School, city, or ZIP").fill("Central High School 2 Beverly Hills");
     await expect(dialog.locator("[data-signup-school]")).toHaveCount(1);
+    // After a ZIP the list ends with adding the school (iOS canAddSchool).
     await dialog.getByRole("button", { name: /Can't find your school\?/ }).click();
-    await expect(dialog.getByText("One more way to find it")).toBeVisible();
-    await dialog.getByLabel("ZIP code").fill("90211");
-    await expect(dialog.locator("[data-signup-school]")).toHaveCount(50);
-    // After a second ZIP the list ends with "Add a school".
-    await dialog.getByRole("button", { name: /Add a school/ }).click();
     await expect(page.getByRole("dialog", { name: "Add Your School" }).getByLabel("School Name")).toBeVisible();
 });
 

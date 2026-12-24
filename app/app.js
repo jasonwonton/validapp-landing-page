@@ -19,6 +19,8 @@ import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitl
 import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
 import { showToast } from "./toast.js";
 import { isContentRefusal, userMessage } from "./user-message.js";
+import { signedOutNotice } from "./session-recovery.js";
+import { isSchoolSearch, isZip, matchingSchools, memberCountText, schoolInitials, schoolName, schoolPlace, schoolQuery } from "./signup/schools.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices } from "./play-choices.js";
 import { ANONYMOUS_SUBMITTER_NAME, AUTHOR_ANONYMITY_HINT, feedQuestionAttribution, playQuestionAttribution } from "./question-attribution.js";
 import { cameraTabHint, createMementoDay } from "./camera/memento-day.js";
@@ -650,7 +652,9 @@ const state = {
     godModePlan: "yearly",
     signupStep: 0,
     signupNearbySchools: [],
+    signupShownSchools: [],
     signupSelectedSchool: null,
+    signupCanAddSchool: false,
     signupSchoolFallback: false,
     signupSchoolLookupGeneration: 0,
     signupPhoneVerified: false,
@@ -947,7 +951,6 @@ function writeAppCache(name, data) {
 function clearCachedAppState(userId = api.user?.id) {
     // Contacts' numbers picked in this tab go with the account.
     state.mementoInviteNumbers = null;
-    state.signupContactHashes = null;
     // Sign out and Use another account reload instead of running showSignedOut: forget polls-off here too.
     forgetPollParticipation();
     receipts?.close();
@@ -5406,9 +5409,11 @@ function resetSignupSchoolPicker() {
     state.signupNearbySchools = [];
     state.signupSelectedSchool = null;
     state.signupSchoolLoading = false;
-    state.signupZipLookups = 0;
+    state.signupCanAddSchool = false;
     state.signupZipMode = null;
     state.signupLastZip = "";
+    clearTimeout(signupSearch.timer);
+    signupSearch.query = signupSearch.pending = signupSearch.error = "";
     state.signupAddedSchool = null;
     state.signupSchoolLookupGeneration += 1;
     $("#signupSchoolResults").replaceChildren();
@@ -5422,70 +5427,124 @@ function schoolLocationLabel(school) {
     return [school.city, school.state].filter(Boolean).join(", ");
 }
 
-// SchoolSelectionView: search first ("School, city, or ZIP"). The web has no
-// bundled school list, so the ZIP card fills the list, and typing a ZIP in
-// the search box does the same.
+// SchoolSelectionView: search first ("School, city, or ZIP"), with the ZIP
+// card under it until there is something to list. `query` is what the list
+// shows, which a ZIP clears while its box keeps the words, as on iOS.
+const SCHOOL_SEARCH_WAIT_MS = 250;
+const signupSearch = { query: "", pending: "", error: "", timer: 0, found: new Map(), asking: new Set() };
+
+function searchSignupSchools(text, { wait = SCHOOL_SEARCH_WAIT_MS } = {}) {
+    clearTimeout(signupSearch.timer);
+    const query = signupSearch.query = schoolQuery(text);
+    signupSearch.error = "";
+    signupSearch.pending = isSchoolSearch(query) && !signupSearch.found.has(query) ? query : "";
+    if (signupSearch.pending) signupSearch.timer = setTimeout(() => void askForSignupSchools(query), wait);
+    renderSignupSchoolStep();
+}
+
+// Answers are kept for as long as the page is open. One that lands after the
+// words changed is kept too, and shows only if they come back.
+async function askForSignupSchools(query) {
+    // Already on its way: that answer serves these words too.
+    if (signupSearch.asking.has(query)) return;
+    signupSearch.asking.add(query);
+    let failure = "";
+    try {
+        signupSearch.found.set(query, (await api.searchSchools(query)).schools || []);
+    } catch (error) {
+        failure = userMessage(error, "Couldn't load schools.");
+    }
+    signupSearch.asking.delete(query);
+    if (signupSearch.pending !== query) return;
+    signupSearch.pending = "";
+    signupSearch.error = failure;
+    renderSignupSchoolStep();
+}
+
 function renderSignupSchoolStep() {
-    const hasList = state.signupNearbySchools.length > 0;
+    const { query, pending, error, found } = signupSearch;
+    const zipCard = $("#signupZipCard");
+    const schools = matchingSchools(query, state.signupNearbySchools, found.get(query));
+    // Until an answer comes, what is on screen stays.
+    const waiting = Boolean(pending) && !schools.length;
     const beforeAdding = state.signupZipMode === "before-adding";
-    const showZipCard = !hasList || beforeAdding;
-    $("#signupZipCard").classList.toggle("hidden", !showZipCard);
+    const showZipCard = beforeAdding || (waiting ? !zipCard.classList.contains("hidden") : !state.signupNearbySchools.length && !isSchoolSearch(query));
+    zipCard.classList.toggle("hidden", !showZipCard);
     $("#signupSchoolPicker").classList.toggle("hidden", showZipCard);
     $("#signupZipTitle").textContent = beforeAdding ? "One more way to find it" : "Find schools nearby";
     $("#signupZipCopy").textContent = beforeAdding
         ? "Your school may be listed under a different name. Enter your ZIP code to check nearby schools before adding a new one."
         : "Enter your ZIP code so we can show schools around you.";
-    $("#signupZipAlt").classList.toggle("hidden", !beforeAdding);
     const findButton = $("#signupFindSchools");
     findButton.disabled = state.signupSchoolLoading || $("#signupZip").value.length !== 5;
     findButton.textContent = state.signupSchoolLoading ? "Finding..." : "Find schools";
+    $("#signupZipAlt").textContent = beforeAdding ? "Skip for now" : "Search by school instead";
     $("#signupZipAlt").disabled = state.signupSchoolLoading;
-    $("#signupSchoolContinue").classList.toggle("hidden", !state.signupSelectedSchool);
-    $("#signupSchoolContinue").disabled = !state.signupSelectedSchool;
-    if (!showZipCard) renderSignupSchoolResults();
+    $("#signupSchoolSpinner").classList.toggle("hidden", !pending && !state.signupSchoolLoading);
+    $("#signupSchoolResults").setAttribute("aria-busy", String(Boolean(pending)));
+    showSignupSchoolMessage(schools.length ? error : "");
+    if (!showZipCard && !waiting) renderSignupSchoolResults(schools);
+    syncSignupSchoolSelection();
 }
 
-function renderSignupSchoolResults() {
-    const rawQuery = $("#signupSchoolSearch").value.trim();
-    const query = rawQuery.toLowerCase();
-    const zipQuery = /^\d{5}$/.test(query);
-    const schools = state.signupNearbySchools.filter((school) => {
-        if (!query || zipQuery) return true;
-        return `${school.name} ${school.city || ""} ${school.state || ""}`.toLowerCase().includes(query);
-    });
+function showSignupSchoolMessage(text) {
+    $("#signupSchoolMessage").textContent = text;
+    $("#signupSchoolMessage").classList.toggle("hidden", !text);
+}
+
+function syncSignupSchoolSelection() {
+    const selected = state.signupSelectedSchool;
+    for (const row of $$("[data-signup-school]")) {
+        const picked = row.dataset.signupSchool === String(selected?.id);
+        row.classList.toggle("selected", picked);
+        row.setAttribute("aria-selected", String(picked));
+    }
+    $("#signupSchoolContinue").classList.toggle("hidden", !selected);
+    $("#signupSchoolContinue").disabled = !selected;
+}
+
+// SchoolPickerRow, SchoolPickerNoResultsView and ErrorView.
+function renderSignupSchoolResults(schools) {
     const container = $("#signupSchoolResults");
-    const footer = $("#signupSchoolFooter");
-    // After a second ZIP the next step is adding the school (iOS: "Add a school").
-    const canAddSchool = state.signupZipLookups >= 2;
-    footer.innerHTML = canAddSchool
-        ? `<button class="signup-school-more" type="button" data-signup-add-school><span class="signup-school-more-icon" aria-hidden="true">+</span><span><strong>Add a school</strong><small>Can't find your school? Add it here.</small></span><span aria-hidden="true">›</span></button>`
-        : `<button class="signup-school-more" type="button" data-signup-zip-again><span class="signup-school-more-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 18s-5.5-4.6-5.5-9a5.5 5.5 0 0 1 11 0c0 4.4-5.5 9-5.5 9Z"/><circle cx="12" cy="9" r="2"/></svg></span><span><strong>Can't find your school?</strong><small>Search by ZIP before adding a new school.</small></span><span aria-hidden="true">›</span></button>`;
+    const canAdd = state.signupCanAddSchool;
+    state.signupShownSchools = schools;
+    container.setAttribute("role", schools.length ? "listbox" : "status");
+    $("#signupSchoolFooter").innerHTML = !schools.length ? "" : `<button class="signup-school-more" type="button" ${canAdd ? "data-signup-add-school" : "data-signup-zip-again"}>
+        <span class="signup-school-more-icon" aria-hidden="true">${canAdd ? "+" : '<svg viewBox="0 0 24 24"><path d="M12 18s-5.5-4.6-5.5-9a5.5 5.5 0 0 1 11 0c0 4.4-5.5 9-5.5 9Z"/><circle cx="12" cy="9" r="2"/></svg>'}</span>
+        <span><strong>Can't find your school?</strong><small>${canAdd ? "Add it. It takes a minute." : "Search by ZIP before adding a new school."}</small></span><span aria-hidden="true">›</span></button>`;
+    if (signupSearch.error && !schools.length) {
+        container.innerHTML = `<div class="signup-school-empty">
+            <span class="play-load-failure-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.9 18.2A2 2 0 0 0 3.6 21h16.8a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path class="play-load-failure-mark" d="M12 9v4.5M12 17h.01"/></svg></span>
+            <p>${escapeHTML(signupSearch.error)}</p>
+            <button class="primary-button" type="button" data-signup-search-again>Try Again</button>
+        </div>`;
+        return;
+    }
     if (!schools.length) {
         container.innerHTML = `<div class="signup-school-empty">
             <span class="signup-school-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span>
-            <strong>No results for "${escapeHTML(rawQuery)}"</strong>
-            <p>${canAddSchool ? "Still can't find your school? You can add it below." : "Your school may be listed under a different name. Try your ZIP code before adding a new school."}</p>
-            <button class="primary-button" type="button" ${canAddSchool ? "data-signup-add-school" : "data-signup-zip-again"}>${canAddSchool ? "Add a school" : "Search by ZIP code"}</button>
+            <strong>No results for "${escapeHTML($("#signupSchoolSearch").value.trim())}"</strong>
+            <p>${canAdd ? "Check the spelling, or add your school. It takes a minute." : "Your school may be listed under a different name. Try your ZIP code before adding a new school."}</p>
+            <button class="primary-button" type="button" ${canAdd ? "data-signup-add-school" : "data-signup-zip-again"}>${canAdd ? "Add your school" : "Search by ZIP code"}</button>
         </div>`;
         return;
     }
     container.innerHTML = schools.map((school) => {
-        const selected = String(state.signupSelectedSchool?.id) === String(school.id);
         const logoURL = school.logo_url ? api.assetURL(school.logo_url) : "";
-        const initials = String(school.name || "S").split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
+        const initials = schoolInitials(school);
+        const name = schoolName(school);
+        const place = schoolPlace(school);
         const members = Math.max(0, Number(school.member_count || 0));
-        const trailing = selected
-            ? `<span class="signup-school-check" aria-hidden="true">✓</span>`
-            : members ? `<span class="signup-school-members"><strong>${members.toLocaleString()}</strong><small>on Valid</small></span>` : `<span class="signup-school-check" aria-hidden="true">›</span>`;
-        return `<button class="signup-school-result ${selected ? "selected" : ""}" type="button" role="option" aria-selected="${selected}" data-signup-school="${escapeHTML(school.id)}">
+        const label = [name, place.replace(" · ", ", "), members ? `${members} on Valid` : ""].filter(Boolean).join(", ");
+        return `<button class="signup-school-result" type="button" role="option" aria-selected="false" aria-label="${escapeHTML(label)}" data-signup-school="${escapeHTML(school.id)}">
             <span class="signup-school-logo">${logoURL ? mediaImageMarkup(logoURL, { initials }) : escapeHTML(initials)}</span>
-            <span><strong>${escapeHTML(school.name)}</strong><small>${escapeHTML(schoolLocationLabel(school))}${Number.isFinite(Number(school.distance_miles)) && school.distance_miles !== null ? ` · ${Number(school.distance_miles).toFixed(1)} mi` : ""}</small></span>
-            ${trailing}
+            <span><strong>${escapeHTML(name)}</strong><small>${escapeHTML(place)}</small></span>
+            ${members ? `<span class="signup-school-members"><strong>${memberCountText(members)}</strong><small>on Valid</small></span>` : ""}
         </button>`;
     }).join("");
 }
 
-async function lookupSignupSchools(zipValue = $("#signupZip").value) {
+async function lookupSignupSchools(zipValue = $("#signupZip").value, { fromSearch = false } = {}) {
     const zipCode = String(zipValue || "").replace(/\D/g, "").slice(0, 5);
     if (!/^\d{5}$/.test(zipCode)) {
         $("#signupStatus").textContent = "Enter a 5-digit ZIP code.";
@@ -5493,6 +5552,8 @@ async function lookupSignupSchools(zipValue = $("#signupZip").value) {
     }
     $("#signupZip").value = zipCode;
     const generation = ++state.signupSchoolLookupGeneration;
+    clearTimeout(signupSearch.timer);
+    signupSearch.pending = "";
     state.signupSchoolLoading = true;
     $("#signupStatus").textContent = "";
     renderSignupSchoolStep();
@@ -5500,23 +5561,22 @@ async function lookupSignupSchools(zipValue = $("#signupZip").value) {
         const response = await api.getNearbySchools(zipCode, 50);
         if (generation !== state.signupSchoolLookupGeneration) return;
         const schools = response.schools || [];
+        if (!schools.length) throw Object.assign(new Error(), { status: 404 });
         state.signupLastZip = zipCode;
-        state.signupZipLookups += 1;
-        if (!schools.length) {
-            $("#signupStatus").textContent = "No schools were found near that ZIP code.";
-            return;
-        }
+        state.signupCanAddSchool = true;
         const added = state.signupAddedSchool;
         state.signupNearbySchools = added ? [added, ...schools.filter((school) => String(school.id) !== String(added.id))] : schools;
         if (state.signupSelectedSchool && !state.signupNearbySchools.some((school) => String(school.id) === String(state.signupSelectedSchool.id))) {
             state.signupSelectedSchool = null;
         }
         state.signupZipMode = null;
-        if (!/^\d{5}$/.test($("#signupSchoolSearch").value.trim())) $("#signupSchoolSearch").value = "";
+        signupSearch.query = "";
         $("#signupSchoolResults").scrollTop = 0;
     } catch (error) {
         if (generation !== state.signupSchoolLookupGeneration) return;
-        $("#signupStatus").textContent = userMessage(error, "Couldn't load nearby schools. Try again.");
+        // submitZipCodePrompt and applyZipCodeSearch: a ZIP nobody knows.
+        if (error.status === 404) $("#signupStatus").textContent = `Couldn't find that ZIP. ${fromSearch ? "Try a school or city." : state.signupZipMode ? "Try another ZIP or skip for now." : "Try another ZIP or search by school."}`;
+        else $("#signupStatus").textContent = userMessage(error, "Couldn't load nearby schools. Try again.");
     } finally {
         if (generation === state.signupSchoolLookupGeneration) {
             state.signupSchoolLoading = false;
@@ -5526,12 +5586,13 @@ async function lookupSignupSchools(zipValue = $("#signupZip").value) {
 }
 
 function selectSignupSchool(schoolId) {
-    const school = state.signupNearbySchools.find((candidate) => String(candidate.id) === String(schoolId));
+    const school = state.signupShownSchools.find((candidate) => String(candidate.id) === String(schoolId));
     if (!school) return;
-    state.signupSelectedSchool = school;
+    // iOS selectSchool: a second tap takes it back.
+    state.signupSelectedSchool = String(state.signupSelectedSchool?.id) === String(school.id) ? null : school;
     $("#signupStatus").textContent = "";
     renderSignupGradeOptions();
-    renderSignupSchoolStep();
+    syncSignupSchoolSelection();
 }
 
 function showSignupZipCard(mode = "before-adding") {
@@ -5632,8 +5693,10 @@ function selectAddedSchool() {
     if (!school) return;
     state.signupNearbySchools = [school, ...state.signupNearbySchools.filter((candidate) => String(candidate.id) !== String(school.id))];
     state.signupZipMode = null;
+    state.signupSelectedSchool = null;
     $("#signupSchoolSearch").value = "";
     $("#addSchoolDialog").close();
+    searchSignupSchools("");
     selectSignupSchool(school.id);
 }
 
@@ -5691,7 +5754,6 @@ function startSignupContactUpload() {
     const current = accountScope();
     return import("./contacts/upload.js").then(({ uploadContacts }) => uploadContacts(api, userId, contacts, { current, wait: demoMode ? 0 : 1000 })).then(({ hashes, error }) => {
         if (!current()) return null;
-        state.signupContactHashes = new Map(hashes);
         rememberContactNumbers(hashes.map(([phone, hash]) => [hash, phone]));
         return { failed: Boolean(error) };
     }).catch(() => ({ failed: true }));
@@ -6478,11 +6540,19 @@ async function runPostAuthSheets({ reason }) {
         await waitForNoOpenDialog();
         const roster = await openFriendsClassmatesSheet({
             api, state, current, $, demoMode, rememberContactAccounts, escapeHTML, initials, avatarMarkup, displayName,
-            formatSignupPhone, createTrackedInvite, setButtonLoading, showToast, userMessage,
+            createTrackedInvite, setButtonLoading, showToast, userMessage,
             apple:isAppleTouchDevice(), android:isAndroidDevice(), contactsHost, retryUpload: startSignupContactUpload,
+            friends: () => friendsMayShow() ? friends() : null,
         });
         if (!current()) return;
         if (roster) void resumeFirstPlay(roster, current);
+        if (state.signupPickedContacts.length) {
+            const { withVotesWaiting } = await import("./play-extras/midround-invite.js");
+            const contacts = await withVotesWaiting({ getAPI: () => api, demoMode, userId, contacts: invitablePlayContacts(), firstName: playContactFirstName });
+            if (!current()) return;
+            await openPlayInviteDialog({ mode: "signup", available: current, contacts });
+            if (!current()) return;
+        }
         // Day1MementoFlow: once per account, right after sign-up's sheets.
         if (reason !== "signup" || !mementosOn() || state.config?.day1_memento_step_enabled !== true) return;
         await waitForNoOpenDialog();
@@ -8598,7 +8668,7 @@ async function sharePlayInvite({ channel = "web", surface = "play_lock", button 
         if (!available()) return false;
         if (navigator.share) {
             const text = godMode ? "Join me on Valid — it’s more fun with classmates."
-                : surface === "feed" || surface === "contact_row" || surface === null || surface.startsWith("play_midround") ? "Join my school on Valid so we can play" : "Join Valid and unlock my next polls";
+                : surface === "feed" || surface === "contact_row" || surface === null || /^(play_midround|main_tab)/.test(surface) ? "Join my school on Valid so we can play" : "Join Valid and unlock my next polls";
             await navigator.share({ title: "Join me on Valid", text, url: invite.share_url });
             void invite.sent();
             return true;
@@ -8637,14 +8707,14 @@ const playInviteEmptyMarkup = () => `<span class="play-invite-empty-icon" aria-h
 const playInvitedMark = () => Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" });
 
 // InviteFriendsView: "Unlock More Polls" from the lock screen, "Invite
-// Friends" after a set or part way through one. Resolves when the sheet closes.
+// Friends" after a set, part way through one or after sign-up. Resolves when the sheet closes.
 function openPlayInviteDialog({ mode = "unlock", available = () => true, contacts = invitablePlayContacts() } = {}) {
     document.querySelector("#playInviteDialog")?.close();
     const unlock = mode === "unlock";
-    const surface = unlock ? "play_lock" : { feed: "feed", midround: "play_midround" }[mode] || "play_congrats";
+    const surface = unlock ? "play_lock" : { feed: "feed", midround: "play_midround", signup: "main_tab" }[mode] || "play_congrats";
     const dialog = document.createElement("dialog");
     const share = (channel, button, from = surface, contact = null) => sharePlayInvite({ channel, surface: from, button, contact,
-        available: mode === "feed" ? () => dialog.open && available() : available });
+        available: ["feed", "signup"].includes(mode) ? () => dialog.open && available() : available });
     dialog.id = "playInviteDialog";
     dialog.className = "ui-sheet play-invite-dialog";
     dialog.setAttribute("aria-labelledby", "playInviteTitle");
@@ -12122,18 +12192,48 @@ function bindEvents() {
         }
     });
     $("#signupFindSchools").addEventListener("click", () => lookupSignupSchools());
-    $("#signupZipAlt").addEventListener("click", openAddSchoolSheet);
-    $("#signupSchoolSearch").addEventListener("input", (event) => {
-        const query = event.currentTarget.value.trim();
-        $("#signupStatus").textContent = "";
-        // A ZIP typed in the search box finds the schools around it.
-        if (/^\d{5}$/.test(query) && query !== state.signupLastZip) void lookupSignupSchools(query);
-        else renderSignupSchoolStep();
+    $("#signupZipAlt").addEventListener("click", () => {
+        if (!state.signupZipMode) return $("#signupSchoolSearch").focus();
+        // "Skip for now": on to adding the school.
+        state.signupCanAddSchool = true;
+        state.signupZipMode = null;
+        renderSignupSchoolStep();
+        openAddSchoolSheet();
     });
+    const findTypedSchool = (options) => {
+        const text = $("#signupSchoolSearch").value;
+        const query = schoolQuery(text);
+        $("#signupStatus").textContent = "";
+        if (isSchoolSearch(query)) {
+            // Words replace a ZIP that is still being looked up, and its card.
+            state.signupSchoolLookupGeneration += 1;
+            state.signupSchoolLoading = false;
+            state.signupZipMode = null;
+        }
+        searchSignupSchools(text, options);
+        // A ZIP typed in the search box finds the schools around it.
+        if (isZip(query) && query !== state.signupLastZip) void lookupSignupSchools(query, { fromSearch: true });
+    };
+    $("#signupSchoolSearch").addEventListener("input", () => findTypedSchool());
     $("#signupSchoolSearch").addEventListener("keydown", (event) => {
-        if (event.key === "Enter") event.preventDefault();
+        if (event.key !== "Enter" || event.isComposing) return;
+        event.preventDefault();
+        findTypedSchool({ wait: 0 });
+        if (schoolQuery(event.currentTarget.value).length === 1) showSignupSchoolMessage("Enter at least 2 characters or a 5-digit ZIP.");
+        // iOS puts the keyboard away.
+        else if (matchMedia("(pointer: coarse)").matches) event.currentTarget.blur();
+    });
+    // Arrow keys go from the search box through the list and back.
+    $(".signup-school-step").addEventListener("keydown", (event) => {
+        const move = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+        const rows = $$("#signupSchoolPicker:not(.hidden) [data-signup-school]");
+        const from = rows.indexOf(event.target);
+        if (!move || !rows.length || (from < 0 && (event.target.id !== "signupSchoolSearch" || move < 0))) return;
+        event.preventDefault();
+        (from + move < 0 ? $("#signupSchoolSearch") : rows[from + move] || event.target).focus();
     });
     $(".signup-school-step").addEventListener("click", (event) => {
+        if (event.target.closest("[data-signup-search-again]")) searchSignupSchools($("#signupSchoolSearch").value, { wait: 0 });
         const school = event.target.closest("[data-signup-school]");
         if (school) selectSignupSchool(school.dataset.signupSchool);
         if (event.target.closest("[data-signup-zip-again]")) showSignupZipCard("before-adding");
@@ -12672,7 +12772,7 @@ function bindEvents() {
         void forgetPlayVotes();
         void waitForSignOut();
     });
-    addEventListener("valid:session-expired", () => showSignedOut("You were signed out. Log in again."));
+    addEventListener("valid:session-expired", ({ detail }) => showSignedOut(signedOutNotice(detail)));
     addEventListener("popstate", handleAppPopState);
     addEventListener("offline", updateNetworkStatus);
     addEventListener("online", updateNetworkStatus);
@@ -12814,6 +12914,7 @@ async function restoreOrStartAuthFlow() {
         sessionRestorePending = false;
         return waitForSignOut();
     }
+    let notice = "";
     if (!demoMode) {
         sessionRestoreInFlight = true;
         // Keep the launch splash while the session is unknown; a very slow check
@@ -12844,6 +12945,8 @@ async function restoreOrStartAuthFlow() {
             }
             sessionRestorePending = false;
             hideSessionRecovery();
+            // Ended while Valid was closed: the account that was here is told, once.
+            if (sessionHintUserId() && ["User for session not found", "Invalid or expired session token"].includes(error.detail)) notice = signedOutNotice(error.detail);
             // No session: the last account's cache and the frame hint go.
             forgetSignedInAccount();
         } finally {
@@ -12859,7 +12962,7 @@ async function restoreOrStartAuthFlow() {
     // one tap); ?signup=1 shows the bare age screen there.
     const authParams = new URLSearchParams(window.location.search);
     const signIn = authParams.get("signup") !== "1" && (authParams.get("signin") === "1" || demoMode);
-    showSignedOutRoot({ signIn });
+    showSignedOutRoot({ signIn: signIn || Boolean(notice), message: notice });
 }
 
 if (demoMode) {

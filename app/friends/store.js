@@ -389,6 +389,13 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         return tasks.suggestions;
     }
 
+    /** "People you know on Valid" after sign-up; nobody when it is off or can't be read. */
+    async function mutualContacts() {
+        const userId = viewer(), epoch = generation;
+        const answer = userId && await API.getMutualContacts(request, userId).catch(() => null);
+        return answer?.enabled === true && alive(userId, epoch) ? visiblePeople(answer.people) : [];
+    }
+
     /** Quick Add's pool: at most every 10 minutes unless forced (QuickAddModel). */
     async function loadQuickAdd({ force = false } = {}) {
         const userId = viewer();
@@ -946,7 +953,7 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         get state() { return state; },
         relation, isResolved, card, isForgotten: (personId) => state.forgotten.has(String(personId).toLowerCase()), isPublic, chatId, isBusy, canAddPeople, addLimitMessage, asksBefore,
         incoming, outgoing, friendItems, friendGraph, groupKnown, addGroupFriends,
-        loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, loadQuickAdd, loadAddQuota, loadPage, lookup, readCard, resolveLink, myLink,
+        loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, mutualContacts, loadQuickAdd, loadAddQuota, loadPage, lookup, readCard, resolveLink, myLink,
         loadFollows, loadFans, fansPage, answeredFan, ignoreAllFans, dropFan, dropFollowing, noteFollowerGone,
         add, accept, ignore, cancel, unfriend, dismiss, forget, noteRequestAnswer, noteChatSend, requestFromChat, reset,
     };

@@ -200,7 +200,7 @@ export class ValidAPI {
                 sessionInvalid = sessionInvalid && requestRevision === this.sessionRevision;
                 if (sessionInvalid && !options.validationOnly) {
                     this.clearSession();
-                    if (!silentAuthFailure) window.dispatchEvent(new CustomEvent("valid:session-expired"));
+                    if (!silentAuthFailure) window.dispatchEvent(new CustomEvent("valid:session-expired", { detail: payload.detail }));
                 }
             }
             const detail = payload?.detail ?? payload;
@@ -387,6 +387,10 @@ export class ValidAPI {
             auth: false,
             body: JSON.stringify(payload),
         });
+    }
+
+    searchSchools(query, limit = 20) {
+        return this.request(`/highschools/search?${new URLSearchParams({ q: query, limit: String(limit) })}`, { auth: false });
     }
 
     getNearbySchools(zipCode, limit = 50) {

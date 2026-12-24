@@ -1209,7 +1209,7 @@ body.play-active .play-actions { margin: 0; }
 .ui-sheet-actions button { width: 100%; min-height: var(--button-height-small); margin: 0; padding: 8px 12px; border-radius: 25px; font-size: 16px; line-height: 1.2; overflow-wrap: anywhere; }
 .ui-sheet-actions .ui-sheet-cancel { border: 2px solid var(--outline); background: var(--white); color: var(--ink); }
 .ui-sheet-actions .danger-button { border: 0; cursor: pointer; }
-.ui-sheet-alert .ui-sheet-actions { grid-template-columns: minmax(0, 1fr); }
+.ui-sheet-alert .ui-sheet-actions, .ios-install-sheet .ui-sheet-actions { grid-template-columns: minmax(0, 1fr); }
 .ui-sheet-alert .ui-sheet-cancel { display: none; }
 .ui-sheet-actions button:disabled { opacity: var(--button-disabled-opacity); cursor: default; }
 .ui-sheet-reason-field { width: 100%; height: 60px; resize: none; padding: 12px; border: 1px solid rgba(0,0,0,.15); border-radius: 18px; background: var(--white); color: var(--ink); font-size: 16px; }
@@ -1504,11 +1504,10 @@ body.play-active .play-actions { margin: 0; }
 .signup-grade-step > .primary-button { width: min(100%, 460px); }
 .signup-terms { max-width: 420px; font-size: .9rem; text-align: center; }
 .signup-terms a { color: var(--dark-teal); text-underline-offset: 2px; }
-.signup-phone-hint { max-width: 430px; font-size: 1rem; text-align: center; text-wrap: balance; }
-.signup-phone-step h2 { font-size: clamp(1.05rem, 4.65vw, 1.65rem); letter-spacing: -.01em; white-space: nowrap; }
+.signup-phone-hint { max-width: 430px; color: var(--ink); font-size: 1.125rem; text-align: center; text-wrap: balance; }
+.signup-phone-step h2, .signup-name-step h2 { font-size: 2rem; text-wrap: balance; }
 .signup-turnstile { width: 100%; min-height: 1px; display: flex; justify-content: center; }
 .signup-turnstile:empty { display: none; }
-.signup-name-step h2 { font-size: clamp(1.2rem, 5.15vw, 1.8rem); white-space: nowrap; }
 .signup-entry-step { width: min(100%, 480px); justify-self: center; align-content: start; gap: 13px; padding-top: clamp(110px, 24vh, 210px); }
 .signup-entry-step > h2, .signup-entry-step > label, .signup-entry-step > .primary-button { width: 100%; }
 .signup-entry-step > h2 { text-align: center; }
@@ -1530,7 +1529,7 @@ body.play-active .play-actions { margin: 0; }
 .signup-gender-step > .primary-button { width: min(100% - 44px, 440px); }
 .signup-photo-step { justify-items: center; align-content: center; text-align: center; }
 .signup-photo-step h2 { width: 100%; }
-.signup-photo-benefit { margin: 0; color: var(--muted); font-size: 1.12rem; line-height: 1.25; }
+.signup-photo-benefit { margin: 0; color: var(--heart-pink); font-size: 1.125rem; line-height: 1.25; }
 .signup-photo-picker { display: grid; justify-items: center; gap: 14px; }
 .signup-photo-circle { display: block; border-radius: 50%; cursor: pointer; }
 .signup-photo-preview { width: 150px; height: 150px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: #d6d6d6; }
@@ -1740,8 +1739,7 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     .signup-flow-controls .icon-button, .signup-back-button { width: 44px; height: 44px; }
     .signup-step { gap: 12px; padding: 58px 1px 12px; }
     .signup-step h2 { font-size: clamp(1.85rem, 9vw, 2.45rem); }
-    .signup-phone-step h2 { font-size: clamp(1.05rem, 4.65vw, 1.65rem); }
-    .signup-name-step h2 { font-size: clamp(1.2rem, 5.15vw, 1.8rem); }
+    .signup-phone-step h2, .signup-name-step h2 { font-size: 2rem; }
     .signup-entry-step { gap: 11px; padding: clamp(92px, 20vh, 170px) 3px 12px; }
     .signup-entry-step input { min-height: 58px !important; }
     .signup-step .primary-button { min-height: var(--button-height-large); margin-top: 4px; }
@@ -1764,7 +1762,6 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     .signup-gender-option > span { font-size: 39px; }
     .signup-gender-step > .primary-button { width: calc(100% - 22px); }
     .signup-photo-step { gap: 10px; }
-    .signup-photo-benefit { font-size: 1rem; }
     .signup-photo-preview { width: 140px; height: 140px; }
     .signup-library-button { min-height: var(--button-height-small); padding: 8px 20px; }
     .feed-search { padding-inline: 10px; }

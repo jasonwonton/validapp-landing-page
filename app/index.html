@@ -319,13 +319,6 @@
                 <img class="how-to-play-mockup how-to-play-dark" src="../assets/app/phone_mockup_dark.webp" alt="" width="553" height="590" loading="lazy" decoding="async">
                 <button id="howToPlayGetStarted" class="primary-button" type="button">Get Started!</button>
             </section>
-            <section id="inviteFriendsPanel" class="friends-classmates-panel hidden" aria-labelledby="inviteFriendsTitle">
-                <h2 id="inviteFriendsTitle">Invite Friends</h2>
-                <p class="friends-classmates-subtitle">Valid is more fun when there are more classmates</p>
-                <div id="inviteFriendsList" class="friends-classmates-list"></div>
-                <button id="inviteFriendsShare" class="secondary-button" type="button">Share</button>
-                <button id="inviteFriendsDone" class="primary-button" type="button">Done</button>
-            </section>
         </div>
     </dialog>
 
@@ -509,8 +502,8 @@
             </fieldset>
             <fieldset class="signup-step signup-school-step hidden" data-signup-step="2">
                 <h2>Pick your school</h2>
-                <label class="signup-school-search"><span class="signup-school-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span><input id="signupSchoolSearch" type="search" inputmode="search" autocomplete="off" placeholder="School, city, or ZIP" aria-label="School, city, or ZIP"></label>
-                <p id="signupSchoolMessage" class="signup-school-message hidden"></p>
+                <label class="signup-school-search"><span class="signup-school-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span><input id="signupSchoolSearch" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="School, city, or ZIP" aria-label="School, city, or ZIP"><span id="signupSchoolSpinner" class="signup-school-spinner hidden" aria-hidden="true"></span></label>
+                <p id="signupSchoolMessage" class="signup-school-message hidden" role="status"></p>
                 <div class="signup-school-body">
                     <div id="signupZipCard" class="signup-zip-card">
                         <span class="signup-zip-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 18s-5.5-4.6-5.5-9a5.5 5.5 0 0 1 11 0c0 4.4-5.5 9-5.5 9Z"/><circle cx="12" cy="9" r="2"/><path d="M7.5 17.3C4.8 17.8 3 18.6 3 19.5c0 1.4 4 2.5 9 2.5s9-1.1 9-2.5c0-.9-1.8-1.7-4.5-2.2"/></svg></span>
@@ -518,7 +511,7 @@
                         <p id="signupZipCopy">Enter your ZIP code so we can show schools around you.</p>
                         <input id="signupZip" inputmode="numeric" autocomplete="postal-code" maxlength="5" pattern="[0-9]{5}" placeholder="ZIP code" aria-label="ZIP code">
                         <button id="signupFindSchools" class="primary-button" type="button" disabled>Find schools</button>
-                        <button id="signupZipAlt" class="text-button hidden" type="button">Skip for now</button>
+                        <button id="signupZipAlt" class="text-button" type="button">Search by school instead</button>
                     </div>
                     <div id="signupSchoolPicker" class="signup-school-picker hidden">
                         <div id="signupSchoolResults" class="signup-school-results" role="listbox" aria-label="Schools"></div>
@@ -593,6 +586,7 @@
                 <button id="signupGenderContinue" class="primary-button" type="button" data-signup-next disabled>Continue</button>
             </fieldset>
             <fieldset class="signup-step signup-photo-step hidden" data-signup-step="10">
+                <img class="signup-step-logo" src="../assets/valid_logo.webp" alt="Valid" width="964" height="372" loading="lazy" decoding="async">
                 <h2>Add a profile photo</h2>
                 <p class="signup-photo-benefit">Friends see your face on their home screen.<br>Profiles with a photo get 2–3x more votes.</p>
                 <div class="signup-photo-picker">

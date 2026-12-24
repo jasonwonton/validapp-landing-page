@@ -597,6 +597,10 @@ export class DemoAPI {
         return { status: "created", school };
     }
 
+    async searchSchools(query, limit = 20) {
+        return (await import("./signup/demo.js")).searchDemoSchools(this, query, limit);
+    }
+
     async getNearbySchools(zipCode, limit = 50) {
         const names = [
             "Westview High School", "Central High School", "Lincoln High School", "Roosevelt High School",

@@ -115,10 +115,11 @@ test("new users go through the iOS sign-up order and land on Play", async ({ pag
     await expect(friends.locator(".how-to-play-light")).toBeVisible();
     await expect(friends.locator(".friends-classmates-logo")).toBeHidden();
     await friends.getByRole("button", { name: "Get Started!" }).click();
-    await expect(friends.getByRole("heading", { name: "Invite Friends" })).toBeVisible();
-    await expect(friends.getByText("Riley Demo")).toBeVisible();
-    await friends.getByRole("button", { name: "Done" }).click();
     await expect(friends).toBeHidden();
+    const invite = page.getByRole("dialog", { name: "Invite Friends" });
+    await expect(invite.getByText("Riley Demo")).toBeVisible();
+    await invite.getByRole("button", { name: "Done" }).click();
+    await expect(invite).toBeHidden();
     await expect(page.locator("#playPanel")).toBeVisible();
     await expect(page.getByRole("button", { name: "Play", exact: true })).toHaveAttribute("aria-current", "page");
 });
@@ -192,9 +193,7 @@ test("the school step searches first, falls back to ZIP, then adds a school with
     await expect(dialog.locator("[data-signup-school]")).toHaveCount(1);
     await dialog.getByPlaceholder("School, city, or ZIP").fill("Ridgeview Academy");
     await expect(dialog.getByText('No results for "Ridgeview Academy"')).toBeVisible();
-    await dialog.getByRole("button", { name: "Search by ZIP code" }).click();
-    await expect(dialog.getByText("One more way to find it")).toBeVisible();
-    await dialog.getByRole("button", { name: "Skip for now" }).click();
+    await dialog.getByRole("button", { name: "Add your school" }).click();
 
     const sheet = page.getByRole("dialog", { name: "Add Your School" });
     await expect(sheet).toBeVisible();

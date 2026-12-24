@@ -42,6 +42,7 @@ const APP_SHELL = [
     "./ui-dialogs.js",
     "./toast.js",
     "./user-message.js",
+    "./signup/schools.js",
     "./tbh-pages.js",
     "./tbh/index.js",
     "./tbh-share.js",
