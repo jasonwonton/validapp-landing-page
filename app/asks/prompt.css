@@ -17,7 +17,7 @@
     opacity: .7;
     cursor: pointer;
 }
-.ask-prompt-close .ui-icon { width: 24px; height: 24px; }
+.ask-prompt-close .ui-icon { width: 18.75px; height: 18.75px; --weight: 10.5; }
 .ask-prompt-content {
     width: min(440px, 100%);
     margin: 0 auto;

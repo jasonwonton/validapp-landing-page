@@ -96,7 +96,7 @@ export function friendRowMarkup(friend, { avatar, opens = false }) {
 
 export function invitePillMarkup({ id, name, invited }) {
     return invited
-        ? `<span class="contacts-invited">${uiIcon("check")}${escapeHTML(COPY.invited)}</span>`
+        ? `<span class="contacts-invited">${escapeHTML(COPY.invited)}</span>`
         : `<button class="contacts-invite" type="button" data-contacts-invite="${escapeHTML(id)}" aria-label="${escapeHTML(`${COPY.invite} ${name}`)}">${escapeHTML(COPY.invite)}</button>`;
 }
 

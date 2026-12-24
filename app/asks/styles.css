@@ -236,7 +236,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 .ask-picture-art { width: 100%; height: 100%; display: grid; place-items: center; overflow: hidden; border-radius: 22px; background: #ccf7f4; color: #000; font-size: 28px; text-align: center; }
 .ask-picture-close { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; isolation: isolate; }
 .ask-picture-close::before { content: ""; position: absolute; z-index: -1; inset: 4px; border: 2px solid var(--outline); border-radius: 50%; background: var(--white); }
-.ask-picture-close .ui-icon { width: 16px; height: 16px; }
+.ask-picture-close .ui-icon { width: 18.75px; height: 18.75px; --weight: 10.5; }
 .ask-picture-actions { width: min(100%, 440px); height: 78px; display: flex; align-items: center; gap: 10px; padding: 0 16px; }
 .ask-picture-actions button[data-profile-prompt] { padding: 0 14px; }
 .ask-picture-actions button[data-share-link] { min-height: 46px; flex: 1; }
@@ -274,7 +274,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
     font-size: 16px;
     cursor: pointer;
 }
-.anonymous-copy-link .ui-icon, #anonymousShareNotice .ui-icon { flex: none; width: 20px; height: 20px; }
+.anonymous-copy-link .ui-icon, #anonymousShareNotice .ui-icon { flex: none; width: 20px; height: 20px; --weight: 6.4; }
 .anonymous-copy-link .ui-icon { color: var(--peach); }
 .anonymous-copy-link.copied .ui-icon, #anonymousShareNotice .ui-icon { color: #33b34d; }
 :root[data-theme="dark"] :is(.anonymous-copy-link.copied, #anonymousShareNotice) .ui-icon { color: #61d98f; }

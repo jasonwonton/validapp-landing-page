@@ -50,7 +50,7 @@ export function composer({ form, valid, remember, send, sentCount, room, onMessa
         if (sending) return;
         target = message;
         reply.hidden = !message;
-        reply.innerHTML = message ? `<span>Replying to ${mine(message) ? "yourself" : "@" + esc(room().peer_username)} · ${esc(message.body)}</span><button type="button" aria-label="Cancel reply">${uiIcon("close", "fy-icon")}</button>` : "";
+        reply.innerHTML = message ? `<span>Replying to ${mine(message) ? "yourself" : "@" + esc(room().peer_username)} · ${esc(message.body)}</span><button type="button" aria-label="Cancel reply">${uiIcon("close-circle-filled", "fy-icon")}</button>` : "";
         if (message) reply.querySelector("button").onclick = () => replyTo(null);
         resetWarning();
         text.focus();

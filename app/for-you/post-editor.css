@@ -25,7 +25,7 @@
     background-clip: padding-box; border-radius: 999px; background-color: rgba(0,0,0,.62); color: #fff; font-size: 15px; cursor: pointer;
 }
 .fy-rec-clips button:disabled, .fy-rec-delete:disabled { opacity: .4; cursor: default; }
-.fy-rec-clips svg { width: 18px; height: 18px; }
+.fy-rec-clips svg { width: 18.75px; height: 18.75px; --weight: 6.4; }
 .fy-rec-bar .fy-rec-delete { grid-area: 1 / 1; justify-self: start; display: grid; place-items: center; width: 60px; height: 60px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }
 .fy-rec-delete svg { width: 32.5px; height: 32.5px; }
 
@@ -87,7 +87,7 @@
 .fy-ed-clip { position: relative; flex: none; display: flex; height: 64px; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: rgba(255,255,255,.12); cursor: pointer; }
 .fy-ed-clip span { position: absolute; left: 4px; bottom: 4px; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; border-radius: 999px; background: rgba(0,0,0,.55); font-size: 12px; }
 .fy-ed-clip b { font-weight: 400; }
-.fy-ed-clip svg { width: 12px; height: 12px; }
+.fy-ed-clip svg { width: 15px; height: 15px; --weight: 6.4; }
 .fy-ed-clip.is-playing::after, .fy-ed-clip.is-on::after { content: ""; position: absolute; inset: 0; border: 1.5px solid rgba(255,255,255,.6); border-radius: 10px; }
 .fy-ed-clip.is-on::after { border: 3px solid var(--peach); }
 .fy-ed-add { flex: none; display: grid; place-items: center; width: 56px; height: 64px; padding: 0; border: 0; border-radius: 10px; background: rgba(255,255,255,.15); cursor: pointer; }
@@ -95,7 +95,7 @@
 .fy-ed-panel { display: grid; align-content: start; gap: 6px; min-height: 142px; }
 .fy-ed-empty { margin: 0; padding: 40px 16px; font-size: 14px; color: rgba(255,255,255,.7); text-align: center; }
 .fy-ed-note { display: inline-flex; align-items: center; justify-self: center; gap: 6px; margin: 0; padding: 6px 12px; border-radius: 999px; background: var(--peach); color: var(--on-peach); font-size: 14px; }
-.fy-ed-note svg { width: 16px; height: 16px; }
+.fy-ed-note svg { width: 17.5px; height: 17.5px; --weight: 6.4; }
 .fy-ed-trim { --fy-from: 0; --fy-to: 1; --fy-wide: calc(100% - 32px); position: relative; height: 58px; margin: 0 16px; }
 .fy-ed-trim-frames { position: absolute; inset: 3px 16px; display: flex; overflow: hidden; background: rgba(255,255,255,.1); }
 .fy-ed-trim-off { position: absolute; top: 3px; bottom: 3px; background: rgba(0,0,0,.6); pointer-events: none; }
@@ -199,11 +199,11 @@
 .fy-car-sound { flex: 0 1 auto; display: flex; align-items: center; min-width: 0; max-width: 230px; margin: 0 auto; border-radius: 999px; background: rgba(255,255,255,.14); }
 .fy-car-sound button { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 0 14px 0 10px; border: 0; background: none; font-size: 15px; cursor: pointer; }
 .fy-car-sound button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fy-car-sound svg { width: 18px; height: 18px; }
+.fy-car-sound svg { width: 18.75px; height: 18.75px; --weight: 6.4; }
 .fy-car-sound button + button { flex: none; padding: 0 12px 0 0; }
-.fy-car-sound button + button svg { width: 14px; height: 14px; }
+.fy-car-sound button + button svg { width: 13.75px; height: 13.75px; --weight: 12; }
 .fy-car-sound .fy-sound-disc-art { flex: none; width: 28px; height: 28px; }
-.fy-car-sound .fy-sound-disc-art svg, .fy-snd-head .fy-sound-disc-art svg { width: 14px; height: 14px; padding: 1px; border-radius: 50%; background: var(--peach); color: #000; }
+.fy-car-sound .fy-sound-disc-art svg, .fy-snd-head .fy-sound-disc-art svg { width: 11px; height: 11px; padding: 1.75px; border-radius: 50%; background: var(--peach); color: #000; --weight: 12; }
 .fy-car-sound.is-playing .fy-sound-disc-art, .fy-sound-disc-art.is-spinning { animation: fy-spin 5s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .fy-car-sound.is-playing .fy-sound-disc-art, .fy-sound-disc-art.is-spinning { animation: none; } }
 .fy-step-sound { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 13px; opacity: .85; }
@@ -223,7 +223,7 @@
 .fy-snd .fy-sound-art { position: relative; }
 .fy-snd .fy-sound-art.is-aqua { background: var(--aqua); }
 .fy-snd .fy-sound-art > i { position: absolute; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; }
-.fy-snd .fy-sound-art > i svg { width: 14px; height: 14px; }
+.fy-snd .fy-sound-art > i svg { width: 17.5px; height: 17.5px; --weight: 12; }
 .fy-snd-row { padding-right: 12px; }
 .fy-snd .fy-discover-row-text strong.is-playing, .fy-snd-tags { color: var(--dark-teal) !important; }
 .fy-snd-use { flex: none; display: grid; place-items: center; min-width: 58px; min-height: 44px; padding: 0 14px; border: 0; border-block: 4px solid transparent; background-clip: padding-box; border-radius: 999px; background-color: var(--peach); color: var(--on-peach); font: inherit; font-size: 16px; cursor: pointer; }
@@ -258,5 +258,5 @@
 .fy-snd-error { padding: 12px; border-radius: 14px; background: rgba(224,43,60,.25); font-size: 14px; }
 .fy-snd-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .fy-snd-actions button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 10px; border: 0; border-radius: 999px; background: rgba(255,255,255,.1); font: inherit; font-size: 15px; cursor: pointer; }
-.fy-snd-actions svg { width: 18px; height: 18px; }
+.fy-snd-actions svg { width: 18.75px; height: 18.75px; --weight: 8.8; }
 .fy-snd-actions .is-destructive { color: #ff7a86; }

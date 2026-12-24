@@ -93,7 +93,7 @@
 .story-icon-button { flex: 0 0 44px; display: grid; width: 44px; height: 44px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
 .story-icon-button .ui-icon { width: 22.5px; height: 22.5px; --weight: 10.5; }
 .story-sound { display: flex; align-items: center; gap: 7px; min-height: 40px; margin: 10px 0 0 auto; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 14px; }
-.story-sound .ui-icon { width: 18px; height: 18px; }
+.story-sound .ui-icon { width: 17.5px; height: 17.5px; --weight: 6.4; }
 .story-person-actions { position: absolute; top: 50%; left: 12px; z-index: 4; display: flex; gap: 8px; }
 .story-person-actions:not(:focus-within) { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .story-person-actions button { min-height: 44px; padding: 0 14px; border: 2px solid #fff; border-radius: 999px; background: rgba(0,0,0,.72); color: #fff; }
@@ -106,16 +106,16 @@
 /* "with Mia, Jake" (StoryTagChips) and the notice after a reply or send (StoryViewerNotices). */
 .story-tags { display: flex; align-items: center; gap: 8px; margin: 0 -14px; padding: 0 14px; overflow-x: auto; scrollbar-width: none; color: #fff; filter: drop-shadow(0 1px 4px rgba(0,0,0,.35)); }
 .story-tags::-webkit-scrollbar { display: none; }
-.story-tags > .ui-icon { flex: 0 0 auto; width: 15px; height: 15px; }
+.story-tags > .ui-icon { flex: 0 0 auto; width: 16.25px; height: 16.25px; --weight: 10.5; }
 .story-tags button { flex: 0 0 auto; display: grid; place-items: center; min-height: 44px; padding: 0; border: 0; background: transparent; color: #fff; font: inherit; }
 .story-tags button span { padding: 6px 12px; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; background: rgba(255,255,255,.22); font-size: 14px; line-height: 1.2; }
 .story-notice { justify-self: center; display: flex; align-items: center; gap: 8px; max-width: 100%; margin: 0 0 6px; padding: 10px 14px; border-radius: 999px; background: rgba(0,0,0,.78); color: #fff; font-size: 14px; animation: story-notice-in .2s ease-out; }
-.story-notice .ui-icon { flex: 0 0 auto; width: 16px; height: 16px; }
+.story-notice .ui-icon { flex: 0 0 auto; width: 17.5px; height: 17.5px; --weight: 6.4; }
 @keyframes story-notice-in { from { opacity: 0; transform: translateY(8px); } }
 .story-text-overlay .caption-mention { color: var(--peach); text-decoration: underline; }
 .story-owner-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px 6px; }
 .story-views { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(0,0,0,.52); color: #fff; font-size: 14px; }
-.story-views .ui-icon { width: 17px; height: 17px; }
+.story-views .ui-icon { width: 17.5px; height: 17.5px; --weight: 6.4; }
 .story-round-button { flex: 0 0 44px; display: grid; width: 44px; height: 44px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; }
 .story-round-button .ui-icon { width: 22.5px; height: 22.5px; --weight: 10.5; }
 .story-reply { display: flex; align-items: center; gap: 9px; }
@@ -181,7 +181,7 @@
 .story-share-thumb { position: relative; flex: 0 0 54px; display: grid; width: 54px; height: 72px; place-items: center; overflow: hidden; border-radius: 14px; background: rgba(0,63,66,.12); }
 .story-share-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .story-share-thumb i { position: relative; display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; background: rgba(0,0,0,.48); color: #fff; }
-.story-share-thumb i .ui-icon { width: 14px; height: 14px; }
+.story-share-thumb i .ui-icon { width: 18.75px; height: 18.75px; --weight: 10.5; }
 .story-share-preview > span:last-child { display: grid; gap: 4px; }
 .story-share-preview strong { font-size: 18px; font-weight: 400; }
 .story-share-preview small { color: var(--muted); font-size: 12px; }
@@ -201,31 +201,34 @@
 .story-share-name small { display: flex; align-items: center; gap: 6px; }
 .story-share-name small > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .story-share-contact { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; color: var(--dark-teal); font-size: 10px; }
-.story-share-contact .ui-icon { width: 11px; height: 11px; }
-.story-share-check { flex: 0 0 28px; display: grid; width: 28px; height: 28px; place-items: center; border: 2px solid var(--muted); border-radius: 50%; color: transparent; }
-.story-share-check .ui-icon { width: 16px; height: 16px; --weight: 12; }
-label.selected .story-share-check { border-color: var(--dark-teal); background: var(--dark-teal); color: #fff; }
-label.sent .story-share-check { border-color: #1eb780; background: #1eb780; color: #fff; }
-label.failed .story-share-check, label.failed.selected .story-share-check { border: 0; background: transparent; color: #c3203d; }
-label.failed .story-share-check .ui-icon { width: 28px; height: 28px; }
+.story-share-contact .ui-icon { width: 12.5px; height: 12.5px; --weight: 6.4; }
+.story-share-check { flex: none; display: grid; color: var(--muted); }
+.story-share-check .ui-icon { grid-area: 1 / 1; width: 31.25px; height: 31.25px; --weight: 10.5; }
+.story-share-people label:not(.selected, .sent, .failed) .story-share-check > :first-child, :is(.selected, .sent, .failed) > .story-share-check > :last-child { display: none; }
+label.selected .story-share-check { color: var(--dark-teal); }
+label.failed .story-share-check { color: #ff3b30; }
+label.sent .story-share-check { color: #33b34d; }
 .story-share-empty { display: grid; justify-items: center; gap: 6px; margin: 0; padding: 30px 10px; color: var(--muted); text-align: center; }
-.story-share-empty > .ui-icon { width: 34px; height: 34px; margin-bottom: 4px; }
+.story-share-empty > .ui-icon { width: 50px; height: 50px; margin-bottom: 4px; --weight: 6.4; }
 .story-share-empty strong { color: var(--ink); font-size: 18px; font-weight: 400; }
 .story-share-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 16px calc(10px + var(--safe-bottom)); border-top: 1px solid rgba(0,0,0,.08); }
 .story-share-summary { display: grid; gap: 1px; padding: 0 6px; }
 .story-share-summary strong { overflow: hidden; font-size: 15px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .story-share-summary small { color: var(--muted); font-size: 12px; }
 .story-share-summary small:empty { display: none; }
-.story-share-send.sending .ui-icon { animation: story-spin .8s linear infinite; }
-.story-share-send { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; }
-.story-share-send .ui-icon { width: 18px; height: 18px; }
+.story-share-send { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+/* Six7SendDisc, and the ring before "Sending…". */
+.story-send-disc { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #000; color: var(--peach); }
+.story-send-disc .ui-icon { width: 18.75px; height: 18.75px; --weight: 12; }
+.sending > .story-send-disc { order: -1; width: 20px; height: 20px; border: 2px solid; border-top-color: transparent; background: none; color: inherit; animation: story-spin .8s linear infinite; }
+.sending > .story-send-disc .ui-icon { display: none; }
 :root[data-theme="dark"] .story-viewer-chat { background: rgba(245,251,251,.12); color: var(--ink); }
-:root[data-theme="dark"] .story-capture-badge, :root[data-theme="dark"] label.failed .story-share-check { color: #ff8fa3; }
+:root[data-theme="dark"] .story-capture-badge { color: #ff8fa3; }
+:root[data-theme="dark"] label.sent .story-share-check { color: #61d98f; }
 :root[data-theme="dark"] .story-share-contact { color: var(--peach); }
 :root[data-theme="dark"] .story-share-status .story-spinner { border-color: rgba(245,251,251,.2); border-top-color: var(--ink); }
 :root[data-theme="dark"] .story-viewers-state > .ui-icon { color: var(--ink); }
 :root[data-theme="dark"] .story-share-people label.selected { border-color: var(--peach); background: color-mix(in srgb, var(--peach) 22%, #0f2c2f); }
-:root[data-theme="dark"] label.selected .story-share-check { border-color: var(--peach); background: var(--peach); color: var(--on-peach); }
 
 @media (prefers-reduced-motion: reduce) {
     :where(.story-stage), .story-zones button > span { transition: none; }
@@ -239,6 +242,6 @@ label.failed .story-share-check .ui-icon { width: 28px; height: 28px; }
 .story-sequence-placeholder [data-close-story-sequence] { position: absolute; top: max(8px, env(safe-area-inset-top)); right: 8px; }
 .story-sequence-state { display: grid; justify-items: center; gap: 8px; max-width: 300px; padding: 24px; text-align: center; }
 .story-sequence-state .story-spinner { display: block; }
-.story-sequence-icon .ui-icon { width: 44px; height: 44px; margin-bottom: 6px; color: rgba(255,255,255,.75); }
+.story-sequence-icon .ui-icon { width: 50px; height: 50px; margin-bottom: 6px; color: rgba(255,255,255,.75); --weight: 6.4; }
 .story-sequence-state strong { font-size: 22px; font-weight: 400; }
 .story-sequence-state small { color: rgba(255,255,255,.75); font-size: 15px; }

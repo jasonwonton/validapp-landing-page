@@ -36,7 +36,7 @@ function requestPanel(room, actor, reason) {
         `class="fy-follow-button${name === "accept" ? " is-primary" : ""}" aria-description="${esc(handle)}’s request"`);
     return `<fieldset aria-label="Message request">
         <div class="dm-request-peer">${profile}<div>${esc(handle)} wants to message you.<small>Not a mutual · From For You</small></div></div>
-        <div class="dm-request-note">${uiIcon("eye-slash")}<span>They won’t know you’ve seen it unless you accept.</span></div>
+        <div class="dm-request-note">${uiIcon("eye-slash-filled")}<span>They won’t know you’ve seen it unless you accept.</span></div>
         ${reason ? `<p>${esc(reason)}</p>` : ""}
         <div class="dm-request-actions">${reason ? "" : decision("accept", "Accept")}${decision("decline", "Decline")}</div>
         <div class="dm-request-safety">${action("block", "Block")}${action("report", "Report")}</div>

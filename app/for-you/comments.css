@@ -57,8 +57,8 @@ button.fy-c-handle::before { content: ""; position: absolute; inset: -14px -4px 
 .fy-c-handle { display: inline-flex; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
 .fy-c-handle-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 span.fy-c-handle { cursor: default; }
-.fy-c-meta .fy-creator-star .fy-icon { width: 11px; height: 11px; }
-.fy-c-meta .fy-c-school-mark .fy-icon { width: 14px; height: 11px; }
+.fy-c-meta .fy-creator-star .fy-icon { width: 13.75px; height: 13.75px; }
+.fy-c-meta .fy-c-school-mark .fy-icon { width: 13.75px; height: 13.75px; }
 .fy-c-whom { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fy-c-whom i { display: inline-grid; color: var(--fy-c-tertiary); font-style: normal; }
 .fy-c-whom i .fy-icon { width: 8.75px; height: 8.75px; }
@@ -78,7 +78,7 @@ span.fy-c-handle { cursor: default; }
 .fy-c-reply { justify-self: start; display: flex; align-items: flex-start; min-width: 45px; min-height: 45px; margin: -4px 0 -24px; padding: 3px 0 0; border: 0; background: none; color: var(--muted); font-size: 13px; line-height: 1.3; text-align: left; cursor: pointer; }
 .fy-c-reply:disabled { cursor: default; }
 .fy-c-like { display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 44px; min-height: 44px; margin: -4px -6px 0 0; padding: 4px 0 0; border: 0; background: none; color: var(--fy-c-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
-.fy-c-like .fy-icon { width: 18px; height: 18px; }
+.fy-c-like .fy-icon { width: 21.25px; height: 21.25px; }
 .fy-c-like span { color: var(--muted); }
 .fy-c-like.is-liked { color: var(--heart-pink); }
 .fy-c-like.is-liked .fy-icon { animation: fy-c-pop .25s ease; }
@@ -217,9 +217,9 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 .fy-c-attachment img { width: 100%; height: 100%; border-radius: 10px; object-fit: cover; }
 .fy-c-attachment.is-sticker img { object-fit: contain; }
 .fy-c-remove { position: absolute; top: -14px; right: -14px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
-.fy-c-remove .fy-icon { width: 20px; height: 20px; }
+.fy-c-remove .fy-icon { width: 25px; height: 25px; --weight: 6.4; }
 .fy-c-tray-line { display: flex; align-items: center; gap: 4px; margin: 0; color: var(--muted); font-size: 12px; }
-.fy-c-tray-line .fy-icon { width: 14px; height: 14px; }
+.fy-c-tray-line .fy-icon { width: 15px; height: 15px; --weight: 6.4; }
 .fy-c-tray-line.is-error { color: var(--danger-text); }
 .fy-c-tray-spinner { width: 22px; height: 22px; margin: 8px 0; }
 .fy-c-stickers { display: flex; gap: 10px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
@@ -235,7 +235,7 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 .fy-c-gif-field input { flex: 1; min-width: 0; height: 40px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; }
 .fy-c-gif-field input::-webkit-search-cancel-button { display: none; }
 .fy-c-gif-clear { display: grid; place-items: center; width: 36px; height: 40px; padding: 0; border: 0; background: none; cursor: pointer; }
-.fy-c-gif-clear .fy-icon { width: 18px; height: 18px; }
+.fy-c-gif-clear .fy-icon { width: 21.25px; height: 21.25px; --weight: 6.4; }
 .fy-c-gif-done { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 15px; cursor: pointer; }
 .fy-c-gif-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 14px 6px; }
 .fy-c-gif-chips:empty { display: none; }
@@ -266,13 +266,13 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 
 .fy-c-film-head { display: flex; align-items: center; justify-content: space-between; min-height: 40px; font-size: 15px; }
 .fy-c-film-head button, .fy-c-watch-chip { background: none; padding: 0; border: 0; color: var(--dark-teal); font: inherit; font-size: 14px; cursor: pointer; }
-.fy-c-film-head button { min-height: 44px; }
+.fy-c-film-head button { min-height: 44px; display: flex; align-items: center; gap: 4px; }
+.fy-c-film-head .ui-icon { width: 13.75px; height: 13.75px; }
 .fy-c-films { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 14px; }
 .fy-c-films button { position: relative; overflow: hidden; flex: 0 0 88px; height: 88px; border-radius: 14px; border: 0; background: #132328; color: white; cursor: pointer; }
 .fy-c-films img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .fy-c-films span { position: absolute; inset: auto 0 0; text-align: left; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 18px 7px 7px; background: linear-gradient(transparent, #000b); }
-.fy-c-films .fy-icon { position: relative; width: 24px; height: 24px; filter: drop-shadow(0 1px 3px #0008); }
 .fy-c-films [data-c-video-reply] { background: var(--mint); color: var(--ink); border: 1px solid var(--outline); }
-.fy-c-films [data-c-video-reply] .fy-icon { width: 26.25px; height: 26.25px; filter: none; --weight: 7.7; }
+.fy-c-films .fy-icon { width: 26.25px; height: 26.25px; --weight: 7.7; }
 .fy-c-watch-chip { display: flex; align-items: center; gap: 4px; width: fit-content; padding: 8px 10px; margin: 4px 0 6px; background: var(--mint); border-radius: 20px; }
-.fy-c-watch-chip .fy-icon { width: 14px; height: 14px; }
+.fy-c-watch-chip .fy-icon { width: 16.25px; height: 16.25px; --weight: 6.4; }

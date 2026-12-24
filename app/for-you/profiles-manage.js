@@ -262,7 +262,7 @@ export async function openManageProfiles({ startsCreating = false, onImport = nu
                 : `<span class="fy-manage-stat"><b>${esc(part.value)}</b> ${esc(part.label)}</span>`)).join("")}</p>` : ""}
             ${unsentFirstPhotos.has(identity.id) ? `<p class="fy-manage-unsent"><span>${esc(MANAGE_COPY.photoNotUploaded)}</span><button class="fy-setup-compact" type="button" data-manage-retry-photo="${esc(identity.id)}">${esc(MANAGE_COPY.retry)}</button></p>` : ""}
             ${isActive
-                ? `<span class="fy-manage-active">${ICONS.check}<span>${esc(MANAGE_COPY.active)}</span></span>`
+                ? `<span class="fy-manage-active">${uiIcon("checkmark-circle-filled", "fy-icon")}<span>${esc(MANAGE_COPY.active)}</span></span>`
                 : `<button class="fy-setup-compact fy-manage-make" type="button" data-manage-use="${esc(identity.id)}" aria-label="${esc(MANAGE_COPY.makeActiveLabel(identity.username))}"${canUse ? "" : " disabled"}>${esc(MANAGE_COPY.makeActive)}</button>`}
         </li>`;
     }

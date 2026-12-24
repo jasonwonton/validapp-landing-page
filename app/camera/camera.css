@@ -79,7 +79,7 @@
 .review-clip-labels { display: flex; flex-wrap: wrap; gap: 8px; }
 .review-clip-labels > * { position: relative; display: flex; align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font: 400 14px/1.25 var(--app-font); }
 .review-clip-labels > [hidden] { display: none; }
-.review-clip-labels .ui-icon { width: 17px; height: 17px; }
+.review-clip-labels .ui-icon { width: 17.5px; height: 17.5px; --weight: 6.4; }
 /* As small as the chips beside it, 44 to tap. */
 .review-clip-offer { pointer-events: auto; cursor: pointer; }
 .review-clip-offer::after { content: ""; position: absolute; inset: -8px; }
@@ -316,8 +316,8 @@
 .send-to-mark .ui-icon { width: 31.25px; height: 31.25px; }
 .send-to-tag-row { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 10px; margin: -2px 0 8px; padding: 0 14px; border: 1px solid rgba(0,0,0,.12); border-radius: 16px; background: rgb(var(--surface-rgb)); color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; }
 .send-to-tag-row span { flex: 1; text-align: left; }
-.send-to-tag-row .ui-icon { width: 22px; height: 22px; }
-.send-to-tag-row .ui-icon:last-child { width: 16px; height: 16px; color: var(--muted); }
+.send-to-tag-row .ui-icon { width: 25px; height: 25px; --weight: 10.5; }
+.send-to-tag-row .ui-icon:last-child { width: 21.25px; height: 21.25px; color: var(--muted); --weight: 6.4; }
 .send-to-empty, .send-to-cap, .story-tags-prompt { margin: 18px 0; color: var(--muted); text-align: center; }
 .send-to-cap { margin: 8px 0 0; font-size: 14px; }
 .send-to-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 10px 16px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid rgba(0,0,0,.08); background: var(--aqua); }

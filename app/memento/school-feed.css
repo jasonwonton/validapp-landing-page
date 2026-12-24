@@ -30,12 +30,14 @@
 .sm-heading b { background: var(--peach); color: var(--on-peach); border-radius: 20px; padding: 5px 10px; }
 .sm-heading b, .sm-heading > span:not(.row-avatar), .sm-heading small { font-size: .875rem; }
 .sm-heading > span:not(.row-avatar), .sm-heading small { display: block; color: var(--muted); }
+.sm-heading .sm-kind { display: flex; align-items: center; gap: 4px; color: var(--dark-teal); }
+.sm-kind .ui-icon { width: 15px; height: 15px; --weight: 6.4; }
 .sm-heading .row-avatar { width: 40px; height: 40px; flex-shrink: 0; }
-.sm-heading b .ui-icon { width: 19px; height: 18px; }
+.sm-heading b .ui-icon { width: 17.5px; height: 17.5px; --weight: 6.4; }
 .sm-people { min-height: 44px; margin-top: 6px; text-align: left; }
 .sm-people .row-avatar { height: 26px; width: 26px; flex-shrink: 0; }
 .sm-people .row-avatar + .row-avatar { margin-left: -14px; }
-.sm-people .ui-icon { margin-left: auto; flex-shrink: 0; }
+.sm-people .ui-icon { width: 16.25px; height: 16.25px; margin-left: auto; color: var(--dark-teal); }
 .sm-strip { display: flex; gap: 5px; overflow: hidden; border-radius: 14px; }
 .sm-strip:has(img) { aspect-ratio: 1.85; }
 .sm-strip img { flex: 1; min-width: 0; object-fit: cover; background: var(--mint); }
@@ -56,8 +58,8 @@
     border-radius: 24px;
     margin-bottom: 6px;
 }
-.school-photo [data-sm=plan] .ui-icon { width: 20px; flex-shrink: 0; }
-.sm-actions .ui-icon { width: 18.75px; height: 18.75px; --weight: 6.4; }
+.school-photo [data-sm=plan] .ui-icon { width: 20px; height: 20px; --weight: 6.4; }
+.sm-actions .ui-icon, .school-photo .sm-actions [data-sm=plan] .ui-icon { width: 18.75px; height: 18.75px; --weight: 6.4; }
 .sm-actions [aria-pressed=true] .ui-icon { color: #ff3b30; }
 .sm-menu:not([hidden]) { position: absolute; z-index: 1; top: 54px; right: 12px; display: grid; background: var(--white); border: 1.5px solid var(--outline); border-radius: 14px; padding: 2px 14px; }
 .sm-menu button { text-align: left; }

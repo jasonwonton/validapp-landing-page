@@ -113,7 +113,7 @@
     color: var(--muted);
 }
 
-.signup-major-clear .ui-icon { width: 18px; height: 18px; }
+.signup-major-clear .ui-icon { width: 21.25px; height: 21.25px; --weight: 6.4; }
 
 .signup-major-list {
     min-height: 0;
@@ -145,7 +145,7 @@
     border-color: var(--on-peach);
 }
 
-.signup-major-check .ui-icon { display: block; width: 22px; height: 22px; }
+.signup-major-check .ui-icon { display: block; width: 27.5px; height: 27.5px; --weight: 8.8; }
 .signup-major-option:focus-visible, .signup-grade-option.is-year:focus-visible { outline-offset: -3px; }
 
 .signup-major-empty {

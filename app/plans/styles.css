@@ -1,4 +1,4 @@
-.plans-screen { color:var(--ink); overflow-wrap:anywhere; isolation:isolate; }
+.plans-screen { --weight:6.4; color:var(--ink); overflow-wrap:anywhere; isolation:isolate; }
 .plans-screen:not(.hidden) { display:flex; flex-direction:column; }
 .plans-screen :is(input,button) { font:inherit; color:inherit; }
 .plans-screen button { background:transparent; border:0; cursor:pointer; min-height:44px; padding:0; }
@@ -43,10 +43,10 @@
 .pl-card { display:grid; gap:12px; box-sizing:border-box; width:100%; padding:16px; border:1.5px solid var(--control-border); border-radius:18px; background:var(--white); text-align:start; }
 .pl-main .pl-fact { display:flex; align-items:center; gap:12px; font-size:18px; }
 .pl-fact > span { flex:none; width:28px; text-align:center; font-size:20px; color:var(--dark-teal); }
-.pl-fact .ui-icon { width: 25px; height: 25px; vertical-align: middle; }
+.pl-fact .ui-icon { width: 25px; height: 25px; vertical-align: middle; --weight: 8.8; }
 /* The list's rows: no border, as the iPhone's. */
 .plans-screen .pl-row { width:100%; min-height:60px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center; text-align:left; padding:12px; background:var(--white); border-radius:16px; }
-.pl-row > .ui-icon { width:16px; height:16px; color:var(--muted); }
+.pl-row > .ui-icon { width: 21.25px; height: 21.25px; color:var(--muted); }
 .pl-row .pl-face { width:48px; height:48px; background:var(--mint); font-size:26px; }
 .pl-summary { min-width:0; font-size:17px; line-height:1.25; }
 .pl-main .pl-summary small { margin-top:3px; }
@@ -71,7 +71,8 @@
 .pl-people { display:grid; gap:10px; }
 .plans-screen .pl-friend-row { border:1.5px solid var(--control-border); }
 .pl-friend-row .pl-face { width:44px; height:44px; font-size:18px; }
-.pl-friend-row > .ui-icon { width:30px; height:30px; }
+.pl-friend-row > .ui-icon { width: 30px; height: 30px; --weight: 8.8; }
+.pl-friend-row > [data-ui-icon=next] { width: 21.25px; height: 21.25px; --weight: 6.4; }
 .plans-screen .pl-friend-row[aria-pressed=true] { border:2.5px solid var(--dark-teal); padding:11px; }
 .pl-friend-row[aria-pressed=true] > .ui-icon { color:var(--dark-teal); }
 .pl-main:has([data-no-match]:not([hidden])) :is(.pl-pick-heading,.pl-people,.pl-people + .pl-tip) { display:none; }
@@ -84,7 +85,7 @@
 .pl-contact small { font-size:13px; }
 .plans-screen .pl-contact[aria-disabled=true] { opacity:1; transform:none; cursor:default; }
 .pl-main .pl-waiting { color:var(--dark-teal); }
-.plans-screen .pl-contact > .ui-icon { width:27.5px; height:27.5px; color:var(--dark-teal); }
+.plans-screen .pl-contact > .ui-icon { width: 27.5px; height: 27.5px; color:var(--dark-teal); --weight: 8.8; }
 .pl-text { display:grid; place-items:center; min-height:36px; box-sizing:border-box; padding:0 14px; border:1.5px solid var(--dark-teal); border-radius:18px; color:var(--dark-teal); font-size:15px; }
 .plans-screen .pl-choose { justify-content:flex-start; min-height:52px; padding-inline:14px; border-radius:16px; color:var(--dark-teal); font-size:16px; }
 .pl-main .pl-error { display:flex; align-items:center; gap:8px; color:var(--danger-text); font-size:14px; }
@@ -131,7 +132,7 @@
 .pl-main .pl-sharing { display:block; padding:0 14px; }
 .pl-sharing summary { display:flex; align-items:center; gap:8px; min-height:48px; list-style:none; color:var(--dark-teal); cursor:pointer; }
 .pl-sharing summary::-webkit-details-marker { display:none; }
-.pl-sharing summary .ui-icon { width:20px; height:20px; }
+.pl-sharing summary .ui-icon { width: 20px; height: 20px; }
 .pl-sharing summary .pl-turn .ui-icon { width:17.5px; height:17.5px; }
 .pl-sharing[open] { padding-bottom:12px; }
 .pl-sharing hr { margin:12px 0 4px; }
@@ -151,25 +152,25 @@
 .pl-main .pl-album-head h3 { flex:1; font-size:22px; }
 .pl-album-head .pl-small .ui-icon { width:18.75px; height:18.75px; }
 .plans-screen .pl-round { display:grid; place-items:center; width:44px; border:1.5px solid var(--control-border); border-radius:50%; background:var(--white); color:var(--dark-teal); }
-.pl-round .ui-icon { width:20px; height:20px; }
+.pl-round .ui-icon { width: 21.25px; height: 21.25px; }
 .pl-album { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 10px; align-items:start; }
 .pl-album button { text-align:left; }
 .pl-album button > span:first-child { display:grid; place-items:center; position:relative; aspect-ratio:3/4; background:var(--mint); color:var(--muted); border-radius:12px; overflow:hidden; }
 .pl-album button > span:first-child img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .pl-album b { position:absolute; right:8px; bottom:8px; display:flex; align-items:center; gap:4px; padding:3px 8px; border-radius:12px; background:#0009; color:#fff; font-size:13px; font-weight:400; }
-.pl-album b .ui-icon { width:12px; height:12px; }
+.pl-album b .ui-icon { width: 12.5px; height: 12.5px; }
 .pl-credit { display:flex; align-items:center; gap:7px; min-width:0; font-size:15px; }
 .pl-album .pl-credit { margin-top:7px; }
 .pl-credit .pl-face { width:24px; height:24px; font-size:12px; }
 .pl-main .pl-album small { display:flex; align-items:center; gap:4px; margin-top:4px; }
-.pl-album small .ui-icon { width:14px; height:14px; }
+.pl-album small .ui-icon { width: 17.5px; height: 17.5px; }
 .pl-empty { display:grid; justify-items:center; gap:8px; padding:36px 0; color:var(--muted); }
 .pl-empty .ui-icon { width:35px; height:35px; --weight:6.4; }
 .pl-invited > div { display:grid; grid-template-columns:auto minmax(0,1fr); gap:12px; align-items:center; }
 .pl-invited .pl-face { width:40px; height:40px; }
 .pl-suggestion { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .plans-screen .pl-line { display:grid; grid-template-columns:24px minmax(0,1fr) auto; gap:12px; align-items:center; width:100%; text-align:left; }
-.pl-line > .ui-icon { width:22.5px; height:22.5px; color:var(--dark-teal); }
+.pl-line > .ui-icon { width: 22.5px; height: 22.5px; color:var(--dark-teal); --weight: 8.8; }
 .pl-line > b { color:var(--dark-teal); font-size:16px; font-weight:400; }
 .plans-screen button.pl-card { padding:12px 16px; }
 /* The invitation */
@@ -207,7 +208,7 @@
 .plans-screen .pl-story button[aria-disabled=true] { opacity:1; transform:none; cursor:default; }
 .pl-story button > span:first-child { position:relative; display:grid; place-items:center; box-sizing:border-box; width:46px; height:46px; overflow:hidden; border:1px solid #fff3; border-radius:50%; background:#ffffff2e; }
 .pl-story img { width:100%; height:100%; object-fit:cover; }
-.pl-story .ui-icon { width:22px; height:22px; }
+.pl-story .ui-icon { width: 27.5px; height: 27.5px; --weight: 8.8; }
 .pl-story [data-story=snapchat] > span:first-child { background:#fffc00; }
 .pl-story [data-story=messages] > span:first-child { background:#34c759; }
 .pl-story button[aria-busy=true] > span:first-child::after { content:""; position:absolute; inset:0; background:#000000a6; }
@@ -229,7 +230,7 @@
 /* The one page with a centered title: it sits over the live camera. */
 .pl-capturing .pl-top h2 { margin:0; font-size:18px; font-weight:400; outline:none; }
 .plans-screen.pl-capturing .pl-top .pl-your-plans { justify-self:start; width:auto; height:34px; min-height:34px; padding:0 12px; background:#ffffff29; border:0; border-radius:17px; color:white; font-size:13px; }
-.plans-screen.pl-capturing .pl-top .pl-camera-close { justify-self:end; border:0; background:#ffffff29; color:white; }
+.plans-screen.pl-capturing .pl-top .pl-camera-close { justify-self:end; border:0; background:#ffffff29; color:white; --weight:8.8; }
 .pl-capturing .pl-main { min-height:0; padding:0; grid-template-rows:minmax(0,1fr); }
 .pl-capturing .live-camera { padding-bottom:0; }
 .pl-capturing .pl-dock { display:flex; justify-content:center; }
@@ -242,7 +243,7 @@
 .pl-shot span { font-size:72px; line-height:1; }
 .plans-screen .pl-shot .pl-button { position:absolute; left:50%; bottom:10px; width:max-content; min-height:36px; padding:0 14px; translate:-50% 0; border-radius:18px; background:#0009; color:white; font-size:14px; }
 .pl-shot .pl-button::before { content:""; position:absolute; inset:-4px; }
-.plans-screen .pl-shot .pl-button .ui-icon { width:16px; height:16px; }
+.plans-screen .pl-shot .pl-button .ui-icon { width: 17.5px; height: 17.5px; }
 .pl-review-head { display:grid; gap:6px; text-align:center; }
 .pl-main .pl-review-title { font-size:24px; line-height:1.15; color:var(--dark-teal); text-wrap:balance; }
 .pl-audience { display:grid; gap:10px; margin:0; padding:0; list-style:none; }
@@ -287,7 +288,7 @@
 .plans-screen .pl-all-row { display:grid; grid-template-columns:44px minmax(0,1fr) auto; gap:12px; align-items:center; text-align:left; min-height:60px; border-bottom:1px solid color-mix(in srgb,var(--ink) 14%,transparent); font-size:16px; }
 .pl-all-row .pl-art { width:44px; height:44px; border-radius:50%; font-size:22px; }
 .pl-all-row small { font-size:14px; }
-.pl-all-row > .ui-icon { width:16.25px; height:16.25px; color:var(--muted); }
+.pl-all-row > .ui-icon { width: 16.25px; height: 16.25px; color:var(--muted); --weight: 8.8; }
 /* WhosDownFriendView */
 .plans-screen:has(.pl-friend) { background:black; }
 .plans-screen:has(.pl-friend) .pl-top { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }

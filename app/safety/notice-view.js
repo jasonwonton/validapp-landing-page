@@ -5,8 +5,8 @@ const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]);
 
-const HAND = uiIcon("hand", "notice-glyph");
-const SHIELD = uiIcon("shield-alert", "notice-glyph");
+const HAND = uiIcon("hand-filled", "notice-glyph");
+const SHIELD = uiIcon("shield-alert-filled", "notice-glyph");
 
 export function noticeMarkup({ notice, copy, isRestriction, returnsLine, appeal, working }) {
     const appealRow = appeal === "requested"

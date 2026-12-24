@@ -162,7 +162,7 @@ export function createStoryViewer({
                 <div class="story-share-people"></div>
                 <div class="story-share-bar">
                     <div class="story-share-summary" aria-live="polite" hidden><strong></strong><small></small></div>
-                    <button class="primary-button story-share-send" type="submit" disabled>${uiIcon("paperplane")}<span>Choose people</span></button>
+                    <button class="primary-button story-share-send" type="submit" disabled><span>Choose people</span><i class="story-send-disc" aria-hidden="true">${uiIcon("send")}</i></button>
                 </div>
             </form>
         </dialog>`);
@@ -1260,7 +1260,7 @@ export function createStoryViewer({
             const initial = escapeHTML(person.displayName.slice(0, 1).toUpperCase());
             const state = [sent ? "sent" : "", failed ? "failed" : "", selected ? "selected" : ""].filter(Boolean).join(" ");
             const contact = person.isContact ? `<span class="story-share-contact">${uiIcon("person-circle-filled")}Contact</span>` : "";
-            return `<label class="${state}"><input type="checkbox" value="${escapeHTML(id)}" ${selected || sent ? "checked" : ""} ${sent || sharing ? "disabled" : ""}><span class="story-share-avatar">${avatar ? mediaImageMarkup(avatar, { initials: person.displayName.slice(0, 1).toUpperCase() }) : `<span>${initial}</span>`}</span><span class="story-share-name"><strong>${escapeHTML(person.displayName)}</strong><small><span>${escapeHTML(sharePersonSubtitle(person))}</span>${contact}</small></span><span class="story-share-check" aria-hidden="true">${failed ? icon("alert") : uiIcon("check")}</span></label>`;
+            return `<label class="${state}"><input type="checkbox" value="${escapeHTML(id)}" ${selected || sent ? "checked" : ""} ${sent || sharing ? "disabled" : ""}><span class="story-share-avatar">${avatar ? mediaImageMarkup(avatar, { initials: person.displayName.slice(0, 1).toUpperCase() }) : `<span>${initial}</span>`}</span><span class="story-share-name"><strong>${escapeHTML(person.displayName)}</strong><small><span>${escapeHTML(sharePersonSubtitle(person))}</span>${contact}</small></span><span class="story-share-check" aria-hidden="true">${uiIcon(failed ? "alert-circle-filled" : "checkmark-circle-filled")}${uiIcon("circle-outline")}</span></label>`;
         }).join("") + (matches.length > shareLimit ? '<button type="button" class="secondary-button" data-more-story-people>Load more</button>' : "");
         renderShareBar();
     }

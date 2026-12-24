@@ -277,7 +277,7 @@ export async function openFollowLists({
             content.innerHTML = `<div class="fy-follows-controls">
                     <label class="fy-follows-search">${uiIcon("search", "fy-setup-icon")}
                         <input data-follows-search type="search" placeholder="${esc(LIST_COPY.search)}" aria-label="${esc(LIST_COPY.search)}" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search">
-                        <button class="fy-follows-clear" type="button" data-follows="clear" aria-label="${esc(LIST_COPY.clearSearch)}" hidden>${ICONS.close}</button>
+                        <button class="fy-follows-clear" type="button" data-follows="clear" aria-label="${esc(LIST_COPY.clearSearch)}" hidden>${uiIcon("close-circle-filled", "fy-icon")}</button>
                     </label>
                     <button class="fy-follows-sort" type="button" data-follows="sort"></button>
                 </div>

@@ -569,7 +569,7 @@ h3 { font-size: 1.45rem; }
 .play-congrats-game > :first-child { flex: 0 0 32px; width: 32px; height: 32px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
 .play-congrats-game .weekly-game-art-image { width: 32px; height: 32px; object-fit: cover; }
 .play-congrats-game .weekly-game-art-text { font-size: 16px; }
-.play-congrats-game > .ui-icon { width: 14px; height: 14px; }
+.play-congrats-game > .ui-icon { width: 16.25px; height: 16.25px; --weight: 6.4; }
 /* NotificationSoftPromptView: title, pulsing bell, message, [Not now] [Allow]. */
 .notification-soft-prompt .notification-soft-prompt-content { justify-items: center; gap: 24px; padding: 10px 28px 32px; }
 .notification-soft-prompt h2 { max-width: 340px; font-size: 28px; font-weight: 400; line-height: 1.15; }
@@ -633,7 +633,7 @@ h3 { font-size: 1.45rem; }
 .play-invite-snapchat-button { border: 3px solid #e6c900; background: #fffc00; color: #000; }
 .play-invite-snapchat-button img { width: 28px; height: 28px; object-fit: contain; }
 .play-invite-messages-button { border: 0; background: #34c759; color: #fff; }
-.play-invite-messages-button .ui-icon { width: 22px; height: 22px; }
+.play-invite-messages-button .ui-icon { width: 22.5px; height: 22.5px; }
 :root[data-theme="dark"] .play-invite-avatar { background: rgba(255,255,255,.12); }
 
 .ask-link-card { padding: 20px; background: var(--white); }
@@ -1240,7 +1240,7 @@ body.play-active .play-actions { margin: 0; }
 .ios-install-steps { display: grid; gap: 10px; margin: 4px 0 0; padding: 0; list-style: none; text-align: left; }
 .ios-install-steps li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px; border: 2px solid rgba(128,128,128,.22); border-radius: 16px; background: var(--white); font-size: 1rem; line-height: 1.3; }
 .ios-install-icon { flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; background: var(--mint); color: #0a84ff; }
-.ios-install-icon svg { width: 22px; height: 22px; }
+.ios-install-icon svg { width: 22.5px; height: 22.5px; }
 .ios-install-icon img { width: 28px; height: 28px; border-radius: 7px; }
 .ios-install-note { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.35; }
 :root[data-theme="dark"] .ui-sheet-reasons label { border-color: rgba(255,255,255,.18); }
@@ -1945,12 +1945,13 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .tbh-selected-target .row-avatar { width: 48px; height: 48px; border: 2px solid var(--outline); }
 .tbh-prompt-row { grid-template-columns: 22px minmax(0, 1fr); min-height: 54px; }
 .tbh-prompt-row.selected { border-color: var(--peach); background: var(--white); box-shadow: inset 0 0 0 .5px var(--peach); }
-.tbh-prompt-check { width: 20px; height: 20px; display: grid; place-items: center; border: 2px solid rgba(0,0,0,.42); border-radius: 50%; color: var(--white); font: 700 13px/1 system-ui, sans-serif; }
-.tbh-prompt-row.selected .tbh-prompt-check { border-color: var(--peach); background: var(--peach); color: var(--on-peach); }
+.tbh-prompt-check { display: grid; margin: 0 -1.5px; color: var(--muted); }
+.tbh-prompt-check .ui-icon { width: 25px; height: 25px; }
+.tbh-prompt-row.selected .tbh-prompt-check { color: var(--peach); }
 .tbh-consent-card { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; padding: 13px 14px; border: 1.5px solid var(--peach); border-radius: 16px; background: rgba(255,177,94,.1); }
 .tbh-consent-card p { margin: 3px 0 0; color: var(--dark-teal); font-size: 13px; line-height: 1.32; }
-.tbh-consent-icon { width: 28px; height: 28px; display: grid; place-items: center; color: #c96e17; }
-.tbh-consent-icon svg { width: 25px; height: 25px; }
+.tbh-consent-icon { width: 28px; height: 28px; display: grid; place-items: center; color: var(--peach); }
+.tbh-consent-icon svg { width: 22.5px; height: 22.5px; }
 
 .tbh-toolbar { grid-template-columns: minmax(72px, 1fr) auto minmax(72px, 1fr); }
 .tbh-toolbar-button { justify-self: start; align-self: end; min-height: 38px; padding: 0 2px 3px; border: 0; background: transparent; color: var(--ink); font-size: 16px; }
@@ -2157,7 +2158,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .anonymous-question-detail blockquote { font-size: 30px; }
 .anonymous-question-detail > div { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 20px; }
 .anonymous-question-detail > div strong { font-weight: 400; }
-.anonymous-question-detail .ui-icon { width: 22px; height: 22px; flex: 0 0 auto; }
+.anonymous-question-detail .ui-icon { width: 25px; height: 25px; flex: 0 0 auto; --weight: 6.4; }
 .anonymous-detail-content > label { font-size: 20px; margin-bottom: -14px; }
 .anonymous-detail-content textarea { min-height: 140px; padding: 8px; font-size: 18px; }
 .anonymous-detail-content #anonymousAnswerButton { min-height: 54px; }
@@ -2236,7 +2237,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .weekly-game-row-copy { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .weekly-game-row-copy strong { font-size: 18px; font-weight: 400; }
 .weekly-game-row-copy small { color: var(--muted); font-size: 16px; overflow-wrap: anywhere; }
-.weekly-game-row-main > .ui-icon { width: 14px; height: 14px; margin-right: 4px; }
+.weekly-game-row-main > .ui-icon { width: 16.25px; height: 16.25px; margin-right: 4px; --weight: 6.4; }
 .inbox-row-hide { flex: 0 0 38px; width: 38px; height: 38px; display: grid; place-items: center; margin: -6px -2px 0 0; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
 .inbox-row-hide .ui-icon { width: 15px; height: 15px; --weight: 10.5; }
 .weekly-game-tiles { padding: 4px 8px; }
@@ -2253,7 +2254,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .weekly-game-recovery { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border: 0; background: none; color: var(--muted); font-size: 14px; cursor: pointer; }
 .weekly-game-recovery span { flex: 1; text-align: left; }
 .weekly-game-recovery strong { font-weight: 600; }
-.weekly-game-recovery .ui-icon { width: 18px; height: 18px; }
+.weekly-game-recovery .ui-icon { width: 16.25px; height: 16.25px; --weight: 6.4; }
 
 .profile-actions { padding: 16px; border: 3px solid var(--outline); border-radius: 18px; background: var(--white); gap: 0; }
 .profile-actions h3 { margin: 0 0 10px; font-size: 22px; }
@@ -2394,7 +2395,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .notification-category-row > span:nth-child(2) { display: grid; gap: 3px; }
 .notification-category-row strong { font-size: 17px; font-weight: inherit; }
 .notification-category-row small { color: var(--muted); font-size: 13px; line-height: 1.3; }
-.notification-category-icon { width: 22px; height: 22px; margin: 0 3px; color: var(--dark-teal); }
+.notification-category-icon { width: 22.5px; height: 22.5px; margin: 0 2.75px; color: var(--dark-teal); }
 .notification-category-row.on .settings-switch { background: var(--peach); }
 .notification-category-row.on .settings-switch > span { transform: translateX(18px); }
 .notification-settings-footer { margin: 0; padding: 0 16px; color: var(--muted); font-size: 13px; line-height: 1.35; }
@@ -2481,7 +2482,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .inbox-search-footer { margin: 4px 4px 16px; color: var(--muted); font-size: .75rem; }
 .inbox-search-more { min-height: 32px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: .875rem; }
 .search-content-icon { width: 48px; height: 48px; display: grid; place-items: center; flex: 0 0 auto; border: 2px solid var(--outline); border-radius: 50%; background: rgba(var(--surface-rgb), .8); }
-.search-content-icon .ui-icon { width: 22px; height: 22px; }
+.search-content-icon .ui-icon { width: 22.5px; height: 22.5px; }
 .search-content-line { overflow: hidden; color: var(--muted); font-size: .875rem; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-search-spinner { width: 32px; height: 32px; border-width: 3px; }
 
@@ -2523,7 +2524,7 @@ body:not(.play-active) .vote-failure-banner { display: none; }
     display:grid; place-items:center; width:44px; height:44px; padding:0; border:0;
     background:none; cursor:pointer; color:var(--on-peach);
 }
-.weekly-game-advance .ui-icon { box-sizing: border-box; width: 28px; height: 28px; padding: 3px; background: var(--peach); border: 2px solid currentColor; border-radius: 50%; --weight: 10.5; }
+.weekly-game-advance .ui-icon { box-sizing: border-box; width: 28px; height: 28px; padding: 3.25px; background: var(--peach); border: 2px solid currentColor; border-radius: 50%; --weight: 10.5; }
 .weekly-game-advance.at-end .ui-icon { transform:rotate(180deg); }
 .weekly-game-tile-icon.quiz-featured { outline:3px solid var(--peach,#ffb15e); outline-offset:2px; }
 @media(prefers-reduced-motion:no-preference) {

@@ -157,7 +157,7 @@
     text-decoration: none;
 }
 
-.report-flow .report-flow-crisis-link svg { width: 16px; height: 16px; }
+.report-flow .report-flow-crisis-link svg { width: 20px; height: 20px; --weight: 6.4; }
 
 .report-flow textarea {
     display: block;
@@ -593,17 +593,8 @@
 /* In Play: centred in the space above the tab bar, like PlayPollsOffView. */
 #playCard > .polls-off { min-height: calc(var(--visual-viewport-height, 100dvh) - 200px - var(--safe-bottom)); }
 
-.polls-off-icon, .moderation-notice-icon {
-    display: grid;
-    place-items: center;
-    width: 56px;
-    height: 56px;
-    border: var(--line);
-    border-radius: 50%;
-    background: var(--white);
-    color: var(--dark-teal);
-}
-.polls-off-icon .privacy-glyph, .notice-glyph { width: 30px; height: 30px; }
+.polls-off-icon { color: var(--dark-teal); }
+.polls-off-icon .privacy-glyph { display: block; width: 80px; height: 80px; }
 .polls-off-message, .moderation-notice-message, .moderation-notice-returns {
     margin: 0;
     color: var(--muted);
@@ -615,12 +606,10 @@
 /* Moderation notice */
 .moderation-notice-content { text-align: center; }
 .moderation-notice-body { justify-items: center; }
-.moderation-notice-icon { background: var(--peach); color: var(--on-peach); }
-.is-restriction .moderation-notice-icon {
-    background: var(--white);
-    border-color: currentColor;
-    color: var(--danger-text);
-}
+.moderation-notice-icon { display: grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; background: color-mix(in srgb, currentColor 18%, transparent); color: #fc0; }
+:root[data-theme="dark"] .moderation-notice-icon { color: #ffd166; }
+.moderation-notice-content.is-restriction .moderation-notice-icon { color: #ff3b30; }
+.notice-glyph { width: 37.5px; height: 37.5px; --weight: 10.5; }
 .moderation-notice-returns { color: var(--ink); font-size: 15px; }
 .moderation-notice-actions { display: grid; justify-items: center; flex: none; gap: 4px; }
 .moderation-notice-appeal {

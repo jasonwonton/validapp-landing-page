@@ -105,7 +105,7 @@ export function createSchoolFeed(context, render) {
         const live = h.live ?? (Date.now() - Date.parse(h.updated_at) < 7200000);
         const time = live ? "Happening now" : h.updated_at ? "Ended " + relativeTime(h.updated_at) : "";
         const images = [...h.items || [], ...h.videos || []].filter(i => i.image_url).slice(-3);
-        return `<div class="sm-heading"><b>${uiIcon("group")} Hangout</b><span>${esc(time)}</span>${more}</div>
+        return `<div class="sm-heading"><b>${uiIcon("person-2-fill")} Hangout</b><span>${esc(time)}</span>${more}</div>
             <button data-sm="album" data-school-hangout="${esc(h.plan_id)}" aria-label="See the Hangout">
                 <span class="sm-strip">${images.map(item => photo(item.image_url)).join("")}</span>
                 <span class="sm-people">${people.slice(0, 2).map(p => avatarMarkup(p)).join("")}<strong>${esc(label)}</strong>${uiIcon("next")}</span>
@@ -116,7 +116,7 @@ export function createSchoolFeed(context, render) {
         const owner = post.owner || {};
         const name = [owner.first_name, owner.last_name].filter(Boolean).join(" ") || owner.username || "Student";
         return `<div class="sm-heading">${avatarMarkup({ ...owner, profile_picture_url: owner.avatar_url || owner.profile_picture_url })}
-            <div><strong>${esc(name)}</strong><small>Memento</small></div>${more}</div>
+            <div><strong>${esc(name)}</strong><small class="sm-kind">${uiIcon("camera-filled")}Memento</small></div>${more}</div>
             ${photos.markup(post, name)}
             ${post.caption ? `<p>${esc(post.caption)}</p>` : ""}`;
     }

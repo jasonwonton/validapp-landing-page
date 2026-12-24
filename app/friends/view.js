@@ -352,7 +352,7 @@ export function profileActionMarkup({ action, request, name, isPublic = false, b
         </div>${errorLine}`;
     case "friends":
         return `<div class="friend-profile-actions is-friends">
-            <span class="friend-profile-badge">${uiIcon("check")}<span>${escapeHTML(COPY.friendsBadge)}</span></span>
+            <span class="friend-profile-badge">${uiIcon("checkmark-circle-filled")}<span>${escapeHTML(COPY.friendsBadge)}</span></span>
             ${chatAvailable ? `<button class="secondary-button friend-profile-button is-quiet" type="button" data-friend-profile-act="chat" aria-label="${attr(COPY.chatWith(name))}" ${opening ? 'disabled aria-busy="true"' : ""}>${opening ? spinner : `${uiIcon("message-fill")}<span>${escapeHTML(COPY.chat)}</span>`}</button>` : ""}
         </div>${errorLine}`;
     // Someone the viewer blocked: in place of Add and Chat (app.js asks, then unblocks).

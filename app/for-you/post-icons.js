@@ -24,6 +24,8 @@ export const POST_ICONS = {
     library: shared("memento"),
     // photo.stack
     stack: shared("photo-stack"),
+    // play.rectangle.on.rectangle.fill (the send sheet's row)
+    forYou: shared("play-box-stack"),
     // square.on.square (a photo post in Drafts).
     photos: shared("stack-line"),
     // textformat

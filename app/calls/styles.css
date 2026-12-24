@@ -333,7 +333,7 @@ body.call-minimized .chat-room-screen:not(.hidden) { padding-top: calc(max(0px, 
 }
 .call-participant strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; }
 .call-participant > span .ui-icon, .call-speaking { display: none; }
-.call-participant.is-muted > span .ui-icon { display: block; flex: none; width: 15px; height: 15px; }
+.call-participant.is-muted > span .ui-icon { display: block; flex: none; width: 17.5px; height: 17.5px; --weight: 6.4; }
 .is-speaking .call-speaking {
     display: block;
     flex: none;
@@ -363,10 +363,10 @@ body.call-minimized .chat-room-screen:not(.hidden) { padding-top: calc(max(0px, 
     border-radius: 50%;
 }
 .call-pin { position: absolute; top: 1px; right: 1px; z-index: 3; }
-.call-pin .ui-icon { box-sizing: border-box; width: 34px; height: 34px; padding: 9.5px; background: #0000007a; border-radius: 50%; }
+.call-pin .ui-icon { box-sizing: border-box; width: 34px; height: 34px; padding: 9.5px; background: #0000007a; border-radius: 50%; --weight: 6.4; }
 [aria-pressed="false"] > [data-ui-icon="pin-slash-filled"], [aria-pressed="true"] > [data-ui-icon="pin-filled"] { display: none; }
 .call-pages { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
-.call-pages .ui-icon { width: 16px; height: 16px; }
+.call-pages .ui-icon { width: 16.25px; height: 16.25px; }
 .call-pages button:disabled { opacity: .32; }
 
 [data-layout="pair"] .call-tile-grid .is-stage { border-radius: 0; }
@@ -483,5 +483,5 @@ body.call-minimized .chat-room-screen:not(.hidden) { padding-top: calc(max(0px, 
     font-weight: 600;
 }
 .call-deadline[hidden] { display: none; }
-.call-deadline .ui-icon { width: 18px; height: 18px; flex: none; }
+.call-deadline .ui-icon { width: 16.25px; height: 16.25px; flex: none; --weight: 6.4; }
 .call-deadline [role=timer] { color: #fff6d9; font-variant-numeric: tabular-nums; }

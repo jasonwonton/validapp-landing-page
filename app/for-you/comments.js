@@ -349,17 +349,17 @@ export async function openForYouComments({
         const offset = host.querySelector(".fy-c-films")?.scrollLeft || 0;
         const tiles = videos.posts.map(item => `<button type="button" data-haptic="selection" data-c-watch-video="${esc(item.id)}" aria-label="Watch reply${item.username ? " by @" + esc(item.username) : ""}">
             ${item.src ? `<img src="${esc(item.src)}" alt="" loading="lazy" decoding="async">` : ""}
-            ${ICONS.play}${item.username ? `<span>@${esc(item.username)}</span>` : ""}</button>`);
+            ${item.username ? `<span>@${esc(item.username)}</span>` : ""}</button>`);
         if (postCamera()) tiles.push(`<button type="button" data-haptic="selection" data-c-video-reply="" aria-label="Reply with video">${GLYPHS.videoPlus}</button>`);
         host.innerHTML = `<div class="fy-c-film-head"><strong>${post.kind === "video" ? "Replies to this video" : "Replies to this post"}</strong>
-            ${videos.cursor ? `<button type="button" data-c-more-videos ${videos.loading ? "disabled" : ""}>${videos.failed ? "Try again" : "More replies"}</button>` : ""}</div>
+            ${videos.cursor ? `<button type="button" data-c-more-videos ${videos.loading ? "disabled" : ""}>${videos.failed ? "Try again" : "More replies"}${uiIcon("next")}</button>` : ""}</div>
             <div class="fy-c-films">${tiles.join("")}</div>`;
         host.lastElementChild.scrollLeft = offset;
     }
     function watchChip(comment) {
         const ids = comment.video_reply_post_ids;
         if (!currentProfile() || comment.held || !Array.isArray(ids) || !ids[0] || postContext?.hooks.denies?.({ id: ids[0] })) return "";
-        return `<button type="button" class="fy-c-watch-chip" data-haptic="selection" data-c-watch-video="${esc(ids[0])}">${ICONS.play}${ids.length > 1 ? "Watch latest reply" : "Watch reply"}</button>`;
+        return `<button type="button" class="fy-c-watch-chip" data-haptic="selection" data-c-watch-video="${esc(ids[0])}">${uiIcon("play-box", "fy-icon")}${ids.length > 1 ? "Watch latest reply" : "Watch reply"}</button>`;
     }
     async function replyWithVideo(commentId) {
         const comment = commentId ? model.find(commentId) : null;
@@ -692,7 +692,7 @@ export async function openForYouComments({
             else if (!images.stickers.length) html += `<p class="fy-c-tray-line">Make stickers in a chat to use them here.</p>`;
             else html += `<div class="fy-c-stickers">${images.stickers.map((sticker) => `<button type="button" data-c-sticker="${esc(sticker.id)}" aria-label="Sticker"><img src="${esc(safeSrc(sticker.image_url))}" alt="" loading="lazy"></button>`).join("")}</div>`;
         }
-        if (images.paused && imagesOn()) html += `<p class="fy-c-tray-line">${GLYPHS.photo}<span>${esc(images.pausedMessage)}</span></p>`;
+        if (images.paused && imagesOn()) html += `<p class="fy-c-tray-line">${uiIcon("photo-alert", "fy-icon")}<span>${esc(images.pausedMessage)}</span></p>`;
         if (images.errorMessage) html += `<p class="fy-c-tray-line is-error">${esc(images.errorMessage)}</p>`;
         if (gifs.attachment) {
             html += `<div class="fy-c-attachment"><img src="${esc(safeSrc(gifs.attachment.still_url))}" alt="">
