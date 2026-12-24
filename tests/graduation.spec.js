@@ -142,6 +142,10 @@ test("graduate prompt declines per account while manual entry stays available",a
 
 test("the normal correction cannot silently consume the move",async ({page})=>{
     await signIn(page,{graduate:true,editable:true});
+    // The prompt opens by itself, over the profile.
+    await expect(sheet(page)).toContainText("Congrats, grad");
+    await click(sheet(page),"Not now");
+    await expect(sheet(page)).toHaveCount(0);
     const profile = await hub(page);
     await profile.locator('[data-profile-editor="school"]').click();
     await profile.getByLabel("ZIP code").fill("90210");
