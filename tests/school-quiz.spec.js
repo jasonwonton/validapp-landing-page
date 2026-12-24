@@ -1372,14 +1372,17 @@ test('weekly boards show open spots, the five that count and only your own row w
 
 test('a slow rank picture never replaces a new match',async({page})=>{
     let hold;
-    await page.route('**/quiz/rank-story.js',route=>{hold=route;});
     const quiz=await openMember(page,{school:{school:lincoln,rating:1200,entries:[{me:true,name:'Self',rank:1,rating:1200}]},
         join:{phase:'question',match:'test',mode:'human',remaining:9900,index:0,score:0,rival_score:0,
             question:{category:'Math',prompt:'2 + 2?',options:['2','3','4','5'],flags:[]}}},{destination:'rankings'});
+    // The tap loads quiz/rank-story.js, which has another name once packaged.
+    await page.route('**/*.js',route=>hold?route.continue():void(hold=route));
     await quiz.getByText('Share my rank').click();
     await expect.poll(()=>!!hold).toBe(true);
     await quiz.getByText('Play 1v1').click();
+    const loaded=page.waitForResponse(hold.request().url());
     await hold.continue();
+    expect(await (await loaded).text()).toContain('toBlob');
     await expect(quiz.getByText('2 + 2?')).toBeFocused();
     await page.waitForTimeout(300);
     await expect(quiz.getByText('2 + 2?')).toBeVisible();
