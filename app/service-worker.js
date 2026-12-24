@@ -508,7 +508,8 @@ async function updateAppBadge(payload) {
     // last reported its own badge (VALID_BADGE_SYNC).
     const explicit = Number(payload.badge ?? payload.data?.badge ?? payload.data?.badge_count);
     const count = Number.isFinite(explicit) && explicit >= 0 ? explicit : await readBadgeCount() + 1;
-    if (notificationType(payload).startsWith("chat_")) {
+    // The server's chat count holds friend requests too.
+    if (/^(chat_|people_request$)/.test(notificationType(payload))) {
         const chats = await readChatBadge();
         if (chats !== null) await writeChatBadge(chats + 1);
     }
@@ -638,9 +639,11 @@ async function presentCallEnded(payload, url) {
 // draws buttons, and Reply only where it takes a typed answer: elsewhere the
 // notification stays as it was. The push must say whose chat it is and how far
 // it was read; one cut to size (web_push.py) doesn't. An invitation's chat
-// takes neither until it is accepted.
-function chatActions({ type, chatId, recipientId, sequence }) {
+// takes neither until it is accepted. A friend request has Add back when the
+// push says it may (friend_request_push.py: someone they may know).
+function notificationActions({ type, chatId, recipientId, sequence, requesterId }) {
     const most = Number(self.Notification?.maxActions) || 0;
+    if (most && requesterId && recipientId) return [{ action: "add_back", title: "Add back" }];
     if (!most || !type.startsWith("chat_") || type === "chat_invitation" || !chatId || !recipientId) return [];
     const actions = [];
     if ("reply" in (self.NotificationEvent?.prototype || {})) actions.push({ action: "reply", type: "text", title: "Reply", placeholder: "Message" });
@@ -650,8 +653,11 @@ function chatActions({ type, chatId, recipientId, sequence }) {
 
 const actionID = (value) => /^[\w-]{1,64}$/.test(String(value ?? "")) ? String(value).toLowerCase() : null;
 
-/** What the actions need to know about a chat push; never its words. */
-function chatActionData(payload, type) {
+/** What the actions need to know about a push; never its words. */
+function actionData(payload, type) {
+    if (type === "people_request" && payload.data?.add_back === true) {
+        return { requesterId: actionID(payload.data.user_id), recipientId: actionID(payload.data.recipient_user_id) };
+    }
     if (!type.startsWith("chat_")) return {};
     const { chat_id, message_id, recipient_user_id, room_sequence } = payload.data || {};
     return {
@@ -727,9 +733,9 @@ async function presentPush(payload) {
         timestamp: Number(payload.timestamp) || Date.now(),
         data,
     };
-    const chat = { ...data, ...chatActionData(payload, type) };
-    const actions = chatActions(chat);
-    if (actions.length) Object.assign(options, { actions, data: chat });
+    const about = { ...data, ...actionData(payload, type) };
+    const actions = notificationActions(about);
+    if (actions.length) Object.assign(options, { actions, data: about });
     if (type === "incoming_call") {
         const callId = String(payload.data?.call_id || url.searchParams.get("call") || "");
         const chatId = String(payload.data?.chat_id || url.searchParams.get("chat") || "");
@@ -900,26 +906,53 @@ async function replyFromNotification(notification, text) {
         ({ status } = await actionRequest(`${chatPath(data)}/messages`, message));
     }
     if (status >= 200 && status < 300) return closeAnswered(notification);
-    // Signed out, or another account in, while the reply was on its way?
-    if (status === 401 || status === 403 || await readSignedOut()) account = await signedInAccount();
-    // Then whoever has the phone now isn't told whose chat it was.
-    const forAnother = account !== null && account !== data.recipientId;
     // Its own tag: a newer message in this chat keeps its notification.
     const tag = `valid-reply-failed-${data.chatId}`;
+    await showActionFailed({ title, data }, { body: REPLY_FAILED, tag, status, account });
+    // Answering this notice itself and failing again only replaced it.
+    if (notification.tag !== tag) await closeAnswered(notification);
+}
+
+/** An action that didn't go through, said in a notice a tap opens the same screen from. */
+async function showActionFailed({ title, data }, { body, tag, status, account }) {
+    // Signed out, or another account in, while it was on its way?
+    if (status === 401 || status === 403 || await readSignedOut()) account = await signedInAccount();
+    // Then whoever has the phone now isn't told who it was about.
+    const forAnother = account !== null && account !== data.recipientId;
     await self.registration.showNotification(forAnother ? "Valid" : title, {
-        body: REPLY_FAILED,
+        body,
         icon: "/assets/pwa/icon-192.png",
         badge: "/assets/pwa/badge-96.png",
         tag,
         renotify: true,
         timestamp: Date.now(),
         // The server's no (blocked, removed, a paused account) stays a no: the
-        // tap opens the chat, which says why.
-        actions: !forAnother && (mayPass(status) || status === 429) ? chatActions(data) : [],
+        // tap opens the chat or the requests, which say why.
+        actions: !forAnother && (mayPass(status) || status === 429) ? notificationActions(data) : [],
         data: forAnother ? { url: new URL("/app/?signin=1", self.location.origin).href, type: "signed_out" } : data,
     });
-    // Answering this notice itself and failing again only replaced it.
-    if (notification.tag !== tag) await closeAnswered(notification);
+}
+
+// FriendRequestPushCopy.failure.
+const ADD_BACK_FAILED = "Couldn't add them back. Tap to try again.";
+
+// Add back (PushNotificationManager.addBackFriend): the accept the app's own
+// button sends. The server answers a second one with the same friendship.
+async function addBackFromNotification({ title, tag, data }) {
+    const account = await signedInAccount();
+    const user = `/api/v1/users/${encodeURIComponent(data.recipientId)}`;
+    let status = 0;
+    if (account === data.recipientId) {
+        const zone = new URLSearchParams({ timezone: timeZone() });
+        ({ status } = await actionRequest(`${user}/people/requests/${encodeURIComponent(data.requesterId)}/accept?${zone}`, {}));
+    }
+    if (status >= 200 && status < 300) {
+        const { data: chats } = await actionRequest(`${user}/chats-unread-count`, null, []);
+        if (Number.isInteger(chats?.unread_count)) await chatsUnreadNow(chats.unread_count);
+        return;
+    }
+    // The request's own tag: its accept or a newer request replaces the notice.
+    await showActionFailed({ title, data }, { body: ADD_BACK_FAILED, tag, status, account });
 }
 
 async function openNotificationTarget(url, call = null) {
@@ -954,6 +987,10 @@ self.addEventListener("notificationclick", (event) => {
     event.notification.close();
     if (event.action === "mark_read") {
         event.waitUntil(markReadFromNotification(data));
+        return;
+    }
+    if (event.action === "add_back") {
+        event.waitUntil(addBackFromNotification(event.notification));
         return;
     }
     if (data.callId) stoppedRings.add(String(data.callId));

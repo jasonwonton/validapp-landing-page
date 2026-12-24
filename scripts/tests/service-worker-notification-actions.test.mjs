@@ -354,3 +354,95 @@ test("Reply with nothing typed opens the chat, as a tap does", async () => {
         assert.deepEqual(worker.showing, []);
     }
 });
+
+// A friend request (friend_request_push.py): add_back only for someone they may know.
+const request = (data = {}) => ({
+    title: "Maya wants to be friends", body: "2 mutual friends", type: "people_request", tag: `valid-people-request-${SOMEONE_ELSE}`,
+    url: `/app/?signin=1&tab=chats&chat=${CHAT}`,
+    data: { type: "people_request", chat_id: CHAT, user_id: SOMEONE_ELSE, recipient_user_id: ME, friend_request_known: true, add_back: true, ...data },
+});
+const accept = `/api/v1/users/${ME}/people/requests/${SOMEONE_ELSE}/accept`;
+const accepts = (worker) => worker.requests.filter(({ path }) => path.startsWith(`${accept}?timezone=`));
+async function withRequest(options) {
+    const worker = harness(options);
+    await worker.push(request());
+    return worker;
+}
+
+test("a friend request offers Add back only when the push says so, for a named account", async () => {
+    const actions = async (data, options) => {
+        const worker = harness(options);
+        await worker.push(request(data));
+        return plain(worker.showing[0].actions || []);
+    };
+    assert.deepEqual(await actions(), [{ action: "add_back", title: "Add back" }]);
+    // Nothing is typed, so a browser without typed replies has it too.
+    assert.deepEqual(await actions({}, { typed: false }), [{ action: "add_back", title: "Add back" }]);
+    for (const no of [undefined, false, null, "true", 1]) assert.deepEqual(await actions({ add_back: no }), []);
+    assert.deepEqual(await actions({ user_id: undefined }), []);
+    assert.deepEqual(await actions({ recipient_user_id: undefined }), []);
+    assert.deepEqual(await actions({}, { maxActions: null }), []);
+});
+
+test("Add back closes at once, accepts as the account the push was for, and takes the request off the badge", async () => {
+    const worker = harness({ answer: ({ path }) => path.endsWith("/chats-unread-count") ? { status: 200, data: { unread_count: 2 } } : null });
+    await worker.message({ type: "VALID_BADGE_SYNC", count: 5, chats: 2 });
+    await worker.push(request());
+    assert.equal(worker.badges.at(-1), 6);
+    const [notification] = worker.showing;
+    await worker.tap(notification, "add_back");
+    assert.deepEqual(worker.showing, []);
+    assert.deepEqual(worker.opened, []);
+    assert.deepEqual(worker.requests.map(({ path, method }) => [method, path.split("?")[0]]), [
+        ["GET", "/api/v1/auth/session"], ["POST", accept], ["GET", `/api/v1/users/${ME}/chats-unread-count`],
+    ]);
+    assert.ok(worker.requests.every(({ credentials }) => credentials === "include"));
+    assert.equal(worker.badges.at(-1), 5);
+
+    // Tapped again before the phone took it away: the server answers the same friendship.
+    await worker.tap(notification, "add_back");
+    assert.equal(accepts(worker).length, 2);
+    assert.deepEqual(worker.showing, []);
+});
+
+test("an Add back that can't go out says so in the iPhone's words, and can be tapped again", async () => {
+    let online = false;
+    const worker = await withRequest({ answer: () => online ? null : OFFLINE });
+    await worker.tap(worker.showing[0], "add_back");
+    assert.equal(worker.showing.length, 1);
+    const [notice] = worker.showing;
+    assert.equal(notice.title, "Maya wants to be friends");
+    assert.equal(notice.body, "Couldn't add them back. Tap to try again.");
+    assert.deepEqual(plain(notice.actions), [{ action: "add_back", title: "Add back" }]);
+    online = true;
+    await worker.tap(notice, "add_back");
+    assert.equal(accepts(worker).length, 1);
+    assert.deepEqual(worker.showing, []);
+});
+
+test("a request that is gone isn't accepted again; the tap opens it", async () => {
+    for (const status of [403, 404, 409]) {
+        const worker = await withRequest({ answer: ({ path }) => path.startsWith(accept) ? { status, data: { detail: { code: "people_not_found" } } } : null });
+        await worker.tap(worker.showing[0], "add_back");
+        assert.equal(accepts(worker).length, 1);
+        const [notice] = worker.showing;
+        assert.equal(notice.body, "Couldn't add them back. Tap to try again.");
+        assert.deepEqual(plain(notice.actions), []);
+        await worker.tap(notice);
+        assert.deepEqual(worker.opened, [`${ORIGIN}${request().url}`]);
+    }
+});
+
+test("Add back does nothing for another account, or signed out, and names nobody", async () => {
+    for (const session of [{ status: 200, data: { user: { id: "00000000-0000-4000-8000-000000000003" } } }, { status: 401 }]) {
+        const worker = await withRequest({ answer: ({ path }) => path.endsWith("/auth/session") ? session : null });
+        await worker.tap(worker.showing[0], "add_back");
+        assert.deepEqual(worker.requests.map(({ path }) => path), ["/api/v1/auth/session"]);
+        const [notice, ...others] = worker.showing;
+        assert.deepEqual(others, []);
+        assert.equal(notice.title, "Valid");
+        assert.deepEqual(plain(notice.actions), []);
+        assert.deepEqual(plain(notice.data), { url: `${ORIGIN}/app/?signin=1`, type: "signed_out" });
+        assert.doesNotMatch(JSON.stringify(notice), /Maya/);
+    }
+});
