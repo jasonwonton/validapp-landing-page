@@ -123,12 +123,13 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 .fy-c-focus-notice > .fy-icon { width: 18.75px; height: 18.75px; flex: none; --weight: 6.4; }
 .fy-c-focus-notice > span { flex: 1; }
 .fy-c-focus-notice button { min-width: 44px; min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--dark-teal); cursor: pointer; }
+.fy-c-focus-notice .fy-c-focus-dismiss { display: grid; place-items: center; }
 .fy-c-focus-dismiss .fy-icon { width: 15px; height: 15px; --weight: 10.5; }
 
 /* CommentActionToast: under the title, three seconds (four for a failure). */
 .fy-c-toast-host { position: absolute; inset: 0 0 auto; z-index: 3; display: grid; padding: 8px 16px 0; pointer-events: none; }
 .fy-c-toast { display: flex; gap: 10px; align-items: flex-start; padding: 11px 14px; border-radius: 16px; background: var(--fy-c-surface); box-shadow: 0 4px 24px rgba(0, 0, 0, .18); border: 1px solid var(--fy-c-divider); pointer-events: auto; cursor: pointer; animation: fy-c-drop .25s ease; }
-.fy-c-toast-icon { flex: none; color: var(--dark-teal); }
+.fy-c-toast-icon { display: grid; flex: none; color: var(--dark-teal); }
 .fy-c-toast.is-failed .fy-c-toast-icon { color: var(--danger-text); }
 .fy-c-toast-icon .fy-icon { width: 21.25px; height: 21.25px; }
 .fy-c-toast strong { display: block; font-size: 14px; font-weight: 700; }

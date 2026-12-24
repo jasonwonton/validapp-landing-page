@@ -153,6 +153,7 @@
 .signup-passkey-step h2 { font-size: clamp(2rem, 9vw, 2.4rem); }
 .signup-passkey-copy { margin: 0; padding-inline: 16px; font-size: 1.12rem; line-height: 1.32; }
 .onboarding-privacy-card { width: 100%; display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 14px; padding: 16px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); text-align: left; }
+.onboarding-privacy-card > span:first-child:has(> svg) { display: grid; place-items: center; }
 .onboarding-privacy-card > span:first-child svg { width: 35px; height: 35px; display: block; color: var(--muted); }
 .onboarding-privacy-card > span:last-child { display: grid; gap: 3px; }
 .onboarding-privacy-card small { color: var(--muted); font-size: .88rem; line-height: 1.3; }

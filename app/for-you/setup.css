@@ -26,6 +26,7 @@
     min-width: 44px; min-height: 44px; padding: 0 8px; border: 0; background: none;
     color: var(--dark-teal); font: inherit; font-size: 16px; cursor: pointer;
 }
+.fy-setup-text-button:has(> .fy-icon) { display: grid; place-items: center; }
 .fy-setup-text-button.is-bold { color: var(--ink); font-size: 17px; }
 .fy-setup-text-button:disabled { opacity: var(--button-disabled-opacity); cursor: default; }
 
@@ -231,7 +232,7 @@
 .fy-word-form input { width: 0; flex: 1; background: var(--white); color: var(--ink); font-size: 16px; }
 .fy-word-form input::placeholder { color: var(--muted); opacity: 1; }
 .fy-word-row { justify-content: space-between; overflow-wrap: anywhere; cursor: auto; }
-.fy-word-row button { flex: none; width: 44px; height: 44px; background: none; border: 0; color: var(--muted); cursor: pointer; }
+.fy-word-row button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; background: none; border: 0; color: var(--muted); cursor: pointer; }
 
 /* Followers | Following */
 .fy-follows-screen { overflow-y: auto; }

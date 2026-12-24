@@ -599,7 +599,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-mic-button { touch-action: none; -webkit-user-select: none; user-select: none; }
 .chat-stickers-sheet .chat-sticker-item [data-send-sticker] { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .chat-sticker-new { aspect-ratio: 1; display: grid; place-content: center; justify-items: center; gap: 7px; border: 1.5px dashed #ffb15e; border-radius: 18px; background: linear-gradient(135deg, #f8abc477, #ffb15e55); color: var(--ink); }
-.chat-sticker-new > span { display: grid; place-items: center; width: 42px; height: 42px; padding: 11px; border-radius: 50%; background: var(--peach); color: var(--on-peach); }
+.chat-sticker-new > span { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--peach); color: var(--on-peach); }
 .chat-sticker-new .ui-icon { width: 23.75px; height: 23.75px; --weight: 12; }
 
 /* ChatListView's recent-conversation shortcuts. Presence is a separate API. */
@@ -1417,7 +1417,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-draft-send svg { width: 22.5px; height: 22.5px; --weight: 10.5; }
 .chat-draft-request { width: 100%; height: 52px; margin: 0; border-radius: 16px; }
 .chat-draft-error { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: #ffe1e5; color: #8a1c2c; font-size: 14px; }
-.chat-draft-error button { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font-size: 20px; }
+.chat-draft-error button { display: grid; place-items: center; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font-size: 20px; }
 .chat-draft-error > span { flex: 1; }
 .chat-draft-error .ui-icon { flex: none; width: 21.25px; height: 21.25px; }
 .chat-draft-error button .ui-icon { width: 15px; height: 15px; --weight: 10.5; }

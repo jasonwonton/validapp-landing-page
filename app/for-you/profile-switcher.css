@@ -189,7 +189,8 @@ span.fy-manage-stat { cursor: default; }
 .fy-find-body .fy-follows-list { display: grid; gap: 12px; }
 .fy-find-user { display: flex; align-items: center; gap: 4px; }
 .fy-find-user b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
-.fy-find-user .fy-creator-star { position: static; flex: none; width: 16px; height: 16px; }
+.fy-find-user .fy-creator-star { position: static; flex: none; }
+.fy-find-user .fy-creator-star .fy-icon { width: 16.25px; height: 16.25px; }
 .fy-find-body .fy-follows-action { min-height: 44px; border-radius: 22px; }
 .fy-find-body .fy-follows-action::before { content: none; }
 @media (max-width: 350px) {

@@ -65,7 +65,7 @@
 .vault-message { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 32px; color: var(--ink); text-align: center; }
 .vault-message h2 { margin: 0; font-size: 1.375rem; font-weight: 400; }
 .vault-message p { max-width: 340px; margin: 0; color: var(--muted); font-size: 1rem; line-height: 1.35; }
-.vault-hero-icon .vault-glyph { width: 55px; height: 55px; --weight: 10.5; }
+.vault-hero-icon .vault-glyph { display: block; width: 55px; height: 55px; --weight: 10.5; }
 .vault-cta { width: auto; min-height: 50px; padding: 0 28px; border: 2px solid #000; font-size: 1rem; }
 .vault-inline-button { width: auto; padding: 0 24px; }
 .vault-spinner { width: 28px; height: 28px; display: inline-block; border: 3px solid color-mix(in srgb, var(--ink) 20%, transparent); border-top-color: var(--ink); border-radius: 50%; animation: vault-spin .8s linear infinite; }

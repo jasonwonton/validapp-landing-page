@@ -3,14 +3,13 @@
 // markup parsed is this app's own fixed icon drawings.
 
 import { uiIcon } from "../ui-icons-more.js";
-import { ACTION_ICONS } from "../safety/action-sheet-view.js";
 import { PRIVACY_ICONS } from "../safety/privacy-shared.js";
 import { REPORT_ICONS } from "../safety/report-view.js";
 import { ROW_ICONS, TIER_ICONS } from "../safety/privacy-view.js";
 import { imageCandidates } from "../media-url.js";
 
 const ICONS = {
-    chats: ROW_ICONS.message, hand: uiIcon("hand", "privacy-glyph"), flag: ACTION_ICONS["flag-line"], parent: PRIVACY_ICONS.parent, lock: PRIVACY_ICONS.lock,
+    chats: ROW_ICONS.message, hand: uiIcon("hand", "privacy-glyph"), flag: uiIcon("flag", "privacy-glyph"), parent: PRIVACY_ICONS.parent, lock: PRIVACY_ICONS.lock,
     back: ROW_ICONS.back, chevron: ROW_ICONS.chevron, check: ROW_ICONS.check, username: ROW_ICONS.username,
     friendReach: ROW_ICONS.add, messageRequests: ROW_ICONS.message, contentAudience: ROW_ICONS.posts, commentAudience: ROW_ICONS.comments,
     pollParticipation: ROW_ICONS.polls, activityStatus: ROW_ICONS.activity,

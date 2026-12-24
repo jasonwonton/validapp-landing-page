@@ -242,6 +242,6 @@ label.sent .story-share-check { color: #33b34d; }
 .story-sequence-placeholder [data-close-story-sequence] { position: absolute; top: max(8px, env(safe-area-inset-top)); right: 8px; }
 .story-sequence-state { display: grid; justify-items: center; gap: 8px; max-width: 300px; padding: 24px; text-align: center; }
 .story-sequence-state .story-spinner { display: block; }
-.story-sequence-icon .ui-icon { width: 50px; height: 50px; margin-bottom: 6px; color: rgba(255,255,255,.75); --weight: 6.4; }
+.story-sequence-icon .ui-icon { display: block; width: 50px; height: 50px; margin-bottom: 6px; color: rgba(255,255,255,.75); --weight: 6.4; }
 .story-sequence-state strong { font-size: 22px; font-weight: 400; }
 .story-sequence-state small { color: rgba(255,255,255,.75); font-size: 15px; }

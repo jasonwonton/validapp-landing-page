@@ -49,6 +49,8 @@
 }
 
 * { box-sizing: border-box; }
+/* A drawing with a class of its own never collapses to nothing. */
+:where(svg[data-ui-icon]) { width: 24px; height: 24px; flex: 0 0 auto; }
 .ui-icon { display: inline-block; width: 24px; height: 24px; flex: 0 0 auto; vertical-align: middle; }
 /* An icon's weight, in hundredths of its box (ui-icons.js). A drawing's own number wins. */
 [data-ui-icon] { stroke-width: calc(var(--weight, 8.8) * 1%); }
@@ -789,7 +791,7 @@ h3 { font-size: 1.45rem; }
 .profile-stat-card strong > span { font-size: 1.8rem; }
 .profile-stat-symbol { width: 36px; height: 36px; display: block; flex: 0 0 36px; color: var(--peach); }
 .profile-aura-icon { width: 40px; height: 40px; object-fit: contain; }
-.profile-stat-card .heart { color: var(--heart-pink); }
+.profile-stat-card .heart { display: grid; place-items: center; color: var(--heart-pink); }
 .profile-stat-card > span { color: var(--muted); font-size: .82rem; text-align: center; }
 .profile-stat-card.profile-notification-target,
 .purchases-section.profile-notification-target { position: relative; box-shadow: var(--shadow); outline: none; }
@@ -1076,6 +1078,7 @@ h3 { font-size: 1.45rem; }
 .poll-summary-card { display: grid; justify-items: center; gap: 16px; text-align: center; }
 .poll-summary-card h3 { margin: 0; font-size: clamp(1.8rem, 8vw, 2.5rem); line-height: 1.12; }
 .poll-summary-card .profile-poll-art { width: min(220px, 65vw); height: min(220px, 65vw); }
+.poll-summary-votes > span:has(> .ui-icon) { display: grid; }
 .poll-summary-votes { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px; background: #ffd5df; }
 .share-platform-row { display: flex; align-items: center; justify-content: center; gap: 16px; }
 .share-platform-label { font-size: 1.1rem; }
@@ -1288,7 +1291,7 @@ body.play-active .play-actions { margin: 0; }
 .profile-editor-heading h2 { margin: 0; font-size: clamp(1.12rem, 4.2vw, 1.35rem); line-height: 1.1; text-align: center; }
 .profile-editor-back, .profile-editor-cancel { min-height: 42px; padding: 4px; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
 .profile-editor-heading > button.hidden { display: grid !important; visibility: hidden; }
-.profile-editor-back { justify-self: start; width: 42px; font-size: 2.2rem; line-height: 1; }
+.profile-editor-back { display: grid; place-items: center; justify-self: start; width: 42px; font-size: 2.2rem; line-height: 1; }
 .profile-editor-cancel { justify-self: end; font-size: .78rem; }
 .profile-editor-panel { min-height: 0; display: grid; align-content: start; gap: 16px; overflow-y: auto; overscroll-behavior: contain; padding: 22px; }
 .profile-editor-panel > .primary-button { margin-top: auto; }
@@ -1387,6 +1390,7 @@ body.play-active .play-actions { margin: 0; }
 .question-crop-dialog::backdrop { background: #090b12; }
 .question-crop-content { width: min(600px, 100%); height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); margin: 0 auto; }
 .question-crop-header { min-height: 64px; display: grid; grid-template-columns: 88px minmax(0, 1fr) 88px; align-items: center; gap: 4px; padding: max(8px, env(safe-area-inset-top)) 14px 8px; }
+.question-crop-header button:has(> .ui-icon) { display: grid; place-items: center; }
 .question-crop-header h2 { margin: 0; color: #fff; font-size: 1.2rem; text-align: center; }
 .question-crop-control, .question-crop-use { min-height: 44px; padding: 0; border: 0; color: #fff; cursor: pointer; }
 .question-crop-control { justify-self: start; width: 44px; border-radius: 50%; background: rgba(var(--surface-rgb),.14); font-size: 1.8rem; line-height: 1; }
@@ -1513,7 +1517,7 @@ body.play-active .play-actions { margin: 0; }
 .signup-school-result small { overflow: hidden; color: var(--muted); font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
 .signup-school-logo { width: 46px; height: 46px; display: grid; place-items: center; overflow: hidden; border: 2px solid var(--outline); border-radius: 50%; background: var(--aqua); font-size: .9rem; }
 .signup-school-logo img { width: 100%; height: 100%; object-fit: cover; }
-.signup-school-check { justify-self: end; font-size: 1.3rem; }
+.signup-school-check { display: grid; place-items: center; justify-self: end; font-size: 1.3rem; }
 .signup-school-check .ui-icon { --weight: 8.8; }
 .signup-school-check [data-ui-icon="checkmark-circle-filled"] { width: 27.5px; height: 27.5px; }
 .signup-school-fallback-link { justify-self: center; min-height: 40px; }
@@ -1836,7 +1840,7 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .comment-count-button { align-items: center; background: rgba(var(--surface-rgb),.78); border: 1px solid rgba(0,0,0,.22); border-radius: 999px; bottom: 10px; color: var(--dark-teal); display: inline-flex; font: inherit; font-size: .76rem; gap: 4px; min-height: 32px; padding: 5px 9px; position: absolute; right: 12px; }
 .comment-count-button svg { height: 17.5px; width: 17.5px; --weight: 6.4; }
 .engagement-count-button { height: 44px; display: inline-flex; align-items: center; flex: 0 0 auto; padding: 0 2px; border: 1px solid rgba(0,0,0,.18); border-radius: 999px; background: rgba(var(--surface-rgb),.72); color: var(--muted); font: inherit; cursor: pointer; }
-.engagement-count-button svg { width: 25px; height: 25px; color: var(--peach); --weight: 6.4; }
+.engagement-count-button svg { width: 25px; height: 25px; margin-inline: 9.5px; color: var(--peach); --weight: 6.4; }
 .engagement-count-button strong { width: 40px; font-size: 14px; font-weight: 400; text-align: center; }
 .feed-meta { margin: 0 0 4px; font-size: 14px; line-height: 1.15; }
 .feed-question { margin: 0 0 5px; font-size: 16px; line-height: 1.2; }

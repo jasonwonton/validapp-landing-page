@@ -108,6 +108,20 @@ test("every icon's ink sits in the middle of its box", async ({ page }) => {
     expect(wrong, "percent of the box, off the middle").toEqual([]);
 });
 
+test("a drawing with a class of its own never collapses to nothing", async ({ page }) => {
+    await page.goto("/app/");
+    const box = await page.evaluate(async () => {
+        const { uiIcon } = await import("/app/ui-icons-more.js");
+        const row = Object.assign(document.createElement("span"), { innerHTML: uiIcon("flag", "a-class-without-a-size") });
+        row.style.cssText = "display: grid; justify-content: start";
+        document.body.append(row);
+        const { width, height } = row.firstElementChild.getBoundingClientRect();
+        row.remove();
+        return { width, height };
+    });
+    expect(box).toEqual({ width: 24, height: 24 });
+});
+
 test("no screen keeps its own copy of an icon", async () => {
     const found = {};
     for (const { file, text } of await sources()) {
