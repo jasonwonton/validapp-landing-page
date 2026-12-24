@@ -52,6 +52,7 @@ import { createDrafts, latestSequence, pendingMediaId, unsentPlace, withUnsent }
 import { answeredOnNotification, callService } from "../calls/service.js";
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
+import { createMementoSide, mementoLineMarkup, mementoSideMarkup, SIDE_LOAD_LIMIT_MS } from "./memento-side.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import {
     loadChatAppearance,
@@ -450,7 +451,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         <dialog class="chat-sheet" data-chat-settings-dialog aria-label="Chat settings"><div class="chat-settings-content"></div></dialog>
         <dialog class="chat-sheet" data-chat-reactors-dialog aria-label="Message reactions"></dialog>
         <dialog class="chat-sheet" data-chat-readers-dialog aria-label="Read receipts"></dialog>
-        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><button type="button" data-viewer-save hidden>${uiIcon("bookmark")}<span></span></button><small data-viewer-save-error role="alert" hidden></small><div class="chat-viewer-stage"><div class="chat-photo-track"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video><div class="chat-viewer-overlay" hidden></div></div></div></div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-memento-retry" role="status" hidden>${uiIcon("photo")}<strong>Photo unavailable</strong><button type="button" data-retry-viewed-memento>Retry</button></div><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
+        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><button type="button" data-viewer-save hidden>${uiIcon("bookmark")}<span></span></button><small data-viewer-save-error role="alert" hidden></small><div class="chat-viewer-stage"><div class="chat-photo-track"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video>${mementoSideMarkup}<div class="chat-viewer-overlay" hidden></div></div></div>${mementoLineMarkup}</div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
 
     // The camera, Memento and viewer sheets open over any tab (the Camera tab,
     // the Story rail's +), so they live outside the hidden Chats panel.
@@ -6204,7 +6205,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
 
     // Never show a black frame: the thumbnail/ThumbHash (or video poster) stays
     // under the media until it has decoded something to draw.
-    async function showMediaViewer(url, { kind = "photo", label = "Media", overlay = null, poster = null, placeholder = null } = {}) {
+    async function showMediaViewer(url, { kind = "photo", label = "Media", overlay = null, poster = null, placeholder = null, limit = 10_000 } = {}) {
         if (!url) throw new Error("That media is no longer available.");
         const dialog = $("[data-chat-media-viewer]");
         const image = viewerImage();
@@ -6240,11 +6241,14 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                 video.addEventListener("loadedmetadata", resolve, { once: true });
                 video.addEventListener("error", () => reject(Object.assign(new Error("That video could not be opened."), { mediaFailed: true })), { once: true });
             }) : image.decode().catch(() => { throw Object.assign(new Error("That photo could not be opened."), { mediaFailed: true }); }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("That media took too long to open.")), 10_000)),
+            new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error("That media took too long to open."), { timedOut: true })), limit)),
         ]);
         if (kind === "photo") settle();
     }
 
+    const mementoSide = createMementoSide({ layer: $("[data-memento-side]"), line: $("[data-memento-line]") });
+    // As on the iPhone, a side that didn't load is asked for again once there is a connection.
+    window.addEventListener("online", () => viewedMementoSide?.online());
     function viewMemento(url, owner, entryId = null, swappedURL = null, messageId = null) {
         const generation = ++mediaOpenGeneration, chatId = store.state.activeChatId;
         const viewer = userId(), revision = api.sessionRevision;
@@ -6258,8 +6262,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         viewedMementoPrimaryURL = url;
         viewedMementoSwappedURL = swappedURL && swappedURL !== url ? swappedURL : null;
         const swapButton = $("[data-swap-viewed-memento]");
-        const retry = $(".chat-memento-retry");
         const tray = $("[data-viewer-memento-share]");
+        mementoSide.open(viewedMessageId && timelineElement.querySelector(`[data-message-media="${CSS.escape(viewedMessageId)}"]`));
         $("[data-share-viewed-memento]").hidden = !viewedMementoEntryId || requestBlocksMedia();
         $("[data-reply-viewed-media]").hidden = !viewedMessageId;
         $("[data-react-viewed-media]").hidden = !viewedMessageId;
@@ -6306,14 +6310,17 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
             closeMediaViewer();
         }
 
-        let swapped = false, loading = false;
+        // A slow photo can be swapped away from; only a renewal is waited for.
+        let swapped = false, renewing = false, attempt = 0;
         async function showSide(refresh = false) {
-            if (loading) return;
-            loading = true;
-            swapButton.disabled = true;
+            if (renewing) return;
+            const turn = ++attempt;
+            const wanted = () => turn === attempt && current();
+            swapButton.disabled = renewing = refresh;
+            mementoSide.begin(swapped ? "swapped" : "primary", viewerImage());
             swapButton.textContent = swapped ? "⇄ Primary view" : "⇄ Alternate view";
             swapButton.setAttribute("aria-label", swapped ? "Show primary Memento view" : "Show alternate Memento view");
-            retry.hidden = tray.hidden = true;
+            tray.hidden = true;
             let message = liveMessage();
             try {
                 if (viewedMessageId && !mayView(message)) return closeMediaViewer();
@@ -6321,6 +6328,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                     // While access is unknown, neither the previous side nor
                     // an in-flight save from its tray may complete.
                     clearViewedMementoShare();
+                    mementoSide.forget();
                     viewedMementoPrimaryURL = viewedMementoSwappedURL = null;
                     swapButton.hidden = $("[data-share-viewed-memento]").hidden = true;
                     viewerImage().removeAttribute("src");
@@ -6343,30 +6351,38 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                             || (row.view_gate_locked && entry.user_id !== viewer)) return revoke(null);
                         replaceSources(null, safeMediaURL(entry.image_url, api), safeMediaURL(entry.swapped_image_url, api));
                     }
+                    swapButton.disabled = renewing = false;
                 }
                 if (!viewedMementoPrimaryURL || (swapped && !viewedMementoSwappedURL)) return closeMediaViewer();
                 $("[data-share-viewed-memento]").hidden = !viewedMementoEntryId || requestBlocksMedia();
                 swapButton.hidden = !viewedMementoSwappedURL;
-                await showMediaViewer(swapped ? viewedMementoSwappedURL : viewedMementoPrimaryURL,
-                    { label: `${owner || "Memento"} · preserved in this chat` });
-                if (!current()) return;
+                const opened = showMediaViewer(swapped ? viewedMementoSwappedURL : viewedMementoPrimaryURL,
+                    { label: `${owner || "Memento"} · preserved in this chat`, limit: SIDE_LOAD_LIMIT_MS });
+                if (!viewerImage().complete) mementoSide.tile(safeMediaURL(message?.memento_thumbnail_url, api));
+                await opened;
+                if (!wanted()) return;
+                mementoSide.loaded();
                 tray.hidden = false;
                 if (!viewedMementoShare) mountViewedMementoShare(message, () => current() && mayView(liveMessage()), () => swapped);
                 else viewedMementoShare.then(row => row?.refresh());
             } catch (error) {
-                if (!current()) return;
+                if (!wanted()) return;
                 if (refresh && [401, 403, 404, 410].includes(error?.status)) return revoke(message);
+                // Hidden, and no longer downloading: Retry starts over.
                 viewerImage().hidden = true;
+                viewerImage().removeAttribute("src");
                 dialog.classList.remove("is-loading");
-                retry.hidden = false;
+                mementoSide.fail(error);
             } finally {
-                loading = false;
-                if (current()) swapButton.disabled = false;
+                if (turn === attempt) swapButton.disabled = renewing = false;
             }
         }
+        const again = () => !renewing && current() && mementoSide.failed();
         viewedMementoSide = {
-            swap() { if (!loading && current() && viewedMementoSwappedURL) { swapped = !swapped; void showSide(); } },
-            retry() { if (!loading && current() && !retry.hidden) { softHaptic?.(); void showSide(true); } },
+            swap() { if (!renewing && current() && viewedMementoSwappedURL) { swapped = !swapped; void showSide(); } },
+            // Nothing can be renewed offline: the same photo is asked for again and its preview stays.
+            retry() { if (again()) { softHaptic?.(); void showSide(navigator.onLine !== false || !viewedMementoPrimaryURL); } },
+            online() { if (again()) void showSide(!viewedMementoPrimaryURL); },
         };
         void showSide();
     }
@@ -6440,7 +6456,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         viewedMementoPrimaryURL = null;
         viewedMementoSwappedURL = null;
         viewedMementoSide = null;
-        $(".chat-memento-retry").hidden = true;
+        mementoSide.close();
         $("[data-swap-viewed-memento]").hidden = true;
         $("[data-share-viewed-memento]").hidden = true;
         $("[data-reply-viewed-media]").hidden = true;
