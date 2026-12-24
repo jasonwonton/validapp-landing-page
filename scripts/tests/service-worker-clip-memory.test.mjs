@@ -32,6 +32,7 @@ async function harness({ chrome = true, memory = 8, size = 100_000 } = {}) {
         const range = init.headers.get("range"), one = { name: new URL(url).pathname.slice(3, -4), range, sent: 0, stopped: false, url };
         asked.push(one);
         await later();
+        if (edge.hang) { await new Promise((resolve) => edge.hang.push(resolve)); throw new TypeError("Failed to fetch"); }
         if (edge.offline) throw new TypeError("Failed to fetch");
         if (edge.status !== 206) return new Response("Revoked", { status: edge.status });
         let at = Number(/^bytes=(\d+)-/.exec(range)?.[1] || 0);
@@ -128,6 +129,56 @@ test("a dropped connection is picked up once, then left alone for a while", asyn
     assert.equal(await worker.bytes(await worker.play(link("b"))), 100_000);
 });
 
+test("a new link ends the wait the old one earned, and goes on where the clip stopped", async () => {
+    for (const failure of [{ offline: true }, { status: 503 }, { status: 403 }]) {
+        const worker = await harness();
+        const reader = (await worker.play(link("a"))).body.getReader();
+        await reader.read();
+        await reader.cancel();
+        await later(200);
+        const had = worker.asked[0].sent, asks = (extra) => worker.play(link("a", extra)).then((answer) => answer.arrayBuffer());
+        Object.assign(worker.edge, failure);
+        await assert.rejects(asks("t=1"));
+        // It fails for the new link too, then for the one after that: each starts afresh.
+        for (const extra of ["t=2", "t=3"]) {
+            const before = worker.asked.length;
+            await assert.rejects(asks(extra));
+            assert.equal(worker.asked.length, before + 2);
+            assert.equal((await worker.play(link("a", extra))).type, "error", "the same link again waits");
+            assert.equal(worker.asked.length, before + 2);
+        }
+        // Only the usual second to wait, after three failures.
+        worker.clock.ahead = 1_100;
+        Object.assign(worker.edge, { offline: false, status: 206 });
+        assert.equal(await worker.bytes(await worker.play(link("a", "t=3"))), 100_000);
+        assert.equal(worker.asked.at(-1).range, `bytes=${had}-`);
+        // Recovered is recovered: the same link has no wait left over.
+        assert.equal(await worker.bytes(await worker.play(link("a", "t=3"), "bytes=5000-"), 5000), 95_000);
+    }
+});
+
+test("a new link that comes while the old one is still failing gets its own try", async () => {
+    const worker = await harness();
+    const reader = (await worker.play(link("a"))).body.getReader();
+    await reader.read();
+    await reader.cancel();
+    await later(200);
+    worker.edge.hang = [];
+    const old = worker.play(link("a", "t=1")).then((answer) => answer.arrayBuffer()).catch(() => null);
+    await later(20);
+    // The old link's first try fails; its second hangs as the new link arrives.
+    worker.edge.hang.shift()();
+    await later(20);
+    const fresh = worker.play(link("a", "t=2"));
+    await later(20);
+    const { hang } = worker.edge;
+    worker.edge.hang = null;
+    hang.shift()();
+    assert.equal(await worker.bytes(await fresh), 100_000);
+    assert.match(worker.asked.at(-1).url, /t=2/);
+    await old;
+});
+
 test("a refused clip is refused: nothing is kept and nothing is asked twice", async () => {
     const worker = await harness();
     worker.edge.status = 403;
@@ -179,6 +230,29 @@ test("a clip kept for over ten minutes is asked for again", async () => {
     worker.clock.ahead = 11 * 60_000;
     await worker.bytes(await worker.play(link("a")));
     assert.equal(worker.asked.length, 2);
+});
+
+test("any message lets go of clips unused for ten minutes, and a word from the page of all that nobody plays", async () => {
+    const kept = async (worker, name) => { const before = worker.asked.length; await worker.bytes(await worker.play(link(name))); return worker.asked.length === before; };
+    const worker = await harness();
+    for (const name of ["a", "b"]) await worker.bytes(await worker.play(link(name)));
+    worker.clock.ahead = 9 * 60_000;
+    assert.equal(await kept(worker, "b"), true);
+    worker.clock.ahead = 11 * 60_000;
+    await worker.message({ type: "VALID_BADGE_SYNC", count: 0 });
+    // Back in time, so only that message can have done it.
+    worker.clock.ahead = 9 * 60_000;
+    assert.equal(await kept(worker, "a"), false);
+    assert.equal(await kept(worker, "b"), true);
+    const reader = (await worker.play(link("c"))).body.getReader();
+    await reader.read();
+    await worker.message({ type: "VALID_FORGET_CLIPS", unused: true }, { type: "window", url: "https://elsewhere.example/" });
+    assert.equal(await kept(worker, "a"), true);
+    await worker.message({ type: "VALID_FORGET_CLIPS", unused: true });
+    assert.equal(await kept(worker, "a"), false);
+    const before = worker.asked.length;
+    for (let done = false; !done;) ({ done } = await reader.read());
+    assert.equal(worker.asked.length, before, "the one that plays goes on with its download");
 });
 
 test("sound, far seeks and other browsers pass straight through", async () => {

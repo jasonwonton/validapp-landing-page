@@ -127,12 +127,16 @@ function hasHeaders(headers) {
     return Boolean(headers && typeof headers === "object" && Object.keys(headers).length);
 }
 
+// For You off the screen this long lets go of the clips kept for the way back.
+const LEFT_MS = 60_000;
+
 /**
  * Hands viewer-bound media keys to the service worker (§3), once per value.
  * Returns false when keyed media can't load (no worker controls the page).
  */
 export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceWorker } = {}) {
-    const sent = new Map(), known = new Map();
+    const sent = new Map(), known = new Map(), showing = new Set();
+    let left = null;
     /** Settles once the worker has done it. */
     function told(controller, message) {
         const { port1, port2 } = new MessageChannel();
@@ -146,6 +150,11 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
             port1.onmessage = finish;
             controller.postMessage(message, [port2]);
         });
+    }
+    async function forget(which) {
+        // Only Chrome's worker keeps clips.
+        const controller = globalThis.navigator?.userAgentData && serviceWorker?.controller;
+        if (controller) await told(controller, { type: "VALID_FORGET_CLIPS", ...which });
     }
     function handHeaders(url, headers, recover = false) {
         if (!hasHeaders(headers) || !url) return true;
@@ -176,14 +185,16 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
         handHeaders,
         ready: () => Promise.all(Array.from(sent.values(), (entry) => entry.ready)),
         controlled: () => Boolean(serviceWorker?.controller),
-        /** Clips loaded in any player, by post: when each was last known to be up, and whether its player was let go since (controller.js, recheck). */
+        /** Clips loaded in any player, by post: when each was last known to be up (controller.js, recheck). */
         known,
         reset: () => { sent.clear(); known.clear(); },
-        /** The worker keeps clips in memory for the way back (service-worker.js, keptClip): these are gone for good. With none, it only stays awake to keep the rest. */
-        async forgetClips(urls = []) {
-            // Only Chrome's worker keeps clips.
-            const controller = globalThis.navigator?.userAgentData && serviceWorker?.controller;
-            if (controller) await told(controller, { type: "VALID_FORGET_CLIPS", urls: urls.filter(Boolean) });
+        /** For You left the screen, in every player: a minute later the clips kept for the way back are let go. */
+        onScreen(player, shown) {
+            showing[shown ? "add" : "delete"](player);
+            clearTimeout(left);
+            if (!showing.size) left = setTimeout(() => forget({ unused: true }), LEFT_MS);
         },
+        /** The worker keeps clips in memory for the way back (service-worker.js, keptClip): these are gone for good. With none, it only stays awake to keep the rest. */
+        forgetClips: (urls = []) => forget({ urls: urls.filter(Boolean) }),
     };
 }

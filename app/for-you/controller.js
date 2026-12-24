@@ -32,6 +32,7 @@ const REFRESH_REPLY_BEFORE_MS = 10_000;
 const PHOTOS_AHEAD = 2;
 const KEEP_CLIPS_MS = 20_000;
 const RECHECK_MS = 60_000;
+const ANSWER_MS = 1_500;
 const clipUrls = (post) => (post?.media || []).flatMap((item) => [item?.url, ...(item?.variants || []).map((variant) => variant?.url)]);
 
 /**
@@ -52,7 +53,11 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let current = null;
     let sessions = new Map();
     const measures = new Map();
-    // Where the last swipe settled (recheck), and when the worker was last told to keep its clips.
+    // Posts asked about (recheck), the one waiting for that answer to play, and the one on screen once it may.
+    // Where the last swipe settled, and when the worker was last told to keep its clips.
+    const checking = new Set();
+    let held = null;
+    let cleared = null;
     let settledAt = 0;
     let keptClipsAt = 0;
     const pauses = new WeakSet();
@@ -60,7 +65,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let ownLike = null;
     let tickTimer = null;
     let lastTick = 0;
-    const refreshing = new Set();
+    const refreshing = new Map();
     const staleHearts = hooks.hearts.stale;
     let readingHearts = new WeakMap();
     let heartNotice;
@@ -76,8 +81,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         root, feedCards,
         soundOn: () => sound.on,
         isShown: () => shown && !covered && !document.hidden,
+        mayPlay,
         pageOptions: post => ({ likes: likers(post), watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true, covered: isCovered(post) }),
         onActive: ({ post, previous }) => {
+            if (cleared !== post?.id) cleared = null;
             if (!shown) return;
             if (previous && previous.id !== post?.id) endShowing({ pagedAway: true });
             if (place?.post !== post) place = null;
@@ -87,7 +94,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         onSettled: ({ index }) => {
             refreshExpiring(index);
-            void recheck(index, index < settledAt);
+            checkAhead(index < settledAt ? -1 : 1);
             settledAt = index;
             hooks.nearEnd?.(index, posts.length);
         },
@@ -257,8 +264,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             }
         } else if (type === "release") {
             if (isCurrent) current.seeking = false;
-            const known = mediaKeys.known.get(postId);
-            if (known) known.released = true;
+            if (cleared === postId) cleared = null;
             // A video reply may only be watched while its own access lasts.
             forget(posts.filter((post) => post.id === postId && needsAccess(post)));
         } else if (type === "waiting" && isCurrent && !video.seeking && !current.seeking) {
@@ -271,7 +277,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             } else page?.querySelector("[data-fy-paused]")?.removeAttribute("hidden");
         } else if (type === "error") {
             void recoverMedia(postId);
-        } else if (type === "loadedmetadata" && !mediaKeys.known.has(postId)) mediaKeys.known.set(postId, { upAt: now(), released: false });
+        } else if (type === "loadedmetadata" && !mediaKeys.known.has(postId)) mediaKeys.known.set(postId, now());
     }
 
     // ---- media links (contract §2/§3) -----------------------------------------
@@ -279,7 +285,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     async function refreshPosts(ids, recover = false) {
         const wanted = ids.map(id => posts.find(item => item.id === id)).filter(item => item && !refreshing.has(item));
         if (!wanted.length) return [];
-        wanted.forEach(item => refreshing.add(item));
+        let done;
+        const reading = new Promise(resolve => { done = resolve; });
+        wanted.forEach(item => refreshing.set(item, reading));
         const viewer = api.userId();
         try {
             const fresh = await readCards(api, wanted, reads.signal);
@@ -299,6 +307,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                     photoAnswered(post.owner, target);
                 }
                 if (!sessions.has(target.id) && post.recommendation) target.recommendation = post.recommendation;
+                if (mediaKeys.known.has(target.id)) mediaKeys.known.set(target.id, now());
                 updated.push(target.id);
             }
             if (wanted.some(needsAccess)) announce();
@@ -308,34 +317,75 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             return [];
         } finally {
             wanted.forEach(item => refreshing.delete(item));
+            done();
         }
     }
 
     /**
-     * A clip that gave up its player comes back from memory, without the media
-     * host's say. The host itself takes up to a minute to notice that a post is
-     * gone, so memory gets the same minute, and from then on our API is asked:
-     * about this one, and on the way back about the one behind it, before they
-     * get there. Gone, or its creator blocked: it leaves at once (refreshPosts).
-     * No answer, or offline: the clip is forgotten and the host decides, as it
-     * does for any clip not in memory.
+     * A clip already here, in a player or in the worker's memory, plays without
+     * the media host's say. The host itself takes up to a minute to notice that
+     * a post is gone, so what is here gets the same minute. From then on our API
+     * is asked before it moves (mayPlay): as the finger starts towards it, or
+     * one swipe ahead, so there is seldom a wait. Gone, or its creator blocked:
+     * it leaves (refreshPosts). No answer, or offline: the clip is forgotten and
+     * the host decides, as it does for any clip not here. The one on screen
+     * plays on by what was known when it started, as ever, and a video reply
+     * has its own minute (reply-access.js).
      */
-    async function recheck(index, back) {
-        const old = [posts[index], back && posts[index - 1]].filter((post) => {
-            const known = post && mediaKeys.known.get(post.id);
-            return known?.released && now() - known.upAt > RECHECK_MS && isVideoPost(post) && !refreshing.has(post);
-        });
+    function stale(post) {
+        const upAt = post && isVideoPost(post) && !needsAccess(post) && mediaKeys.known.get(post.id);
+        return typeof upAt === "number" && now() - upAt > RECHECK_MS;
+    }
+
+    function mayPlay(post) {
+        const waits = cleared !== post.id && stale(post);
+        held = waits ? post.id : null;
+        if (waits) void recheck([post]);
+        else cleared = post.id;
+        return !waits;
+    }
+
+    /** The next two that way, in one request, if the first is due. */
+    function checkAhead(way) {
+        const at = pager.activeIndex(), next = posts[at + way];
+        if (stale(next)) void recheck([next, posts[at + 2 * way]]);
+    }
+
+    root.addEventListener("touchstart", ({ touches: [from, second] }) => {
+        const at = pager.activeIndex();
+        if (second || !(stale(posts[at - 1]) || stale(posts[at + 1]))) return;
+        const turn = new AbortController();
+        root.addEventListener("touchmove", ({ touches: [to] }) => {
+            const up = from.clientY - to.clientY;
+            if (Math.abs(up) < 5 || Math.abs(up) < Math.abs(from.clientX - to.clientX)) return;
+            turn.abort();
+            checkAhead(Math.sign(up));
+        }, { passive: true, signal: turn.signal });
+        for (const type of ["touchend", "touchcancel"]) root.addEventListener(type, () => turn.abort(), { passive: true, signal: turn.signal });
+    }, { passive: true, signal });
+
+    async function recheck(due) {
+        const old = due.filter((post) => stale(post) && !checking.has(post.id));
         if (!old.length) return;
-        const up = await refreshPosts(old.map((post) => post.id));
-        for (const post of old) {
-            if (!posts.includes(post)) continue;
-            if (up.includes(post.id)) { mediaKeys.known.set(post.id, { upAt: now(), released: false }); continue; }
+        old.forEach(({ id }) => checking.add(id));
+        const answer = async () => {
+            // One may be on its way already.
+            await Promise.all(old.map((post) => refreshing.get(post)));
+            await refreshPosts(old.filter(stale).map(({ id }) => id));
+        };
+        await Promise.race([answer(), new Promise((resolve) => setTimeout(resolve, ANSWER_MS))]);
+        for (const { id } of old) {
+            checking.delete(id);
+            const post = posts.find((item) => item.id === id);
+            if (!stale(post)) continue;
             await forget([post]);
             // Chrome also keeps what a player had, by its address.
             const anew = (item) => ({ ...item, url: item.url && `${item.url.split("#")[0]}#${Math.round(now())}` });
             post.media = post.media.map((item) => ({ ...anew(item), ...(item.variants ? { variants: item.variants.map(anew) } : {}) }));
             if (posts.includes(post)) pager.reloadVideo(post, { keepTime: true, restore: playback.beforeScrub(post.id) });
         }
+        const post = pager.activePost();
+        if (held && post?.id === held && !stale(post)) pager.resume();
     }
 
     /** These clips are not to be played from memory again. */
@@ -1207,6 +1257,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (signal.aborted) return;
             if (document.hidden) { this.wasShown = true; return; }
             shown = true;
+            mediaKeys.onScreen(instance, true);
             startTicks();
             resumePage();
         },
@@ -1219,6 +1270,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             endShowing({ leftApp });
             pager.pause();
             stopTicks();
+            if (shown) mediaKeys.onScreen(instance, false);
             shown = false;
         },
         intent,
@@ -1291,6 +1343,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             reads.abort();
             reads = new AbortController();
             refreshing.clear();
+            checking.clear();
+            held = cleared = null;
             readingHearts = new WeakMap();
             retried.clear();
             posts = [];
