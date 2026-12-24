@@ -73,6 +73,21 @@
 .plans-screen .pl-friend-row[aria-pressed=true] { border:2.5px solid var(--dark-teal); padding:11px; }
 .pl-friend-row[aria-pressed=true] > .ui-icon { color:var(--dark-teal); }
 .pl-main:has([data-no-match]:not([hidden])) :is(.pl-pick-heading,.pl-people,.pl-people + .pl-tip) { display:none; }
+/* Invite from contacts (PlanContactInvitesSection) */
+.pl-contacts,.pl-contacts-list { display:grid; gap:10px; }
+.pl-contacts:empty { display:none; }
+.pl-contacts { margin-top:10px; }
+.pl-contacts .pl-tip { font-size:14px; }
+.pl-contact .pl-face { background:color-mix(in srgb,var(--dark-teal) 15%,transparent); }
+.pl-contact small { font-size:13px; }
+.plans-screen .pl-contact[aria-disabled=true] { opacity:1; transform:none; cursor:default; }
+.pl-main .pl-waiting { color:var(--dark-teal); }
+.plans-screen .pl-contact > .ui-icon { color:var(--dark-teal); }
+.pl-text { display:grid; place-items:center; min-height:36px; box-sizing:border-box; padding:0 14px; border:1.5px solid var(--dark-teal); border-radius:18px; color:var(--dark-teal); font-size:15px; }
+.plans-screen .pl-choose { justify-content:flex-start; min-height:52px; padding-inline:14px; border-radius:16px; color:var(--dark-teal); font-size:16px; }
+.pl-main .pl-error { display:flex; align-items:center; gap:8px; color:var(--danger-text); font-size:14px; }
+.pl-error .ui-icon { flex:none; width:18px; height:18px; }
+.pl-main .pl-contacts-loading { display:grid; place-items:center; padding:8px 0; }
 .pl-main .pl-intro { background:var(--mint); }
 .pl-main .pl-intro h3 { font-size:20px; color:var(--dark-teal); }
 .pl-intro > p:not(.pl-tip) { display:flex; align-items:baseline; gap:10px; }
@@ -180,6 +195,21 @@
 .pl-viewer[data-album-item] { align-content:center; margin-inline:-20px; }
 .pl-viewer[data-album-item] img { touch-action:pan-y pinch-zoom; }
 .pl-viewer[data-album-item] :is(img,video) { max-height:calc(100dvh - 160px - var(--safe-bottom) - env(safe-area-inset-top)); border-radius:0; }
+/* HangoutAlbumShareBar, under your own pic. */
+.pl-main:has(.pl-story) .pl-viewer img { max-height:calc(100dvh - 240px - var(--safe-bottom) - env(safe-area-inset-top)); }
+.pl-main:has(.pl-story):has([data-album-swap]) .pl-viewer img { max-height:calc(100dvh - 300px - var(--safe-bottom) - env(safe-area-inset-top)); }
+.pl-story { min-height:70px; margin-inline:-8px; }
+.pl-main .pl-story > p { margin-bottom:8px; font-size:14px; text-align:center; }
+.pl-story > div { display:flex; gap:2px; }
+.plans-screen .pl-story button { flex:1 1 0; min-width:0; display:grid; align-content:start; justify-items:center; gap:6px; font-size:12px; line-height:1.2; }
+.plans-screen .pl-story button[aria-disabled=true] { opacity:1; transform:none; cursor:default; }
+.pl-story button > span:first-child { position:relative; display:grid; place-items:center; box-sizing:border-box; width:46px; height:46px; overflow:hidden; border:1px solid #fff3; border-radius:50%; background:#ffffff2e; }
+.pl-story img { width:100%; height:100%; object-fit:cover; }
+.pl-story .ui-icon { width:22px; height:22px; }
+.pl-story [data-story=snapchat] > span:first-child { background:#fffc00; }
+.pl-story [data-story=messages] > span:first-child { background:#34c759; }
+.pl-story button[aria-busy=true] > span:first-child::after { content:""; position:absolute; inset:0; background:#000000a6; }
+.pl-story .play-spinner { position:absolute; z-index:1; border-color:#ffffff59; border-top-color:#fff; }
 /* A finger swipes. These stay for the keyboard and a screen reader. */
 .plans-screen .pl-key:not(:focus-visible) { position:absolute; width:1px; height:1px; min-height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .plans-screen .pl-key { position:absolute; z-index:3; top:calc(64px + env(safe-area-inset-top)); left:50%; translate:-50%; width:auto; color:white; background:#262626; border-radius:22px; padding:0 14px; }

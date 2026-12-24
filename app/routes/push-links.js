@@ -95,7 +95,7 @@ async function openHangout(params, app) {
     if (!hangouts) {
         hangouts = createPlans({
             getAPI: () => app.api, getUserId: () => app.api.user?.id || null, getConfig: () => app.state.config,
-            demoMode: app.demoMode, showToast: app.showToast, openChat: app.openChatFromElsewhere, openScreen: (screen) => app.openDetailScreen(screen),
+            demoMode: app.demoMode, contactsHost: app.contactsHost, showToast: app.showToast, openChat: app.openChatFromElsewhere, openScreen: (screen) => app.openDetailScreen(screen),
             closeScreen: (screen, { leaving = false } = {}) => app.closeDetailScreen(screen, { fromHistory: leaving }),
         });
         for (const event of ["valid:signed-out", "valid:session-expired"]) window.addEventListener(event, () => hangouts.reset());

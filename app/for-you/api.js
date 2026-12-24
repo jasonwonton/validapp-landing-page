@@ -216,6 +216,10 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             const config = getConfig() || {};
             return { enabled: config.for_you_web_save_video_enabled === true, reported: config.for_you_save_video_share_enabled === true };
         },
+        /** What a School Hangout's Story card needs (plans/story.js), or null while /config has it off. */
+        storyCard() {
+            return getConfig()?.memento_share_card_enabled === true ? { viewer: getUserId(), api: getAPI() } : null;
+        },
         /** The web has chats for this account (the share sheet's chats row). */
         chatsEnabled() {
             const config = getConfig() || {};
