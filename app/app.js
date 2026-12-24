@@ -6976,17 +6976,19 @@ async function sendContentLink(button) {
 
 // "Question submitted by" avatar and lines. An anonymous question reads the
 // same to its author, who also sees a private hint (question-attribution.js).
-function submitterAttributionContent(attribution, avatarURL) {
+// A named author opens their profile; an anonymous one only once revealed.
+function submitterAttributionContent(attribution, avatarURL, authorId) {
     const anonymous = attribution.kind === "anonymous";
     const name = anonymous ? ANONYMOUS_SUBMITTER_NAME : attribution.name;
     const hint = anonymous && attribution.viewerIsAuthor ? `<small class="submitter-author-hint" data-submitter-author-hint>${uiIcon("lock")}${AUTHOR_ANONYMITY_HINT}</small>` : "";
-    return `${avatarMarkup({ first_name: anonymous ? "Anonymous" : name, profile_picture_url: anonymous ? "../assets/app/anonymous.webp" : avatarURL }, "attribution-avatar")}<span><small>Question submitted by</small><strong>${escapeHTML(name)}</strong>${hint}</span>`;
+    const content = `${avatarMarkup({ first_name: anonymous ? "Anonymous" : name, profile_picture_url: anonymous ? "../assets/app/anonymous.webp" : avatarURL }, "attribution-avatar")}<span><small>Question submitted by</small><strong>${escapeHTML(name)}</strong>${hint}</span>`;
+    return anonymous ? content : personLink({ id: authorId, name, picture: avatarURL }, content);
 }
 
 function questionSubmitterMarkup(item) {
     const attribution = feedQuestionAttribution(item, api.user?.id);
     if (attribution.kind === "none") return '';
-    const content = submitterAttributionContent(attribution, item.question_submitted_by_profile_picture_url);
+    const content = submitterAttributionContent(attribution, item.question_submitted_by_profile_picture_url, item.question_submitted_by_user_id);
     return attribution.kind === "anonymous" && item.can_reveal_question_submitter ? `<button class="poll-submitter-row" data-reveal-question-submitter type="button">${content}<span class="submitter-reveal-label">Reveal</span></button>` : `<div class="poll-submitter-row">${content}</div>`;
 }
 
@@ -8842,7 +8844,7 @@ function renderPlay() {
         ? `<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button>
             <div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${!named ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${!named ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${PERSON_SAFETY_COPY.block}</button>`}</div></div>` : "";
     const attribution = submitter.kind === "none" ? actions
-        : `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url)}${reveal}${actions}</div>`;
+        : `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url, question.submitted_by_user_id)}${reveal}${actions}</div>`;
     const remainingSkips = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
     const previousCard = card.dataset.questionId && card.dataset.questionId !== String(question.id) ? card.querySelector(":scope > .play-card") : null;
     card.innerHTML = `<article class="play-card">
@@ -13260,6 +13262,8 @@ function bindEvents() {
         const choice = event.target.closest("[data-choice]");
         const skip = event.target.closest("[data-skip]");
         const invite = event.target.closest("[data-invite-unlock]");
+        const person = event.target.closest("[data-opens-person]");
+        if (person) openPersonLink(person.dataset);
         if (choice) answerPlayQuestion(choice.dataset.choice);
         if (skip) skipPlayQuestion(Number(skip.dataset.skip));
         if (invite) inviteAndUnlock(invite);

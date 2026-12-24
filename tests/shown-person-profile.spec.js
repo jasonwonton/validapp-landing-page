@@ -5,9 +5,9 @@ import { modulePath } from "./fixtures/app-modules.js";
 // or author who isn't revealed is never a button, and leaves no id in the page.
 const SECRET = "secret-person";
 
-async function signIn(page, { feed = null, query = "" } = {}) {
+async function signIn(page, { feed = null, play = null, query = "" } = {}) {
     await page.goto(`/app/?demo=1&signin=1&recap=off${query}`);
-    await page.evaluate(async ({ feed, path }) => {
+    await page.evaluate(async ({ feed, play, path }) => {
         const { DemoAPI } = await import(path);
         if (feed) {
             const read = DemoAPI.prototype.getPersonalFeed;
@@ -16,7 +16,10 @@ async function signIn(page, { feed = null, query = "" } = {}) {
                 return read.apply(this, args);
             };
         }
-    }, { feed, path: modulePath("demo-api.js") });
+        if (play) {
+            DemoAPI.prototype.getPlayQuestions = async () => ({ questions: [{ id: 990042, question_text: "Who gives the best advice?", image_url: "../assets/app/pencil-clipboard.webp", ...play }] });
+        }
+    }, { feed, play, path: modulePath("demo-api.js") });
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await expect(page.locator("[data-feed-detail='9001']")).toBeVisible();
 }
@@ -105,3 +108,58 @@ test("a revealed voter whose profile the server refuses closes again", async ({ 
     await expect(page.locator("#toast")).toContainText("This person doesn’t have an available profile yet.");
     await expect(profile(page)).toBeHidden();
 });
+
+// Who asked: the poll page and Play read the same fields under different names.
+const pollAuthor = ({ id, name, anonymous = false, revealed = false }) => ({
+    question_school_id: 1, question_is_user_submitted: true, question_is_anonymous: anonymous,
+    question_submitted_by_user_id: id, question_submitted_by_display_name: name, question_submitter_revealed: revealed,
+});
+const playAuthor = ({ id, name, anonymous = false, revealed = false }) => ({
+    is_school_question: true, is_user_submitted: true, is_anonymous: anonymous,
+    submitted_by_user_id: id, submitted_by_name: name, question_submitter_revealed: revealed,
+});
+const asked = [
+    ["the poll page", async (page, author) => {
+        await signIn(page, { feed: pollAuthor(author) });
+        await page.locator("[data-feed-detail='9001'] .feed-question").click();
+        return poll(page).locator(".poll-submitter-row");
+    }],
+    ["Play", async (page, author) => {
+        await signIn(page, { play: playAuthor(author) });
+        await page.getByRole("button", { name: "Play", exact: true }).click();
+        return page.locator("#playCard .question-attribution");
+    }],
+];
+for (const [where, open] of asked) {
+    test(`${where}: a question's author opens their profile`, async ({ page }) => {
+        const row = await open(page, { id: "classmate-3", name: "Ava Patel" });
+        await row.getByRole("button", { name: /Question submitted by\s*Ava Patel/ }).click();
+        await expect(profile(page)).toContainText("Ava Patel");
+        await page.goBack();
+        await expect(row).toContainText("Ava Patel");
+    });
+
+    test(`${where}: an anonymous author you revealed opens their profile`, async ({ page }) => {
+        const row = await open(page, { id: "classmate-3", name: "Ava Patel", anonymous: true, revealed: true });
+        await row.locator("[data-opens-person]").click();
+        await expect(profile(page)).toContainText("Ava Patel");
+    });
+
+    test(`${where}: an anonymous author is no button and leaves no id in the page`, async ({ page }) => {
+        // The server sends neither; an older response that did must not show them.
+        const row = await open(page, { id: SECRET, name: "Jamie Rivera", anonymous: true });
+        await expect(row).toContainText("Someone at your school");
+        await expect(row.locator("[data-opens-person]")).toHaveCount(0);
+        await row.getByText("Someone at your school").click();
+        await expect(profile(page)).toBeHidden();
+        const html = await page.evaluate(() => document.documentElement.outerHTML);
+        expect(html).not.toContain(SECRET);
+        expect(html).not.toContain("Jamie Rivera");
+    });
+
+    test(`${where}: your own named question stays plain text`, async ({ page }) => {
+        const row = await open(page, { id: "demo-user", name: "Jules Rivera" });
+        await expect(row).toContainText("Jules Rivera");
+        await expect(row.locator("[data-opens-person]")).toHaveCount(0);
+    });
+}

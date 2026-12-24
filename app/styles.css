@@ -434,7 +434,7 @@ h3 { font-size: 1.45rem; }
 .play-card { padding: 18px; border: 0; background: transparent; box-shadow: none; }
 .play-card h3 { margin-bottom: 20px; font-size: 26px; text-align: center; line-height: 1.15; }
 .question-attribution { display: flex; align-items: center; gap: 9px; max-width: 420px; margin: -7px auto 14px; }
-.question-attribution > span { display: grid; }
+.question-attribution > span, .question-attribution > .person-link > span { display: grid; }
 .question-attribution small { color: var(--muted); }
 .attribution-avatar { width: 34px; height: 34px; display: grid; place-items: center; overflow: hidden; border: 1px solid rgba(0,0,0,.15); border-radius: 50%; background: var(--mint); color: var(--dark-teal); font-size: .7rem; }
 .attribution-avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -2152,7 +2152,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .person-link { position: relative; min-width: 0; display: flex; align-items: center; gap: inherit; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .person-link::after { content: ""; position: absolute; inset: -4px -6px -10px; }
 .poll-submitter-row { display: flex; align-items: center; gap: 10px; margin: 0 12px; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; }
-.poll-submitter-row > span { display: grid; gap: 2px; }
+.poll-submitter-row > span, .poll-submitter-row > .person-link > span { display: grid; gap: 2px; }
 .poll-submitter-row small { font-size: 12px; color: var(--muted); }
 .poll-submitter-row strong, .poll-submitter-row .submitter-reveal-label { font-size: 14px; }
 .poll-submitter-row .attribution-avatar { width: 32px; height: 32px; }
