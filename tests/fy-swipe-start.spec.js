@@ -138,11 +138,39 @@ test.describe("Safari", () => {
         expect(await page.evaluate(() => window.events.filter((event) => event === "blocked 0").length)).toBe(1);
     });
 
-    test("a browser that never reports a frame still gets its sound", async ({ page }) => {
-        await mount(page, { before: () => { HTMLVideoElement.prototype.requestVideoFrameCallback = () => 1; } });
+    // Safari itself does this about once in a few hundred clips.
+    test("a clip whose frames are never reported gets its sound within its first half second", async ({ page }) => {
+        await mount(page, { before: () => {
+            HTMLVideoElement.prototype.requestVideoFrameCallback = () => 1;
+            document.addEventListener("volumechange", ({ target }) => { if (!target.muted && !target.paused) window.soundFrom ??= target.currentTime; }, true);
+        } });
         await plays(page, 0);
         await expect.poll(async () => (await clip(page, 0)).muted).toBe(false);
         expect((await clip(page, 0)).paused).toBe(false);
+        expect(await page.evaluate(() => window.soundFrom)).toBeLessThan(0.6);
+    });
+
+    test("a loaded clip that Safari leaves standing is asked to play again, and one paused by hand is not", async ({ page }) => {
+        await mount(page, { before: () => {
+            // Told to play, it counts as playing but never moves, until the second time of asking.
+            const { play } = HTMLMediaElement.prototype;
+            window.asked = {};
+            HTMLMediaElement.prototype.play = function () {
+                const id = this.dataset.postId;
+                window.asked[id] = (window.asked[id] || 0) + 1;
+                this.playbackRate = id === "1" && window.asked[id] === 1 ? 0 : 1;
+                return play.call(this);
+            };
+        } });
+        await plays(page, 0);
+        await ready(page, 1);
+        await swipe(page, 1);
+        await plays(page, 1);
+        expect(await page.evaluate(() => window.asked)).toMatchObject({ 0: 1, 1: 2 });
+        await page.evaluate(() => window.pager.togglePlay());
+        await page.waitForTimeout(800);
+        expect((await clip(page, 1)).paused).toBe(true);
+        expect(await page.evaluate(() => window.asked[1])).toBe(2);
     });
 
     test("pausing by hand right after the start is not a refusal", async ({ page }) => {

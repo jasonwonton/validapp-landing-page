@@ -35,6 +35,8 @@ const LEAD_SECONDS = 2;
 const QUICK_MS = 1500;
 // The next clip loads once this one is well under way, not while it starts.
 const UNDER_WAY_MS = 250;
+// A loaded clip in Safari moves within 0.4 s of being told to play. One that has not by now is stuck.
+const STUCK_MS = 600;
 // A clip should be moving 1 s after its first bytes. Before those it is only
 // the round trips, which say nothing about 720p, unless nothing comes at all.
 const SLOW_START_MS = 1000;
@@ -94,6 +96,7 @@ export function createPager({
     // How long clips lately took from their request to a first picture (ms).
     let opening = 0;
     let posterTimer = null;
+    let stuckTimer = null;
     const pool = Array.from({ length: constrained ? 1 : POOL_SIZE }, () => createVideo());
     const assigned = new Map();
 
@@ -121,8 +124,8 @@ export function createPager({
                 if (video.__priming && type !== "error") return void (type === "playing" && primed(video));
                 if (type === "playing" || type === "ratechange" || type === "seeked") syncProgress(video);
                 if (type === "pause" || type === "waiting") video.__progress?.pause();
-                // No frame was reported, yet it plays: never leave it silent.
-                if (type === "timeupdate" && video.__quiet && Math.abs(video.currentTime - video.__quietFrom) > 0.5) soundIn(video);
+                // Safari now and then reports no frame at all for a clip that plays: its own clock brings the sound in.
+                if (type === "timeupdate" && video.__quiet && Math.abs(video.currentTime - video.__quietFrom) > 0.2) soundIn(video);
                 if (type === "playing" && postId === activePost()?.id) {
                     clearTimeout(nextTimer);
                     nextTimer = setTimeout(() => { if (live()) loadNeighbours(); }, UNDER_WAY_MS);
@@ -164,6 +167,7 @@ export function createPager({
         clearTimeout(startTimer);
         clearTimeout(nextTimer);
         clearTimeout(posterTimer);
+        clearTimeout(stuckTimer);
     }
     root.addEventListener("scroll", scheduleSettle, { passive: true, signal: lifetime.signal });
     root.addEventListener("scrollend", () => { clearTimeout(settleTimer); settle(); }, { passive: true, signal: lifetime.signal });
@@ -450,6 +454,21 @@ export function createPager({
         startTimer = setTimeout(() => { if (video.dataset.postId === postId && video.currentTime === from) ranDry(video); }, video.readyState ? SLOW_START_MS : NO_DATA_MS);
     }
 
+    /** Now and then Safari leaves a loaded clip standing where it was told to play. Ask it again. */
+    function unstick(video, tries = 2) {
+        clearTimeout(stuckTimer);
+        if (!isSafari(video)) return;
+        const { postId } = video.dataset, from = video.currentTime;
+        stuckTimer = setTimeout(() => {
+            if (!live() || video.dataset.postId !== postId || postId !== activePost()?.id || video.paused) return;
+            if (Math.abs(video.currentTime - from) > 0.02) return;
+            // Still loading, or being dragged: not stuck, but look again.
+            const stuck = video.readyState >= 3 && !video.seeking;
+            if (stuck) { video.pause(); video.play()?.catch?.(() => {}); }
+            if (!stuck || tries > 1) unstick(video, tries - stuck);
+        }, STUCK_MS);
+    }
+
     function videoFor(postId) {
         for (const [video, id] of assigned) if (id === postId) return video;
         return null;
@@ -528,6 +547,7 @@ export function createPager({
         const postId = video.dataset.postId;
         const started = video.play();
         judgeStart(video);
+        unstick(video);
         started?.catch?.((error) => {
             if (!live() || video.dataset.postId !== postId || error?.name === "AbortError") return;
             page?.classList.remove("is-playing");
