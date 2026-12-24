@@ -661,6 +661,7 @@ function chatActionData(payload, type) {
 
 const OPENS = new Map(Object.entries({
     people_request: ["friend_requests", "chats"], inbox: ["inbox", "feed"], camera: ["camera", "feed"], submit_question: ["submit_question", "profile"],
+    camera_filter_ready: ["activity", "feed"],
 }));
 
 async function presentPush(payload) {
@@ -686,7 +687,7 @@ async function presentPush(payload) {
         url.searchParams.set("notification", "pokes");
     }
     // Screens the iPhone opens that the server's link doesn't name yet (routes/push-links.js).
-    const [open, tab] = OPENS.get(type === "people_request" && !url.searchParams.has("chat") ? type : payload.data?.destination) || [];
+    const [open, tab] = OPENS.get(type === "camera_filter_ready" || (type === "people_request" && !url.searchParams.has("chat")) ? type : payload.data?.destination) || [];
     if (open && !url.searchParams.has("open")) {
         url.searchParams.delete("notification");
         url.searchParams.set("tab", tab);

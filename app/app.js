@@ -2104,6 +2104,8 @@ async function handleOpenLink() {
         api, state, demoMode, contactsHost, current, chatsOn, showToast, switchPanel, votesAreIn, openCamera, openQuestionDialog, openChatFromElsewhere,
         openDetailScreen, closeDetailScreen, openInbox: openProfileInbox, friends: () => friendsMayShow() ? friends() : null,
         forYou: () => forYouMayShow() ? forYouPromise : null,
+        // The demo's Activity switch is its own (activity/demo.js).
+        activity: () => chatsOn() && (demoMode || state.config?.activity_log_enabled === true) ? activityInbox() : null,
     })).catch(() => null);
 }
 
