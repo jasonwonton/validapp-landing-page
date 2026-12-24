@@ -7,14 +7,14 @@ import { serverClock } from "../server-clock.js";
 
 const services = new WeakMap();
 
-export function callService({ api, getUser, getConfig, getFriends, showToast }) {
+export function callService({ api, getUser, getConfig, showToast }) {
     let service = services.get(api);
     if (service) return service;
     const historyListeners = new Set();
     let controller = null, loading = null;
     const load = () => loading ||= import("./index.js").then(({ createCallsController }) => {
         controller = createCallsController({
-            api, getUser, getConfig, getFriends, showToast,
+            api, getUser, getConfig, showToast,
             onCallChanged: (call) => { for (const listener of [...historyListeners]) listener(call); },
         });
         return controller;

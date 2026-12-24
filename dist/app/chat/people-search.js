@@ -108,7 +108,7 @@ export function peopleSearch({ current, api, owner, signal, friends, input, host
         if (!ready || !allowed(id)) return render();
         feedback("selection");
         input.blur();
-        return openProfile(personCard(person));
+        return openProfile(personCard(person), { unavailableToast: true });
     }
 
     host.addEventListener("click", event => {

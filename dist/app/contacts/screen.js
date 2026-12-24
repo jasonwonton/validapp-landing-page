@@ -77,7 +77,6 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         view.failed = rows.status === "rejected";
         // A server without the setting answers 404: no switch.
         if (answer.status === "fulfilled") view.settings = answer.value;
-        else if (answer.reason?.status === 404) view.settings = null;
         if (!view.failed) host.arrived(rows.value);
         render();
     }
@@ -108,11 +107,7 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         view.settings = { ...before, enabled };
         render();
         let saved = null, failed = false;
-        try { saved = await settings.write(enabled); } catch (error) {
-            // Contacts on the web went off for everyone meanwhile: read what is left.
-            if (error?.status === 404 && current() && visit === own) { view.saving = false; return load(); }
-            failed = true;
-        }
+        try { saved = await settings.write(enabled); } catch { failed = true; }
         if (!current()) return;
         if (visit === own) {
             view.settings = failed ? before : saved || view.settings;

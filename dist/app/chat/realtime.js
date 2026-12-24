@@ -3,11 +3,10 @@
 // reconnects with exponential backoff and jitter capped at 120 s like iOS.
 // The server has no replay: every (re)connection starts with a `ready` event,
 // which listeners treat as the signal to repair anything missed while closed.
-// "valid:chat-stream" says when it should be open and isn't ("Connecting…").
 
 const streams = new WeakMap();
 const MAX_BACKOFF_MS = 120_000;
-const OPEN = 1, CLOSED = 2;
+const CLOSED = 2;
 
 export function chatRealtime({ api, getUser }) {
     let stream = streams.get(api);
@@ -23,7 +22,7 @@ export function createChatRealtime({ api, getUserId, doc = document, win = windo
     const listeners = new Set();
     const keepAlive = new Set();
     let source = null, user = null, timer = null, wanted = false, failures = 0, errorsSinceMessage = 0;
-    let lastEventId = null, down = false;
+    let lastEventId = null;
 
     const pinned = () => [...keepAlive].some((check) => { try { return check(); } catch (_) { return false; } });
     const allowed = () => wanted && (!doc.hidden || pinned()) && win.navigator?.onLine !== false;
@@ -34,22 +33,12 @@ export function createChatRealtime({ api, getUserId, doc = document, win = windo
         }
     }
 
-    const canOpen = () => Boolean(getUserId?.()) && allowed() && typeof EventSource !== "undefined" && typeof api.chatEventsURL === "function";
-
-    function tellState() {
-        const now = canOpen() && source?.readyState !== OPEN;
-        if (now === down) return;
-        down = now;
-        win.dispatchEvent(new CustomEvent("valid:chat-stream", { detail: { down } }));
-    }
-
     function close() {
         cancel(timer);
         timer = null;
         const closing = source;
         source = null;
         try { closing?.close?.(); } catch (_) { /* Already closed. */ }
-        tellState();
     }
 
     function reconnectLater() {
@@ -63,7 +52,7 @@ export function createChatRealtime({ api, getUserId, doc = document, win = windo
         timer = null;
         const id = getUserId?.();
         if (source && String(id || "") !== user) close();
-        if (source || !canOpen()) return tellState();
+        if (source || !id || !allowed() || typeof EventSource === "undefined" || typeof api.chatEventsURL !== "function") return;
         user = String(id);
         const connection = new EventSource(api.chatEventsURL(id), { withCredentials: true });
         source = connection;
@@ -79,7 +68,6 @@ export function createChatRealtime({ api, getUserId, doc = document, win = windo
                 emit(payload);
             } catch (_) { /* A later authoritative refresh repairs malformed hints. */ }
         };
-        connection.onopen = () => { if (source === connection) tellState(); };
         connection.onmessage = consume;
         connection.addEventListener("chat", consume);
         connection.onerror = () => {
@@ -87,10 +75,8 @@ export function createChatRealtime({ api, getUserId, doc = document, win = windo
             // The browser retries a dropped stream by itself; take over with
             // backoff when it gives up or keeps failing without a message.
             errorsSinceMessage += 1;
-            tellState();
             if (connection.readyState === CLOSED || errorsSinceMessage >= 3) reconnectLater();
         };
-        tellState();
     }
 
     function sync() {

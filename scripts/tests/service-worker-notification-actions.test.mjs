@@ -12,6 +12,7 @@ const ORIGIN = "https://validapp.lol";
 const ME = "00000000-0000-4000-8000-000000000001", SOMEONE_ELSE = "00000000-0000-4000-8000-000000000002";
 const CHAT = "10000000-0000-4000-8000-000000000001", MESSAGE = "20000000-0000-4000-8000-000000000001";
 const ANDROID = "Mozilla/5.0 (Linux; Android 14) Chrome/140 Mobile";
+const COMPUTER = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140";
 const WORDS = "on my way";
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const OFFLINE = "offline", HANGS = "hangs";
@@ -364,7 +365,7 @@ const request = (data = {}) => ({
 const accept = `/api/v1/users/${ME}/people/requests/${SOMEONE_ELSE}/accept`;
 const accepts = (worker) => worker.requests.filter(({ path }) => path.startsWith(`${accept}?timezone=`));
 async function withRequest(options) {
-    const worker = harness(options);
+    const worker = harness({ userAgent: COMPUTER, ...options });
     await worker.push(request());
     return worker;
 }
@@ -385,7 +386,7 @@ test("a friend request offers Add back only when the push says so, for a named a
 });
 
 test("Add back closes at once, accepts as the account the push was for, and takes the request off the badge", async () => {
-    const worker = harness({ answer: ({ path }) => path.endsWith("/chats-unread-count") ? { status: 200, data: { unread_count: 2 } } : null });
+    const worker = harness({ userAgent: COMPUTER, answer: ({ path }) => path.endsWith("/chats-unread-count") ? { status: 200, data: { unread_count: 2 } } : null });
     await worker.message({ type: "VALID_BADGE_SYNC", count: 5, chats: 2 });
     await worker.push(request());
     assert.equal(worker.badges.at(-1), 6);
@@ -403,6 +404,17 @@ test("Add back closes at once, accepts as the account the push was for, and take
     await worker.tap(notification, "add_back");
     assert.equal(accepts(worker).length, 2);
     assert.deepEqual(worker.showing, []);
+});
+
+test("on a phone or tablet Add back opens the request instead: Android would accept from the lock screen", async () => {
+    // A tablet that asks for computer pages calls itself Linux.
+    for (const userAgent of [ANDROID, "Mozilla/5.0 (X11; Linux x86_64) Chrome/140", ""]) {
+        const worker = await withRequest({ userAgent });
+        await worker.tap(worker.showing[0], "add_back");
+        assert.deepEqual(worker.requests, []);
+        assert.deepEqual(worker.opened, [`${ORIGIN}${request().url}`]);
+        assert.deepEqual(worker.showing, []);
+    }
 });
 
 test("an Add back that can't go out says so in the iPhone's words, and can be tapped again", async () => {

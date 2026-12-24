@@ -81,7 +81,7 @@ export async function connectFriends(creation, friends, { current, isBlocked, en
         if (!person) return;
         feedback("selection");
         creation.profileOpen = true;
-        return openProfile(personCard(person));
+        return openProfile(personCard(person), { unavailableToast: true });
     }
 
     // NewChatSend.route: an accepted, writable pair can receive a message

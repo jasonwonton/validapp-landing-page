@@ -24,25 +24,11 @@ export function createMemorySaves({ api, client, getConfig, onChange, onSaved })
             saves = saves.filter((entry) => entry !== save);
             onChange();
             onSaved(save.userId);
-            return true;
         } catch (_) {
             if (signal.aborted) return;
             save.failed = true;
             onChange();
         }
-    }
-
-    function begin(userId, media, extra) {
-        const save = {
-            userId, failed: false, controller: null,
-            record: {
-                file: media.file, thumbnail: media.thumbnail, duration_ms: media.durationMs,
-                content_type: media.contentType || media.file.type, ingest: media.ingest === true,
-                upload_request_id: newId(), save_request_id: newId(), captured_at: new Date().toISOString(), ...extra,
-            },
-        };
-        saves.push(save);
-        return save;
     }
 
     return {
@@ -52,18 +38,16 @@ export function createMemorySaves({ api, client, getConfig, onChange, onSaved })
         async add(userId, file, isCurrent) {
             const media = await prepareChatMedia(file, { config: getConfig() });
             if (!isCurrent()) return;
-            void run(begin(userId, media));
-        },
-        /**
-         * A capture already prepared by a camera: true once it is in Memories.
-         * One that fails while its review is still open is the review's to
-         * say; after that it waits here, with Memories' own Retry.
-         */
-        async keep(userId, media, isCurrent) {
-            const save = begin(userId, media, { capture_id: media.captureId || null, text_overlays: media.textOverlays || null });
-            if (await run(save)) return true;
-            if (isCurrent()) { saves = saves.filter((entry) => entry !== save); onChange(); }
-            return false;
+            const save = {
+                userId, failed: false, controller: null,
+                record: {
+                    file: media.file, thumbnail: media.thumbnail, duration_ms: media.durationMs,
+                    content_type: media.contentType || media.file.type, ingest: media.ingest === true,
+                    upload_request_id: newId(), save_request_id: newId(), captured_at: new Date().toISOString(),
+                },
+            };
+            saves.push(save);
+            void run(save);
         },
         retry(userId) { mine(userId, true).forEach((save) => void run(save)); },
         discard(userId) {

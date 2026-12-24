@@ -1,2 +1,0 @@
-var r=t=>`valid:pwa:v1:${t}:chat-account`,c=t=>typeof t=="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(t);function l(t,e){if(t)try{c(e)?localStorage.setItem(r(t),JSON.stringify({savedAt:Date.now(),data:e})):localStorage.removeItem(r(t))}catch{}}function o(t){if(!t)return null;try{let e=localStorage.getItem(r(t));if(e===null)return null;let a=JSON.parse(e),n=Date.now()-a?.savedAt;if(c(a?.data)&&Number.isSafeInteger(a.savedAt)&&n>=0&&n<7*864e5)return a.data}catch{}return l(t,null),null}export{l as a,o as b};
-//# sourceMappingURL=chunk-KZBZXEZN.js.map

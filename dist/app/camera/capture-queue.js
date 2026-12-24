@@ -13,7 +13,6 @@ import {
     putChatMediaOutbox,
     removeChatMediaOutbox,
 } from "../chat/outbox.js";
-import { refusedSendsStay } from "../chat/unsent.js";
 import { userMessage } from "../user-message.js";
 
 export const STORY_QUEUE_EVENT = "valid:story-queue";
@@ -41,7 +40,6 @@ function storyRecord(userId, media, tags) {
         tagged_user_ids: tags?.length ? [...tags] : null,
         upload_request_id: uploadRequestId,
         publish_request_id: crypto.randomUUID(),
-        capture_id: media.captureId || null,
     };
 }
 
@@ -113,7 +111,7 @@ async function deliver(api, record, { showToast = null } = {}) {
     } catch (error) {
         if (chatTextSendIsRetryable(error)) {
             await markChatMediaOutboxAttempt(record.id).catch(() => null);
-        } else if (record.kind === "story" || refusedSendsStay()) {
+        } else if (record.kind === "story") {
             // A Story the server refused waits for "Tap to retry".
             await patchChatMediaOutbox(record.id, { attempts: MAX_MEDIA_AUTOMATIC_ATTEMPTS, refused: true }).catch(() => null);
         } else {
@@ -178,25 +176,13 @@ export async function storyPostStatus(userId) {
 
 // "Your Story didn't post": Try again.
 export async function retryFailedStories(api, userId, options = {}) {
-    const records = await startOver(userId, (record) => record.kind === "story");
-    announceStories();
-    for (const record of records) void deliver(api, record, options);
-}
-
-/** The sign-out sheet's Try again: every Story and Send To send, due or not. Resolves once each has been tried. */
-export async function retryQueue(api, userId, options = {}) {
-    const records = await startOver(userId, (record) => record.kind === "story" || (record.kind === "chat_media" && record.source === "send_to"));
-    if (records.some((record) => record.kind === "story")) announceStories();
-    for (const record of records) await deliver(api, record, options);
-}
-
-async function startOver(userId, wanted) {
-    const records = (await listChatMediaOutbox(userId).catch(() => [])).filter((record) => wanted(record) && !deliveringMediaRecords.has(record.id));
+    const records = (await listChatMediaOutbox(userId).catch(() => [])).filter((record) => record.kind === "story" && !deliveringMediaRecords.has(record.id));
     for (const record of records) {
         await patchChatMediaOutbox(record.id, { attempts: 0, next_attempt_at: 0, refused: false }).catch(() => null);
         Object.assign(record, { attempts: 0, next_attempt_at: 0 });
     }
-    return records;
+    announceStories();
+    for (const record of records) void deliver(api, record, options);
 }
 
 // "Your Story didn't post": Discard.

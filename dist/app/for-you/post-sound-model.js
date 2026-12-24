@@ -125,10 +125,6 @@ export function soundWindow(sound, { recordingSeconds, editingVideo }) {
 }
 /** The latest a sound can start: a second before its end. */
 export const latestStart = (duration) => Math.max(0, duration - Math.min(1, duration));
-// VideoSoundOverlay: one slider from the clip's own audio (0) to the sound (1, a For You post's); in the middle both play in full.
-export const soundVolume = (balance = 1) => clamp(2 * balance, 0, 1);
-export const clipVolume = (balance = 1) => clamp(2 * (1 - balance), 0, 1);
-export const percent = (volume) => `${Math.round(volume * 100)}%`;
 export const windowTimes = (part) => `${clock(part.start)} – ${clock(part.end)}`;
 export const windowLength = (part) => `${Math.round(part.length)}s of ${clock(part.sound)}`;
 

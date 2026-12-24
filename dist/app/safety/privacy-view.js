@@ -11,7 +11,6 @@ export const ROW_ICONS = {
     activity: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/>'),
     hand: svg('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v5c0 4.4-3.1 8-7.5 8-3 0-4.8-1.4-6.3-3.6L3.4 13a1.6 1.6 0 0 1 2.6-1.8L8 14"/>'),
     blocked: svg('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 9.6-5.7"/><circle cx="18" cy="17" r="4"/><path d="m15.2 19.8 5.6-5.6"/>'),
-    devices: svg('<path d="M12.5 14.5H5A1.5 1.5 0 0 1 3.5 13V6.5A1.5 1.5 0 0 1 5 5h11a1.5 1.5 0 0 1 1.5 1.5V8M1.5 18h11"/><rect x="15.5" y="10.5" width="6.5" height="10.5" rx="1.6"/>'),
     picks: svg('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8"/><path d="M8 12h5"/>'),
     reminders: svg('<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
     info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01" stroke-width="2.6"/>'),
@@ -53,7 +52,7 @@ function textsMarkup(texts, copy) {
 }
 
 /** The Privacy screen. */
-export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, profiles = null, username = null, discoveryError = "", school = null, forYouBlocks = false, texts = null, textsCopy = null, devices = null, parentAccess = null }) {
+export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, activity, profiles = null, username = null, discoveryError = "", school = null, forYouBlocks = false, texts = null, textsCopy = null, parentAccess = null }) {
     const whoCan = rows.length
         ? `<section class="privacy-section" aria-labelledby="privacyWhoCan">
             <h3 id="privacyWhoCan" class="privacy-section-title">${escapeHTML(copy.whoCan)}</h3>
@@ -126,11 +125,6 @@ export function privacyScreenMarkup({ copy, pollsCopy, lockedText, rows, polls, 
                     ${forYouBlocks ? `<button class="privacy-row" type="button" data-privacy-for-you-blocks>
                         <span class="privacy-row-icon">${ROW_ICONS.hand}</span>
                         <span class="privacy-row-text"><strong>${escapeHTML(copy.forYouBlocksTitle)}</strong><small>${escapeHTML(copy.forYouBlocksSubtitle)}</small></span>
-                        <span class="privacy-row-chevron">${ROW_ICONS.chevron}</span>
-                    </button>` : ""}
-                    ${devices ? `<button class="privacy-row" type="button" data-privacy-devices>
-                        <span class="privacy-row-icon">${ROW_ICONS.devices}</span>
-                        <span class="privacy-row-text"><strong>${escapeHTML(devices.title)}</strong><small>${escapeHTML(devices.rowSubtitle)}</small></span>
                         <span class="privacy-row-chevron">${ROW_ICONS.chevron}</span>
                     </button>` : ""}
                     ${parentAccess ? `<button class="privacy-row" type="button" data-privacy-parent aria-haspopup="dialog">

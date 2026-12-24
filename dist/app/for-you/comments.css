@@ -20,7 +20,7 @@
 /* The post shows whole above the comments (controller.js stagePost): no dimming over it. */
 .fy-comments-sheet::backdrop { background: transparent; }
 .fy-page .fy-media { transform-origin: 50% 0; transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
-.fy-page.fy-commenting :is(.fy-info, .fy-rail, .fy-reply-hit, .fy-progress, .fy-sound-hint, .fy-paused, .fy-pill) { opacity: 0; pointer-events: none; transition: opacity .2s; }
+.fy-page.fy-commenting :is(.fy-info, .fy-rail, .fy-progress, .fy-sound-hint, .fy-paused, .fy-pill) { opacity: 0; pointer-events: none; transition: opacity .2s; }
 body:has(.fy-comments-sheet[open]) .fy-layer .fy-header { opacity: 0; transition: opacity .2s; }
 .fy-comments-sheet [hidden] { display: none; }
 :where(.fy-comments-sheet) button { font: inherit; color: inherit; }

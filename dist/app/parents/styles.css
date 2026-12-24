@@ -125,7 +125,8 @@
 /* The card has one action, so its button covers all of it. */
 .parents-feed-card .feed-card-open { z-index: 1; }
 .parents-feed-card .feed-meta { font-size: 14px; }
-.parents-feed-card .feed-detail-row { margin-inline-end: -70px; }
+.parents-feed-card .feed-detail-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-inline-end: -70px; }
+.parents-feed-card .feed-detail-row time { position: static; flex: none; transform: none; }
 .parents-reactions { align-items: center; pointer-events: none; top: 8px !important; right: 8px !important; color: var(--peach); }
 .parents-reaction-kinds { display: grid; place-items: center; min-width: 36px; padding-inline: 4px; font-size: 16px; letter-spacing: -2px; }
 .parents-reaction-kinds .ui-icon { width: 20px; height: 20px; }
