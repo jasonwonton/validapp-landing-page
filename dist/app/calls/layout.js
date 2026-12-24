@@ -7,7 +7,7 @@ const HOLD_MS = 1500;
 const PAGE_SIZE = 6;
 const layoutFor = n => n < 2 ? "waiting" : n === 2 ? "pair" : n <= 6 ? "gallery" : n <= 12 ? "strip" : "pages";
 
-export const pinIcon = `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+const pinIcon = `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
     <path d="M14 2 22 10 20 12 18 11 13 16 13 20 11 20 8 17 3 22 2 21 7 16 4 13 4 11 8 11 13 6 12 4Z"/>
     <path class="call-pin-slash" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="m3 3 18 18"/>
 </svg>`;
@@ -16,7 +16,6 @@ const CALL_ICONS = {
     'chevron-down': '<path d="m5 9 7 7 7-7"/>',
     'chevron-up': '<path d="m5 15 7-7 7 7"/>',
     pip: '<path d="M21 11V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h5M7 9l4 4m0-4v4H7"/><rect x="13.5" y="14.5" width="8" height="6" rx="1.5" fill="currentColor"/>',
-    speaking: '<path d="M3 10v4M7.5 7v10M12 3.5v17M16.5 7v10M21 10v4"/>',
     reconnect: '<path d="M4 11a8 8 0 0 1 14-4l2 2m0-5v5h-5M20 13a8 8 0 0 1-14 4l-2-2m0 5v-5h5"/>',
     poor: '<path d="M2 9.5a15 15 0 0 1 20 0M5.5 14a10 10 0 0 1 3.5-2.2M15 11.8a10 10 0 0 1 3.5 2.2M12 10v5"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>',
 };
@@ -75,26 +74,15 @@ export function createCallLayout(root) {
         const button = event.target.closest(".call-pin");
         if (!button) return;
         event.stopPropagation();
-        togglePin(tiles.find(t => t.pin === button));
-    });
-
-    // Only a call with one large tile has something to pin (CallParticipantListView.allowsPinning).
-    const hasStage = () => root.dataset.layout === "strip" || root.dataset.layout === "pages";
-    function togglePin(tile) {
-        if (!tile || tile.isLocal || !hasStage()) return;
+        const tile = tiles.find(t => t.pin === button);
+        if (!tile || tile.isLocal || button.hidden) return;
         pinned = pinned === tile ? null : tile;
         place();
-    }
-    // The people list pins the same tiles.
-    const pins = {
-        available: hasStage,
-        has: person => pinned?.person === person,
-        toggle: person => togglePin(tiles.find(t => t.person === person)),
-    };
+    });
 
     function place() {
         const mode = root.dataset.layout;
-        const staged = hasStage();
+        const staged = mode === "strip" || mode === "pages";
         const main = staged && (pinned || speaker) || tiles.find(t => !t.isLocal && t.avatar.hidden) || tiles.find(t => !t.isLocal);
         let index = 0;
         for (const tile of tiles) {
@@ -178,5 +166,5 @@ export function createCallLayout(root) {
         track.remove();
         pager.remove();
     }
-    return {sync,speakers,reset,pins};
+    return {sync,speakers,reset};
 }

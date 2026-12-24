@@ -15,10 +15,6 @@
 .vault-entry-thumb:first-child { margin-left: 0; }
 .vault-entry-chevron { color: var(--muted); font-size: 2rem; line-height: 1; }
 
-/* Over a camera, and the newest Memory on its Library button. */
-.vault-sheet { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; overflow: hidden; border: 0; border-radius: 0; background: var(--aqua); }
-.vault-camera-thumb { width: 50px; height: 50px; border-radius: 14px; object-fit: cover; }
-
 /* Full-screen Memories / Vault. */
 .vault-screen:not(.hidden) { display: flex; flex-direction: column; overflow: hidden; }
 .vault-header { flex: 0 0 auto; }

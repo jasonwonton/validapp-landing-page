@@ -103,7 +103,7 @@ export function createSchoolFeed(context, render) {
         const who = first ? first + (total > 1 ? " + " + (total - 1) : "") : total ? total + (total === 1 ? " person" : " people") : "";
         const label = [who, h.activity?.label, h.when_text].filter(Boolean).join(" · ");
         const live = h.live ?? (Date.now() - Date.parse(h.updated_at) < 7200000);
-        const time = live ? "Happening now" : h.updated_at ? "Ended " + relativeTime(h.updated_at) : "";
+        const time = live ? "Happening now" : h.updated_at ? "Ended " + relativeTime(h.updated_at) + " ago" : "";
         const images = [...h.items || [], ...h.videos || []].filter(i => i.image_url).slice(-3);
         return `<div class="sm-heading"><b>${uiIcon("group")} Hangout</b><span>${esc(time)}</span>${more}</div>
             <button data-sm="album" data-school-hangout="${esc(h.plan_id)}" aria-label="See the Hangout">

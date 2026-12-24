@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
+import { expectFitsWhole } from "./fixtures/tall-photo.js";
 
 // For You comments on the web (app/for-you/comments*.js), against the
 // localhost demo (app/for-you/comments-demo.js answers as the server does).
@@ -594,6 +595,13 @@ test("comments draw their photo, GIF, and the iPhone's lines for ones not shown;
     await viewer.getByRole("button", { name: "Close" }).click();
     await expect(viewer).toHaveCount(0);
     await expect(sheet).toBeVisible();
+});
+
+test("a tall photo opened from a comment is fitted whole", async ({ page }) => {
+    await openWithMedia(page, { count: 5, media: true });
+    await sheetOf(page).getByRole("button", { name: "Photo", exact: true }).click();
+    const viewer = page.locator("dialog.fy-c-viewer[open]");
+    await expectFitsWhole(page, viewer.locator("img"), viewer);
 });
 
 test("a photo: re-encoded on the device, Posting… with it, checked, then the comment carries its image_id", async ({ page }) => {

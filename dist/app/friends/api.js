@@ -33,11 +33,6 @@ export function getSuggestions(request, userId) {
     return request(`/users/${id(userId)}/friends/suggestions`);
 }
 
-/** GET /friends/mutual-contacts → { enabled, people[] }: in each other's contacts, not friends yet */
-export function getMutualContacts(request, userId) {
-    return request(`/users/${id(userId)}/friends/mutual-contacts`);
-}
-
 /** GET /people/add-quota → { daily_limit, remaining_today, resets_at, pending, pending_limit } (13+ only) */
 export function getAddQuota(request, userId) {
     return request(`/users/${id(userId)}/people/add-quota`);

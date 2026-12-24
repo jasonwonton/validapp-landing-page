@@ -1,2 +1,0 @@
-import"./chunk-3ANLFJ5F.js";function i(t){return{async request(n){if(!n.endsWith("/contacts/votes-waiting"))throw Object.assign(new Error("Not found"),{status:404});return{votes_waiting:(await t.getAllContacts(t.user.id)).filter(e=>!e.is_six7_user).slice(-2).map((e,s)=>({phone_number:e.hashed_phone_number||e.phone_number,voters:s?3:1}))}}}}export{i as createDemo};
-//# sourceMappingURL=chunk-5JPCS3PI.js.map

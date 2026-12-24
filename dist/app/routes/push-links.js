@@ -30,18 +30,9 @@ const OWN = {
     camera: (params, app) => app.openCamera(),
     submit_question: (params, app) => {
         if (app.state.activePanel !== "profile") app.switchPanel("profile", { historyMode: "replace", restoreScroll: false });
-        return app.openQuestionDialog();
+        app.openQuestionDialog();
     },
     friend_requests: async (params, app) => (await app.friends())?.open(),
-    // "<name> is ready": the iPhone opens its camera with that filter picked.
-    // The web's camera can't wear a made filter yet, so this opens the bell's
-    // list, which has that row, as the in-app banner's tap does.
-    activity: async (params, app) => {
-        const inbox = await app.activity();
-        if (!inbox || !app.current()) return;
-        if (app.state.activePanel !== "chats") app.switchPanel("chats", { historyMode: "replace", restoreScroll: false });
-        void inbox.open().catch(() => null);
-    },
 };
 
 /**
@@ -104,7 +95,7 @@ async function openHangout(params, app) {
     if (!hangouts) {
         hangouts = createPlans({
             getAPI: () => app.api, getUserId: () => app.api.user?.id || null, getConfig: () => app.state.config,
-            demoMode: app.demoMode, contactsHost: app.contactsHost, showToast: app.showToast, openChat: app.openChatFromElsewhere, openScreen: (screen) => app.openDetailScreen(screen),
+            demoMode: app.demoMode, showToast: app.showToast, openChat: app.openChatFromElsewhere, openScreen: (screen) => app.openDetailScreen(screen),
             closeScreen: (screen, { leaving = false } = {}) => app.closeDetailScreen(screen, { fromHistory: leaving }),
         });
         for (const event of ["valid:signed-out", "valid:session-expired"]) window.addEventListener(event, () => hangouts.reset());

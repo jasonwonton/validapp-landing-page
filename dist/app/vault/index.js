@@ -16,7 +16,6 @@ import { reconcileKeyedElements } from "../keyed-list.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { vaultClient } from "./api.js";
 import { onPlaybackFailure, playableSourceFor } from "../media/hevc-fallback.js";
-import { extensionFor, mediaBlob, saveFiles, withCaptions } from "../media-save.js";
 
 const cssURL = new URL("./styles.css", import.meta.url).href;
 const PAGE_SIZE = 36;
@@ -28,7 +27,6 @@ const PIN_LENGTH = 4;
 const MAX_ATTEMPTS = 5;
 const UNLOCK_MS = 15 * 60_000;
 const ENTRY_REFRESH_MS = 60_000;
-const CAMERA_REFRESH_MS = 5 * 60_000;
 const URL_RENEW_COOLDOWN_MS = 15_000;
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "delete"];
 
@@ -119,6 +117,80 @@ function fileStamp(item) {
     return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
 }
 
+function extensionFor(type) {
+    if (/png/.test(type)) return "png";
+    if (/webp/.test(type)) return "webp";
+    if (/svg/.test(type)) return "svg";
+    if (/quicktime/.test(type)) return "mov";
+    if (/video/.test(type)) return "mp4";
+    return "jpg";
+}
+
+async function mediaBlob(url) {
+    if (String(url).startsWith("data:")) {
+        const [header, body = ""] = String(url).split(",", 2);
+        const type = header.slice(5).split(";")[0] || "application/octet-stream";
+        if (/;base64/i.test(header)) {
+            const binary = atob(body);
+            return new Blob([Uint8Array.from(binary, (character) => character.charCodeAt(0))], { type });
+        }
+        return new Blob([decodeURIComponent(body)], { type });
+    }
+    const response = await fetch(url, { credentials: "omit", cache: "no-store" });
+    if (!response.ok) {
+        const error = new Error("Couldn’t download this. Please try again.");
+        error.status = response.status;
+        throw error;
+    }
+    return response.blob();
+}
+
+// Captions were placed on a full-screen preview; draw them the same way
+// (white on a dark pill) so the saved photo matches what the viewer shows.
+async function withCaptions(file, overlays) {
+    if (!overlays?.length || typeof createImageBitmap !== "function" || /svg/.test(file.type)) return file;
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d");
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close?.();
+    const size = Math.max(14, Math.round(canvas.width * 0.045));
+    context.font = `800 ${size}px system-ui, sans-serif`;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    for (const overlay of overlays) {
+        const text = String(overlay.text || "").trim();
+        if (!text) continue;
+        const x = Number(overlay.x ?? 0.5) * canvas.width;
+        const y = Number(overlay.y ?? 0.5) * canvas.height;
+        const width = Math.min(canvas.width * 0.84, context.measureText(text).width + size);
+        const height = size * 1.6;
+        context.fillStyle = "rgba(5,9,20,.64)";
+        context.beginPath();
+        context.roundRect?.(x - width / 2, y - height / 2, width, height, size * 0.45);
+        if (!context.roundRect) context.rect(x - width / 2, y - height / 2, width, height);
+        context.fill();
+        context.fillStyle = "#fff";
+        context.fillText(text, x, y, canvas.width * 0.84 - size);
+    }
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    return blob ? new File([blob], file.name.replace(/\.\w+$/, ".jpg"), { type: "image/jpeg" }) : file;
+}
+
+function downloadFile(file) {
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.name;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 /** The items behind a Memory: a recording's segments in play order, or itself. */
 const playedItems = (item) => item.recording_segments || [item];
 
@@ -172,7 +244,7 @@ export function createVault(context) {
     const ui = {
         userId: null, screen: null, open: false, tab: "memories", entry: null, gatePad: null,
         viewer: null, pinFlow: null, gateMessage: "", gateError: false, saving: false, savedId: null,
-        moving: false, muted: false, observer: null, returnFocus: null, camera: null,
+        moving: false, muted: false, observer: null, returnFocus: null,
     };
 
     // MARK: Adding from this device (VaultCameraRollTab)
@@ -184,15 +256,6 @@ export function createVault(context) {
     const savingCount = () => saves?.saving(ui.userId) || 0;
     const failedCount = () => saves?.failed(ui.userId) || 0;
 
-    async function memorySaves() {
-        const { createMemorySaves } = await import("./import.js");
-        return saves ||= createMemorySaves({
-            api: context.api, client: api, getConfig: () => context.getConfig?.(),
-            onChange: () => render(),
-            onSaved: (owner) => { if (owner === userId() && stores.memories.loaded) void loadPage(stores.memories, { reset: true, limit: Math.max(PAGE_SIZE, stores.memories.raw.length) }); },
-        });
-    }
-
     async function addFromDevice(input) {
         const file = input.files?.[0];
         input.value = "";
@@ -200,7 +263,13 @@ export function createVault(context) {
         if (!file || !id) return;
         if (ui.tab !== "memories") selectTab("memories");
         try {
-            await (await memorySaves()).add(id, file, () => id === userId());
+            const { createMemorySaves } = await import("./import.js");
+            saves ||= createMemorySaves({
+                api: context.api, client: api, getConfig: () => context.getConfig?.(),
+                onChange: () => render(),
+                onSaved: (owner) => { if (owner === userId()) void loadPage(stores.memories, { reset: true, limit: Math.max(PAGE_SIZE, stores.memories.raw.length) }); },
+            });
+            await saves.add(id, file, () => id === userId());
         } catch (error) {
             if (id === userId()) showToast(userMessage(error, "Couldn’t load that photo. Please try again."));
         }
@@ -360,20 +429,12 @@ export function createVault(context) {
             store.error = userMessage(error, store.scope === "private" ? "Couldn’t load your Vault." : "Couldn’t load your Memories.");
         }).finally(() => {
             if (store.loading === loading) store.loading = null;
-            if (store.scope === "memories") { paintEntry(); paintCamera(); }
+            if (store.scope === "memories") paintEntry();
             if (ui.open) render();
         });
         store.loading = loading;
         if (ui.open) render();
         return loading;
-    }
-
-    // Drawn again whenever Memories load: a capture just saved is the newest.
-    function paintCamera() {
-        const button = ui.cameraButton, item = stores.memories.items[0];
-        if (!button?.isConnected) return;
-        button.innerHTML = item && mediaImageMarkup(item.thumbnail_url || (item.media_type === "photo" ? item.media_url : null), { className: "vault-camera-thumb", loading: null }) || ICONS.stack;
-        button.querySelector("img")?.addEventListener("error", () => { button.innerHTML = ICONS.stack; }, { once: true });
     }
 
     /** Signed URLs last an hour; a fresh copy of the loaded pages renews them. */
@@ -471,25 +532,7 @@ export function createVault(context) {
 
     const $ = (selector) => ui.screen?.querySelector(selector);
 
-    // Over a camera (VaultCameraButton's sheet): in a dialog, as the camera is.
-    // Camera Roll picks for the camera, and closing goes back to it.
-    let sheet = null;
-    function buildSheet() {
-        sheet = Object.assign(document.createElement("dialog"), { className: "ui-sheet vault-sheet" });
-        sheet.setAttribute("aria-labelledby", "vaultTitle");
-        document.body.append(sheet);
-        sheet.addEventListener("cancel", (event) => { if (closeInner()) event.preventDefault(); });
-        sheet.addEventListener("close", () => {
-            const camera = ui.camera;
-            ui.camera = null;
-            ui.screen.classList.add("hidden");
-            (mount || document.body).append(ui.screen);
-            camera?.closed();
-        });
-        return sheet;
-    }
-
-    async function open({ tab = "memories", camera = null } = {}) {
+    async function open({ tab = "memories" } = {}) {
         if (!userId()) return;
         await ensureStyles();
         const screen = ui.screen || buildScreen();
@@ -498,12 +541,7 @@ export function createVault(context) {
         ui.open = true;
         ui.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         render();
-        ui.camera = camera;
-        if (camera) {
-            (sheet || buildSheet()).append(screen);
-            screen.classList.remove("hidden");
-            sheet.showModal();
-        } else openDetailScreen(screen);
+        openDetailScreen(screen);
         void refreshStatus().then(() => {
             if (!ui.open) return;
             render();
@@ -514,7 +552,6 @@ export function createVault(context) {
 
     function close() {
         if (!ui.screen || ui.screen.classList.contains("hidden")) return;
-        if (ui.camera) return sheet.close();
         closeDetailScreen(ui.screen);
     }
 
@@ -1334,7 +1371,23 @@ export function createVault(context) {
                 const file = new File([blob], `valid-${fileStamp(item)}${index ? `-${index + 1}` : ""}.${extensionFor(type)}`, { type });
                 files.push(item.media_type === "photo" ? await withCaptions(file, item.text_overlays).catch(() => file) : file);
             }
-            if (!await saveFiles(files, { video: item.media_type === "video" })) return;
+            if (navigator.share && navigator.canShare?.({ files })) {
+                try {
+                    await navigator.share({ files });
+                } catch (error) {
+                    // The download took long enough that the tap no longer counts;
+                    // ask for one more tap to open the share sheet.
+                    if (error?.name !== "NotAllowedError") throw error;
+                    const ready = await confirmSheet({
+                        title: item.media_type === "video" ? "Your video is ready" : "Your photo is ready",
+                        confirmLabel: "Save", cancelLabel: "Not now",
+                    });
+                    if (!ready) return;
+                    await navigator.share({ files });
+                }
+            } else {
+                files.forEach(downloadFile);
+            }
             ui.savedId = item.id;
             haptic("success");
         } catch (error) {
@@ -1362,7 +1415,6 @@ export function createVault(context) {
         if (target.matches("[data-pin-key]")) return pressKey(padFor(target), target.dataset.pinKey);
         if (target.matches("[data-vault-close]")) return close();
         if (target.matches("[data-vault-add]")) {
-            if (ui.camera) return ui.camera.pick();
             const input = $("[data-vault-file]");
             input.accept = context.getConfig?.()?.enable_web_media_ingest === true ? "image/*,video/*" : "image/*,video/mp4";
             return input.click();
@@ -1401,22 +1453,16 @@ export function createVault(context) {
         }
     }
 
-    /** Closes the menu, PIN page or viewer on top; false when only the screen is up. */
-    function closeInner() {
-        if (!$("[data-vault-menu]").classList.contains("hidden")) toggleMenu(false);
-        else if (!$("[data-vault-layer]").classList.contains("hidden")) closeLayer();
-        else if (ui.viewer) closeViewer();
-        else return false;
-        return true;
-    }
-
     function handleKeydown(event) {
         const layerOpen = !$("[data-vault-layer]").classList.contains("hidden");
         const viewerOpen = Boolean(ui.viewer);
         if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
-            return closeInner() || close();
+            if (!$("[data-vault-menu]").classList.contains("hidden")) return toggleMenu(false);
+            if (layerOpen) return closeLayer();
+            if (viewerOpen) return closeViewer();
+            return close();
         }
         if (event.target.matches?.("input, textarea")) return;
         const gateVisible = ui.tab === "vault" && ui.gatePad?.element.isConnected;
@@ -1446,27 +1492,8 @@ export function createVault(context) {
         open,
         close,
         lock: lockNow,
-        /** The cameras' Save: true once the capture is in Memories (vault/import.js). */
-        async keep(media, isCurrent) {
-            const id = userId();
-            return Boolean(id) && (await memorySaves()).keep(id, media, isCurrent);
-        },
-        /** VaultCameraButton: the newest Memory on the camera's Library button, or the stack. */
-        async paintCameraButton(button) {
-            if (!userId()) return;
-            button.setAttribute("aria-label", "Camera roll and Memories");
-            button.setAttribute("aria-description", "Pick from your camera roll, or open your saved photos, videos and Vault");
-            button.innerHTML = ICONS.stack;
-            await ensureStyles();
-            ui.cameraButton = button;
-            paintCamera();
-            if (Date.now() - stores.memories.fetchedAt > CAMERA_REFRESH_MS) await loadPage(stores.memories, { reset: true });
-        },
         hideEntry() {
             ui.entry?.classList.add("hidden");
         },
-        /** For the sign-out sheet: saves still uploading, and ones that didn't save. */
-        unsent: (id) => ({ saving: saves?.saving(id) || 0, failed: saves?.failed(id) || 0 }),
-        retry: (id) => saves?.retry(id),
     };
 }

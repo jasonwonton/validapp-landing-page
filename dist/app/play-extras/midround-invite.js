@@ -37,15 +37,6 @@ export function applyVotesWaiting(voters, contacts) {
     }).sort((first, second) => second.voters_waiting - first.voters_waiting);
 }
 
-/** The invite sheet's people, in the order it opens with: votes waiting first, with their words. */
-export async function withVotesWaiting({ getAPI, demoMode, userId, contacts, firstName }) {
-    ensurePlayExtrasStylesheet();
-    const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
-    const read = request(`/users/${encodeURIComponent(userId)}/contacts/votes-waiting`).then(decodeVotesWaiting).catch(() => null);
-    const voters = await Promise.race([read, new Promise((resolve) => setTimeout(resolve, VOTES_WAIT_MS, null))]);
-    return applyVotesWaiting(voters, contacts).map((contact) => ({ ...contact, votes_label: votesWaitingLabel(contact.voters_waiting, firstName(contact)) }));
-}
-
 let opening = false;
 
 /**
@@ -64,11 +55,14 @@ export async function offer({ getAPI, demoMode, userId, questions, contacts, fir
     try { if (localStorage.getItem(handledKey(userId)) === round) return; } catch (_) { /* Offered again after a reload. */ }
     if (offer.round === `${userId}:${round}`) return;
     opening = true;
+    ensurePlayExtrasStylesheet();
     try {
-        const ordered = await withVotesWaiting({ getAPI, demoMode, userId, contacts, firstName });
+        const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
+        const read = request(`/users/${encodeURIComponent(userId)}/contacts/votes-waiting`).then(decodeVotesWaiting).catch(() => null);
+        const voters = await Promise.race([read, new Promise((resolve) => setTimeout(resolve, VOTES_WAIT_MS, null))]);
         if (!current()) return;
         offer.round = `${userId}:${round}`;
         try { localStorage.setItem(handledKey(userId), round); } catch (_) { /* memory only */ }
-        open(ordered);
+        open(applyVotesWaiting(voters, contacts).map((contact) => ({ ...contact, votes_label: votesWaitingLabel(contact.voters_waiting, firstName(contact)) })));
     } finally { opening = false; }
 }

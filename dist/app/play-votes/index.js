@@ -237,10 +237,9 @@ export function createPlayVotes(host) {
             settled(vote, { kind: "stored", result, latest: true });
         },
         waiting: (userId = String(host.getAPI().user.id)) => sender.waiting(userId),
-        sending: () => sender.sending(),
         /** Deletes votes a day old, whoever's they are. */
         prune: () => sender.prune(),
-        resume: () => sender.resume(),
+        resume: () => void sender.resume(),
         forget() {
             sender.forget();
             ahead.clear();

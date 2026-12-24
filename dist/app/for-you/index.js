@@ -19,7 +19,6 @@ import { createHearts } from "./hearts.js";
 import { createReposts } from "./reposts.js";
 import { createOutbox } from "./outbox.js";
 import { createFeedRows } from "./feed-rows.js";
-import { holdReply, onReplyAccess } from "./reply-access.js";
 import { createPostPlayer } from "./controller.js";
 import { connectProfileGate, profileRequired, profilesChanged, requireForYouProfile, resetProfileGate } from "./profile-gate.js";
 import { reportSheet, reportThanksSheet } from "./sheets.js";
@@ -220,9 +219,7 @@ export async function createForYou(context) {
          * `openPost` shows the post, its comments open on that comment, its thread open.
          */
         openCommentsFor: (post, { commentId = null, rootCommentId = null } = {}) => {
-            // The one on screen first: the feed under it may have the same post.
-            const having = players().filter((item) => item.posts.some((shown) => String(shown.id) === String(post?.id)));
-            const player = having.find((item) => item.isShown()) || having[0] || feed;
+            const player = players().find((item) => item.posts.some((shown) => String(shown.id) === String(post?.id))) || feed;
             return player.openComments(post, { commentId, rootCommentId });
         },
         nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadPages(); },
@@ -252,7 +249,6 @@ export async function createForYou(context) {
         active: () => enabled() && mode === "feed" && context.feedTabActive() && !document.hidden,
         open(id) { pickedFromFeed = id; setMode("for-you"); },
     });
-    onReplyAccess(() => rows.render());
     const players = () => [feed, ...(profiles?.players() || []), ...(postRoute?.players() || []), ...(discover?.players() || []), ...(watchHistory?.players() || [])];
 
     // ---- mode and visibility --------------------------------------------------
@@ -627,14 +623,9 @@ export async function createForYou(context) {
             for (const post of keyed) mediaKeys.hand(post);
             await mediaKeys.ready();
         }
-        return (post) => {
-            const shows = Boolean(post?.media?.length)
-                && (!isVideoPost(post) || Boolean(pickVideo(post.media[0])))
-                && (!needsMediaKey(post) || (sameAccount(owner) && mediaKeys.controlled()));
-            // Even one dropped here: a chat card still says whose it is.
-            holdReply(post);
-            return shows;
-        };
+        return (post) => Boolean(post?.media?.length)
+            && (!isVideoPost(post) || Boolean(pickVideo(post.media[0])))
+            && (!needsMediaKey(post) || (sameAccount(owner) && mediaKeys.controlled()));
     }
 
     function turnOff() {

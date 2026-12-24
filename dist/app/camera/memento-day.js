@@ -69,8 +69,7 @@ export function createMementoDay() {
             const openChats = chats.filter((chat) => chatTakesMementos(chat)
                 && !postedToday.has(String(chat.id))
                 && !(fresh && chat.has_posted_today_memento));
-            const hasPosted = postedToday.size > 0 || (fresh && chats.some((chat) => chat.has_posted_today_memento));
-            return { isDue: openChats.length > 0, openChats, hasPosted };
+            return { isDue: openChats.length > 0, openChats };
         },
         subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     };
