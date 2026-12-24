@@ -437,7 +437,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     // Still ringing here, but the server has marked this person's invitation
     // missed: a group call goes on without them, so the ringer closes.
     const missedHere = (call) => currentCall?.viewer_invitation_state === "invited" && !operationInFlight
-        && call.viewer_invitation_state === "missed";
+        && call.viewer_invitation_state === "missed" && !TERMINAL_STATES.has(call.state);
 
     function scheduleLifecycleCheck(call, { failures = 0 } = {}) {
         clearTimeout(lifecycleTimer);
