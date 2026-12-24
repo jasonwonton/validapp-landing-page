@@ -42,6 +42,8 @@ const paths = {
     down: '<path d="M12 4v16m-7-7 7 7 7-7"/>',
     lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>',
+    // iOS mappin.and.ellipse: where a plan is.
+    place: '<circle cx="12" cy="6" r="3.5"/><path d="M12 9.5v8M8.5 13.6c-3.2.5-5.5 1.8-5.5 3.4 0 2.1 4 3.8 9 3.8s9-1.7 9-3.8c0-1.6-2.3-2.9-5.5-3.4"/>',
     phone: '<path d="m7 3 3 5-3 3c2 3 3 4 6 6l3-3 5 3-1 4C10 22 2 14 3 4z"/>',
     video: '<rect x="2" y="5" width="13" height="14" rx="3"/><path d="m15 9 7-4v14l-7-4"/>',
     heart: '<path d="M12 21 3.6 12.6C-1.3 7.6 5.4 1 10.3 5.9L12 7.6l1.7-1.7c4.9-4.9 11.6 1.7 6.7 6.7Z"/>',

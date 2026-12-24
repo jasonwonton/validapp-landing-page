@@ -2187,7 +2187,9 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .weekly-game-row-main > .ui-icon { width: 14px; height: 14px; margin-right: 4px; }
 .inbox-row-hide { flex: 0 0 38px; width: 38px; height: 38px; display: grid; place-items: center; margin: -6px -2px 0 0; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
 .inbox-row-hide .ui-icon { width: 13px; height: 13px; stroke-width: 2.6; }
-.weekly-game-tiles { padding: 4px 4px 4px 8px; }
+.weekly-game-tiles { padding: 4px 8px; }
+/* Up to three games share the full width; the close button sits in the corner instead of pushing them left. */
+.weekly-game-tiles > .inbox-row-hide { position: absolute; top: 0; right: 0; margin: 0; }
 .weekly-game-tile-row { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 4px; }
 .weekly-game-tile { min-width: 0; display: grid; justify-items: center; align-content: start; padding: 4px 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
 .weekly-game-tile:active { opacity: .6; }
