@@ -131,6 +131,21 @@ test("a file with a picture and no audio track has no sound", async () => {
     assert.equal(await hasAudioTrack(webm(1, 2)), true);
 });
 
+// The start of a recording from Chrome: an index (SeekHead) that names the
+// cluster comes before the tracks.
+test("an index in front of the tracks doesn't hide them", async () => {
+    const seek = (id) => [0x4d, 0xbb, 0x8b, 0x53, 0xab, 0x84, ...id, 0x53, 0xac, 0x81, 0x40];
+    const indexed = (...types) => new Blob([Uint8Array.from([
+        0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x18, 0x53, 0x80, 0x67, 0xff,
+        0x11, 0x4d, 0x9b, 0x74, 0x9c, ...seek([0x16, 0x54, 0xae, 0x6b]), ...seek([0x1f, 0x43, 0xb6, 0x75]),
+        0x16, 0x54, 0xae, 0x6b, 0x80 + types.length * 5, ...types.flatMap((type) => [0xae, 0x83, 0x83, 0x81, type]),
+        // The first cluster's bytes can say anything.
+        0x1f, 0x43, 0xb6, 0x75, 0xff, 0x83, 0x81, 0x02,
+    ])]);
+    assert.equal(await hasAudioTrack(indexed(1)), false);
+    assert.equal(await hasAudioTrack(indexed(1, 2)), true);
+});
+
 test("a file it can't look into is never called silent", async () => {
     assert.equal(await hasAudioTrack(webm()), null);
     assert.equal(await hasAudioTrack(new Blob(["not a video"])), null);

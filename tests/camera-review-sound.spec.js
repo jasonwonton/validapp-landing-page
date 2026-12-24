@@ -155,6 +155,9 @@ test("a chat clip gets a sound: chosen, cut, heard in the review, and in the fil
     await expect(camera.locator(".review-sound-added")).toBeHidden();
     await camera.getByRole("button", { name: "Add or edit caption" }).click();
     await camera.getByRole("textbox", { name: "Caption" }).fill("On the bus");
+    // The tools step aside while a caption is typed.
+    await expect(tool).toBeHidden();
+    await camera.getByRole("textbox", { name: "Caption" }).press("Enter");
     const before = await digest(page, "review");
     const mine = await heard(page, "review", [MIC, ...HALLWAY]);
     expect(mine.levels[0]).toBeGreaterThan(0.8);
