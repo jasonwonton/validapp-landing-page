@@ -10,20 +10,15 @@ If you're the coding tool, this is how to start:
    - A video filter or a multiplayer game?
        Video filter: a look or a challenge you film yourself with. It can keep a score.
        Multiplayer game: two people play live, each on their own camera, and one wins.
-   - What's the idea? They can also start from a finished one and change it.
+   - What's the idea? They can also start from a finished one and change it, or learn by building our burger game with you, one line at a time.
 
-2. Get the SDK into the folder you're working in. It's one file of about 5 MB, with nothing to install, and needs Node 18 or newer.
+2. In the folder you're working in, get the SDK and start it with what they picked, video or multiplayer. It's one file of about 6 MB, with nothing to install, and needs Node 18 or newer.
 
-   curl -fsSO https://validapp.lol/make/valid-game-sdk.mjs
+   curl -fsSO https://validapp.lol/make/valid-game-sdk.mjs && node valid-game-sdk.mjs video
 
-3. Start it with what they picked:
+   This makes a folder with a finished one in it to change (my-filter or my-game), and opens the studio in their browser. The studio keeps running by itself, so you can go on. Add --no-open if you don't want a page opened.
 
-   node valid-game-sdk.mjs video
-   node valid-game-sdk.mjs multiplayer
-
-   This makes a folder with a finished one in it to change (my-filter or my-game), opens the studio in their browser, and gives you your prompt back.
-
-4. Read AGENTS.md in the new folder and follow it. It leads to everything else: the guide, 22 finished ones, a small example of each thing it can do, and a check that shows you pictures of your work.
+3. Read AGENTS.md and GUIDE.md in the new folder, both at once, and follow them. That's all there is to read: the guide ends with a list of small examples, one for each thing it can do, and a check shows you pictures of your work.
 
 You write two files, a small JSON and a shader. Valid does the camera, the face and hand tracking, the scoring and, in a multiplayer game, the match between the two players. Friends can't join from their own phones yet: the studio plays the other side.
 

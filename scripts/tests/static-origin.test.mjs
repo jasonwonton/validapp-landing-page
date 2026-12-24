@@ -108,13 +108,15 @@ test("Make your own game opens on both paths, with its own rules, and every file
         const html = await page.text();
         assert.match(html, /http-equiv="Content-Security-Policy" content="default-src 'none'/);
         const [script] = html.match(/\/make\/page-[a-f0-9]{10}\.js/), [style] = html.match(/\/make\/page-[a-f0-9]{10}\.css/);
-        assert.equal((await fetch(origin + style)).status, 200);
-        const code = await (await fetch(origin + script)).text(), cards = [...new Set(code.match(/\/make\/card-[a-z]+-[a-f0-9]{10}\.jpg/g))];
-        assert.equal(cards.length, 6);
-        const [shared] = html.match(/\/make\/card-[a-f0-9]{10}\.jpg/);
-        cards.push(shared);
+        const code = await (await fetch(origin + script)).text(), rules = await (await fetch(origin + style)).text();
         assert.doesNotMatch(code, /\/v1\//, "the page asks our server for nothing");
-        for (const card of cards) assert.equal((await fetch(origin + card)).status, 200, card);
+        const named = [...new Set((html + rules).match(/\/make\/[a-z0-9-]+-[a-f0-9]{10}\.(?:webp|jpg|woff2)/g))];
+        assert.ok(named.length >= 14, "the lesson, the steps, three games, the font and the card for a shared link");
+        for (const file of named) {
+            const got = await fetch(origin + file);
+            assert.equal(got.status, 200, file);
+            assert.match(got.headers.get("content-type"), /^(image|font)\//, file);
+        }
     }
     const link = await fetch(origin + "/make/sdk.txt"), words = await link.text();
     assert.equal(link.headers.get("content-type"), "text/plain; charset=utf-8");
