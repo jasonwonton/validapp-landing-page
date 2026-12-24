@@ -24,7 +24,7 @@ dialog.plan-recap {
 .plan-recap button svg { width: 20px; height: 20px; vertical-align: middle; }
 .plan-recap section { display: grid; place-items: center; position: relative; min-height: 0; touch-action: pan-y pinch-zoom; user-select: none; }
 .plan-recap section img { width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; -webkit-user-drag: none; }
-.plan-recap section [data-swap] { position: absolute; bottom: 12px; background: #000b; }
+.plan-recap section [data-swap] { position: absolute; bottom: 12px; display: inline-flex; align-items: center; gap: 8px; background: #000b; }
 .plan-recap [role=status] { margin: auto; position: relative; padding: 12px; background: #000b; }
 .plan-recap [role=status]:empty { display: none; }
 .plan-recap footer div { flex: 1; overflow-wrap: anywhere; }

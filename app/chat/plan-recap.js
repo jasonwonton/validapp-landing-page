@@ -1,5 +1,5 @@
 import { uiIcon } from "../ui-icons-more.js";
-import { albumViews, mountAlbumSwap } from "../plans/album-swap.js";
+import { albumViews, mountAlbumSwap, swapLabel } from "../plans/album-swap.js";
 import { messageTime } from "./models.js";
 
 const empty = "No pics here anymore.";
@@ -81,7 +81,7 @@ export function openRecap({ api, viewer, planId, title, current, canShow, haptic
         if (item.views.length > 1) {
             const button = document.createElement("button");
             button.dataset.swap = "";
-            button.textContent = "⇄ Alternate view";
+            button.innerHTML = swapLabel(false);
             button.setAttribute("aria-label", "Show alternate Memento view");
             stage.append(button);
             swap = mountAlbumSwap({ button, image, views: item.views,

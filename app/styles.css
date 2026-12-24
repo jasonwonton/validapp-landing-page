@@ -1964,7 +1964,8 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .tbh-detail-hero { display: grid; justify-items: center; gap: 7px; }
 .tbh-detail-hero h2 { margin: 0; font-size: 24px; line-height: 1.12; }
 .tbh-detail-hero p { margin: 0; color: var(--dark-teal); font-size: 15px; }
-.tbh-detail-quote { width: 46px; height: 46px; display: grid; place-items: center; border: 2px solid var(--outline); border-radius: 50%; background: var(--peach); color: var(--on-peach); font-size: 28px; line-height: 1; }
+.tbh-sent-icon { display: grid; color: var(--peach); }
+.tbh-sent-icon .ui-icon { width: 65px; height: 65px; }
 .tbh-detail-avatar { width: 60px; height: 60px; border: 2px solid var(--outline); }
 .tbh-detail-card blockquote { margin: 0; padding: 20px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); text-align: left; font-size: 18px; line-height: 1.38; }
 .tbh-detail-card > small { max-width: 390px; justify-self: center; color: var(--dark-teal); font-size: 13px; line-height: 1.35; }
@@ -2042,7 +2043,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .choice-button, .segment.active, .filter-button.active,
 .personal-inbox-filter-rail button.active, .personal-inbox-filter-rail button:not(.active) small,
 .play-action-button.nominate, .photo-edit-badge, .school-feed-controls button.active,
-.tbh-avatar-badge, .tbh-detail-quote { color: var(--on-peach); }
+.tbh-avatar-badge { color: var(--on-peach); }
 .profile-share-button.snapchat, .profile-share-button.messages { color: #000; }
 .device-preferences { display: grid; gap: 12px; margin-top: 28px; padding: 18px; border: var(--line); border-radius: 18px; background: var(--white); }
 .device-preferences h3, .device-preferences p { margin: 0; }

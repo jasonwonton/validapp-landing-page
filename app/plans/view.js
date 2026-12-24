@@ -1,5 +1,5 @@
 import { joinedLine, title } from "./strip.js";
-import { albumViews } from "./album-swap.js";
+import { albumViews, swapLabel } from "./album-swap.js";
 import { uiIcon } from "../ui-icons-more.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
 import { actions, activities, albumMedia, reviewTitle, selectionLimit, times, whenText } from "./model.js";
@@ -391,6 +391,6 @@ export function photoView(page,index,api,shares) {
             ${action("next","Next","pl-key","",index === items.length - 1 && !page.next_cursor)}
         </div>
         <section class="pl-viewer" data-album-item="${esc(pic.item_id)}">${content || tip("No pics here anymore.")}</section>
-        ${views.length > 1 ? '<button type="button" class="pl-button" data-album-swap aria-label="Show alternate Memento view">⇄ Alternate view</button>' : ""}
+        ${views.length > 1 ? '<button type="button" class="pl-button" data-album-swap aria-label="Show alternate Memento view">' + swapLabel(false) + '</button>' : ""}
         ${tip(pic.caption)}${shares ? '<div class="pl-story"></div>' : ""}`;
 }

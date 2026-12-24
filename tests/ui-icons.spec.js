@@ -120,6 +120,8 @@ test("no letter or symbol stands in for an icon", async () => {
     const found = [];
     for (const { file, text } of await sources()) {
         for (const match of text.matchAll(/<(span|i|b|button)\b[^<>]*>\s*(×|✕|✖|‹|›|→|←|•••|⋯|\+|↑|↓|▶|⌄|⌃)\s*<\/\1>/g)) found.push(`${file}: ${match[0]}`);
+        // These are never words, wherever they stand.
+        for (const match of text.replace(/^\s*(\/\/|\*|\/\*).*$/gm, "").matchAll(/.{0,30}[⇄⇆↔❝❞✕✖⌄⌃↪↩].{0,20}/g)) found.push(`${file}: ${match[0]}`);
     }
     // Nor one a stylesheet draws: a turned corner of a border, or a character.
     const styles = (await readdir(APP, { recursive: true })).filter((file) => file.endsWith(".css") && !OTHERS.test(file));
