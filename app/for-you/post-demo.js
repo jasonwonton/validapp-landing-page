@@ -13,8 +13,9 @@
 // #2409 is deployed), ingestfail (the conversion fails media_unreadable),
 // soundfail (a sound's bytes can't be read), soundgone (409 sound_unavailable
 // on create), soundsearchfail (searching sounds answers 503), nosounds (no
-// sound anywhere), late (your own grid has a new post only from its third read).
-// `window.__validForYouPostHealed = true` ends putfail and limit.
+// sound anywhere), late (your own grid has a new post only from its third read),
+// lost (the post is made, but its answer never arrives).
+// `window.__validForYouPostHealed = true` ends putfail, limit and lost.
 
 import { usePostDemo } from "./setup-demo.js";
 
@@ -223,6 +224,7 @@ export function createPostDemo({ getUserId }) {
             if (!known) posts.push({ id: body.post_id, identity: identity.id, kind: body.kind, media: body.media_asset_ids.length, caption: body.caption, audience, comments_from: body.comments_from ?? null,
                 texts: body.text_overlays?.length || 0, sound_id: body.sound_id ?? null });
             if (!known) pictures.set(body.post_id, body.media_asset_ids.map((id) => sessions.get(id)?.picture || null));
+            if (cases.has("lost") && !window.__validForYouPostHealed) throw error(0, null, "Check your connection.");
             return { id: body.post_id, kind: body.kind, caption: body.caption, audience, owner: { user_id: identity.id, identity_kind: "alt", username: identity.username, is_mine: true }, media: [] };
         }
         throw error(404, { message: "Not found" });

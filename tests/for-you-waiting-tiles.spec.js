@@ -230,3 +230,79 @@ test("a reload keeps it, on its own profile only; signing out takes it", async (
     await expect(pill(page)).toHaveCount(0);
     expect((await page.evaluate(() => window.__validForYouPost.debug())).jobs).toEqual([]);
 });
+
+test("Valid closed while a post is sending: it is there again, still sending, and goes out once", async ({ page }) => {
+    await openForYou(page, "&fypost=slowput");
+    await post(page, { first: 5, count: 2 });
+    const server = () => page.evaluate(() => window.__validForYouPost.demo());
+    const asked = (state) => state.requests.filter(({ path, method }) => method === "POST" && path.endsWith("/media-uploads")).map(({ body }) => body.client_request_id);
+    // The first photo is on its way to storage, and nothing is posted.
+    await expect.poll(async () => (await server()).requests.filter(({ method, path }) => method === "PUT" && path.includes("storage")).length).toBeGreaterThan(0);
+    const before = await server();
+    expect(before.posts).toEqual([]);
+    const [job] = (await page.evaluate(() => window.__validForYouPost.debug())).jobs;
+    await openForYou(page, "&fypost=slowput");
+    await openMine(page);
+    const first = tiles(page).first();
+    await expect(first).toHaveAttribute("data-fy-waiting", job.id);
+    await expect(first).toHaveAccessibleName("Posting…");
+    await expect.poll(() => covered(first)).toBe(true);
+    await expect(tiles(page)).toHaveCount(6);
+    await expect(waiting(page)).toHaveCount(0, { timeout: 25_000 });
+    await expect(tiles(page)).toHaveCount(6);
+    await expect(first).toHaveAttribute("data-fy-tile-post", job.id);
+    const after = await server();
+    // The same upload and the same post, so the server knows it for the one it may already have.
+    expect(asked(after)[0]).toBe(asked(before)[0]);
+    expect(after.posts.map(({ id }) => id)).toEqual([job.id]);
+});
+
+test("posted, but the answer never came: listed once, and never sent again", async ({ page }) => {
+    await openForYou(page, "&fypost=lost&fypostfast=1");
+    await post(page, { first: 3 });
+    await expect(pill(page)).toContainText("Couldn't post", { timeout: 20_000 });
+    const { id } = (await page.evaluate(() => window.__validForYouPost.debug())).jobs[0];
+    const creates = () => page.evaluate(async () => (await window.__validForYouPost.demo()).requests.filter(({ method, path }) => method === "POST" && path.endsWith("/posts")).length);
+    const sends = await creates();
+    await openMine(page);
+    // The server's list has it: the post itself, no second tile and no retry sign.
+    await expect(tiles(page).first()).toHaveAttribute("data-fy-tile-post", id);
+    await expect(tiles(page).first()).toHaveAccessibleName(/^Post by @/);
+    await expect(tiles(page)).toHaveCount(6);
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(pill(page)).toHaveCount(0);
+    expect((await page.evaluate(() => window.__validForYouPost.debug())).jobs).toEqual([]);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.waitForTimeout(500);
+    expect(await creates()).toBe(sends);
+});
+
+test("only Discard loses a post: Cancel, a tap outside, Back and a post that went out meanwhile keep it", async ({ page }) => {
+    await openForYou(page, "&fypost=putfail&fypostfast=1");
+    await post(page, { first: 3 });
+    await openMine(page);
+    const first = tiles(page).first();
+    await expect(first).toHaveAccessibleName("Couldn't post", { timeout: 20_000 });
+    const sheet = page.getByRole("dialog", { name: "Your post didn't go through" });
+    const kept = async () => {
+        await expect(sheet).toHaveCount(0);
+        await expect(first).toHaveAccessibleName("Couldn't post");
+        expect((await page.evaluate(() => window.__validForYouPost.debug())).jobs).toHaveLength(1);
+    };
+    for (const leave of [() => sheet.getByRole("button", { name: "Cancel" }).click(), () => page.mouse.click(190, 60), () => page.goBack()]) {
+        await first.click();
+        await expect(sheet).toBeVisible();
+        await leave();
+        await kept();
+    }
+    // Back on line under the open sheet, it goes out: Discard has nothing left to take.
+    await first.click();
+    await expect(sheet).toBeVisible();
+    await heal(page);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => page.evaluate(async () => (await window.__validForYouPost.demo()).posts.length), { timeout: 15_000 }).toBe(1);
+    await sheet.getByRole("button", { name: "Discard" }).click();
+    await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
+    await expect(tiles(page)).toHaveCount(6);
+    await expect(first).toHaveAccessibleName(/^Post by @/);
+});
