@@ -1649,6 +1649,7 @@ html:not([data-contacts-offered]) [data-choose-friends] { display: none; }
 .detail-overflow-menu { position: absolute; z-index: 8; top: calc(100% + 8px); right: 0; min-width: 190px; overflow: hidden; border: 2px solid var(--outline); border-radius: 15px; background: var(--white); box-shadow: 0 8px 24px rgba(0,0,0,.2); }
 .detail-overflow-menu button { width: 100%; min-height: 46px; display: block; padding: 10px 14px; border: 0; border-bottom: 1px solid rgba(0,0,0,.12); background: var(--white); color: var(--danger-text); cursor: pointer; font-family: var(--app-font); font-size: .95rem; font-weight: 600; line-height: 1.2; text-align: left; }
 .detail-overflow-menu button:last-child { border-bottom: 0; }
+.detail-overflow-menu .is-unblock { color: var(--ink); }
 .detail-overflow-menu button:active { background: #fff0f2; }
 .feed-detail-art .artwork-placeholder img { width: 70px; height: 70px; }
 .detail-back-button { justify-self: start; min-height: 38px; display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: transparent; color: var(--ink); cursor: pointer; font-size: 2rem; }

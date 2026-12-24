@@ -939,6 +939,13 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         emit({ kind: "relation", personId, changed: true });
     }
 
+    /** Unblocked: read afresh, as someone never looked up. */
+    function restore(personId) {
+        const id = String(personId).toLowerCase();
+        state.cards.delete(id);
+        state.forgotten.delete(id);
+    }
+
     function reset() {
         generation++;
         graphRead = null;
@@ -955,6 +962,6 @@ export function createFriendsStore({ request, getUserId, userMessage, now = () =
         incoming, outgoing, friendItems, friendGraph, groupKnown, addGroupFriends,
         loadRequests, loadFriends, loadMoreFriends, loadAllFriends, loadSuggestions, mutualContacts, loadQuickAdd, loadAddQuota, loadPage, lookup, readCard, resolveLink, myLink,
         loadFollows, loadFans, fansPage, answeredFan, ignoreAllFans, dropFan, dropFollowing, noteFollowerGone,
-        add, accept, ignore, cancel, unfriend, dismiss, forget, noteRequestAnswer, noteChatSend, requestFromChat, reset,
+        add, accept, ignore, cancel, unfriend, dismiss, forget, restore, noteRequestAnswer, noteChatSend, requestFromChat, reset,
     };
 }

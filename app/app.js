@@ -16,7 +16,7 @@ import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
 import { configureMediaFallback, imageCandidates, installMediaImageFallback, isEligiblePublicMediaURL, mediaImageMarkup, setMediaImageSource } from "./media-url.js";
 import { alertSheet, choiceSheet, confirmSheet } from "./ui-dialogs.js";
 import { forgetPollParticipation, isPollsOffRefusal, pollsOff, privacyRowSubtitle, recordPollParticipation } from "./safety/privacy-model.js";
-import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock } from "./safety/person-safety.js";
+import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock, confirmUnblock } from "./safety/person-safety.js";
 import { showToast } from "./toast.js";
 import { isContentRefusal, userMessage } from "./user-message.js";
 import { signedOutNotice } from "./session-recovery.js";
@@ -4318,20 +4318,31 @@ function addLinkWaiting() {
     try { return Boolean(localStorage.getItem("valid:addLink.pending.v1")); } catch (_) { return false; }
 }
 
+// UserProfileModel.isBlockedByViewer: this device's block list, or the profile's own answer.
+function blocksClassmate(profile) {
+    return profile.blocked_by_viewer === true
+        || state.blockedPeopleAccount === api.user?.id && state.playBlockedUserIds.includes(String(profile.user_id));
+}
+
 function renderClassmateProfile() {
     const profile = state.selectedClassmateProfile;
     if (!profile) return;
+    const blocked = blocksClassmate(profile);
     const redesigned = profileRedesign();
     if (redesigned) ensureProfileStyles();
     $("#classmateProfileDialog").classList.toggle("visitor-v4", redesigned);
     $("#classmateProfileDialog .classmate-profile-header > strong").textContent = "Profile";
+    // PersonSafetyAction.available: Unblock in Block's place, and not red.
+    const blockRow = $("#classmateProfileDialog .detail-overflow-menu [data-block-classmate]");
+    blockRow.textContent = blocked ? PERSON_SAFETY_COPY.unblock : PERSON_SAFETY_COPY.block;
+    blockRow.classList.toggle("is-unblock", blocked);
     $("#classmateAllTimePollsHeading").textContent = redesigned ? "Known for" : "Top Polls All Time";
     const allTime = state.selectedClassmateTopQuestionsAllTime;
     // Their all-time top three, or this week's while they have none.
     const known = redesigned ? (allTime?.length ? allTime : allTime && state.selectedClassmateTopQuestionsWeekly)?.slice(0, 3) : allTime;
     $("#classmateAllTimePolls").classList.toggle("known-tiles", redesigned && !!known?.length);
     // VisitorProfileLines.offersTbhRequest: the server's own rule, the same school.
-    const offerTbh = redesigned && tbhRequestsEnabled() && !profile.rowPreview && profile.user_id && profile.user_id !== api.user.id
+    const offerTbh = redesigned && !blocked && tbhRequestsEnabled() && !profile.rowPreview && profile.user_id && profile.user_id !== api.user.id
         && state.profile?.school_id != null && String(profile.school_id) === String(state.profile.school_id);
     // Only the school the server sent, as on the iPhone: one withheld (School and grade set to No one) shows none.
     const schoolLine = profile.school_name || null;
@@ -4339,7 +4350,7 @@ function renderClassmateProfile() {
     const loading = profile.rowPreview === true;
     const stat = (value) => redesigned ? (!loading && Number.isFinite(value) ? value.toLocaleString() : "–") : loading ? "" : Number(value || 0).toLocaleString();
     const streak = redesigned && Math.max(0, Number(profile.current_streak || 0));
-    const token = state.selectedClassmateAskTarget?.public_token;
+    const token = !blocked && state.selectedClassmateAskTarget?.public_token;
     const askURL = token && "../a/" + encodeURIComponent(token);
     const firstName = escapeHTML(profile.first_name || displayName(profile));
     const avatar = profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url]);
@@ -4386,8 +4397,8 @@ function renderClassmateProfile() {
         const slot = $("#classmateProfileCard [data-school-email-badge]");
         void import("./settings/school-email-badge.js").then((badge) => badge.mountBadge(slot)).catch(() => null);
     }
-    if (friendsMayShow()) void friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), profile)).catch(() => null);
-    if (pokesMayShow()) void pokes().then((module) => module.renderProfile($("#classmateProfileDialog"), profile)).catch(() => null);
+    if (friendsMayShow()) void friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), { ...profile, blocked_by_viewer: blocked })).catch(() => null);
+    if (pokesMayShow()) void pokes().then((module) => module.renderProfile($("#classmateProfileDialog"), { ...profile, blocked_by_viewer: blocked })).catch(() => null);
 }
 
 // UserProfileModel.loadBudgetSeconds: another person's profile answers a
@@ -4514,6 +4525,19 @@ async function moderateSelectedClassmate(action) {
         backToClassmates();
         // The web's own line from before the categories: a visible sign it went (iOS gives a haptic).
         showToast("Report sent. Thank you for helping keep Valid safe.");
+        return;
+    }
+    if (blocksClassmate(profile)) {
+        // Unblock {first}?; the profile stays and is read again (PersonProfileSheet.finished).
+        if (!await confirmUnblock({ firstName: profile.first_name || displayName(profile) })) return;
+        $("#classmateProfileStatus").textContent = "Unblocking…";
+        try {
+            await api.unblockUser(api.user.id, profile.user_id);
+            if (state.selectedClassmateProfile?.user_id !== profile.user_id || $("#classmateProfileDialog").classList.contains("hidden")) return;
+            void openClassmateProfile(profile.user_id, { ...profile, blocked_by_viewer: false }, { fromDirectory: state.directorySelection != null });
+        } catch (error) {
+            $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, "The user could not be unblocked. Please try again.");
+        }
         return;
     }
     // Block {first}? (PersonSafetyCopy); the profile closes, as iOS.

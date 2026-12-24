@@ -50,6 +50,7 @@
 // Always: @kai.t's lookup and Add answer 404 (found only by people who know
 // him, out of reach), and his card has no school.
 
+import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { demoError } from "../feature-request.js";
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -190,6 +191,10 @@ export function createDemo(api) {
         const blocked = state.blocked.has(userId);
         return { ...base, can_add: !blocked, blocked_by_viewer: blocked };
     };
+
+    window.addEventListener(BLOCK_CHANGE_EVENT, ({ detail }) => {
+        if (detail.blocked === false) state.blocked.delete(detail.personId);
+    });
 
     // MARK: - Shapes
 

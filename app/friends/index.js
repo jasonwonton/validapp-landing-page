@@ -6,6 +6,7 @@
 // The server decides every rule (age, parent, block, reach); this module only
 // shows its answers, in the iOS words.
 
+import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { createFeatureRequest } from "../feature-request.js";
 import { userMessage } from "../user-message.js";
 import { createFlows } from "./flows.js";
@@ -128,6 +129,12 @@ export function createFriends({
 
     // MARK: - Changes
 
+    // Unblocked anywhere: their next card and relation are the server's again.
+    window.addEventListener(BLOCK_CHANGE_EVENT, ({ detail }) => {
+        if (detail?.blocked !== false || !detail.personId || !sameId(detail.viewerId, getUserId())) return;
+        store.restore(detail.personId);
+        if (sameId(profile.person?.user_id, detail.personId)) profile.person = null;
+    });
     store.events.addEventListener("change", () => {
         // Cancelled, removed, blocked or reported while their toast is up: it goes.
         const waving = wave.nudge?.request.personId;
