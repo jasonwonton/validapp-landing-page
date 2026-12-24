@@ -27,7 +27,7 @@ export function unseenNotices(feedback, seen, { firstCheck = false, now = Date.n
 function markup(notice) {
     const report = notice.notice_type === "question_report_moderation";
     const original = { profile: "Reported profile", question: "Reported question" }[notice.report_subject_type] || "Your feedback";
-    return `<header><i>${uiIcon(report ? "shield-check" : "message-fill")}</i><h2 id="feedbackNoticeTitle">${report ? "Report update" : "We got back to you"}</h2></header>
+    return `<header><i>${uiIcon(report ? "shield-grid" : "message-fill")}</i><h2 id="feedbackNoticeTitle">${report ? "Report update" : "We got back to you"}</h2></header>
         <div class="feedback-notice-scroll">
             <div class="feedback-notice-original"><small>${original}</small><p>${escapeHTML(notice.feedback_text)}</p></div>
             ${notice.responses.map((reply) => `<div class="feedback-notice-reply"><header><strong>${uiIcon("seal-check")}${report ? "Valid safety team" : "Valid team"}</strong><time datetime="${escapeHTML(reply.created_at)}">${escapeHTML(shortDate(reply.created_at))}</time></header><p>${escapeHTML(reply.response_text)}</p></div>`).join("")}

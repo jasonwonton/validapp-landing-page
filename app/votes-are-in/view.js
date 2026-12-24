@@ -69,7 +69,7 @@ function noteLine(state, place) {
 function cardPage(state) {
     const { copy } = state;
     const next = state.hasRevealPage
-        ? `<button class="votes-step ${state.sharedCard ? "primary" : ""}" type="button" data-votes-action="next">${escapeHTML(copy.seeWhoPickedYou)}</button>`
+        ? `<button class="votes-step ${state.sharedCard ? "primary" : ""}" type="button" data-votes-action="next">${escapeHTML(copy.seeWhoPickedYou)}${uiIcon("next")}</button>`
         : `<button class="votes-step ${state.sharedCard ? "primary" : ""}" type="button" data-votes-action="done">${escapeHTML(copy.done)}</button>`;
     return `<div class="votes-page votes-page-card">
         <div class="votes-card-group">
@@ -141,7 +141,7 @@ function revealPage(state) {
         ${openedEnvelope(envelope)}
         ${shareTray(state, true)}
         ${noteLine(state, "envelope")}
-        ${state.chatAvailable ? `<button class="votes-step votes-chat" type="button" data-votes-action="chat" ${state.isOpeningChat ? 'disabled aria-busy="true"' : ""}>${escapeHTML(envelope.chatLabel)}</button>` : ""}
+        ${state.chatAvailable ? `<button class="votes-step votes-chat" type="button" data-votes-action="chat" ${state.isOpeningChat ? 'disabled aria-busy="true"' : ""}>${escapeHTML(envelope.chatLabel)}${uiIcon("next")}</button>` : ""}
         <button class="votes-done" type="button" data-votes-action="done">${escapeHTML(copy.done)}</button>
     </div>`;
 }

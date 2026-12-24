@@ -38,6 +38,8 @@ export const POST_ICONS = {
     star: shared("star"),
     // trash
     trash: shared("trash"),
+    // arrow.clockwise
+    retry: shared("refresh"),
     // photo (the post step's Cover)
     photo: shared("photo"),
     // timer

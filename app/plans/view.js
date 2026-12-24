@@ -330,7 +330,7 @@ export function detail(p,history,api,viewer) {
 export const media = albumMedia;
 export const isMember = page => page.view === "member" && ["organizer","member"].includes(page.role);
 export const canAdd = (page, config) => isMember(page) && page.chat_id && page.can_add && page.pics_left > 0 && config?.plans_memento_enabled === true;
-const status = {checking:["Checking for School","clock"], review:["Under review","eye-slash"], kept_off:["Not on School","lock-filled"], on_school:["On School","checkmark-circle-filled"], off:["Only in the Hangout","lock-filled"]};
+const status = {checking:["Checking for School","clock"], review:["Under review","eye-alert"], kept_off:["Not on School","lock-filled"], on_school:["On School","checkmark-circle-filled"], off:["Only in the Hangout","lock-filled"]};
 const duration = ms => ms > 0 ? Math.floor(ms/60000)+":"+String(Math.round(ms/1000)%60).padStart(2,"0") : "";
 function tiles(items,page,api,badges = false) {
     return `<div class="pl-album">${items.map(pic => {

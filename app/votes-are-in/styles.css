@@ -240,14 +240,7 @@
     letter-spacing: clamp(-.4px, calc(1cqw - 3px), 0px);
 }
 
-.votes-step[data-votes-action="next"]::after, .votes-chat::after {
-    content: "";
-    flex: 0 0 7px;
-    height: 7px;
-    border: solid currentColor;
-    border-width: 2.5px 2.5px 0 0;
-    transform: rotate(45deg);
-}
+.votes-step .ui-icon { flex: none; width: 17.5px; height: 17.5px; --weight: 10.5; }
 
 .votes-step.primary, .votes-open {
     border: 2.5px solid #000;

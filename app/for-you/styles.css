@@ -383,10 +383,9 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-report-reasons { display: grid; }
 .fy-report-reason { justify-content: space-between; padding-inline: 0; min-height: clamp(44px, 6.3dvh, 56px); border-top: 1px solid var(--fy-divider); border-radius: 0; }
 .fy-report-reason span { overflow-wrap: anywhere; }
-.fy-report-reason[data-fy-reason="other"]:not(.is-sending)::after {
-    content: ""; flex: none; width: 8px; height: 8px; margin-right: 4px;
-    border: solid var(--muted); border-width: 2px 2px 0 0; transform: rotate(45deg);
-}
+.fy-report-reason > .ui-icon { flex: none; width: 21.25px; height: 21.25px; margin-right: 12px; color: var(--dark-teal); --weight: 8.8; }
+.fy-report-reason > .ui-icon:last-child { width: 16.25px; height: 16.25px; margin: 0; color: var(--muted); --weight: 10.5; }
+.fy-report-reason.is-sending > .ui-icon:last-child { display: none; }
 .fy-row-spinner { display: none; flex: none; width: 18px; height: 18px; border: 2px solid var(--fy-divider); border-top-color: var(--ink); border-radius: 50%; animation: fy-spin .8s linear infinite; }
 .fy-report-reason.is-sending .fy-row-spinner { display: block; }
 .fy-sheet-error { margin: 4px 0 0; color: var(--danger-text); }
@@ -814,10 +813,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 }
 .fy-import-controls:has(select:enabled) { position: relative; }
 .fy-import-controls select:enabled { padding-right: 24px; margin-left: auto; }
-.fy-import-controls:has(select:enabled)::after {
-    content: ""; position: absolute; right: 11px; bottom: 20px; width: 6px; height: 6px;
-    border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none;
-}
+.fy-import-controls select + .ui-icon { position: absolute; right: 9px; bottom: 15.75px; width: 12.5px; height: 12.5px; pointer-events: none; --weight: 10.5; }
 .fy-import-controls select:disabled { cursor: default; opacity: 1; -webkit-text-fill-color: currentColor; }
 .fy-import-videos { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
 .fy-import-cover {
@@ -829,11 +825,12 @@ label.fy-import-cover:nth-child(3n+2) { background: linear-gradient(135deg,#42cf
 label.fy-import-cover:nth-child(3n) { background: linear-gradient(135deg,#ed0a78,#ff6b00); }
 .fy-import-cover img, .fy-import-account img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .fy-import-cover input { appearance: none; position: absolute; margin: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; z-index: 1; }
-.fy-import-cover input::before {
-    content: ""; display: grid; place-items: center; position: absolute; right: 5px; top: 5px;
-    width: 22px; height: 22px; border: 2px solid white; border-radius: 50%; background: #0004;
+.fy-import-cover input + i {
+    display: grid; place-items: center; position: absolute; right: 6px; top: 6px; z-index: 1; pointer-events: none;
+    width: 24px; height: 24px; border: 2px solid white; border-radius: 50%; background: #0004; color: transparent;
 }
-.fy-import-cover input:checked::before { content: "✓"; background: var(--peach); color: #111; border-color: #111; font: bold 15px system-ui; }
+.fy-import-cover input + i .ui-icon { width: 13.75px; height: 13.75px; --weight: 12; }
+.fy-import-cover input:checked + i { background: var(--peach); color: #000; border-color: #111; }
 .fy-import-cover:has(:checked) { border-width: 3px; }
 .fy-import-cover:focus-within { outline: 2px solid var(--dark-teal); }
 label.fy-import-cover:not(:has(input:enabled))::before { content: ""; position: absolute; inset: 0; background: #0006; z-index: 1; }
@@ -867,10 +864,7 @@ label.fy-import-cover:not(:has(input:enabled))::before { content: ""; position: 
     display: grid; justify-items: center; gap: 6px; border: 0; color: #fffd;
     background: transparent; min-height: 48px; cursor: pointer; font-size: 15px;
 }
-.fy-feed-card button::before {
-    content: ""; width: 14px; height: 14px; border: solid currentColor;
-    border-width: 3px 3px 0 0; transform: rotate(-45deg); border-radius: 2px;
-}
+.fy-feed-card button .fy-icon { width: 25px; height: 25px; --weight: 10.5; }
 /* People to follow (FollowSuggestCard.swift): the profile card on fixed black. */
 .fy-suggest { display: grid; align-items: center; padding: calc(env(safe-area-inset-top) + 56px) 22px 56px; background: #000; }
 .fy-suggest-card { display: grid; justify-items: start; gap: 16px; max-height: 100%; padding: 20px; overflow-y: auto; border: 3px solid var(--outline); border-radius: 22px; background: var(--white); color: var(--ink); box-shadow: 3px 4px 0 var(--outline); text-align: left; }
@@ -898,7 +892,8 @@ label.fy-import-cover:not(:has(input:enabled))::before { content: ""; position: 
 [data-fy-strip] > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 [data-fy-strip] h3 { font-size: 16px; margin: 0; }
 [data-fy-strip] button { background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 14px; min-height: 44px; border: 0; padding: 0; }
-[data-fy-all]::after { content: ""; display: inline-block; width: 7px; height: 7px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); margin: 0 4px 1px 5px; }
+[data-fy-all] { display: inline-flex; align-items: center; gap: 4px; }
+[data-fy-all] .ui-icon { width: 14px; height: 14px; --weight: 6.4; }
 [data-fy-strip] .fy-picks { justify-content: flex-start; margin-top: 4px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
 [data-fy-strip] [data-fy-pick] { position: relative; flex: 0 0 96px; aspect-ratio: 9/16; border-radius: 14px; overflow: hidden; background: #08393b; color: white; text-align: left; scroll-snap-align: start; }
 [data-fy-pick] img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

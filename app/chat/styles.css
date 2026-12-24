@@ -316,7 +316,7 @@
 .chat-send-failure { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
 /* The words are small; what answers a touch is 44px (ChatSendFailedLine). */
 .chat-retry, .chat-discard { position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 4px; border: 0; background: transparent; color: #c32243; font: 400 12px/1.3 var(--chat-appearance-font, var(--app-font)); }
-.chat-retry::before { content: "!" / ""; flex: none; display: grid; place-items: center; width: 13px; height: 13px; border-radius: 50%; background: #c32243; color: var(--aqua); font: 800 10px/1 system-ui, sans-serif; }
+.chat-retry .ui-icon { flex: none; width: 15px; height: 15px; --weight: 6.4; }
 button.chat-retry::after, button.chat-discard::after { content: ""; position: absolute; inset: -8px; }
 .chat-message.failed:has([data-retry-message]) .chat-bubble { cursor: pointer; }
 .chat-stalled-status { padding-right: 4px; color: var(--muted); font: 400 12px/1.4 var(--chat-appearance-font, var(--app-font)); animation: chat-line-in .2s ease-out; }
@@ -742,6 +742,8 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 /* Swipe left across the timeline to reveal send times; rows spring back. */
 .chat-timeline { touch-action: pan-y; }
 .chat-message.is-replying { transform: translateX(var(--chat-reply-offset, 0px)); }
+.chat-message > .reply-arrow { position: absolute; top: 50%; display: grid; place-items: center; width: 42px; height: 42px; margin-top: -21px; border-radius: 50%; background: var(--mint); color: var(--dark-teal); pointer-events: none; }
+.chat-message > .reply-arrow .ui-icon { width: 22.5px; height: 22.5px; --weight: 10.5; }
 .chat-message.is-save-hold .chat-bubble { outline: 3px solid var(--peach); }
 @media (prefers-reduced-motion: no-preference) {
     .chat-timeline:not(.is-revealing-times) > .chat-message:not(.is-replying) { transition: transform .23s ease-out; }
@@ -1160,8 +1162,8 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-create-bar:has(.chat-create-results) { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; max-height: min(66dvh, calc(100dvh - 96px - var(--safe-bottom))); overflow-y: auto; }
 .chat-create-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 16px; background: var(--white); color: var(--ink); overflow-wrap: anywhere; }
 .chat-create-results [data-create-results] { display: grid; grid-template-columns: 18px minmax(0, 1fr) 14px; gap: 8px; align-items: center; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; overflow-wrap: anywhere; font: 400 15px/1.25 var(--app-font); }
-.chat-create-results [data-ui-icon="checkmark-circle-filled"] { width: 22.5px; height: 22.5px; color: var(--dark-teal); }
-.chat-create-results-warning::before { content: "!"; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--danger-text); color: var(--white); font-size: 14px; }
+.chat-create-results [data-ui-icon$="-circle-filled"] { width: 22.5px; height: 22.5px; color: var(--dark-teal); --weight: 10.5; }
+.chat-create-results [data-ui-icon="alert-circle-filled"] { color: #ff9500; }
 .chat-create-results [data-ui-icon="next"] { width: 15px; height: 15px; transform: rotate(90deg); color: var(--muted); --weight: 10.5; }
 .chat-create-results [aria-expanded="true"] [data-ui-icon="next"] { transform: rotate(-90deg); }
 .chat-create-results small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
@@ -1467,10 +1469,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
     color: var(--ink); font: inherit; font-size: clamp(17px, 5vw, 26px); cursor: pointer;
 }
 .chat-page-header [data-chat-accounts] span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chat-page-header [data-chat-accounts]::after {
-    content: ""; flex: none; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
-    transform: translateY(-2px) rotate(45deg);
-}
+.chat-page-header [data-chat-accounts] .ui-icon { flex: none; width: 17.5px; height: 17.5px; --weight: 10.5; }
 
 /* Follows the chevron on either account header. */
 .chat-account-dot { order: 1; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #ff3b30; }

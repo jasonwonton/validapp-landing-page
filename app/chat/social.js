@@ -91,7 +91,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
             return;
         }
         if (!button) {
-            title.innerHTML = '<button type="button" data-chat-accounts aria-haspopup="dialog" aria-description="Switches accounts" data-haptic="selection"><span></span></button>';
+            title.innerHTML = '<button type="button" data-chat-accounts aria-haspopup="dialog" aria-description="Switches accounts" data-haptic="selection"><span></span>' + uiIcon("chevron-down") + '</button>';
             title.firstChild.onclick = () => void chooseAccount().catch(failed);
         }
         title.querySelector("span").textContent = handle();

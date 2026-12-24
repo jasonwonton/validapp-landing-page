@@ -309,6 +309,8 @@
     min-height: 52px; padding: 0 16px; border: 2px solid var(--outline); border-radius: var(--button-radius-capsule);
     background: var(--white); color: var(--ink); font: inherit; font-size: 17px; cursor: pointer;
 }
+.fy-post-action:has(> .fy-icon, > svg) { display: inline-flex; align-items: center; justify-content: center; gap: 14px; }
+.fy-post-action > svg { flex: none; width: 22.5px; height: 22.5px; --weight: 10.5; }
 .fy-post-action.is-primary { border-color: transparent; background: var(--peach); color: var(--on-peach); }
 .fy-post-action.is-destructive { color: var(--danger-text); }
 .fy-post-action.is-cancel { border-color: transparent; background: transparent; }

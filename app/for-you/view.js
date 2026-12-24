@@ -236,7 +236,7 @@ export function feedCardMarkup(kind) {
             <h2>${caughtUp ? "You're all caught up 🎉" : "You've seen everything new"}</h2>
             <p>${caughtUp ? "You've seen what's new from your school and friends. Here's what's popular on Valid." : "Here are some favorites while you wait."}</p>
         </div>
-        <button type="button" data-fy-continue>Keep watching</button>
+        <button type="button" data-fy-continue>${shared("chevron-up")}Keep watching</button>
     </section>`;
 }
 

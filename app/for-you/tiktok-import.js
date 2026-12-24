@@ -66,7 +66,7 @@ function cover(item, chosen) {
     const caption = esc(item.caption || "Video");
     return `<label class="fy-import-cover">
         ${thumbnail(item.cover_url)}
-        ${enabled ? `<input type="checkbox" data-video aria-label="${caption}" value="${esc(item.source_video_id)}" ${chosen.has(item.source_video_id) ? "checked" : ""}>` : ""}
+        ${enabled ? `<input type="checkbox" data-video aria-label="${caption}" value="${esc(item.source_video_id)}" ${chosen.has(item.source_video_id) ? "checked" : ""}><i aria-hidden="true">${uiIcon("check")}</i>` : ""}
         <span class="fy-import-caption">${caption}</span>
         <small>${!enabled ? esc(item.reason_message || "Skipped") : duration}</small>
     </label>`;
@@ -185,7 +185,7 @@ export async function importTikTok({ api, identity, current }) {
                         <input type="checkbox" data-match aria-label="Match my name, photo and bio" ${match ? "checked" : ""}></label>`}
                     <div class="fy-import-controls"><p data-picked></p>
                     ${choices.length ? `<select aria-label="Who sees these videos" data-audience ${choices.length === 1 ? "disabled" : ""}>
-                        ${choices.map(value => `<option value="${value}" ${wanted === value ? "selected" : ""}>Posts to: ${esc(audienceTitle(value))}</option>`).join("")}</select>` : "<p>This profile can’t import videos right now.</p>"}</div>
+                        ${choices.map(value => `<option value="${value}" ${wanted === value ? "selected" : ""}>Posts to: ${esc(audienceTitle(value))}</option>`).join("")}</select>${choices.length > 1 ? uiIcon("chevron-down") : ""}` : "<p>This profile can’t import videos right now.</p>"}</div>
                     <div class="fy-import-videos">${s.items.map(item => cover(item, chosen)).join("")}</div>
                     <p>Importing links this TikTok account to your Valid account and posts the selected videos.</p>
                     ${s.failure_message ? `<p>${esc(s.failure_message)}</p>` : ""}

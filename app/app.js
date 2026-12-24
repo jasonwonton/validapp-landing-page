@@ -3255,7 +3255,7 @@ function showNotificationSaveFailure(key, message) {
     const line = $("#notificationSaveFailure");
     clearTimeout(notificationCategoryStore.failureTimer);
     line.dataset.category = key;
-    line.textContent = message;
+    line.innerHTML = uiIcon("alert-circle-filled") + `<span>${escapeHTML(message)}</span>`;
     line.classList.remove("hidden");
     haptic("error");
     notificationCategoryStore.failureTimer = setTimeout(hideNotificationSaveFailure, 3000);
@@ -7687,7 +7687,7 @@ function selectedAnonymousQuestion() {
 function renderAnonymousQuestionDialog() {
     const question = selectedAnonymousQuestion();
     if (!question) return;
-    $("#anonymousQuestionBody").innerHTML = `<blockquote>${escapeHTML(question.body)}</blockquote><div>${uiIcon(question.sender_type === "valid_member" ? "shield-check" : question.sender_type === "snap_viewer" ? "camera-filled" : "person-question")}<strong>${escapeHTML(question.provenance_label)}</strong></div>`;
+    $("#anonymousQuestionBody").innerHTML = `<blockquote>${escapeHTML(question.body)}</blockquote><div>${uiIcon(question.sender_type === "valid_member" ? "shield-check-filled" : question.sender_type === "snap_viewer" ? "camera-filled" : "person-question")}<strong>${escapeHTML(question.provenance_label)}</strong></div>`;
     const answered = question.status === "answered";
     const restricted = Boolean(state.askAccess && state.askAccess.status !== "allowed");
     $("#anonymousBlockButton").classList.toggle("hidden", question.sender_type !== "valid_member");

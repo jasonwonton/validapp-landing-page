@@ -11,7 +11,6 @@
 .live-camera-flash, .live-camera-zoom { position: absolute; z-index: 4; display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: rgba(0,0,0,.42); color: #fff; }
 .live-camera-flash { top: 12px; right: 12px; width: 44px; }
 .live-camera-flash .ui-icon { width: 25px; height: 25px; }
-.live-camera-flash small { position: absolute; right: 7px; bottom: 6px; font: 800 10px/1 system-ui, sans-serif; }
 .live-camera-flash.lit { color: #ffd60a; }
 .live-camera-zoom { left: 50%; bottom: 14px; transform: translateX(-50%); padding: 0 12px; font: 700 14px/1 system-ui, sans-serif; }
 /* Zoom stops (CameraZoomStopsBar): one chip per camera, the selected one larger, yellow,
@@ -37,15 +36,16 @@
 /* RecordLockIndicator: 88px left of the shutter's middle; it fills in as the finger slides to it, white once locked. */
 .live-camera-lock { position: absolute; top: 50%; right: calc(100% + 22px); width: 44px; height: 44px; margin-top: -22px; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,var(--lock-fill, .55)); color: #fff; pointer-events: none; }
 .live-camera.is-record-locked .live-camera-lock { background: #fff; color: #000; }
-.live-camera.is-record-locked .live-camera-lock::before { display: none; }
-.live-camera-lock .ui-icon + .ui-icon, .live-camera.is-record-locked .live-camera-lock .ui-icon:first-child { display: none; }
+.live-camera.is-record-locked .live-camera-lock > i { display: none; }
+.live-camera-lock > .ui-icon + .ui-icon, .live-camera.is-record-locked .live-camera-lock .ui-icon:first-child { display: none; }
 .live-camera.is-record-locked .live-camera-lock .ui-icon + .ui-icon { display: block; }
 .live-camera-lock[hidden] { display: none; }
 /* The microphone-off mark on the shutter (CameraMicrophoneOffBadge): it stays after "Record without sound". */
 .live-camera-mic-off { position: absolute; right: 0; top: 0; z-index: 1; display: grid; width: 24px; height: 24px; place-items: center; border: 2px solid #fff; border-radius: 50%; background: rgba(0,0,0,.58); color: #fff; pointer-events: none; }
 .live-camera-mic-off[hidden] { display: none; }
 .live-camera-mic-off .ui-icon { width: 15px; height: 15px; }
-.live-camera-lock::before { content: ""; position: absolute; right: -14px; top: 50%; width: 7px; height: 7px; margin-top: -4px; border-left: 2px solid rgba(255,255,255,.8); border-bottom: 2px solid rgba(255,255,255,.8); transform: rotate(45deg); }
+.live-camera-lock > i { position: absolute; left: calc(100% + 4px); top: 0; bottom: 0; display: grid; place-content: center; color: rgba(255,255,255,.8); }
+.live-camera-lock > i .ui-icon { width: 15px; height: 15px; --weight: 12; }
 .live-camera-controls .recording-hidden { visibility: hidden; }
 .live-camera-screen-flash { position: fixed; inset: 0; z-index: 2147483000; background: #fff; }
 .live-camera-screen-flash[hidden] { display: none; }

@@ -119,6 +119,13 @@ test("no letter or symbol stands in for an icon", async () => {
     for (const { file, text } of await sources()) {
         for (const match of text.matchAll(/<(span|i|b|button)\b[^<>]*>\s*(×|✕|✖|‹|›|→|←|•••|⋯|\+|↑|↓|▶|⌄|⌃)\s*<\/\1>/g)) found.push(`${file}: ${match[0]}`);
     }
+    // Nor one a stylesheet draws: a turned corner of a border, or a character.
+    const styles = (await readdir(APP, { recursive: true })).filter((file) => file.endsWith(".css") && !OTHERS.test(file));
+    for (const file of styles) for (const [, selector, body] of (await readFile(new URL(file, APP), "utf8")).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const corner = /\bborder(-[a-z]+)*:/.test(body) && /rotate(: ?|\()-?(45|135|225)deg/.test(body);
+        const mark = /\bcontent: ?["'][!?+×✕✓✔‹›→←↪↩↑↓▶…]["']/.test(body);
+        if (corner || mark) found.push(`${file}: ${selector.trim().split("\n").at(-1)}`);
+    }
     expect(found, "use uiIcon(name)").toEqual([]);
 });
 

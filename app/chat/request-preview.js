@@ -3,14 +3,14 @@ import { dayHeaderMarkup, escapeChatHTML, isGroupChatSummary } from "./models.js
 
 // A preview never enters the room store or its message renderer. Even a future
 // response with media URLs must stay inert until the invitation is accepted.
-function lockedMedia({ kind, story_share_context }) {
-    let icon = "photo", title = "Photo";
+function lockedMedia({ kind, story_share_context, view_once }) {
+    let icon = view_once ? "aperture" : "photo-filled", title = "Photo";
     switch (kind) {
         case "video": icon = "video"; title = "Video"; break;
-        case "audio": icon = "mic"; title = "Voice note"; break;
+        case "audio": icon = "mic-filled"; title = "Voice note"; break;
         case "sticker": icon = "smile"; title = "Sticker"; break;
-        case "memento": icon = "camera"; title = "Memento"; break;
-        case "story": icon = "play"; title = story_share_context === "reply" ? "Replied to your Story" : "Story"; break;
+        case "memento": icon = "camera-filled"; title = "Memento"; break;
+        case "story": icon = "play-box"; title = story_share_context === "reply" ? "Replied to your Story" : "Story"; break;
     }
     const compact = kind === "audio" || kind === "sticker";
     return `<div class="chat-request-locked${compact ? " compact" : ""}">${uiIcon(icon)}<span><strong>${title}</strong><small>${kind === "audio" ? "Accept to listen" : "Accept to view"}</small></span></div>`;

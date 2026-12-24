@@ -209,7 +209,7 @@ function start(host, owner, profile, options, ids) {
         screen.querySelector("[data-dm-back]").onclick = back;
         if (!group && !chat && !searching && options.chooseAccount) {
             const title = screen.querySelector("strong");
-            title.innerHTML = `<button type="button" data-dm-accounts data-haptic="selection" aria-haspopup="dialog" aria-description="Switches accounts"><span>For You</span><b>@${esc(profile.username)}</b></button>`;
+            title.innerHTML = `<button type="button" data-dm-accounts data-haptic="selection" aria-haspopup="dialog" aria-description="Switches accounts"><span>For You</span><b>@${esc(profile.username)}</b>${uiIcon("chevron-down")}</button>`;
             title.firstChild.onclick = () => void options.chooseAccount(actor, back, valid);
         }
         const context = { actor, owner, screen, host, valid, read, write, block, drafts, back, show, request, base, push: Boolean(options.push), done };
