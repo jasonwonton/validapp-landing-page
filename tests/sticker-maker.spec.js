@@ -165,9 +165,19 @@ async function makeSticker(page, file, query = "") {
     await page.getByRole("button", { name: "Send a sticker" }).click();
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("dialog", { name: "Send a sticker" }).getByRole("button", { name: "Make a sticker" }).click();
-    await (await chooser).setFiles(file);
+    await (await chooser).setFiles(typeof file === "function" ? await file(page) : file);
     return page.getByRole("dialog", { name: "Make a sticker" });
 }
+
+// solo.jpg drawn at each [x, y, width, height] of a new picture.
+const picture = (width, height, places) => async (page) => ({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from(await page.evaluate(async ([width, height, places]) => {
+    const image = new Image();
+    image.src = "/tests/fixtures/lenses/solo.jpg";
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width, height });
+    for (const place of places) canvas.getContext("2d").drawImage(image, ...place);
+    return canvas.toDataURL("image/png").split(",")[1];
+}, [width, height, places]), "base64") });
 
 test("the person in the photo is found and cut out, and Use this cut sends the sticker once", async ({ page }) => {
     const maker = await makeSticker(page, "tests/fixtures/lenses/solo.jpg");
@@ -176,6 +186,11 @@ test("the person in the photo is found and cut out, and Use this cut sends the s
     await maker.getByRole("button", { name: "Use this cut" }).click();
     await expect(maker).toBeHidden();
     await expect(page.locator(".chat-message.mine").filter({ has: page.getByRole("img", { name: "Sticker" }) })).toHaveCount(1);
+});
+
+test("a photo of any width is searched: the model itself stops at one that isn't a multiple of four", async ({ page }) => {
+    const maker = await makeSticker(page, picture(547, 729, [[0, 0, 547, 729]]));
+    await expect(maker.getByRole("heading", { name: "We found the subject" })).toBeVisible({ timeout: 20_000 });
 });
 
 test("Draw my own loop leaves the photo to draw on, and Cancel always works", async ({ page }) => {
@@ -195,6 +210,12 @@ test("with two people in the photo it goes straight to drawing, and never asks f
     await expect(maker.getByText("A center cut is ready.")).toBeVisible();
     await expect(maker.getByRole("button", { name: "Save and send" })).toBeEnabled();
     expect(models).toEqual(["face_detector.tflite"]);
+});
+
+test("somebody small behind the person counts too", async ({ page }) => {
+    const maker = await makeSticker(page, picture(720, 960, [[0, 0, 720, 960], [530, 20, 180, 240]]));
+    await expect(maker.locator(".sticker-subject")).toHaveCount(0, { timeout: 20_000 });
+    await expect(maker.getByText("A center cut is ready.")).toBeVisible();
 });
 
 test("with nobody in the photo, or a doubtful cut, it goes straight to drawing", async ({ page }) => {
