@@ -147,6 +147,8 @@ test("a chat clip gets a sound: chosen, cut, heard in the review, and in the fil
     await record(page, camera);
     const tool = camera.getByRole("button", { name: "Add sound", exact: true });
     await expect(tool).toHaveAttribute("aria-description", "Choose a sound on Valid or from a video");
+    // The clip just taken is heard as it is, with no player's bar over it (camera-video-review.spec.js).
+    await expect.poll(() => camera.getByLabel("Video preview").evaluate((video) => [video.controls, video.muted, video.paused])).toEqual([false, false, false]);
     // Last of the editing tools, over ①/∞.
     const order = await camera.locator("[data-review-tools] > button:visible").evaluateAll((buttons) => buttons.map((button) => Object.keys(button.dataset)[0]));
     expect(order).toEqual(["photoText", "photoSound", "chatViewOnce"]);

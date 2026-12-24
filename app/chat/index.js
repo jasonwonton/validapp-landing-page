@@ -5574,7 +5574,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                 if (generation !== chatMediaPreparationGeneration) return;
                 selectedChatMedia = prepared;
                 selectedChatMediaPreview = URL.createObjectURL(selectedChatMedia.file);
-                if (editor) editor.loadVideo(selectedChatMediaPreview, { durationMs: prepared.durationMs });
+                if (editor) editor.loadVideo(selectedChatMediaPreview, { durationMs: prepared.durationMs, file: prepared.file });
                 else $(".chat-media-preview").innerHTML = `<audio src="${escapeChatHTML(selectedChatMediaPreview)}" controls aria-label="Voice message preview"></audio>`;
             }
             if (generation !== chatMediaPreparationGeneration) return;
@@ -5619,8 +5619,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         reviewEditor.finishCaption();
         feedback('light');
         $('[data-photo-sound]').disabled = true;
-        const preview = $('.chat-media-preview video');
-        preview?.pause();
+        reviewEditor.holdVideo(true);
         let next = null;
         try {
             const { editReviewSound } = await loadReviewSound();
@@ -5630,7 +5629,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         }
         $('[data-photo-sound]').disabled = false;
         if (!isCurrent()) return;
-        if (!next) return void preview?.play().catch(() => {});
+        reviewEditor.holdVideo(false);
+        if (!next) return;
         selectedChatMedia = next;
         const url = URL.createObjectURL(next.file);
         reviewEditor.replaceVideo(url, { sounded: Boolean(next.sound) });

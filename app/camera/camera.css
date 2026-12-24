@@ -73,10 +73,20 @@
 .review-filter-name.show { animation: review-filter-flash 1.37s both; }
 @keyframes review-filter-flash { 0% { opacity: 0; animation-timing-function: ease-out; } 8.76% { opacity: 1; animation-timing-function: linear; } 74.45% { opacity: 1; animation-timing-function: ease-in; } 100% { opacity: 0; } }
 /* Under Retake, on its leading edge: in its row the two run into it on a small phone. */
-.review-clip-labels { position: absolute; z-index: 4; top: 68px; left: 16px; display: flex; gap: 8px; pointer-events: none; }
-.review-clip-labels > span { display: flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font: 600 13px/1.2 system-ui, sans-serif; }
-.review-clip-labels > span[hidden] { display: none; }
-.review-clip-labels .ui-icon { width: 15px; height: 15px; }
+.review-clip { position: absolute; z-index: 4; top: 68px; left: 16px; right: 72px; display: grid; justify-items: start; gap: 12px; pointer-events: none; }
+.review-clip-labels { display: flex; flex-wrap: wrap; gap: 8px; }
+.review-clip-labels > * { position: relative; display: flex; align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font: 400 14px/1.25 var(--app-font); }
+.review-clip-labels > [hidden] { display: none; }
+.review-clip-labels .ui-icon { width: 17px; height: 17px; }
+/* As small as the chips beside it, 44 to tap. */
+.review-clip-offer { pointer-events: auto; cursor: pointer; }
+.review-clip-offer::after { content: ""; position: absolute; inset: -8px; }
+/* The iPhone has no pause: this one is for the keyboard and screen readers, seen while they are on it or the clip is paused. */
+.review-clip-pause { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; opacity: 0; cursor: pointer; }
+.review-clip-pause:is(:focus-visible, .is-paused) { opacity: 1; }
+.review-clip-pause.is-paused { pointer-events: auto; }
+.review-clip-pause .ui-icon { width: 20px; height: 20px; }
+.review-clip button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
     .review-filter-name.show { animation-name: review-filter-flash-reduced; }
     .live-camera-focus.active { animation-name: live-camera-focus-reduced; }
