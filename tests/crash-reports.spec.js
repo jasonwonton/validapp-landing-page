@@ -21,10 +21,19 @@ window.boom = (kind, value) => setTimeout(() => kinds[kind](value));
 /** The real app on the live site's address, signed out; `boom.js` stands for one of the app's own files. */
 async function open(page, { config = null, path = "/app/?signin=1", setup = null } = {}) {
     const reports = [], origin = test.info().project.use.baseURL;
+    // Safari's engine now and then shows this stand-in an empty body. A real server got the whole
+    // report 240 times out of 240 (2026-12-24), so then the test reads what the page sent.
+    await page.addInitScript(() => {
+        const send = window.fetch;
+        window.sentReports = [];
+        window.fetch = function (address, init) { if (String(address).endsWith("/client-logs")) window.sentReports.push(init.body); return send.apply(this, arguments); };
+    });
+    let received = 0;
     await page.route(`${SITE}/**`, async (route) => {
         const url = new URL(route.request().url());
         if (url.pathname === "/api/v1/client-logs") {
-            const report = route.request().postDataJSON();
+            const position = received++;
+            const report = route.request().postDataJSON() ?? JSON.parse(await page.evaluate((at) => window.sentReports[at], position));
             if (report.event.startsWith("web.")) reports.push({ ...report, headers: await route.request().allHeaders() });
             return route.fulfill({ status: 201, json: {} });
         }
