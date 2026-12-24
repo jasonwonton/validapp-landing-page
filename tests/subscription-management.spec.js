@@ -101,11 +101,70 @@ test('a card fixed in Stripe turns God Mode back on when they return to the payw
     await expect(page.locator('#godModeCard')).toContainText('God Mode Active');
 });
 
-test('App Store access does not offer Stripe cancellation', async ({ page }) => {
+// An App Store payer in Profile information; `answer` and `offer` override the server's.
+async function appStorePayer(page, { answer = {}, offer } = {}) {
     await page.goto('/app/?demo=1&signin=1&godmode=1&godmodeprovider=apple&manage=god-mode');
+    await page.evaluate(async ({ path, answer, offer }) => {
+        const { DemoAPI } = await import(path);
+        const read = DemoAPI.prototype.getGodModeBilling;
+        DemoAPI.prototype.getGodModeBilling = async function () { return { ...await read.call(this), ...answer }; };
+        if (offer) DemoAPI.prototype.getGodModeRetentionOffer = async () => offer;
+        window.stripeCalls = [];
+        for (const name of ['unsubscribeFromGodMode', 'createGodModeBillingPortal', 'acceptGodModeRetentionOffer', 'declineGodModeRetentionOffer', 'createGodModeCheckout'])
+            DemoAPI.prototype[name] = async () => { stripeCalls.push(name); return {}; };
+    }, { path: modulePath('demo-api.js'), answer, offer });
+    await recordOpened(page);
     await page.getByRole('button', { name: /^sign in$/i }).click();
     await expect(page.locator('#profileDialog')).toBeVisible();
-    await expect(page.locator('#godModeUnsubscribeButton')).toBeHidden();
+    return page.locator('#godModeUnsubscribeButton');
+}
+const APPLE = 'https://apps.apple.com/account/subscriptions';
+
+test('an App Store subscriber manages God Mode on Apple\'s page, never in Stripe', async ({ page }) => {
+    const row = await appStorePayer(page);
+    await expect(row).toHaveText('Manage God Mode', { timeout: 2000 });
+    await row.click();
+    const plan = page.getByRole('dialog', { name: 'God Mode', exact: true });
+    await expect(plan).toContainText(/Active through \w{3} \d{1,2} · App Store/);
+    expect(await page.evaluate(() => opened)).toEqual([]);
+    await plan.getByRole('button', { name: 'Unsubscribe', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => opened)).toEqual([APPLE]);
+    // The free week needs StoreKit, so it is never offered here.
+    await expect(page.locator('dialog.ui-sheet[open]')).toHaveCount(0);
+    await expect(row).toBeEnabled();
+    expect(await page.evaluate(() => stripeCalls)).toEqual([]);
+});
+
+test('an App Store free week is not lost without a warning', async ({ page }) => {
+    const row = await appStorePayer(page, { offer: { available: false, reason: 'in_free_week', provider: 'apple', paid_through: '2026-12-28T20:00:00Z' } });
+    const warning = page.getByRole('dialog', { name: 'Unsubscribe from God Mode?', exact: true });
+    for (const [button, pages] of [['Keep God Mode', []], ['Unsubscribe', [APPLE]]]) {
+        await row.click();
+        await page.locator('#godModePlanUnsubscribe').click();
+        await expect(warning).toContainText("You'll lose your free week.");
+        await warning.getByRole('button', { name: button, exact: true }).click();
+        await expect(warning).toHaveCount(0);
+        await expect.poll(() => page.evaluate(() => opened)).toEqual(pages);
+    }
+    expect(await page.evaluate(() => stripeCalls)).toEqual([]);
+});
+
+test('only an App Store cancellation says when an App Store God Mode ends', async ({ page }) => {
+    // A web subscription set to cancel beside it is not this one.
+    let row = await appStorePayer(page, { answer: { stripe_status: 'active', cancel_at_period_end: true } });
+    await expect(row).toHaveText('Manage God Mode');
+    row = await appStorePayer(page, { answer: { cancel_at_period_end: true } });
+    await expect(row).toHaveText(/^God Mode ends \w{3} \d{1,2}$/);
+    await row.click();
+    await expect.poll(() => page.evaluate(() => opened)).toEqual([APPLE]);
+    await expect(page.locator('#godModePlanDialog')).toBeHidden();
+});
+
+test('God Mode that was given, not bought, has nothing to manage', async ({ page }) => {
+    const row = await appStorePayer(page, { answer: { provider: 'grant', manage: null } });
+    await expect(page.locator('#deleteAccountButton')).toBeVisible();
+    await expect(row).toBeHidden();
+    await expect(page.locator('#godModeBillingRow')).toBeHidden();
 });
 
 test('public management page provides web and App Store paths', async ({ page }) => {

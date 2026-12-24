@@ -3285,12 +3285,16 @@ function hasActiveGodMode() {
     return api.user?.subscribed_user === true;
 }
 
-// Only Stripe subscriptions can be cancelled here; App Store and granted God
-// Mode get a 409 from the unsubscribe route, so the button stays hidden.
-function hasStripeGodMode() {
+// Who bills this account's God Mode: "stripe" is cancelled here, "apple" on
+// Apple's own page (the unsubscribe route answers 409). Granted God Mode has
+// nothing to manage.
+function godModeProvider() {
     const billing = state.godModeBilling;
-    return hasActiveGodMode() && billing?.userId === api.user?.id && billing.provider === "stripe";
+    return hasActiveGodMode() && billing?.userId === api.user?.id ? billing.provider : null;
 }
+
+const hasStripeGodMode = () => godModeProvider() === "stripe";
+const hasAppStoreGodMode = () => godModeProvider() === "apple";
 
 // A slow Profile read must not replace a newer answer from the open paywall.
 let billingRead = 0;
@@ -10031,12 +10035,20 @@ function renderProfileEditorHub() {
         : "<strong>Profile changes are available every 14 days</strong><span>Change any combination below. Nothing is saved until you review and confirm everything.</span>";
 }
 
-// GodModeSubscriptionRow.swift, for web (Stripe) billing: a failed payment
-// shows the full "Payment failed — update your card" row; a healthy
-// subscription a quiet "Manage God Mode" (the plan sheet); one set to cancel
-// "God Mode ends Oct 8", straight to the portal to resubscribe.
+// GodModeSubscriptionRow.swift: a failed web payment shows the full "Payment
+// failed — update your card" row; a healthy subscription a quiet "Manage God
+// Mode" (the plan sheet); one set to cancel "God Mode ends Oct 8", straight to
+// where they can resubscribe.
+//
+// cancel_at_period_end is about the web subscription whenever there is one, so
+// it says nothing then about an App Store one (reportsAppleWillNotRenew).
+function godModeCancelling() {
+    return state.godModeCancellation?.cancel_at_period_end === true
+        && !(hasAppStoreGodMode() && state.godModeBilling.stripeStatus);
+}
+
 function godModeEndsAt() {
-    if (state.godModeCancellation?.cancel_at_period_end !== true) return null;
+    if (!godModeCancelling()) return null;
     return state.godModeCancellation.subscription_expires_at || state.godModeCancellation.expires_at || null;
 }
 
@@ -10044,8 +10056,8 @@ function renderGodModeManageEntry() {
     const needsPayment = godModeNeedsPaymentUpdate();
     $("#godModeBillingRow").classList.toggle("hidden", !needsPayment);
     const button = $("#godModeUnsubscribeButton");
-    const cancelling = state.godModeCancellation?.cancel_at_period_end === true;
-    button.classList.toggle("hidden", needsPayment || !hasStripeGodMode());
+    const cancelling = godModeCancelling();
+    button.classList.toggle("hidden", needsPayment || !(hasStripeGodMode() || hasAppStoreGodMode()));
     const endsAt = formatBillingShortDate(godModeEndsAt());
     $("#godModeUnsubscribeLabel").textContent = cancelling
         ? (endsAt ? `God Mode ends ${endsAt}` : "Won\u2019t renew")
@@ -10053,19 +10065,22 @@ function renderGodModeManageEntry() {
 }
 
 // GodModePlan.statusLine: "Renews Oct 15 · on the web" while Stripe says it
-// renews, "Active through Oct 15 · on the web" otherwise.
+// renews, "Active through Oct 15 · on the web" otherwise. Only the iPhone can
+// ask the App Store whether it renews, so here that is always "Active through".
 function godModePlanStatusLine() {
     const billing = state.godModeBilling;
     const date = formatBillingShortDate(billing?.expiresAt || api.user?.subscription_expires_at);
-    const renews = ["active", "trialing"].includes(billing?.stripeStatus || "") && billing?.cancelAtPeriodEnd !== true;
+    const appStore = hasAppStoreGodMode();
+    const renews = !appStore && ["active", "trialing"].includes(billing?.stripeStatus || "") && billing?.cancelAtPeriodEnd !== true;
     const stateLine = date ? (renews ? `Renews ${date}` : `Active through ${date}`) : "Active";
-    return `${stateLine} \u00b7 on the web`;
+    return `${stateLine} \u00b7 ${appStore ? "App Store" : "on the web"}`;
 }
 
 function openGodModePlan() {
-    if (!hasStripeGodMode()) return;
+    const appStore = hasAppStoreGodMode();
+    if (!appStore && !hasStripeGodMode()) return;
     // GodModeManageTap.leave: there is nothing left to cancel, only to resubscribe.
-    if (state.godModeCancellation?.cancel_at_period_end === true) return void openGodModeBillingPortal($("#godModeUnsubscribeButton"));
+    if (godModeCancelling()) return appStore ? openAppStoreSubscriptions() : void openGodModeBillingPortal($("#godModeUnsubscribeButton"));
     $("#godModePlanStatus").textContent = godModePlanStatusLine();
     const unsubscribe = $("#godModePlanUnsubscribe");
     unsubscribe.disabled = false;
@@ -10073,8 +10088,8 @@ function openGodModePlan() {
     $("#godModePlanDialog").showModal();
 }
 
-// Set while the person is at Stripe: what they changed there is read again when
-// they come back (GodModeSubscriptionRow.refreshesOnReturn).
+// Set while the person is at Stripe or Apple: what they changed there is read
+// again when they come back (GodModeSubscriptionRow.refreshesOnReturn).
 let billingReturn = null;
 
 async function openGodModeBillingPortal(row = $("#godModeBillingRow"), status = $("#profileGodModeStatus")) {
@@ -10100,6 +10115,15 @@ async function openGodModeBillingPortal(row = $("#godModeBillingRow"), status = 
             row.removeAttribute("aria-busy");
         }
     }
+}
+
+// Apple's own subscriptions page: on an iPhone it opens in the App Store.
+const APP_STORE_SUBSCRIPTIONS = "https://apps.apple.com/account/subscriptions";
+
+function openAppStoreSubscriptions() {
+    billingReturn = accountScope();
+    // The free-week check can outlast the tap, and a late tab is blocked.
+    if (!window.open(APP_STORE_SUBSCRIPTIONS, "_blank")) window.location.href = APP_STORE_SUBSCRIPTIONS;
 }
 
 async function godModeRetentionOffer(current) {
@@ -10185,7 +10209,31 @@ async function offerGodModeFreeWeek(offer, current) {
     return true;
 }
 
+// "Unsubscribe" for an App Store subscription: Apple's page does it. Taking the
+// free week needs the iPhone's StoreKit, so a browser only warns about losing
+// one, and holds the cancel up for 3 s at most (WebGodModeCheckout.manageStep).
+async function unsubscribeInAppStore() {
+    const current = accountScope();
+    const offer = await Promise.race([godModeRetentionOffer(current), new Promise((resolve) => setTimeout(resolve, 3000))]);
+    if (!current()) return;
+    if (offer?.reason === "in_free_week" && await confirmUnsubscribe("You'll lose your free week.") !== "secondary") return;
+    if (current()) openAppStoreSubscriptions();
+}
+
+// Keeping is the primary action; unsubscribing stays a full, clearly labeled
+// button right below it.
+function confirmUnsubscribe(message) {
+    return choiceSheet({
+        className: "billing-choice",
+        title: "Unsubscribe from God Mode?",
+        message,
+        confirmLabel: "Keep God Mode",
+        secondaryLabel: "Unsubscribe",
+    });
+}
+
 async function unsubscribeFromGodMode() {
+    if (hasAppStoreGodMode()) return unsubscribeInAppStore();
     if (!hasStripeGodMode()) return;
     const current = accountScope();
     const offer = await godModeRetentionOffer(current);
@@ -10195,17 +10243,9 @@ async function unsubscribeFromGodMode() {
     } else {
         // Cancelling during the free week takes it back (server-enforced).
         const inFreeWeek = offer?.reason === "in_free_week";
-        // Keeping is the primary action; unsubscribing stays a full,
-        // clearly labeled button right below it.
-        const choice = await choiceSheet({
-            className: "billing-choice",
-            title: "Unsubscribe from God Mode?",
-            message: inFreeWeek
-                ? "You'll lose your free week."
-                : "You’ll keep God Mode through the end of your current billing period, and then it won’t renew.",
-            confirmLabel: "Keep God Mode",
-            secondaryLabel: "Unsubscribe",
-        });
+        const choice = await confirmUnsubscribe(inFreeWeek
+            ? "You'll lose your free week."
+            : "You’ll keep God Mode through the end of your current billing period, and then it won’t renew.");
         if (choice !== "secondary") return;
     }
     if (!current()) return;

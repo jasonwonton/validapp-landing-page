@@ -1040,14 +1040,14 @@ test("God Mode subscribers can take one free week instead of unsubscribing", asy
     await expect(informationDialog.getByText(/Unsubscribed\. God Mode ends/)).toBeVisible();
 });
 
-test("App Store God Mode subscribers get no unsubscribe button", async ({ page }) => {
+test("App Store God Mode subscribers get Manage God Mode above Delete account", async ({ page }) => {
     await page.goto("/app/?demo=1&godmode=1&godmodeprovider=apple");
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("button", { name: "Profile information" }).click();
     const informationDialog = page.getByRole("dialog");
     await expect(informationDialog.getByRole("button", { name: "Delete account" })).toBeVisible();
-    await expect(informationDialog.getByRole("button", { name: /Manage God Mode/ })).toHaveCount(0);
+    await expect(informationDialog.getByRole("button", { name: "Manage God Mode" })).toBeVisible();
 });
 
 test("settings removes the Find classmates shortcut", async ({ page }) => {
