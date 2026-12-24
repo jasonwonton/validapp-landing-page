@@ -48,9 +48,9 @@ for (const theme of ["light", "dark"]) test("last reaction appears immediately a
     await page.emulateMedia({ colorScheme: theme });
     await open(page);
     await pick(page, "love");
-    await expect(cluster(page).locator("img")).toHaveAttribute("alt", "❤️", { timeout: 1200 });
+    await expect(cluster(page)).toHaveText("❤️", { timeout: 1200 });
     await pick(page, "fire");
-    await expect(cluster(page).locator("img")).toHaveAttribute("alt", "🔥");
+    await expect(cluster(page)).toHaveText("🔥");
     await expect(row(page).locator(".chat-reaction-count")).toHaveText("1");
     const contrast = await row(page).locator(".has-own-reaction").evaluate(button => {
         const luminance = css => css.match(/\d+/g).slice(0, 3).reduce((total, value, i) => {
@@ -65,13 +65,13 @@ for (const theme of ["light", "dark"]) test("last reaction appears immediately a
     expect(await writes(page)).toEqual(["love"]);
     await reply(page);
     await expect.poll(() => writes(page)).toEqual(["love", "fire"]);
-    await expect(cluster(page).locator("img")).toHaveAttribute("alt", "🔥");
+    await expect(cluster(page)).toHaveText("🔥");
     await reply(page);
     await page.screenshot({ path: info.outputPath("chat-reaction-" + theme + ".png"), scale: "css", animations: "disabled" });
     await pick(page, "fire");
     await expect(cluster(page)).toHaveCount(0);
     await reply(page, 403);
-    await expect(cluster(page).locator("img")).toHaveAttribute("alt", "🔥");
+    await expect(cluster(page)).toHaveText("🔥");
     await expect(page.getByText("Couldn't update that reaction.", { exact: true })).toBeVisible({ timeout: 1800 });
     expect(await writes(page)).toEqual(["love", "fire", null]);
 });
@@ -82,7 +82,7 @@ test("only the latest reaction retries after an uncertain response", async ({ pa
     await replyThenPick(page, 408, "eyes");
     await reply(page, 502);
     await reply(page);
-    await expect(cluster(page).locator("img")).toHaveAttribute("alt", "👀");
+    await expect(cluster(page)).toHaveText("👀");
     expect(await writes(page)).toEqual(["love", "eyes", "eyes"]);
 });
 
@@ -110,10 +110,10 @@ test("late save response never undoes a more recent heart", async ({ page }) => 
     await page.waitForFunction(() => !!window.confirmSave);
     await pick(page, "love");
     await reply(page);
-    await expect(cluster(page).locator("img")).toHaveAttribute("alt", "❤️");
+    await expect(cluster(page)).toHaveText("❤️");
     await page.evaluate(() => window.confirmSave());
     await expect(row(page).locator(".chat-saved-label")).toBeVisible();
-    await expect(cluster(page).locator("img")).toHaveAttribute("alt", "❤️", { timeout: 1300 });
+    await expect(cluster(page)).toHaveText("❤️", { timeout: 1300 });
 });
 
 test("adapter respects Retry-After for reaction writes without changing unrelated writes", async ({ page }) => {
@@ -137,7 +137,7 @@ test("a server cooldown applies to later picks and only sends the final choice",
     await pick(page, "love");
     await pick(page, "eyes");
     await replyThenPick(page, 429, "fire");
-    await expect(cluster(page).locator("img")).toHaveAttribute("alt", "🔥");
+    await expect(cluster(page)).toHaveText("🔥");
     await page.waitForTimeout(350);
     expect(await writes(page)).toEqual(["love"]);
     await reply(page);
@@ -158,7 +158,7 @@ test("refresh of the open room keeps the newest unsent choice", async ({ page })
     await pick(page, "love");
     await pick(page, "fire");
     await page.evaluate(async path => { await (await import(path)).refresh(); }, modulePath("routes/chats.js"));
-    await expect(cluster(page).locator("img")).toHaveAttribute("alt", "🔥", { timeout: 1100 });
+    await expect(cluster(page)).toHaveText("🔥", { timeout: 1100 });
     await reply(page);
     await reply(page);
     expect(await writes(page)).toEqual(["love", "fire"]);

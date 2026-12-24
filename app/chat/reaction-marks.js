@@ -1,11 +1,9 @@
 import { CHAT_REACTIONS } from "./models.js";
 
-// ChatReactionMark: Valid's six reactions, drawn as stickers in both kinds of
-// chat. Only the picture changes; the server still gets the same six values.
-// The emoji is the alt text, so it shows if the picture cannot load.
-export function reactionMark(value, size) {
-    const found = CHAT_REACTIONS.find(([type, emoji]) => type === value || emoji === value);
-    return found ? `<img class="chat-reaction-mark" data-mark="${found[0]}" src="../assets/reaction-stickers/${found[0]}.svg" alt="${found[1]}" width="${size}" height="${size}" decoding="async" draggable="false">` : "";
+// ChatReactionMark: one of the six reactions, as its emoji (Jason, 12-23).
+export function reactionMark(type) {
+    const emoji = CHAT_REACTIONS.find(([key]) => key === type)?.[1];
+    return emoji ? `<span class="chat-reaction-emoji" data-mark="${type}">${emoji}</span>` : "";
 }
 
 let styled = false;

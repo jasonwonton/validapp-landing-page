@@ -165,10 +165,10 @@ test("reaction toggles and delete for me use the sender query on DELETE", async 
     const last = page.locator(".fy-dm .dm-line button").last();
     await last.click();
     await button(page, "🔥").click();
-    await expect(last.getByRole("img", { name: "🔥" })).toBeVisible();
+    await expect(last.locator("em")).toHaveText("🔥");
     await last.click();
     await button(page, "🔥").click();
-    await expect(last.getByRole("img", { name: "🔥" })).toHaveCount(0);
+    await expect(last.locator("em")).toHaveCount(0);
     await last.click();
     await button(page, "Delete for me").click();
     await page.locator("dialog[open] .ui-sheet-confirm").click();

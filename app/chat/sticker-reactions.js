@@ -98,7 +98,7 @@ export function createStickerReactions({ api, userId, enabled, message, emptyIco
         pictures.clear(); urls.clear();
         own = reading = null;
         ownAt = 0;
-        for (const image of document.querySelectorAll("[data-sticker-picture]")) image.remove();
+        for (const mark of document.querySelectorAll("[data-sticker-picture]")) mark.remove();
     }
     function session() {
         const now = userId() ? `${userId()}:${api.sessionRevision}` : null;
@@ -110,11 +110,11 @@ export function createStickerReactions({ api, userId, enabled, message, emptyIco
 
     // Drawn as the heart it is stored as until its picture is here.
     function stickerMark(sticker, size) {
-        if (!session()) return reactionMark("love", size);
+        if (!session()) return reactionMark("love");
         const id = String(sticker.sticker_id);
         const url = safeMediaURL(sticker.image_url, api);
         if (url) urls.set(id, url);
-        return reactionMark("love", size).replace("<img ", `<img data-sticker-picture="${esc(id)}" `);
+        return reactionMark("love").replace("<span ", `<span data-sticker-picture="${esc(id)}" data-size="${size}" `);
     }
 
     async function load(id) {
@@ -145,33 +145,34 @@ export function createStickerReactions({ api, userId, enabled, message, emptyIco
     /** Puts the pictures on what was just drawn. The markup never changes with
      *  them, so a row is not rebuilt (and an open menu not closed) for one. */
     function paint(root = document) {
-        for (const image of root.querySelectorAll("[data-sticker-picture]")) {
-            const id = image.dataset.stickerPicture, url = pictures.get(id)?.url;
-            if (url && image.getAttribute("src") !== url) {
-                image.src = url;
-                image.alt = "Sticker";
-                delete image.dataset.mark;
+        for (const mark of root.querySelectorAll("[data-sticker-picture]")) {
+            const id = mark.dataset.stickerPicture, url = pictures.get(id)?.url;
+            if (url && mark.firstElementChild?.getAttribute("src") !== url) {
+                const image = new Image(mark.dataset.size, mark.dataset.size);
+                Object.assign(image, { className: "chat-reaction-mark", src: url, alt: "Sticker", draggable: false });
+                mark.replaceChildren(image);
+                delete mark.dataset.mark;
             } else if (!url) void load(id);
         }
         // Hearts standing in for pictures never make a second heart.
         for (const cluster of root.querySelectorAll(".chat-reaction-cluster:has([data-sticker-picture])")) {
             let heart = Boolean(cluster.querySelector('[data-mark="love"]:not([data-sticker-picture])'));
-            for (const image of cluster.querySelectorAll("[data-sticker-picture]")) {
-                const waiting = image.dataset.mark === "love";
-                image.parentElement.hidden = waiting && heart;
+            for (const mark of cluster.querySelectorAll("[data-sticker-picture]")) {
+                const waiting = mark.dataset.mark === "love";
+                mark.parentElement.hidden = waiting && heart;
                 heart ||= waiting;
             }
         }
     }
 
-    const clusterMarkup = (row) => reactionMarks(row).map((mark) => `<span>${mark.sticker_id ? stickerMark(mark, 22) : reactionMark(mark, 22)}</span>`).join("");
+    const clusterMarkup = (row) => reactionMarks(row).map((mark) => `<span>${mark.sticker_id ? stickerMark(mark, 22) : reactionMark(mark)}</span>`).join("");
     /** ReactionSummaryPill's label. */
     function pillLabel(row, count) {
         const choice = currentChoice(row);
         const mine = choice ? `, including your ${choice.sticker_id ? "sticker" : `${choice.replace("_", " ")} reaction`}` : "";
         return `${count} ${count === 1 ? "reaction" : "reactions"}${mine}`;
     }
-    const personMark = (person) => person.sticker?.sticker_id ? stickerMark(person.sticker, 32) : reactionMark(person.reaction_type, 32);
+    const personMark = (person) => person.sticker?.sticker_id ? stickerMark(person.sticker, 32) : reactionMark(person.reaction_type);
 
     function setOwn(stickers) {
         if (!session()) return;

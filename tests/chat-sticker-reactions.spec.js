@@ -112,7 +112,7 @@ test("own stickers lead the row; a tap reacts and a second tap takes it off", as
     // Who reacted, with a sticker this browser has never seen.
     await page.locator('[data-view-reactions="msg-n2"]').click();
     const sheet = page.locator("[data-chat-reactors-dialog]");
-    await expect(sheet.locator("b img[data-sticker-picture]")).toHaveAttribute("src", /^blob:/);
+    await expect(sheet.locator("b [data-sticker-picture] img")).toHaveAttribute("src", /^blob:/);
     for (const colorScheme of ["light", "dark"]) {
         await page.emulateMedia({ colorScheme });
         await shot(page, `reactors-${colorScheme}`);
@@ -143,13 +143,12 @@ test("a refused sticker puts the old reaction back, and a missing picture is a h
     await hold(page);
     expect(await tiles(page)).toEqual(["sticker-rocket", "sticker-aura", ...SIX, "+"]);
     await picker(page).getByRole("button", { name: "React fire", exact: true }).click();
-    await expect(cluster(page).locator('[data-mark="fire"]')).toBeVisible();
+    await expect(cluster(page).locator('[data-mark="fire"]')).toHaveText("🔥");
     await page.evaluate(() => { window.refuse = true; });
     await hold(page);
     await tile(page, "rocket").click();
     await expect(page.getByText("Couldn't update that reaction.", { exact: true })).toBeVisible();
-    await expect(cluster(page).locator("img")).toHaveCount(1);
-    await expect(cluster(page).locator('[data-mark="fire"]')).toBeVisible();
+    await expect(cluster(page)).toHaveText("🔥");
     await page.evaluate(() => { window.refuse = false; });
     await hold(page);
     await more(page).click();
