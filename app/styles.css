@@ -161,7 +161,7 @@ button.app-banner-body { cursor: pointer; }
 .app-banner-copy { min-width: 0; flex: 1 1 auto; display: grid; gap: 2px; }
 .app-banner-copy strong { overflow: hidden; font-size: 16px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .app-banner-copy small { display: -webkit-box; overflow: hidden; font-size: 13px; opacity: .85; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.app-banner-chevron { flex: 0 0 auto; font-size: 22px; font-weight: 700; opacity: .7; }
+.app-banner-chevron { flex: 0 0 auto; display: grid; opacity: .7; }
 .app-banner-close { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; margin-right: 6px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
 .app-banner-close svg { width: 22.5px; height: 22.5px; opacity: .8; --weight: 6.4; }
 .app-banner-chevron .ui-icon { --weight: 8.8; }
@@ -828,7 +828,7 @@ h3 { font-size: 1.45rem; }
 .profile-poll-copy { display: grid; gap: 6px; min-width: 0; }
 .profile-poll-copy strong { line-height: 1.2; }
 .profile-poll-copy span { color: var(--muted); font-size: .85rem; }
-.profile-poll-chevron { color: var(--muted); font-size: 1.6rem; }
+.profile-poll-chevron { display: grid; color: var(--muted); }
 .profile-poll-empty { padding: 18px; color: var(--muted); text-align: center; }
 .profile-actions { display: grid; gap: 9px; margin-top: 20px; }
 .school-card { display: grid; gap: 14px; padding: 18px; border: var(--line); border-radius: 18px; background: rgba(var(--surface-rgb),.75); }
