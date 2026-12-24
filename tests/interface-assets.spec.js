@@ -87,6 +87,9 @@ test('interface source has no decorative emoji; product reactions remain intact'
             ],
             // ValidChatLink's symbol for a link without a picture.
             'chat/link-cards.js': ['emoji: "🗳️"', 'emoji: "💌"', 'emoji: "💬"', 'emoji: "👋"'],
+            // NotificationRepromptSheet's bell, and a plan whose activity has no emoji of its own.
+            'activity/reprompt.js': ['<span class="notification-reprompt-bell" aria-hidden="true">🔔</span>'],
+            'chat/plan-recap-card.js': ['plan.activity.emoji || "✨"'],
             // BoostSentimentModal's first answer.
             'feedback/index.js': ['Loving it 😍'],
             // TargetBackSheet: the sheet's title and NeedsMoreAuraCard's artwork.
