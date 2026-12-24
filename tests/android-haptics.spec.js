@@ -188,6 +188,31 @@ test("a burst of chat banners is felt once, any other banner not at all", async 
     await felt(page, ["light"]);
 });
 
+test("a For You post is one success as Post hands it over, and nothing more when it goes out", async ({ page }) => {
+    await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=1&fypost=slowput");
+    await page.evaluate(async (path) => {
+        const { DemoAPI } = await import(path);
+        const getConfig = DemoAPI.prototype.getConfig;
+        DemoAPI.prototype.getConfig = async function (...args) { return Object.assign(await getConfig.apply(this, args), { enable_web_for_you: true, for_you_enabled: true }); };
+    }, modulePath("demo-api.js"));
+    await page.locator("#signInDialog[open]").getByRole("button", { name: /^sign in$/i }).first().tap();
+    await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Post to For You" }).dispatchEvent("click");
+    await page.locator("[data-fy-rec-file]").setInputFiles("tests/fixtures/for-you/photo1.jpg");
+    await page.getByRole("button", { name: "Next", exact: true }).tap();
+    await expect(page.getByRole("button", { name: /^Posting as, @skatebird/ })).toBeVisible();
+    await clear(page);
+    await page.locator("[data-fy-step-post]").tap();
+    await expect(page.getByText("Add a caption first?")).toBeVisible();
+    await felt(page, ["light"]);
+    await clear(page);
+    await page.getByRole("button", { name: "Post anyway" }).tap();
+    await expect(page.locator(".fy-post-status")).toContainText("Posting…");
+    await felt(page, ["success"]);
+    await expect(page.locator(".fy-post-status")).toContainText("Posted", { timeout: 20_000 });
+    await felt(page, ["success"]);
+});
+
 test.describe("camera", () => {
     test.beforeEach(async ({ page }) => {
         test.slow();
