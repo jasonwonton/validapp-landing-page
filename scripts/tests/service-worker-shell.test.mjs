@@ -71,6 +71,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["target-back/index.js", "the secret-admirer sheet decides from the account's aura and buys the boost through the server; offline the push opens nothing to act on"],
     ["for-you/index.js", "For You plays network media from the server's feed; it loads only while /config turns it on"],
     ["for-you/follow-suggest.js", "People to follow reads its card from the server; it loads only while /config offers it"],
+    ["for-you/post-queue.js", "the sign-out sheet asks it about unsent posts only once For You, which loads it, is on"],
     ["for-you/save-video.js", "Save video fetches the server's badged copy, so it runs only online"],
     ["camera/review-sound.js", "Add sound lists Valid's sounds, and a clip with one is converted by the server before it is sent"],
     ["for-you/post-editor-sources.js", "a clip's No sound label; a file it can't look into offline says nothing"],

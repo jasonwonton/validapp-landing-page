@@ -369,7 +369,11 @@ test("sign-out discards the account's kept posts, on disk too", async ({ page })
     await page.locator("[data-profile-settings]").click();
     await page.locator("#profileSignOutButton").click();
     const warning = page.getByRole("dialog", { name: "Don't Lose Your Account" });
+    const unsent = page.getByRole("dialog", { name: "Sign out?" });
+    await expect(warning.or(unsent)).toBeVisible();
     if (await warning.count()) await warning.getByRole("button", { name: "Sign Out Anyway" }).click();
+    await expect(unsent.getByRole("listitem").filter({ hasText: "1 post to For You didn't send" })).toBeVisible();
+    await unsent.getByRole("button", { name: "Sign out anyway", exact: true }).click();
     await expect(page.locator(".fy-post-status")).toHaveCount(0, { timeout: 10_000 });
     // Sign-out ends on the sign-in page; the database is gone by then.
     await page.waitForURL(/signin=1/, { timeout: 15_000 });
@@ -443,7 +447,14 @@ test("log out while Posting…: the post stops, the database is gone and stays g
     await page.locator("[data-profile-settings]").click();
     await page.locator("#profileSignOutButton").click();
     const warning = page.getByRole("dialog", { name: "Don't Lose Your Account" });
+    const unsent = page.getByRole("dialog", { name: "Sign out?" });
+    await expect(warning.or(unsent)).toBeVisible();
     if (await warning.count()) await warning.getByRole("button", { name: "Sign Out Anyway" }).click();
+    // Everything left is still going out: Wait, and no Try again.
+    await expect(unsent.getByRole("listitem").filter({ hasText: "1 post to For You still sending" })).toBeVisible();
+    await expect(unsent.getByRole("button", { name: "Wait", exact: true })).toBeVisible();
+    await expect(unsent.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await unsent.getByRole("button", { name: "Sign out anyway", exact: true }).click();
     await page.waitForURL(/signin=1/, { timeout: 15_000 });
     await page.waitForLoadState("load");
     // Long enough for the slow upload to have finished and tried to write itself back.

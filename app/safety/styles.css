@@ -260,6 +260,33 @@
 .report-flow h2:focus,
 .safety-action-sheet h2:focus { outline: none; }
 
+/* "Sign out?" with what hasn't gone out yet (settings/sign-out-sheet.js) */
+.sign-out-sheet .sign-out-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.sign-out-sheet .safety-action-header { padding-top: 8px; text-align: start; }
+
+.sign-out-sheet .sign-out-close {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.sign-out-sheet .sign-out-close svg { width: 36px; height: 36px; padding: 8px; border: 1px solid var(--outline); border-radius: 50%; background: var(--mint); }
+
+.sign-out-sheet .sign-out-items { display: grid; gap: 10px; min-height: 0; margin: 0; padding: 14px 16px; overflow-y: auto; border-radius: 18px; background: var(--mint); list-style: none; }
+.sign-out-sheet .sign-out-items li { display: flex; gap: 10px; font-size: 16px; line-height: 1.3; }
+.sign-out-sheet .sign-out-mark { display: flex; flex: 0 0 18px; align-items: center; height: 1.3em; color: var(--muted); }
+.sign-out-sheet .sign-out-mark svg { width: 17px; height: 17px; }
+.sign-out-sheet .is-not-sent .sign-out-mark { color: var(--danger-text); }
+
+.sign-out-sheet .sign-out-sending { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 12px 21px; border-radius: 18px; background: var(--mint); color: var(--muted); font-size: 17px; }
+
 /* Settings > Privacy */
 .privacy-screen {
     inset: 0;

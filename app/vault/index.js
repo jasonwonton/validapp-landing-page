@@ -1495,5 +1495,8 @@ export function createVault(context) {
         hideEntry() {
             ui.entry?.classList.add("hidden");
         },
+        /** For the sign-out sheet: saves still uploading, and ones that didn't save. */
+        unsent: (id) => ({ saving: saves?.saving(id) || 0, failed: saves?.failed(id) || 0 }),
+        retry: (id) => saves?.retry(id),
     };
 }

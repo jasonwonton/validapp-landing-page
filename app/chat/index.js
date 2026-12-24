@@ -40,6 +40,7 @@ import {
     listChatTextOutbox,
     markChatMediaOutboxAttempt,
     markChatTextOutboxAttempt,
+    patchChatMediaOutbox,
     putChatMediaOutbox,
     putChatTextOutbox,
     queueSeparateText,
@@ -47,7 +48,7 @@ import {
     removeChatTextOutbox,
     holdChatTextOutbox,
 } from "./outbox.js";
-import { createDrafts, latestSequence, pendingMediaId, unsentPlace, withUnsent } from "./unsent.js";
+import { createDrafts, latestSequence, pendingMediaId, refusedSendsStay, unsentPlace, withUnsent } from "./unsent.js";
 import { answeredOnNotification, callService } from "../calls/service.js";
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
@@ -115,7 +116,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     const clearedHistory = createClearedHistory();
     const drafts = createDrafts();
     const messageWindow = createMessageWindow();
-    const callsService = callService({ api, getUser, getConfig, showToast });
+    const callsService = callService({ api, getUser, getConfig, getFriends, showToast });
     const calls = callsService.calls;
     const realtime = callsService.realtime;
     callsService.onCallChanged((call) => handleRealtimeEvent({ type: 'call_history_changed', chat_id: call.chat_id }));
@@ -3328,7 +3329,16 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         return deliverChatMedia(api, owner, record, { onProgress, onStatus, signal });
     }
 
-    async function retryPendingMediaUploads() {
+    // A send the server refused goes. True when it stays, for the sign-out sheet to list.
+    async function dropRefusedMedia(record) {
+        const stays = refusedSendsStay();
+        await (stays ? patchChatMediaOutbox(record.id, { attempts: MAX_MEDIA_AUTOMATIC_ATTEMPTS }) : removeChatMediaOutbox(record.id)).catch(() => null);
+        return stays;
+    }
+
+    // `everything`: due or not (the sign-out sheet's Try again).
+    async function retryPendingMediaUploads({ everything = false } = {}) {
+        while (everything && mediaOutboxRetrying) await new Promise((resolve) => setTimeout(resolve, 250));
         if (!userId() || mediaOutboxRetrying || navigator.onLine === false) return;
         mediaOutboxRetrying = true;
         // An upload can take minutes: once someone else is signed in, the rest wait for their owner.
@@ -3341,14 +3351,15 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
             const due = records.filter((record) => ["memento", "chat_media", "chat_photo_group"].includes(record.kind)
                 && record.source !== "send_to"
                 && !deliveringRecordIds.has(record.id)
-                && Number(record.attempts || 0) < MAX_MEDIA_AUTOMATIC_ATTEMPTS
-                && Number(record.next_attempt_at || 0) <= Date.now()).slice(0, 2);
+                && (everything || (Number(record.attempts || 0) < MAX_MEDIA_AUTOMATIC_ATTEMPTS
+                    && Number(record.next_attempt_at || 0) <= Date.now()))).slice(0, everything ? undefined : 2);
             for (const record of due) {
                 if (!current()) return;
                 // Tapped or deleted while the one before it uploaded.
                 if (deliveringRecordIds.has(record.id) || settledMedia.has(pendingMediaId(record))) continue;
                 if (record.kind === "memento" && record.ledger_date !== localLedgerDate()) {
-                    await expireMemento(record);
+                    // It can't be sent any more, and stays on the sign-out sheet's list.
+                    if (!everything) await expireMemento(record);
                     continue;
                 }
                 // A block shows its own state in its room.
@@ -3368,9 +3379,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                         updatePendingMedia(record, { delivery_state: "failed" });
                     } else {
                         const text = userMessage(error, "A saved media upload could not be sent.");
-                        await removeChatMediaOutbox(record.id);
-                        if (record.kind === "memento") for (const chatId of record.chat_ids || []) mementoSentToday.delete(chatId);
-                        updatePendingMedia(record, { delivery_state: "failed", retry_media: false, error_message: text });
+                        const stays = await dropRefusedMedia(record);
+                        if (record.kind === "memento" && !stays) for (const chatId of record.chat_ids || []) mementoSentToday.delete(chatId);
+                        updatePendingMedia(record, { delivery_state: "failed", retry_media: stays, error_message: text });
                         showToast?.(text);
                     }
                 } finally {
@@ -3390,6 +3401,29 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
             // Whoever signed in meanwhile was turned away at the top.
             if (userId() && !current()) void retryPendingMediaUploads();
         }
+    }
+
+    // The sign-out sheet (settings/sign-out-sheet.js) lists what hasn't gone out
+    // yet, and its Try again sends all of it, as each "Tap to retry" would.
+    const unsentText = (record) => store.messages(record.chat_id).find((message) => message.client_request_id === record.client_request_id)?.delivery_state || null;
+
+    /** SignOutChatName: a group by its name, a 1:1 by the other person's first name. */
+    function unsentChatName(chatId) {
+        const chat = store.state.chats.find((item) => item.id === String(chatId));
+        if (!chat) return null;
+        const isGroup = isGroupChatSummary(chat);
+        return { isGroup, title: isGroup ? chat.name || chat.display_name : firstWord(chat.pair_display_name || chat.display_name) };
+    }
+
+    async function retryUnsent() {
+        const session = textSession();
+        async function retryTexts() {
+            for (const record of await listChatTextOutbox(session.owner).catch(() => [])) {
+                if (!session.current()) return;
+                if (unsentText(record) !== "sending") await sendMessage(null, record.client_request_id, { session });
+            }
+        }
+        await Promise.all([retryTexts(), retryPendingMediaUploads({ everything: true })]);
     }
 
     function resizeComposer() {
@@ -4960,12 +4994,11 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
             if (chatIds.includes(store.state.activeChatId)) await openChat(store.state.activeChatId, { updateHistory: false, force: true });
             if (chatIds.length > 1) await loadChats({ quiet: true });
         } catch (error) {
-            if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id).catch(() => null);
-            else {
-                await removeChatMediaOutbox(record.id).catch(() => null);
-                for (const id of chatIds) mementoSentToday.delete(id);
-            }
-            markPendingFailed(chatId, pendingId, chatTextSendIsRetryable(error) ? "Memento didn't send. It will retry while Valid is open." : userMessage(error, "Memento didn't send"), chatTextSendIsRetryable(error));
+            let stays = chatTextSendIsRetryable(error);
+            if (stays) await markChatMediaOutboxAttempt(record.id).catch(() => null);
+            else if (await dropRefusedMedia(record)) stays = true;
+            else for (const id of chatIds) mementoSentToday.delete(id);
+            markPendingFailed(chatId, pendingId, chatTextSendIsRetryable(error) ? "Memento didn't send. It will retry while Valid is open." : userMessage(error, "Memento didn't send"), stays);
             if (chatIds.includes(store.state.activeChatId)) renderDailyRow();
         } finally {
             deliveringRecordIds.delete(record.id);
@@ -5036,10 +5069,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
             if (chatIds.includes(String(store.state.activeChatId))) await openChat(store.state.activeChatId, { updateHistory: false, force: true });
         } catch (error) {
             if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id).catch(() => null);
-            else {
-                await removeChatMediaOutbox(record.id).catch(() => null);
-                for (const chatId of chatIds) mementoSentToday.delete(chatId);
-            }
+            else if (!await dropRefusedMedia(record)) for (const chatId of chatIds) mementoSentToday.delete(chatId);
             showToast?.(chatTextSendIsRetryable(error) ? "Memento didn't send. It will retry while Valid is open." : userMessage(error, "Memento didn't send"));
         } finally {
             deliveringRecordIds.delete(record.id);
@@ -5990,8 +6020,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                 scheduleMediaOutboxRetry(await listChatMediaOutbox(userId()).catch(() => []));
                 markPendingFailed(chatId, pendingId, "Couldn't send. It will retry while Valid is open.", true);
             } else {
-                await removeChatMediaOutbox(record.id).catch(() => null);
-                markPendingFailed(chatId, pendingId, userMessage(error, "Couldn't send"));
+                const stays = await dropRefusedMedia(record);
+                markPendingFailed(chatId, pendingId, userMessage(error, "Couldn't send"), stays);
             }
         } finally {
             deliveringRecordIds.delete(record.id);
@@ -7725,7 +7755,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         }
     }
 
-    return { activate, refresh, openChat, openDirect, prepareFriendReview, store, deliverWave, openCaptureFlow, beforeSessionEnd: async () => {
+    return { activate, refresh, openChat, openDirect, prepareFriendReview, store, deliverWave, openCaptureFlow,
+        unsent: { textState: unsentText, chatName: unsentChatName, retry: retryUnsent }, beforeSessionEnd: async () => {
         waveLogin = null;
         resetChatPages();
         closeCreation();

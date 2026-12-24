@@ -92,11 +92,12 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
 
     /**
      * Unfriend. `name` is what the title says (the profile says the first
-     * name; the lists say the whole name). `via` picks the route.
+     * name; the lists say the whole name). `via` picks the route; `signal`
+     * takes the question away (the call it was asked in has ended).
      */
-    async function unfriend(person, { name = displayName(person), via = "friends" } = {}) {
+    async function unfriend(person, { name = displayName(person), via = "friends", signal } = {}) {
         const yes = await confirmSheet({
-            title: COPY.unfriendTitle(name), message: COPY.unfriendMessage,
+            signal, title: COPY.unfriendTitle(name), message: COPY.unfriendMessage,
             confirmLabel: COPY.removeFriend, cancelLabel: COPY.cancel, destructive: true,
         });
         if (!yes) return { ok: false, cancelled: true };

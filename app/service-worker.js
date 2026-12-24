@@ -12,6 +12,8 @@ const APP_SHELL = [
     "./settings/appearance.js",
     "./settings/screen.css",
     "./settings/screen.js",
+    "./settings/sign-out-sheet.js",
+    "./settings/sign-out-unsent.js",
     "./app.js",
     "./push-recipient.js",
     "./reaction-state.js",
