@@ -246,7 +246,8 @@ test('feed rows use short iOS timestamps that stay inside their cards', async ({
             return { text: node.textContent, inside: box.left >= cardBox.left - 0.5 && box.right <= cardBox.right + 0.5, clipped: node.scrollWidth > node.clientWidth + 1 };
         }));
         for (const result of results) {
-            expect(result.text).toMatch(/^(now|\d+[mhd]|[A-Z][a-z]{2} \d{1,2})$/);
+            // RelativeTimeText.abbreviated: "8m ago".
+            expect(result.text).toMatch(/^\d+(s|m|h|d|w|mo|y) ago$/);
             expect(result.inside, result.text).toBe(true);
             expect(result.clipped, result.text).toBe(false);
         }
@@ -293,7 +294,7 @@ test('feed controls answer to 44px hit areas without changing their drawing', as
     });
     for (const [name, result] of Object.entries(hits)) expect(result.hit, name).toBe(true);
     expect(hits.reactionCountAbove.size).toEqual([26, 32]);
-    const tbhMenu = await page.locator('.tbh-row-menu summary').first().boundingBox();
+    const tbhMenu = await page.locator('.tbh-row-menu').first().boundingBox();
     expect(tbhMenu.width).toBeGreaterThanOrEqual(MIN_TARGET);
     expect(tbhMenu.height).toBeGreaterThanOrEqual(MIN_TARGET);
     // Like iOS FeedItemRow, rows carry no comment button: comments open from the detail.

@@ -159,8 +159,8 @@ test("a public account blocked elsewhere leaves Following at once", async ({ pag
     await expect(list.locator("[data-friends-row='person-zoe']")).toBeVisible();
     // Blocked from their profile (app.js tells the friends module to forget them).
     await list.locator("[data-friends-row='person-zoe'] [data-friends-person]").click();
-    await page.locator("#classmateProfileDialog [data-toggle-classmate-menu]").click();
-    await page.locator("#classmateProfileDialog [data-block-classmate]").click();
+    await page.locator("#classmateProfileDialog [data-classmate-menu]").click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     const confirm = page.locator("dialog.ui-sheet[open]");
     await confirm.getByRole("button", { name: /^Block/ }).click();
     await expect(page.locator("#classmateProfileDialog")).toBeHidden();

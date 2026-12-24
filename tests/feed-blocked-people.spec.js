@@ -28,25 +28,62 @@ test("a row for someone outside the loaded classmates opens their profile", asyn
     const profile = page.locator("#classmateProfileDialog");
     await expect(profile).toBeVisible();
     await expect(profile).toContainText("Maya");
-    await expect(page.getByText("This person doesn’t have an available profile yet.")).toHaveCount(0);
+    await expect(page.getByText("This account isn't available")).toHaveCount(0);
 });
 
-test("the toast shows only when the server says the profile is unavailable", async ({ page }) => {
+test("someone the server has no profile for: This account isn't available, and nothing of theirs", async ({ page }) => {
     await signIn(page);
     await page.evaluate(async () => {
         const { DemoAPI } = await import("/app/demo-api.js");
         const { APIError } = await import("/app/api.js");
         DemoAPI.prototype.getClassmates = async () => [];
+        const read = DemoAPI.prototype.getProfile;
+        window.gone = true;
         DemoAPI.prototype.getProfile = async function (userId) {
-            if (userId === "classmate-1") throw new APIError("User not found", 404, "User not found");
-            return { ...this.profile };
+            if (userId === "classmate-1" && window.gone) throw new APIError("User not found", 404, "User not found");
+            return read.call(this, userId);
         };
     });
     await openSchool(page);
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
-    await expect(page.locator("#classmateProfileDialog")).toBeHidden();
-    await expect(page.locator("#toast")).toContainText("This person doesn’t have an available profile yet.");
-    await expect(page.getByText("User not found")).toHaveCount(0);
+    const profile = page.locator("#classmateProfileDialog");
+    await expect(profile.getByRole("heading", { name: "This account isn't available" })).toBeVisible();
+    await expect(profile).toContainText("You can't see this profile right now.");
+    await expect(profile).not.toContainText("Maya");
+    await expect(profile.locator("img")).toHaveCount(0);
+    await expect(profile.getByRole("button", { name: "More profile actions" })).toBeHidden();
+    await expect(profile.locator(".profile-polls-section").first()).toBeHidden();
+    // Its Back is the only button.
+    await expect(profile.locator("button:visible")).toHaveCount(1);
+    await page.locator("#backToClassmatesButton").click();
+    await expect(profile).toBeHidden();
+
+    // Unblocked since: the next opening shows them again.
+    await page.evaluate(() => { window.gone = false; });
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    await expect(profile).toContainText("Maya");
+    await expect(profile.getByRole("button", { name: "More profile actions" })).toBeVisible();
+    await expect(profile.getByText("This account isn't available")).toHaveCount(0);
+});
+
+test("a profile that only failed to load keeps their name and says so", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { APIError } = await import("/app/api.js");
+        DemoAPI.prototype.getClassmates = async () => [];
+        const read = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function (userId) {
+            if (userId === "classmate-1") throw new APIError("Request failed (500)", 500, "Request failed (500)");
+            return read.call(this, userId);
+        };
+    });
+    await openSchool(page);
+    await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
+    await expect(page.locator("#classmateProfileStatus")).not.toBeEmpty();
+    await expect(page.locator("#classmateProfileStatus")).not.toHaveText("Loading profile...");
+    await expect(page.locator("#classmateProfileCard")).toContainText("Maya");
+    await expect(page.getByText("This account isn't available")).toHaveCount(0);
 });
 
 test("a blocked person's rows leave the feed and come back after unblock", async ({ page }) => {
@@ -57,7 +94,7 @@ test("a blocked person's rows leave the feed and come back after unblock", async
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
     const profile = page.locator("#classmateProfileDialog");
     await profile.getByRole("button", { name: "More profile actions" }).click();
-    await profile.getByRole("menuitem", { name: "Block" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
     await expect(profile).toBeHidden();
     await expect(page.locator("[data-feed-detail='9003']")).toHaveCount(0);
@@ -120,7 +157,7 @@ async function blockMayaFromHerProfile(page) {
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
     const profile = page.locator("#classmateProfileDialog");
     await profile.getByRole("button", { name: "More profile actions" }).click();
-    await profile.getByRole("menuitem", { name: "Block" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
     await expect(profile).toBeHidden();
 }
@@ -331,7 +368,7 @@ test("a paused account opening someone's profile or comments sees the pause, not
     await openSchool(page);
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
     await expect(page.locator("#classmateProfileStatus")).toHaveText(PAUSED);
-    await expect(page.getByText("This person doesn’t have an available profile yet.")).toHaveCount(0);
+    await expect(page.getByText("This account isn't available")).toHaveCount(0);
     await page.locator("#backToClassmatesButton").click();
     await page.locator("[data-feed-detail='9004'] [data-reactors]").click();
     await expect(page.locator("#reactorListDialog")).toContainText(PAUSED);
@@ -355,7 +392,7 @@ test("a block that finishes after the account signed out never joins the next ac
     await page.getByRole("button", { name: "Open Maya Chen’s profile." }).click();
     const profile = page.locator("#classmateProfileDialog");
     await profile.getByRole("button", { name: "More profile actions" }).click();
-    await profile.getByRole("menuitem", { name: "Block" }).click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     await page.getByRole("dialog", { name: "Block Maya?" }).getByRole("button", { name: "Block" }).click();
     await expect.poll(() => page.evaluate(() => typeof window.__releaseBlock)).toBe("function");
     // Account A's session expires and B signs in on the same tab; then A's block answers.

@@ -19,12 +19,16 @@ for (const width of [320, 376, 412]) test(`feed rows line up at ${width}`, async
     }));
     const even = items => { for (let i = 0; i < items.length; i++) expect(Math.abs(items[i][0] - items[items.length - 1 - i][1])).toBeLessThanOrEqual(1); };
     await expect(page.locator(".weekly-game-tile")).toHaveCount(3);
+    // The feed slides in: measure it once it stands still.
+    const settled = () => page.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect?.getComputedTiming().iterations !== Infinity).map((one) => one.finished.catch(() => {}))));
+    await settled();
     even(await sides(".weekly-game-tile"));
     const [edge] = await sides(".feed-search");
     expect(await sides(".weekly-game-row")).toEqual([edge]);
     await page.locator('.segment[data-feed="school"]').click();
     await expect(page.locator(".ask-preview-person").first()).toBeVisible();
     await expect(page.locator("#feedList [data-school-invite]")).toBeVisible();
+    await settled();
     even(await sides(".ask-preview-person"));
     expect(await sides(".ask-preview-card, #feedList [data-school-invite], #feedList > .feed-card")).toEqual(expect.arrayContaining([edge]));
     for (const side of await sides(".ask-preview-card, #feedList [data-school-invite], #feedList > .feed-card, .school-feed-controls")) expect(side).toEqual(edge);

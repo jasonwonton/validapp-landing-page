@@ -93,7 +93,8 @@ for (const [name, trigger, picker, key] of [
             await expect(page.locator("#auraSpendDialog")).toBeHidden();
         } else {
             await expect(page.locator("#auraSpendDialog")).toBeVisible();
-            await expect(page.locator("#auraSpendMessage")).toContainText("Zoe Reed");
+            await expect(page.locator("#auraSpendTitle")).toHaveText("Target Zoe");
+            await expect(page.locator("#auraSpendMessage")).toContainText("Zoe's polls");
         }
         expect(await page.evaluate(() => window.boostPurchases)).toBe(0);
     });
@@ -164,3 +165,27 @@ test("targeted boosts show active people by remaining uses, then use the iOS ord
     await expect(rows.nth(2)).toHaveAttribute("data-targeted-boost", "m");
     await expect(rows.nth(2)).toBeEnabled();
 });
+
+// TargetedBoostSheetView: the server says how long a boost lasts.
+for (const [days, duration] of [[undefined, "for 24 hours (or until they vote)"], [0, "until they vote"], [1, "for 24 hours (or until they vote)"], [5, "for 5 days (or until they vote)"]]) {
+    test(`Target Classmates says a boost lasts ${duration} when the server sends ${days} days`, async ({ page }) => {
+        await page.goto("/app/?demo=1&signin=1&recap=off");
+        await page.evaluate(async ({ path, days }) => {
+            const { DemoAPI } = await import(path);
+            const getConfig = DemoAPI.prototype.getConfig;
+            DemoAPI.prototype.getConfig = async function () { return { ...await getConfig.call(this), targeted_visibility_boost_duration_days: days }; };
+        }, { path: modulePath("demo-api.js"), days });
+        await page.getByRole("button", { name: /^sign in$/i }).first().click();
+        await page.getByRole("button", { name: "Profile", exact: true }).click();
+        await page.getByRole("button", { name: /Target a classmate/ }).click();
+        const sheet = page.getByRole("dialog", { name: "Target Classmates", exact: true });
+        await expect(sheet.locator(".classmate-picker-note")).toHaveText(`Jump to the top of your classmate's polls ${duration}.`);
+        const search = sheet.getByPlaceholder("Search classmates", { exact: true });
+        await search.fill("nobody by this name");
+        await expect(sheet.locator(".classmate-picker-list")).toHaveText(/^\s*No classmates yet\s*Invite more classmates to unlock targeted boosts\.\s*$/);
+        await search.fill("Maya");
+        await sheet.locator("[data-targeted-boost]").first().click();
+        const card = page.getByRole("dialog", { name: "Target Maya", exact: true });
+        await expect(card.locator("#auraSpendMessage")).toHaveText(`Jump to the top of Maya's polls ${duration}.`);
+    });
+}

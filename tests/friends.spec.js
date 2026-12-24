@@ -198,15 +198,17 @@ test("remove a friend from the list and from the profile's menu", async ({ page 
     await list.locator("[data-friends-list-search]").fill("");
     await expect(list.locator(".friends-row")).toHaveCount(3);
     await list.locator("[data-friends-person='classmate-6']").click();
-    await profile(page).locator("[data-toggle-classmate-menu]").click();
-    const menu = profile(page).locator(".detail-overflow-menu");
-    await expect(menu.getByRole("menuitem")).toHaveText(["Remove friend", "Report", "Block"]);
-    await menu.getByRole("menuitem", { name: "Remove friend" }).click();
+    await profile(page).locator("[data-classmate-menu]").click();
+    const menu = page.locator("dialog.safety-action-sheet[open]");
+    await expect(menu.locator(".safety-action-label")).toHaveText(["Remove friend", "Report", "Block"]);
+    await expect(menu.locator(".is-destructive")).toHaveText([/^\s*Block\s*$/]);
+    await expect(menu.locator(".safety-action-icon svg")).toHaveCount(3);
+    await menu.getByRole("button", { name: "Remove friend" }).click();
     await expect(sheet(page).locator("h2")).toHaveText("Remove Mateo as a friend?");
     await sheet(page).getByRole("button", { name: "Remove friend" }).click();
     await expect(profile(page).locator("[data-friend-profile-act=add]")).toHaveText("Add");
-    await profile(page).locator("[data-toggle-classmate-menu]").click();
-    await expect(menu.getByRole("menuitem")).toHaveText(["Report", "Block"]);
+    await profile(page).locator("[data-classmate-menu]").click();
+    await expect(menu.locator(".safety-action-label")).toHaveText(["Report", "Block"]);
 });
 
 test("Quick Add: Follow, Hide for a week, and See all opens Suggested", async ({ page }) => {
@@ -323,7 +325,8 @@ test("Friends off: no button, no strip, no profile button", async ({ page }) => 
     await page.getByRole("dialog", { name: "Classmates", exact: true }).locator("[data-directory-classmate]").first().click();
     await expect(profile(page).locator(".full-profile-card h3")).toBeVisible();
     await expect(page.locator("[data-friend-profile-act]")).toHaveCount(0);
-    await expect(profile(page).locator(".detail-overflow-menu [role=menuitem]")).toHaveText(["Report", "Block"]);
+    await profile(page).locator("[data-classmate-menu]").click();
+    await expect(page.locator("dialog.safety-action-sheet[open] .safety-action-label")).toHaveText(["Report", "Block"]);
 });
 
 // MARK: - Review fixes (web PR #64)

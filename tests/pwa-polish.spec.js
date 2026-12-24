@@ -18,8 +18,8 @@ test("initial shell parks inactive dialogs until first use", async ({ page }) =>
     // v93 adds one reconnect button to the 450-node shell; the onboarding
     // parity release parks two more sheets (add school, friends) and the
     // session recovery card replaces the sign-in card.
-    // 468 since the Play, Friends and Settings screens of December 2026.
-    expect(shell.elements).toBeLessThanOrEqual(468);
+    // 470 since the Play, Friends and Settings screens of December 2026.
+    expect(shell.elements).toBeLessThanOrEqual(470);
     expect(shell.parked).toBeGreaterThanOrEqual(20);
 
     // The age screen is the signed-out root, so sign-up is already mounted.
@@ -175,21 +175,21 @@ test("insufficient-aura purchase buttons are black and disabled", async ({ page 
     }
 });
 
-test("feed timestamps sit directly below the reaction control", async ({ page }) => {
+test("feed timestamps sit at the row's right, under the reaction", async ({ page }) => {
     await signInToDemo(page);
     const card = page.locator("[data-feed-detail='9001']");
     const geometry = await card.evaluate((element) => {
         const reaction = element.querySelector(".reaction-control").getBoundingClientRect();
         const time = element.querySelector("time").getBoundingClientRect();
         return {
-            reactionCenter: reaction.left + reaction.width / 2,
-            reactionBottom: reaction.bottom,
-            timeCenter: time.left + time.width / 2,
-            timeTop: time.top,
+            reaction: { left: reaction.left, right: reaction.right, bottom: reaction.bottom },
+            time: { left: time.left, right: time.right, top: time.top },
         };
     });
-    expect(Math.abs(geometry.reactionCenter - geometry.timeCenter)).toBeLessThan(2);
-    expect(geometry.timeTop).toBeGreaterThanOrEqual(geometry.reactionBottom);
+    // FeedItemRow.detailRow: the time ends 22 short of the row, whatever its words ("8m ago").
+    expect(geometry.time.left).toBeGreaterThan(geometry.reaction.left);
+    expect(geometry.time.right).toBeLessThanOrEqual(geometry.reaction.right);
+    expect(geometry.time.top).toBeGreaterThanOrEqual(geometry.reaction.bottom);
 });
 
 test("targeted boost and TBH share the iOS-style row; a classmate's row keeps its look and adds hearts and Add", async ({ page }) => {

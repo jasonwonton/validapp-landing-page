@@ -40,7 +40,8 @@ async function finishDemoSignup(dialog, page) {
     const friends = page.getByRole("dialog", { name: /Friends & Classmates|Classmates/ });
     await friends.getByRole("button", { name: "Continue" }).click();
     await friends.getByRole("button", { name: "Get Started!" }).click();
-    await friends.getByRole("button", { name: "Done" }).click();
+    // Contacts were picked, so inviting them comes next, as on iOS.
+    await page.getByRole("dialog", { name: "Invite Friends" }).getByRole("button", { name: "Done" }).click();
 }
 
 test("the age wheel starts on Select your age and ends at 55+", async ({ page }) => {
@@ -185,8 +186,8 @@ test("a college added during sign-up gets graduation years", async ({ page }) =>
     await dialog.getByRole("button", { name: "Choose Friends" }).click();
     await dialog.getByLabel("ZIP code").fill("90210");
     await dialog.getByPlaceholder("School, city, or ZIP").fill("Ridgeview University");
-    await dialog.getByRole("button", { name: "Search by ZIP code" }).click();
-    await dialog.getByRole("button", { name: "Skip for now" }).click();
+    // The ZIP code was already searched, so nothing stands before adding.
+    await dialog.getByRole("button", { name: "Add your school" }).click();
     const sheet = page.getByRole("dialog", { name: "Add Your School" });
     await sheet.getByRole("button", { name: "Add School" }).click();
     await sheet.getByRole("button", { name: "Select Ridgeview University" }).click();

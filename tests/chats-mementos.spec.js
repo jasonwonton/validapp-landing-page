@@ -60,7 +60,8 @@ test("Chats lazy-loads its feature bundle and shows unread conversations and inv
     await expect(page.locator("[data-open-requests]")).toContainText("Requests");
     await expect(page.locator(".chat-list").getByText("Maya Chen invited you · 6 people")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
-    await expect(page.locator("#chatsTabBadge")).toHaveText("2");
+    // Two unread messages and the two invitations.
+    await expect(page.locator("#chatsTabBadge")).toHaveText("4");
     for (const source of ["routes/chats.js", "chat/index.js", "chat/appearance.js", "chat/sticker-maker.js", "chat/message-window.js"]) {
         await expect.poll(chatResources).toContain(modulePath(source));
     }
@@ -101,7 +102,7 @@ test("a room never locks: friends' Mementos stay blurred until the viewer posts,
     await page.getByRole("textbox", { name: "Message" }).blur();
 
     const composer = await captureMemento(page);
-    await composer.getByRole("button", { name: /^Send to / }).click();
+    await composer.getByRole("button", { name: "Send to Weekend Crew", exact: true }).click();
     await expect(composer).toBeHidden();
     await expect(card).toBeHidden();
     await expect(hidden).toHaveCount(0);
@@ -124,7 +125,7 @@ test("a Memento stays scoped to the active chat like the released iOS contract",
     const composer = await captureMemento(page);
     await expect(composer.locator(".memento-publish")).toHaveText("Send to Weekend Crew");
     await expect(composer.getByRole("checkbox")).toHaveCount(0);
-    await composer.getByRole("button", { name: /^Send to / }).click();
+    await composer.getByRole("button", { name: "Send to Weekend Crew", exact: true }).click();
     await expect(composer).toBeHidden();
     await expect(page.locator(".chat-message.mine .memento-label")).toHaveCount(1);
     await page.getByRole("button", { name: "Back to chats" }).click();

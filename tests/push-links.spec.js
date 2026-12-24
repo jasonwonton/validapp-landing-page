@@ -52,6 +52,8 @@ const LINKS = {
     "inbox (an older server's)": ["tab=feed&open=inbox", (page) => page.locator('[data-inbox-filter="all"][aria-pressed="true"]')],
     submit_question: ["tab=profile&open=submit_question", (page) => page.locator("#questionDialog:not(.hidden)")],
     friend_requests: ["tab=chats&open=friend_requests", (page) => page.locator(".detail-screen:not(.hidden)").filter({ hasText: "Friends" })],
+    // A made filter that is ready (service-worker.js).
+    activity: ["tab=feed&open=activity", (page) => page.locator("#activityScreen:not(.hidden)").getByText("Disco ball is ready")],
 };
 
 for (const [name, [query, screen]] of Object.entries(LINKS)) {

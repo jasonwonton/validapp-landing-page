@@ -145,8 +145,8 @@ test("a long press opens a profile and blocking there removes the selected recip
     await noah.dispatchEvent("pointerup", { isPrimary: true, pointerId: 5, pointerType: "touch", button: 0 });
     await noah.evaluate(row => row.click());
     await expect(noah).toHaveAttribute("aria-pressed", "true");
-    await profile.locator("[data-toggle-classmate-menu]").click();
-    await profile.locator("[data-block-classmate]").click();
+    await profile.locator("[data-classmate-menu]").click();
+    await page.locator("dialog.safety-action-sheet[open]").getByRole("button", { name: "Block", exact: true }).click();
     await page.locator("dialog.ui-sheet[open]").getByRole("button", { name: /^Block/ }).click();
     await expect(profile).toBeHidden();
     await expect(picker(page)).toBeVisible();

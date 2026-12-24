@@ -11,6 +11,31 @@ export function editorStyles() {
     });
 }
 
+/** One of For You's own stylesheets, once. `mark`: how the file that usually loads it (index.js, post.js) finds it. */
+function feedSheet(href, mark) {
+    const link = document.querySelector(`link[data-${mark}]`) || document.createElement("link");
+    if (link.sheet) return null;
+    const loaded = new Promise((resolve) => {
+        for (const event of ["load", "error"]) link.addEventListener(event, resolve, { once: true });
+        // One that failed before says nothing more.
+        setTimeout(resolve, 5000);
+    });
+    if (!link.isConnected) {
+        link.rel = "stylesheet";
+        link.href = href;
+        link.setAttribute(`data-${mark}`, "");
+        // In the feed's order, whichever was loaded first.
+        document.head.insertBefore(link, document.querySelector("link[data-for-you-post-styles]"));
+    }
+    return loaded;
+}
+/** Everything the sounds are drawn with: the camera opens them without For You. */
+export async function soundStyles() {
+    await feedSheet(new URL("./styles.css", import.meta.url).href, "for-you-styles");
+    await feedSheet(new URL("./post.css", import.meta.url).href, "for-you-post-styles");
+    await editorStyles();
+}
+
 const svg = (body) => `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">${body}</svg>`;
 const line = 'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"';
 /** The editor's glyphs, after the SF Symbols the iPhone uses (named on each line). */

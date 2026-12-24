@@ -30,10 +30,10 @@ browser are `scripts/tests/<name>.test.mjs`.
 | --- | --- | --- |
 | Start, sign-in, tabs | `app.js`, `routes/`, `passkeys.js`, `session-recovery.js` | `core-flows`, `startup-session`, `app-shell` |
 | Sign-up | `signup/`, `app.js` | `signup-*`, `onboarding-parity`, `turnstile` |
-| Feed | `routes/feed.js`, `comments/`, `search/` | `feed-*`, `navfeed-ios-flows`, `comments`, `inbox-search` |
+| Feed, TBHs | `routes/feed.js`, `comments/`, `search/`, `tbh/`, `tbh-*.js` | `feed-*`, `navfeed-ios-flows`, `comments`, `inbox-search` |
 | For You | `for-you/` (`controller.js`, `view.js`, `player.js`, `post-*.js`) | `for-you*`, `fy-*` |
 | For You messages | `for-you-chat/` | `for-you-chat*`, `fy-chat-*`, `fy-room-*` |
-| Play | `app.js` (`renderPlay`), `play-choices.js`, `play-extras/`, `play-friends/` | `play-*`, `core-flows` |
+| Play, school questions | `app.js` (`renderPlay`), `play-choices.js`, `play-extras/`, `play-friends/`, `questions/` | `play-*`, `core-flows` |
 | Weekly game, quiz | `weekly-game/`, `school-quiz.js`, `quiz/` | `weekly-game*`, `love-flap`, `school-quiz*` |
 | Chats | `routes/chats.js`, `chat/` (`index.js`, `store.js`, `outbox.js`) | `chat-*`, `chats-*` |
 | Calls | `calls/` | `calls`, `call-*` |

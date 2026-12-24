@@ -5,10 +5,14 @@ import { modulePath } from "./fixtures/app-modules.js";
 // and pre-selected, the price on Start God Mode, one savings badge. Shown only
 // when /god-mode/billing lists web_checkout.plans (demo: default on, ?plans=0 off).
 
-async function openPitch(page, query = "") {
+async function openPitch(page, query = "", checkout = null) {
     // Checkout opens in a new tab; a stand-in keeps this page (and its record) here.
     await page.addInitScript(() => { window.open = () => ({ location: {}, close() {} }); });
     await page.goto(`/app/?demo=1&signin=1${query}`);
+    if (checkout) await page.evaluate(async ({ path, reply }) => {
+        const { DemoAPI } = await import(path);
+        DemoAPI.prototype.demoWebCheckout = () => reply;
+    }, { path: modulePath("demo-api.js"), reply: checkout });
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.locator("#godModeCard").getByRole("button", { name: "Start God Mode" }).click();
@@ -46,12 +50,7 @@ for (const [sent, plans, shown] of [
     ["only the weekly", [WEEKLY], []],
     ["no plans at all", undefined, []],
 ]) test(`a server that sends ${sent} shows ${shown.length ? "both, at its prices" : "the weekly alone"}`, async ({ page }) => {
-    const reply = JSON.stringify({ available: true, reason: null, price_label: "$9.99/week", price_cents: 999, price_interval: "week", plans });
-    await page.route("**/demo-api.js*", (route) => (route.request().url().includes("original") ? route.continue() : route.fulfill({ contentType: "text/javascript", body: `
-        import { DemoAPI } from "./demo-api.js?original";
-        export * from "./demo-api.js?original";
-        DemoAPI.prototype.demoWebCheckout = () => (${reply});` })));
-    const pitch = await openPitch(page);
+    const pitch = await openPitch(page, "", { available: true, reason: null, price_label: "$9.99/week", price_cents: 999, price_interval: "week", plans });
     const start = pitch.getByRole("button", { name: /Start God Mode/ });
     await expect(start).toBeVisible();
     const radios = pitch.getByRole("radiogroup", { name: "God Mode plan" }).getByRole("radio");

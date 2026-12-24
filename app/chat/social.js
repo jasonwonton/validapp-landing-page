@@ -21,7 +21,7 @@ const startCircle = {
 };
 
 // The room list outlives a login. Keep all social surfaces scoped to one viewer.
-export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode,
+export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode, contactsHost,
     openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast, refreshRecent, renderChatList, listVisible }) {
     const viewer = userId();
     const recent = $(".chat-recent");
@@ -57,7 +57,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
             // A tap can beat the optional strip import on a cold connection.
             if (!discovery && (options?.open || options?.history === false)) await syncDiscovery().catch(()=>{});
             if (!enabled("plans_enabled") || options?.isCurrent?.() === false) return;
-            plans ||= createPlans({ getDiscovery: () => discovery, getAPI: () => api, getUserId: userId, getConfig, demoMode, showToast,
+            plans ||= createPlans({ getDiscovery: () => discovery, getAPI: () => api, getUserId: userId, getConfig, demoMode, contactsHost, showToast,
                 openChat: openChatFromElsewhere, openScreen: screen => openDetailScreen(screen),
                 closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }) });
             await plans.open(options);

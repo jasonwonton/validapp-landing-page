@@ -45,9 +45,12 @@
 //                        waiting + 3 fan adds (Tess, Nina, Leo; 2 a page);
 //                        it follows one public account (Zoe)
 //   follows=old          an older server: /people/followers and /following 404
+// "People you know on Valid" after sign-up: nobody, unless mutuals=<ids>
+// lists them (mutuals=person-lena,person-sam).
 // Always: @kai.t's lookup and Add answer 404 (found only by people who know
 // him, out of reach), and his card has no school.
 
+import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { demoError } from "../feature-request.js";
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -189,6 +192,10 @@ export function createDemo(api) {
         return { ...base, can_add: !blocked, blocked_by_viewer: blocked };
     };
 
+    window.addEventListener(BLOCK_CHANGE_EVENT, ({ detail }) => {
+        if (detail.blocked === false) state.blocked.delete(detail.personId);
+    });
+
     // MARK: - Shapes
 
     const relationOf = (id) => {
@@ -289,6 +296,9 @@ export function createDemo(api) {
                     .filter((item) => !state.dismissed.has(item.id) && relationOf(item.id) === "none")
                     .map((item) => ({ ...personCard(item.id), reason: item.reason, label: item.label, reason_label: item.reason_label, mutual_count: item.mutual_count, known_outside_school: item.known_outside_school, asks_before_adding: item.asks_before_adding })),
             };
+        }
+        if (route[0] === "friends" && route[1] === "mutual-contacts") {
+            return { enabled: true, people: (params.get("mutuals") || "").split(",").filter((id) => people.has(id) && relationOf(id) === "none").map(personCard) };
         }
         if (route[0] === "people" && route[1] === "add-quota") {
             if (!state.canAddPeople) throw demoError(403, { code: "people_adding_unavailable", message: "Adding people isn't available on this account." });
