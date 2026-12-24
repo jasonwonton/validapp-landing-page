@@ -6,11 +6,9 @@
 // Two <video> elements take turns: while one plays, the other waits on the
 // next clip's first frame, so a phone never decodes more than two. A sound
 // replaces the clips' own audio (VideoSoundOverlay's balance is 1 for a For
-// You post; the camera's review can keep some of the clip's) and plays once,
-// from its start, where it was put.
+// You post) and plays once, from its start, where it was put.
 
 import { clipSeconds, continues } from "./post-editor-model.js";
-import { clipVolume, soundVolume } from "./post-sound-model.js";
 
 const END_EARLY = 0.02;
 const DRIFT = 0.25;
@@ -47,9 +45,7 @@ export function createClipPlayer({ host, sources, onTime = () => {}, onEnd = () 
     const volumes = connect ? videos.map(connect) : null;
     const music = document.createElement("audio");
     music.preload = "auto";
-    const musicVolume = connect ? connect(music) : null;
-    let soundPlayed = false;
-    music.addEventListener("playing", () => { soundPlayed = true; });
+    if (connect) connect(music);
 
     let clips = [];
     let starts = [];
@@ -71,14 +67,10 @@ export function createClipPlayer({ host, sources, onTime = () => {}, onEnd = () 
 
     function setUp(at, clip) {
         const video = videos[at];
-        const volume = clip.muted ? 0 : sound ? clipVolume(sound.balance) : 1;
-        video.muted = volumes ? false : volume === 0;
-        if (volumes) volumes[at].gain.value = volume; else video.volume = volume;
+        const quiet = clip.muted || Boolean(sound);
+        video.muted = volumes ? false : quiet;
+        if (volumes) volumes[at].gain.value = quiet ? 0 : 1;
         video.playbackRate = clip.speed;
-    }
-    function setUpSound() {
-        const volume = soundVolume(sound?.balance);
-        if (musicVolume) musicVolume.gain.value = volume; else music.volume = volume;
     }
 
     /** Puts `clip`'s file in an element, on the frame at `seconds`. */
@@ -273,7 +265,6 @@ export function createClipPlayer({ host, sources, onTime = () => {}, onEnd = () 
             total = 0;
             starts = clips.map((clip) => { const start = total; total += clipSeconds(clip); return start; });
             sound = added ? { timelineStart: 0, lengthSeconds: null, ...added } : null;
-            setUpSound();
             const url = added?.playURL || "";
             if (music.dataset.url !== url) {
                 music.pause();
@@ -301,16 +292,6 @@ export function createClipPlayer({ host, sources, onTime = () => {}, onEnd = () 
             held = false;
         },
         seek,
-        /** Between the clip's own audio and the sound, heard at once. */
-        setBalance(balance) {
-            if (!sound) return;
-            sound.balance = balance;
-            setUpSound();
-            if (clips[index]) setUp(front, clips[index]);
-            if (ahead) setUp(1 - front, clips[ahead.index]);
-        },
-        /** Whether the added sound has been heard at all. */
-        get soundPlayed() { return soundPlayed; },
         /** The element showing now, to draw from. */
         picture: () => active(),
         get time() { return time; },

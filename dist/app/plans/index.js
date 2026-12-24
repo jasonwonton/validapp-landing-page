@@ -9,13 +9,13 @@ import { isPlanToken } from "../routes/plan-link.js";
 import { uiIcon } from "../ui-icons.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
-import { acceptedRoom, safetyPeople, activities, actions, appendUnique, canShowHangout, createPayload, mergePage, ownPhoto, reviewTitle, schoolChoice, selectionLimit, sentNotice, storyTitle, whenPayload } from "./model.js";
+import { acceptedRoom, safetyPeople, activities, actions, appendUnique, canShowHangout, createPayload, mergePage, reviewTitle, schoolChoice, selectionLimit, sentNotice, whenPayload } from "./model.js";
 import { action, album, shortName, canAdd, changeView, detail, editor, frame, friendView, historyView, home, homeAlbum, inviteButton, isMember, linkMessage, media, peopleView, photoView, planRows, rowAction, sentView, whatStep, whenStep } from "./view.js";
 
 const encode = encodeURIComponent;
 const cursor = value => value ? "?cursor=" + encode(value) : "";
 const haptic = () => window.ValidPreferences?.haptic?.("success");
-export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfig,openChat,openScreen,closeScreen,demoMode,contactsHost,showToast = () => {}}) {
+export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfig,openChat,openScreen,closeScreen,demoMode,showToast = () => {}}) {
     let screen, session, opening = 0;
     const enabled = () => canShowHangout(getConfig()) && getConfig().enable_chats && getConfig().enable_web_chats;
     const cameraEnabled = () => getConfig()?.enable_chat_daily_ledger === true && getConfig()?.enable_web_mementos === true;
@@ -29,8 +29,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     }
     function releaseViewer() {
         session.swap?.dispose();
-        session.closeStory?.();
-        session.swap = session.closeStory = null;
+        session.swap = null;
         for (const video of screen.querySelectorAll("[data-album-item] video")) {
             video.pause();
             video.removeAttribute("src");
@@ -206,7 +205,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         const first = () => options.down ? fromChats(s,options)
             : "activityPlanId" in options ? openLink(s,undefined,options.activityPlanId)
             : "inviteToken" in options ? openLink(s,options.inviteToken)
-            : options.hangoutId ? fromHangout(s,options)
+            : options.hangoutId ? showAlbum(s,options.hangoutId)
             : options.chatCard ? openChatCard(s,options)
             : options.planId ? showPlan(s,options.planId)
             : options.compose || options.chatId || options.userId ? compose(s,{...options,first:true})
@@ -362,11 +361,6 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (s.all) return () => showAll(s,s.all === "mine");
         return s.down ? null : () => list(s);
     }
-    // A chat's own card leads back to that chat, not to the Plans list.
-    function fromHangout(s,{hangoutId,fromRoom}) {
-        s.down = fromRoom;
-        return showAlbum(s,hangoutId);
-    }
     async function fromChats(s,{down,id,strip}) {
         if (getConfig().plans_whos_down_enabled !== true) return reset(false);
         s.strip = cardsForViewer(strip,s.user);
@@ -495,13 +489,11 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (!pic) return;
         const focus = document.activeElement?.dataset.plan;
         s.index = index;
-        const shares = getConfig()?.memento_share_card_enabled === true && ownPhoto(pic,s.user);
-        paint(s,"Hangout",photoView(s.album,index,s.api,shares),()=>{
+        paint(s,"Hangout",photoView(s.album,index,s.api),()=>{
             drawAlbum(s);
             const tile = [...screen.querySelectorAll("[data-plan=photo]")].find(node=>node.dataset.id === pic.item_id);
             tile?.focus();
         });
-        if (shares) void storyBar(s,pic);
         const button = screen.querySelector("[data-album-swap]");
         if (button) {
             const views = albumViews(pic,s.api);
@@ -518,12 +510,6 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             const same = screen.querySelector("[data-plan="+focus+"]:enabled");
             (same || screen.querySelector("[data-plan=prev]:enabled, [data-plan=next]:enabled"))?.focus({preventScroll:true});
         }
-    }
-    async function storyBar(s,pic) {
-        const host = screen.querySelector(".pl-story");
-        const { mountStoryBar } = await import("./story.js").catch(() => ({}));
-        if (!mountStoryBar || !valid(s) || !host.isConnected) return;
-        s.closeStory = mountStoryBar({host,haptic,url:albumViews({image_url:pic.image_url},s.api)[0],title:storyTitle(s.album.activity,s.album.when_text)});
     }
     async function pagePic(s,delta) {
         const previous = s.album;
@@ -728,24 +714,6 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             const field = screen.querySelector("[name=search]");
             if (field) { field.value = d.search; input(s,field); }
         }
-        if (valid(s) && d.planId && !d.contacts) void inviteContacts(s,d);
-    }
-    // "Invite from contacts", under the friends. It keeps its own state, so
-    // a friend can be picked while a contact's invite is on its way.
-    async function inviteContacts(s,d) {
-        const current = () => valid(s) && s.draft === d;
-        const { createContactInvites } = await import("./contact-invites.js").catch(() => ({}));
-        if (!createContactInvites || !contactsHost || !current() || d.contacts) return;
-        d.contacts = createContactInvites({host:contactsHost,api:s.api,user:s.user,signal:s.abort.signal,current,haptic,
-            path:"/users/"+encode(s.user)+"/"+planPath(d.planId,"/contact-invites"),redraw:() => drawContacts(s,d)});
-        await d.contacts.load();
-    }
-    function drawContacts(s,d) {
-        const slot = valid(s) && s.draft === d && screen.querySelector(".pl-contacts");
-        if (!slot) return;
-        const focused = slot.contains(document.activeElement) ? document.activeElement.dataset.id : null;
-        slot.innerHTML = d.contacts.markup(d.search);
-        if (focused != null) slot.querySelector(`[data-id="${focused}"]`)?.focus({preventScroll:true});
     }
     async function pick(s,id) {
         const d = s.draft;
@@ -806,7 +774,6 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             for (const row of screen.querySelectorAll(".pl-people button")) row.hidden = !row.textContent.toLowerCase().includes(field.value.trim().toLowerCase());
             const empty = screen.querySelector("[data-no-match]");
             if (empty) empty.hidden = Boolean(screen.querySelector(".pl-people button:not([hidden])"));
-            if (d.contacts) drawContacts(s,d);
         }
     }
     function select(s,key,id) {
@@ -1135,7 +1102,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             ${navigator.share ? action("share","Share link","pl-primary") : ""}
             ${navigator.clipboard?.writeText ? action("copy","Copy link","pl-secondary") : ""}
             <input readonly aria-label="Invite link" value="${esc(result.url)}">
-            ${action("revoke","Reset link","pl-quiet pl-danger")}`,() => s.draft?.planId ? drawPeople(s) : returnToPlan(s));
+            ${action("revoke","Reset link","pl-quiet pl-danger")}`,() => returnToPlan(s));
     }
     async function click(s,key,id) {
         switch (key) {
@@ -1214,7 +1181,6 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         case "invite": return compose(s,{planId:s.planId});
         case "more-people": return people(s,s.draft,true);
         case "pick": return pick(s,id);
-        case "contact-text": return void s.draft?.contacts?.text(id);
         case "edit": return edit(s);
         case "activity": case "kind": return select(s,key,id);
         case "send": case "send-invite": return send(s);

@@ -29,7 +29,7 @@ export function playbackControls({ root, pager, signal, active, interrupt, sampl
     function controls(page, hidden) {
         // Fading doesn't prevent descendants with pointer-events:auto or
         // keyboard focus from acting invisibly beneath the viewer's finger.
-        for (const group of page.querySelectorAll(".fy-info,.fy-rail,.fy-reply-hit")) group.inert = hidden;
+        for (const group of page.querySelectorAll(".fy-info,.fy-rail")) group.inert = hidden;
         const header = root.parentElement?.querySelector(":scope > :is(.fy-header,.fy-list-bar)");
         if (header) header.inert = hidden;
     }

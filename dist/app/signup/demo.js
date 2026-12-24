@@ -56,22 +56,3 @@ export function createDemo(api) {
         },
     };
 }
-
-// GET /highschools/search over the demo's own list: every word must match the
-// name or city; names that start with the query first, then more members.
-export async function searchDemoSchools(api, query, limit) {
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    const phrase = String(query).toLowerCase();
-    const words = phrase.split(" ").filter((word) => word.length > 1);
-    const nearby = (await api.getNearbySchools("90210")).schools.map((school) => ({ ...school, distance_miles: undefined }));
-    api.nearbySchools = [...nearby, ...(api.resolvedSchools || []),
-        { id: 901, name: "Westbrook High School", city: "Portland", state: "OR", logo_url: "", member_count: 1240, min_grade: 9, max_grade: 12 },
-        { id: 902, name: "WESTFIELD MIDDLE SCHOOL", city: "AUSTIN", state: "tx", logo_url: "", member_count: 38, min_grade: 6, max_grade: 8 },
-        { id: 903, name: "North Westview Academy", city: "Denver", state: "CO", logo_url: "", member_count: 0, min_grade: 9, max_grade: 12 },
-    ];
-    const later = (school) => Number(!school.name.toLowerCase().startsWith(phrase));
-    const schools = api.nearbySchools
-        .filter((school) => words.length && words.every((word) => `${school.name} ${school.city}`.toLowerCase().includes(word)))
-        .sort((a, b) => later(a) - later(b) || (b.member_count || 0) - (a.member_count || 0));
-    return { query: phrase, schools: schools.slice(0, limit) };
-}

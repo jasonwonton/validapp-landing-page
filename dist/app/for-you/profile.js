@@ -10,8 +10,6 @@ import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profile
 import { forYouScreens, forYouConfig, forYouSetupAPI, profilesChanged } from "./profile-gate.js";
 import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
-import { announce } from "./reply-access.js";
-import { replyTiles } from "./reply-tiles.js";
 import { CREATOR_MARK, ICONS, SCHOOL_MARK, avatarMarkup, esc } from "./view.js";
 import { shareSheet } from "./share.js";
 import { PROFILE_MORE_COPY, bellAlerts, bellMarkup, bioMarkup, favoriteSongMarkup, loadFailedMarkup, openPhoto, setBell } from "./profile-more.js";
@@ -38,8 +36,6 @@ export function whenHidden(screen) {
         const observer = new MutationObserver(() => {
             if (!screen.classList.contains("hidden")) return;
             observer.disconnect();
-            // The screen under it is seen again: its video replies ask for a new minute.
-            announce(true);
             resolve();
         });
         observer.observe(screen, { attributes: true, attributeFilter: ["class"] });
@@ -99,11 +95,6 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             tab: "posts", byTab: {}, privateRepostIds: new Set(), own: null, bellNotice: null, isMine: Boolean(owner.is_mine), actingHandle: null, fromHeader: Boolean(owner.fromHeader),
         };
         open.add(visit);
-        visit.replies = replyTiles({
-            screen, api, mediaKeys, hooks,
-            tiles: () => [...screen.querySelectorAll("[data-fy-tile]")].map((tile) => [tile, visit.posts[tile.dataset.fyTile]]),
-            draw: (post, tile) => tileOf(visit, post, tile.dataset.fyTile),
-        });
         screen.innerHTML = `<header class="fy-screen-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
                 <strong data-fy-title>${esc(handle)}</strong>
@@ -139,7 +130,6 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.read = null;
         visit.history?.close();
         visit.tileObserver?.disconnect();
-        visit.replies.stop();
         if (visit.cover) URL.revokeObjectURL(visit.cover);
         open.delete(visit);
         dwell?.settle(performance.now());
@@ -548,13 +538,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         return setupAPI.ownPosts(visit.identityId, { cursor });
     }
 
-    function tileOf(visit, post, index) {
-        const own = visit.isMine && visit.own;
-        return tileMarkup(post, index, `@${visit.profile?.username || ""}`, Boolean(own) && visit.tab === "reposts" && visit.privateRepostIds.has(post.id));
-    }
-
     function renderGrid(visit) {
         const host = visit.screen.querySelector("[data-fy-grid-host]");
+        const handle = `@${visit.profile?.username || ""}`;
         const names = tabsFor(visit);
         const tabButtons = names.map(([name, icon, label]) => {
             const privacy = name === "liked" ? ` aria-description="${OWN_COPY.onlyYouLiked}"` : "";
@@ -610,9 +596,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             </button>`);
         }
         const have = grid.querySelectorAll("[data-fy-tile]").length;
-        grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileOf(visit, post, have + offset)).join(""));
+        grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileMarkup(post, have + offset, handle, Boolean(own) && visit.tab === "reposts" && visit.privateRepostIds.has(post.id))).join(""));
         [...grid.querySelectorAll("[data-fy-tile]")].slice(have).forEach((tile) => visit.tileObserver.observe(tile));
-        visit.replies.sync();
     }
 
     function visible(visit, post) {

@@ -136,7 +136,6 @@ function friendRow(d,p,api,limit) {
         ${incoming ? "" : `aria-pressed="${picked}"`} ${disabled(!incoming && !picked && (mismatch || d.picked.length >= limit))}>
         ${face(p,api)}<span class="pl-summary">${esc(full)}<small>${esc(hint)}</small></span>${uiIcon(incoming ? "next" : picked ? "checkmark-circle-filled" : "circle-outline")}</button>`;
 }
-const linkRow = `<button type="button" class="pl-card pl-line" data-plan="link">${linkIcon}<span class="pl-summary">Share invite link<small>Friends of anyone in the plan can join from it.</small></span></button>`;
 const askable = d => d.people.filter(p => (d.open || d.planId) ? p.eligible && !p.incoming_plan_id : p.eligible || p.incoming_plan_id)
     .sort((a,b) => Number(!!b.incoming_plan_id)-Number(!!a.incoming_plan_id));
 const picks = (d,limit) => d.picked.length ? `<small aria-label="${d.picked.length} picked, up to ${limit}">${d.picked.length} of ${limit}</small>` : "";
@@ -155,15 +154,13 @@ export function peopleView(d,api,plan,viewer) {
     const top = d.planId ? screenTitle("Invite friends") + tip("They get the same invite. If they can't make it, nobody's told.") + inviteSummary(d,plan,viewer,api)
         : screenTitle("Make a plan") + (d.intro ? intro() : tip("Pick a friend, or a few, and see who's in. Then add your pics to one Hangout together."));
     const empty = d.cursor ? "" : tip(d.planId ? "No more friends to invite right now." : "Add friends on Valid to make plans with them.");
-    const search = d.planId ? "Search friends and contacts" : "Search friends";
-    return top + tip(limitText(d)) + (rows.length || d.planId ? `<input type="search" name="search" placeholder="${search}" aria-label="${search}" autocomplete="off">` : "")
-        + (rows.length ? "" : empty)
+    return top + tip(limitText(d)) + (rows.length ? '<input type="search" name="search" placeholder="Search friends" aria-label="Search friends" autocomplete="off">' : empty)
         + (rows.length && !d.cursor ? '<p class="pl-tip" data-no-match hidden>No friends match.</p>' : "")
         + (rows.length ? `<div class="pl-pick-heading"><h3>Friends</h3>${picks(d,limit)}</div>` : "")
         + `<div class="pl-people">${rows.map(p=>friendRow(d,p,api,limit)).join("")}</div>
         ${d.cursor ? action("more-people","Load more") : ""}
         ${rows.length ? tip("Don't see someone? They may need to update Valid.") : ""}
-        ${d.planId ? `<section class="pl-contacts">${d.contacts?.markup(d.search) ?? ""}</section>`+linkRow : tip("Friend not on Valid? Once it's sent, text them an invite from Invite friends.")}`;
+        ${d.planId ? "" : tip("Friend not on Valid? Once it's sent, text them an invite from Invite friends.")}`;
 }
 
 function chips(name, entries, selected) {
@@ -321,7 +318,7 @@ export function detail(p,history,api,viewer) {
         <span class="pl-summary">${esc(shortName(person))}<small>${esc(inviteStates[person.state] || "Invited")}</small></span></div>`).join("")}</section>`;
     body += tip(spotsText(p.spots_left));
     if (invite) body += action("invite","Invite friends",p.chat_id ? "pl-secondary" : "pl-primary","",false,"person-badge-plus")
-        + linkRow;
+        + `<button type="button" class="pl-card pl-line" data-plan="link">${linkIcon}<span class="pl-summary">Share invite link<small>Friends of anyone in the plan can join from it.</small></span></button>`;
     if (cancel || leave) body += suggested(p,"time",cancel) + action("time",cancel ? p.when?.confirmed ? "Change time" : "Set a time" : "Suggest a time","pl-secondary")
         + suggested(p,"where",cancel) + action("where",cancel ? "Where" : "Suggest a place","pl-secondary");
     return body + (cancel ? action("cancel","Cancel plan","pl-quiet pl-danger") : action("leave","I can't make it","pl-quiet pl-danger"));
@@ -374,7 +371,7 @@ export function album(page,api,config,viewer) {
 }
 
 // HangoutAlbumViewer: swipe between pics; the buttons serve a keyboard.
-export function photoView(page,index,api,shares) {
+export function photoView(page,index,api) {
     const items = media(page);
     const pic = items[index];
     const views = albumViews(pic,api);
@@ -392,5 +389,5 @@ export function photoView(page,index,api,shares) {
         </div>
         <section class="pl-viewer" data-album-item="${esc(pic.item_id)}">${content || tip("No pics here anymore.")}</section>
         ${views.length > 1 ? '<button type="button" class="pl-button" data-album-swap aria-label="Show alternate Memento view">⇄ Alternate view</button>' : ""}
-        ${tip(pic.caption)}${shares ? '<div class="pl-story"></div>' : ""}`;
+        ${tip(pic.caption)}`;
 }

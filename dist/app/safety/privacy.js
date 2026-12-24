@@ -1,15 +1,14 @@
 // Settings > Privacy (iOS PrivacySettingsView): the "Who can…" card (Add
 // me, Message me, See my posts and stories, Comment on my posts, each where
 // the server offers it, each opening its sheet), then Appear in polls, Show
-// when I'm active (with chats on), Blocked and Devices, then what always holds.
-// A setting a linked parent holds is shown, can't change, and says so.
+// when I'm active (with chats on) and Blocked, then what always holds. A
+// setting a linked parent holds is shown, can't change, and says so.
 
 import { confirmSheet, alertSheet } from "../ui-dialogs.js";
 import {
     LOCKED_BY_PARENT, POLL_PARTICIPATION_COPY, PRIVACY_COPY, PROFILE_PRIVACY_COPY, TEXT_SETTINGS_COPY, WHO_CAN, audienceDetail, loadPollParticipation,
     rowSubtitle, saveWhoCan, savePollParticipation, whoCanFooters,
 } from "./privacy-model.js";
-import { DEVICES_COPY } from "./devices-model.js";
 import { ensureSafetyStylesheet } from "./report.js";
 import { audienceSheetMarkup, infoSheetMarkup, privacyScreenMarkup } from "./privacy-view.js";
 import {
@@ -72,7 +71,6 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
             profiles: profilesOn() ? PROFILE_PRIVACY_COPY : null,
             rows: rows(), polls: state.polls, activity: state.activity, forYouBlocks: typeof openForYouBlocks === "function",
             texts: state.texts, textsCopy: TEXT_SETTINGS_COPY, parentAccess: parentAccess.row(),
-            devices: api.config?.devices_page_enabled === true ? DEVICES_COPY : null,
             // SchoolDetailsRow: only once the server has the setting.
             school: schoolDetailsState(userId).settings
                 ? { title: SCHOOL_DETAILS_COPY.title, subtitle: schoolDetailsSubtitle(userId), icon: SCHOOL_DETAILS_ROW_ICON } : null,
@@ -230,15 +228,6 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         sheet.querySelector("#privacyInfoTitle").focus({ preventScroll: true });
     }
 
-    async function openDevicesPage() {
-        try {
-            const { openDevices } = await import("./devices.js");
-            if (current()) openDevices({ api, userId, returnFocus: () => dialog.querySelector("[data-privacy-devices]")?.focus({ preventScroll: true }) });
-        } catch {
-            if (current()) void alertSheet({ title: DEVICES_COPY.loadFailed });
-        }
-    }
-
     function showSheet(returnSelector, render, pick) {
         const sheet = document.createElement("dialog");
         sheet.className = "ui-sheet privacy-audience-sheet";
@@ -303,7 +292,6 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         if (target.closest("[data-activity-retry]")) return void loadActivity();
         if (target.closest("[data-privacy-blocked]")) return void openBlocked?.();
         if (target.closest("[data-privacy-for-you-blocks]")) return void openForYouBlocks?.();
-        if (target.closest("[data-privacy-devices]")) return void openDevicesPage();
         if (target.closest("[data-privacy-username]")) return void discovery.open(showSheet);
         if (target.closest("[data-privacy-parent]")) return void parentAccess.open(() => dialog.querySelector("[data-privacy-parent]")?.focus({ preventScroll: true }));
         if (target.closest("[data-privacy-school]")) {

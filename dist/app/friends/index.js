@@ -6,7 +6,6 @@
 // The server decides every rule (age, parent, block, reach); this module only
 // shows its answers, in the iOS words.
 
-import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { createFeatureRequest } from "../feature-request.js";
 import { userMessage } from "../user-message.js";
 import { createFlows } from "./flows.js";
@@ -129,12 +128,6 @@ export function createFriends({
 
     // MARK: - Changes
 
-    // Unblocked anywhere: their next card and relation are the server's again.
-    window.addEventListener(BLOCK_CHANGE_EVENT, ({ detail }) => {
-        if (detail?.blocked !== false || !detail.personId || !sameId(detail.viewerId, getUserId())) return;
-        store.restore(detail.personId);
-        if (sameId(profile.person?.user_id, detail.personId)) profile.person = null;
-    });
     store.events.addEventListener("change", () => {
         // Cancelled, removed, blocked or reported while their toast is up: it goes.
         const waving = wave.nudge?.request.personId;
@@ -173,7 +166,7 @@ export function createFriends({
         const count = enabled() ? store.incoming().length : 0;
         for (const button of headerButtons) {
             if (!button.isConnected) { headerButtons.delete(button); continue; }
-            button.hidden = !enabled() || (button.matches(".camera-friends") && !store.canAddPeople());
+            button.hidden = !enabled();
             button.setAttribute("aria-label", headerLabel(count));
             const badge = button.querySelector("[data-friends-badge]");
             const text = badgeText(count);
@@ -224,30 +217,10 @@ export function createFriends({
         headerObserver.observe(root, { childList: true, subtree: true });
     }
 
-    async function openPage({ opensAllSuggestions = false, section = null, onClosed = null } = {}) {
+    async function openPage({ opensAllSuggestions = false, section = null } = {}) {
         if (!enabled() || !getUserId()) return;
         await ensureStylesheet();
-        pages.open({ opensAllSuggestions, section, onClosed });
-    }
-
-    /**
-     * The same button and count on a Camera tab camera (MainTabCamera
-     * CameraAddFriendsButton), once per camera. Its look is camera.css's.
-     */
-    async function mountCamera(sheet, onTap) {
-        if (!getUserId()) return;
-        await ensureStylesheet();
-        let button = sheet.querySelector(".camera-friends");
-        if (!button) {
-            sheet.insertAdjacentHTML("beforeend", headerButtonMarkup({ label: headerLabel(0), count: 0 }));
-            button = sheet.lastElementChild;
-            button.className = "camera-friends";
-            delete button.dataset.openFriends;
-            button.addEventListener("click", onTap);
-        }
-        headerButtons.add(button);
-        renderHeader();
-        void store.loadRequests();
+        pages.open({ opensAllSuggestions, section });
     }
 
     // MARK: - Quick Add (QuickAddStrip, ChatListView placement)
@@ -457,6 +430,7 @@ export function createFriends({
             });
             slot.hidden = !slot.innerHTML.trim();
         }
+        syncProfileMenu(dialog, action === "friends");
         const relation = dialog.querySelector("[data-friend-relation]");
         if (relation) {
             relation.innerHTML = enabled() ? relationLineMarkup({ isFriend: action === "friends", connection: action === "none" ? null : store.card(profile.person.user_id)?.connection }) : "";
@@ -466,9 +440,27 @@ export function createFriends({
 
     const chatsOn = () => getConfig?.()?.enable_chats === true && getConfig?.()?.enable_web_chats === true || demoMode;
 
+    /** "Remove friend" as the first row of the profile's "…" menu, only for a friend. */
+    function syncProfileMenu(dialog, isFriend) {
+        const menu = dialog.querySelector(".detail-overflow-menu");
+        if (!menu) return;
+        let row = menu.querySelector("[data-friend-profile-act='unfriend']");
+        if (isFriend && !row) {
+            row = document.createElement("button");
+            row.type = "button";
+            row.setAttribute("role", "menuitem");
+            row.dataset.friendProfileAct = "unfriend";
+            row.textContent = COPY.removeFriend;
+            menu.prepend(row);
+        } else if (!isFriend && row) {
+            row.remove();
+        }
+    }
+
     function clearProfile(dialog) {
         const slot = dialog.querySelector("[data-friend-profile-slot]");
         if (slot) { slot.innerHTML = ""; slot.hidden = true; }
+        syncProfileMenu(dialog, false);
     }
 
     function bindProfileDialog(dialog) {
@@ -483,6 +475,11 @@ export function createFriends({
             if (!button || button.disabled || !profile.person) return;
             void onProfileAction(button.dataset.friendProfileAct, dialog);
         });
+    }
+
+    function closeProfileMenu(dialog) {
+        dialog.querySelectorAll(".detail-overflow-menu").forEach((menu) => menu.classList.add("hidden"));
+        dialog.querySelectorAll(".detail-overflow-button").forEach((button) => button.setAttribute("aria-expanded", "false"));
     }
 
     async function onProfileAction(act, dialog) {
@@ -504,6 +501,7 @@ export function createFriends({
         } else if (act === "unfollow") {
             result = await flows.unfollow(person);
         } else if (act === "unfriend") {
+            closeProfileMenu(dialog);
             result = await flows.unfriend(person, { name: firstName(person), via: "links" });
         } else if (act === "chat") {
             if (profile.opening) return;
@@ -543,14 +541,11 @@ export function createFriends({
             if (!enabled() || !getUserId()) return null;
             return (store.state.friends || await store.loadFriends())?.total;
         },
-        start, mountChats, mountCamera, open: openPage, renderProfileAction, reset, enabled, offerWave, styled: ensureStylesheet,
+        start, mountChats, open: openPage, renderProfileAction, reset, enabled, offerWave, styled: ensureStylesheet,
         setRequestReviewer(review) { reviewRequest = review; },
         /** Chats' invitations for the page's top, and where an answer to one goes (chat/index.js). */
         setRequestSource: pages.setRequestSource,
         requestsChanged: () => pages.refresh(),
-        /** The open profile's "…" (app.js openClassmateMenu): its Remove friend, only for a friend. */
-        profileIsFriend: () => Boolean(enabled() && profile.person && profile.record) && profileState().action === "friends",
-        unfriendProfile: () => profile.dialog && profile.person && onProfileAction("unfriend", profile.dialog),
         /** Someone blocked or reported elsewhere (the safety pack): off every list. */
         forget: (personId) => store.forget(personId),
         /** Add me links (add-link/): the card an opened link names, and the account's own link. */

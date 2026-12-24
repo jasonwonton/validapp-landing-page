@@ -18,8 +18,6 @@
 
 import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
-import { ACTION_ICONS } from "../safety/action-sheet-view.js";
-import { PERSON_SAFETY_COPY } from "../safety/person-safety.js";
 import {
     COPY, badgeText, cardName, compactTime, displayName, firstName, friendsTitle, handle,
     mutualFriends, profileLabel, profileTitle, quickAddLines, reasonText, requestDetails,
@@ -367,9 +365,6 @@ export function profileActionMarkup({ action, request, name, isPublic = false, b
             <span class="friend-profile-badge">${uiIcon("check")}<span>${escapeHTML(COPY.friendsBadge)}</span></span>
             ${chatAvailable ? `<button class="secondary-button friend-profile-button is-quiet" type="button" data-friend-profile-act="chat" aria-label="${attr(COPY.chatWith(name))}" ${opening ? 'disabled aria-busy="true"' : ""}>${opening ? spinner : `${uiIcon("message-fill")}<span>${escapeHTML(COPY.chat)}</span>`}</button>` : ""}
         </div>${errorLine}`;
-    // Someone the viewer blocked: in place of Add and Chat (app.js asks, then unblocks).
-    case "unblock":
-        return `<div class="friend-profile-actions"><button class="secondary-button friend-profile-button is-quiet" type="button" data-block-classmate>${ACTION_ICONS.unblock}<span>${PERSON_SAFETY_COPY.unblock}</span></button></div>`;
     case "unavailable":
         return `<div class="friend-profile-actions"><span class="friend-profile-button is-unavailable" aria-disabled="true">${escapeHTML(title)}</span></div>`;
     default:

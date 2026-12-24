@@ -176,12 +176,12 @@ export function rowPill({ relation, canAdd = true, isPublic = false, showsFriend
 /**
  * The profile's friend action (release/1.6072-2 ProfileFriendAction.resolve,
  * the classic layout; no redesigned relation line):
- * "loading" | "add" | "requested" | "following" | "accept" | "friends" | "unblock" | "unavailable" | "none".
+ * "loading" | "add" | "requested" | "following" | "accept" | "friends" | "unavailable" | "none".
  */
 export function profileAction({ relation, resolved, canAdd = true, blockedByViewer = false, canAddPeople = true, friendsEnabled = true, isPublic = false }) {
     if (relation === "self") return "none";
-    // The viewer's block wins over every relation.
-    if (blockedByViewer) return "unblock";
+    // A block: the safety pack's own menu (Unblock lives there); nothing here.
+    if (blockedByViewer) return "none";
     // As AddPeopleModel.add and .accept: with Friends on, an account that may
     // not add people (under 13) still adds inside its reach.
     const mayAnswer = canAddPeople || friendsEnabled;

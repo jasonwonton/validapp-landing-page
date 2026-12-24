@@ -96,18 +96,14 @@ const find = (bytes, pattern, from = 0) => {
 };
 const ascii = (text) => Array.from(text, (character) => character.charCodeAt(0));
 
-/** Whether a video file has an audio track: true, false, or null when it can't be told. */
+/** Whether a file has an audio track: true, false, or null when it can't be told. */
 export async function hasAudioTrack(file) {
     try {
         const head = new Uint8Array(await file.slice(0, 64 * 1024).arrayBuffer());
         if (isId(head, 0, [0x1a, 0x45, 0xdf, 0xa3])) {
-            // Chrome's index at the front (SeekHead) names the cluster too: 53 ab 84 stands before it there.
-            let cluster = find(head, CLUSTER);
-            while (cluster >= 3 && isId(head, cluster - 3, [0x53, 0xab, 0x84])) cluster = find(head, CLUSTER, cluster + 1);
-            const tracks = cluster > 0 ? head.subarray(0, cluster) : head;
-            // TrackType: 2 is audio, 1 is video. Neither found, its tracks weren't read.
-            if (find(tracks, [0x83, 0x81, 0x02]) >= 0) return true;
-            return find(tracks, [0x83, 0x81, 0x01]) >= 0 ? false : null;
+            const cluster = find(head, CLUSTER);
+            // TrackType: 2 is audio.
+            return find(cluster > 0 ? head.subarray(0, cluster) : head, [0x83, 0x81, 0x02]) >= 0;
         }
         for (let at = 0, boxes = 0; at + 8 <= file.size && boxes < 64; boxes += 1) {
             const view = new DataView(await file.slice(at, at + 16).arrayBuffer());
@@ -120,12 +116,8 @@ export async function hasAudioTrack(file) {
             if (type === "moov") {
                 if (size > 32 * 1024 * 1024) return null;
                 const moov = new Uint8Array(await file.slice(at, at + size).arrayBuffer());
-                let picture = false;
-                for (let box = find(moov, ascii("hdlr")); box >= 0; box = find(moov, ascii("hdlr"), box + 4)) {
-                    if (isId(moov, box + 12, ascii("soun"))) return true;
-                    picture ||= isId(moov, box + 12, ascii("vide"));
-                }
-                return picture ? false : null;
+                for (let box = find(moov, ascii("hdlr")); box >= 0; box = find(moov, ascii("hdlr"), box + 4)) if (isId(moov, box + 12, ascii("soun"))) return true;
+                return false;
             }
             at += size;
         }

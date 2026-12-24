@@ -139,8 +139,6 @@ export function createVoteSender({ store, post, scope, settled, locks = globalTh
             await Promise.all(records.map((record) => deliver(cast.get(record.id) || { ...record, saved: true }, { resumed: true })));
         },
         waiting: (userId) => within(store.list(userId), []),
-        /** The ids of the votes going out now. */
-        sending: () => new Set(sending),
         prune: () => store.list(null),
         /** The account left: nothing more is sent or reported. What is saved stays for app.js to keep or delete. */
         forget() {

@@ -104,7 +104,6 @@ export function createFriendsPages({
         openingId: null,
         landing: null, // the section to show first, until the lists have loaded or someone moves the page
         returnTo: null, // where the page was when it was left for a chat or a request
-        onClosed: null, // whoever opened the page and waits for it to be left (the camera)
     };
     let schoolMark = null;
     let contactsSlot = null;
@@ -134,8 +133,6 @@ export function createFriendsPages({
         // Back restores the mounted page without open(). A request may have
         // been answered or its sender blocked while this page was hidden.
         window.addEventListener("popstate", event => {
-            // Closed by Back, the page's or the browser's.
-            if (!isOpen(page)) closed({ left: false });
             if (event.state?.detail !== page.id || !isOpen(page)) return;
             render();
             // Hidden, the page lost its place; reopening it starts at the top.
@@ -151,11 +148,9 @@ export function createFriendsPages({
      * Opens the page at the top: Added you, then Find friends (Chats, a push,
      * Notifications), with every suggestion after Quick Add's See all.
      * `section: "friends"` shows "Friends · 4" first (your profile's Friends).
-     * `onClosed` runs once: `left` when the page went for a chat or a request.
      */
-    function open({ opensAllSuggestions = false, section = null, onClosed = null } = {}) {
+    function open({ opensAllSuggestions = false, section = null } = {}) {
         ensurePage();
-        view.onClosed = onClosed;
         clearDirectory();
         view.allSuggestions = opensAllSuggestions;
         view.inlineLimit = INLINE_BATCH;
@@ -216,12 +211,6 @@ export function createFriendsPages({
 
     function land() {
         if (view.landing === "friends") page.querySelector(".friends-inline")?.scrollIntoView({ block: "start" });
-    }
-
-    function closed(how) {
-        const { onClosed } = view;
-        view.onClosed = null;
-        onClosed?.(how);
     }
 
     function close() {
@@ -777,7 +766,6 @@ export function createFriendsPages({
         if (!isOpen(page)) return;
         view.returnTo = leaving ? page.scrollTop : null;
         closeScreen(page, { leaving });
-        if (leaving) closed({ left: true });
     }
 
     function reset() {
