@@ -50,6 +50,8 @@
 .day1-chips button.chosen { border: 2px solid #000; background: var(--peach); color: var(--on-peach); }
 .day1-chips button:disabled:not(.chosen) { opacity: .5; cursor: default; }
 
-/* Day1ShutterHintOverlay: over the Memento camera, just above the shutter. */
-.day1-shutter-hint { position: absolute; z-index: 7; left: 50%; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 150px); max-width: calc(100% - 40px); margin: 0; padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 15px; text-align: center; transform: translateX(-50%); pointer-events: none; }
+/* Day1ShutterHintOverlay: just above the shutter, pointing at it, until the first photo. */
+.live-camera.is-second .day1-shutter-hint { display: none; }
+.day1-shutter-hint { position: absolute; left: 50%; bottom: calc(100% + 11px); width: max-content; max-width: calc(100vw - 48px); margin: 0; padding: 7px 14px; border-radius: 999px; background: #fff; box-shadow: 0 4px 10px rgba(0,0,0,.3); color: #000; font-size: 15px; line-height: 1.3; text-align: center; transform: translateX(-50%); pointer-events: none; }
+.day1-shutter-hint::after { content: ""; position: absolute; top: 100%; left: 50%; border: 7px solid transparent; border-top: 10px solid #fff; border-bottom: 0; transform: translate(-50%, -1px); }
 .day1-next-line { margin: 8px 16px 0; color: rgba(255,255,255,.78); font-size: 14px; text-align: center; }

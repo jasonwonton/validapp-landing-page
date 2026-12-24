@@ -39,6 +39,21 @@ export function draftRoute(preview) {
     }
 }
 
+export function openWithMessage(api, owner, personId, body, { chatRequestId, messageRequestId }) {
+    return api.request(`/users/${encodeURIComponent(owner)}/chats`, {
+        method: "POST",
+        body: JSON.stringify({
+            member_user_ids: [String(personId)],
+            name: null,
+            client_request_id: chatRequestId,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+            // ChatDraftDataSource.openWithMessage: drafts count as drafts.
+            created_from: "new_chat_draft",
+            initial_message: { body, client_request_id: messageRequestId },
+        }),
+    });
+}
+
 const firstName = (person) => String(person?.first_name || "").trim() || displayName(person);
 const displayName = (person) => String(person?.display_name || person?.name || [person?.first_name, person?.last_name].filter(Boolean).join(" ") || (person?.username ? `@${person.username}` : "Someone")).trim();
 
@@ -100,18 +115,7 @@ export function createChatDraft({ screen, api, getUserId, onOpened, onBack, onOp
         if (String(getUserId() || "") !== current.owner) return void close();
         current.sending = true; current.error = null; render();
         try {
-            const chat = await api.request(`/users/${encodeURIComponent(getUserId())}/chats`, {
-                method: "POST",
-                body: JSON.stringify({
-                    member_user_ids: [String(current.person.user_id)],
-                    name: null,
-                    client_request_id: current.chatRequestId,
-                    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-                    // ChatDraftDataSource.openWithMessage: drafts count as drafts.
-                    created_from: "new_chat_draft",
-                    initial_message: { body, client_request_id: current.messageRequestId },
-                }),
-            });
+            const chat = await openWithMessage(api, current.owner, current.person.user_id, body, current);
             if (!stillMine(current)) return;
             feedback?.("success");
             draft = null;

@@ -1,6 +1,6 @@
-import { optimisticReactionState } from "../reaction-state.js";
 import { chatTextSendIsRetryable } from "./outbox.js";
 import { historyVisible } from "./history.js";
+import { choiceKey, choiceType, currentChoice, withChoice, withServerReactions } from "./sticker-reactions.js";
 
 const eligible = m => m?.status === "active" && m.delivery_state === "sent"
     && m.kind !== "system" && m.kind !== "tombstone" && historyVisible(m);
@@ -18,15 +18,15 @@ export function createChatReactions({ api, store, userId, active, render, haptic
     function display(message) {
         const edit = pending.get(message.id);
         if (!edit || !eligible(message) || !edit.current()) return message;
-        return { ...message, ...optimisticReactionState(message, edit.next) };
+        return withChoice(message, edit.next);
     }
 
-    function choose(id, type) {
+    function choose(id, choice) {
         const chatId = store.state.activeChatId, viewer = userId(), revision = api.sessionRevision;
         const message = store.messages().find(m => m.id === id);
         if (!viewer || !chatId || !active() || !eligible(message)) return;
         const existing = pending.get(id);
-        const next = display(message).current_user_reaction === type ? null : type;
+        const next = choiceKey(currentChoice(display(message))) === choiceKey(choice) ? null : choice;
         const edit = existing?.current() ? existing : {
             id, viewer, chatId,
             current: () => pending.get(id) === edit && viewer === userId() && revision === api.sessionRevision
@@ -47,19 +47,18 @@ export function createChatReactions({ api, store, userId, active, render, haptic
         edit.sending = true;
         let response, failure;
         try {
-            response = await api.setChatMessageReaction(viewer, chatId, id, next);
+            response = await api.setChatMessageReaction(viewer, chatId, id, choiceType(next), next?.sticker_id);
         } catch (error) { failure = error; }
         edit.sending = false;
         if (!edit.current() || !eligible(row())) return discard(edit);
         const confirmed = response?.id === id && response.chat_id === chatId && response.status === "active"
-            && (response.current_user_reaction ?? null) === next;
+            && (response.current_user_reaction ?? null) === choiceType(next);
         if (confirmed) {
             // A reaction response may predate an edit, view-once receipt or
-            // save. It owns only the three reaction fields.
-            const { reaction_count, reaction_summary, current_user_reaction } = response;
-            store.updateMessage(chatId, { ...row(), reaction_count, reaction_summary, current_user_reaction });
+            // save. It owns only the reaction fields.
+            store.updateMessage(chatId, withServerReactions(row(), response));
         }
-        if (confirmed && next !== edit.next) return send(edit);
+        if (confirmed && choiceKey(next) !== choiceKey(edit.next)) return send(edit);
         if (failure && attempt < 3 && chatTextSendIsRetryable(failure) && failure.code !== "offline") {
             const wait = Math.max(400 * attempt, (failure.retryAfterSeconds || 0) * 1000);
             if (Date.now() + wait + 5000 <= edit.started + 30000) {
@@ -67,7 +66,7 @@ export function createChatReactions({ api, store, userId, active, render, haptic
                 // A denial never reaches this branch, even with a queued tap.
                 edit.timer = setTimeout(() => {
                     edit.timer = null;
-                    void send(edit, next === edit.next ? attempt + 1 : 1);
+                    void send(edit, choiceKey(next) === choiceKey(edit.next) ? attempt + 1 : 1);
                 }, wait);
                 return;
             }

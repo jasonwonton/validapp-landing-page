@@ -1,8 +1,9 @@
 // Face lenses for the live camera, loaded on demand when a camera opens.
 // attachCameraLenses() is the whole integration: an overlay canvas redrawn
 // every animation frame, the carousel, preview swipes, and composite() for
-// the captured photo. Nothing here touches the camera stream itself.
-import { createLensEngine, lensSupport } from './engine.js';
+// the captured photo. attachSkinSmoothing() is the same overlay alone, for the
+// For You recorder. Nothing here touches the camera stream itself.
+import { createLensEngine, lensSupport, smoothingSupport } from './engine.js';
 import { createLensCarousel } from './carousel.js';
 import { LENSES, ORIGINAL_LENS } from './catalog.js';
 
@@ -19,32 +20,29 @@ function ensureStyles() {
 // The last lens stays selected when the camera reopens in this session.
 let lastLensId = ORIGINAL_LENS.id;
 
-export function attachCameraLenses({ stage, video, isMirrored = () => video.classList.contains('mirrored'), engineOptions = {} }) {
+/** The canvas over the video, redrawn while a lens or smooth skin is on. */
+function attachOverlay({ video, isMirrored, engineOptions = {} }) {
     ensureStyles();
     const canvas = document.createElement('canvas');
     canvas.className = 'lens-overlay';
     canvas.setAttribute('aria-hidden', 'true');
     video.after(canvas);
-    const slot = document.createElement('div');
-    slot.className = 'lens-carousel-slot';
-    stage.append(slot);
     const ctx = canvas.getContext('2d');
     const engine = createLensEngine({ video, ...engineOptions });
-    let frame = null, drawn = false, destroyed = false, shownLenses = null;
-
-    const carousel = createLensCarousel({
-        container: slot, lenses: engine.lenses, selected: lastLensId, swipeTarget: stage,
-        onSelect: id => { lastLensId = id; void engine.setLens(id); },
-    });
-
+    let frame = null, drawn = false, destroyed = false, drawnTime = -1;
     function size() {
         const ratio = Math.min(2, window.devicePixelRatio || 1);
-        const width = Math.round(stage.clientWidth * ratio), height = Math.round(stage.clientHeight * ratio);
+        // The controls span the sheet. Composite only over the visible video.
+        const width = Math.round(video.clientWidth * ratio), height = Math.round(video.clientHeight * ratio);
         if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; drawn = false; }
     }
     function tick(timestamp) {
         frame = requestAnimationFrame(tick);
         size();
+        engine.noteFrame(timestamp);
+        // A whole picture changes only when the camera's does.
+        if (drawn && engine.covers && video.currentTime === drawnTime) return;
+        drawnTime = video.currentTime;
         if (drawn) ctx.clearRect(0, 0, canvas.width, canvas.height);
         drawn = engine.render(ctx, canvas.width, canvas.height, { mirrored: isMirrored(), timestamp });
     }
@@ -56,6 +54,43 @@ export function attachCameraLenses({ stage, video, isMirrored = () => video.clas
             drawn = false;
         }
     }
+    engine.subscribe(({ selected }) => { if (!destroyed) loop(selected !== ORIGINAL_LENS.id || engine.smoothing); });
+    void engine.ready.then(ready => { if (ready && !destroyed) void engine.startSmoothing(); });
+    return {
+        engine,
+        /** Something is on the picture: a photo is then the frame on screen, not a later still. */
+        get active() { return drawn; },
+        /**
+         * Draw the lens onto a captured frame. `ctx` must hold the video
+         * drawn with object-fit: cover into width x height; pass `mirrored`
+         * exactly as that frame was drawn. `live`: a clip's frame, for which
+         * the picture already on screen is used when it is a whole one.
+         */
+        composite(context, width, height, { mirrored = false, live = false } = {}) {
+            if (live && drawn && engine.covers) { context.drawImage(canvas, 0, 0, width, height); return true; }
+            return engine.render(context, width, height, { mirrored, timestamp: performance.now(), analyze: false, check: !live });
+        },
+        destroy() { destroyed = true; loop(false); engine.destroy(); canvas.remove(); },
+    };
+}
+
+/** Smooth skin on selfies with no lenses. Null where the phone can't. */
+export function attachSkinSmoothing({ video, isMirrored }) {
+    return smoothingSupport() ? attachOverlay({ video, isMirrored }) : null;
+}
+
+export function attachCameraLenses({ stage, video, isMirrored = () => video.classList.contains('mirrored'), engineOptions = {}, onExplore = null }) {
+    const overlay = attachOverlay({ video, isMirrored, engineOptions });
+    const { engine } = overlay;
+    const slot = document.createElement('div');
+    slot.className = 'lens-carousel-slot';
+    stage.append(slot);
+    let destroyed = false, shownLenses = null;
+
+    const carousel = createLensCarousel({
+        container: slot, lenses: engine.lenses, selected: lastLensId, swipeTarget: stage, onExplore,
+        onSelect: id => { lastLensId = id; void engine.setLens(id); },
+    });
 
     engine.subscribe(({ state, lenses, selected, pending }) => {
         if (destroyed) return;
@@ -66,22 +101,17 @@ export function attachCameraLenses({ stage, video, isMirrored = () => video.clas
         if (state === 'unavailable') lastLensId = ORIGINAL_LENS.id;
         carousel.setSelected(pending ?? selected);
         carousel.setLoading(state === 'loading', state === 'loading' || pending ? (pending ?? null) : null);
-        loop(selected !== ORIGINAL_LENS.id);
     });
     if (lastLensId !== ORIGINAL_LENS.id) void engine.setLens(lastLensId);
 
     const controller = {
         engine, carousel,
-        /** Draw the lens onto a captured frame. `ctx` must hold the video
-         * drawn with object-fit: cover into width x height; pass `mirrored`
-         * exactly as that frame was drawn. */
-        composite(context, width, height, { mirrored = false } = {}) {
-            return engine.render(context, width, height, { mirrored, timestamp: performance.now(), analyze: false });
-        },
+        get active() { return overlay.active; },
+        composite: overlay.composite,
         destroy() {
-            destroyed = true; loop(false);
-            engine.destroy(); carousel.destroy();
-            canvas.remove(); slot.remove();
+            destroyed = true;
+            overlay.destroy(); carousel.destroy();
+            slot.remove();
             if (stage.cameraLenses === controller) delete stage.cameraLenses;
         },
     };

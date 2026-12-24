@@ -94,9 +94,14 @@ export function createPeople(context) {
             fresh.actors.every((actor, index) => actor.user_id === source.actors[index].user_id &&
                 actor.identity_kind === source.actors[index].identity_kind &&
                 actorName(actor) === actorName(source.actors[index]))) return;
+        dismiss();
+    }
+
+    /** Close the list only: the screen under it stays, and Back goes there. */
+    function dismiss() {
         if (panel && history.state?.detail === panel.id) closeScreen(panel);
         reset();
     }
 
-    return { open, reset, reconcile, cancelTap() { pending = null; } };
+    return { open, reset, reconcile, dismiss, cancelTap() { pending = null; } };
 }

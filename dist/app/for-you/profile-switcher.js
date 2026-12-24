@@ -8,11 +8,14 @@
 // makes it active; a pencil edits it; Create profile while fewer than five;
 // Manage profiles.
 
-import { ICONS, esc } from "./view.js";
+import { askFriends } from "./friend-ask.js";
+import { ICONS, esc, onAvatarError } from "./view.js";
+import { onProfileDismiss } from "./profile-detail.js";
+import { rememberedChatAccount, rememberChatAccount } from "../chat/active-account.js";
 import {
-    PROFILES_CHANGED, forYouConfig, currentForYouSelection, forYouScreens, forYouSetupAPI, profilesChanged, requireForYouProfile,
+    PROFILES_CHANGED, forYouConfig, forYouUserId, currentForYouSelection, forYouScreens, forYouSetupAPI, profilesChanged, requireForYouProfile,
 } from "./profile-gate.js";
-import { MAX_PROFILES, hasForYouProfile, isWatchOnly, refusalMessage } from "./setup-model.js";
+import { MAX_PROFILES, SETUP_COPY, hasForYouProfile, isWatchOnly, refusalMessage } from "./setup-model.js";
 
 export const SWITCHER_COPY = {
     title: "For You profiles",
@@ -30,7 +33,7 @@ const SWITCHER_ICONS = {
     createProfile: svg('<circle cx="10.5" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10.5" cy="10" r="3" fill="currentColor"/><path d="M5.2 17.8c1.3-2.1 3.1-3.1 5.3-3.1s4 1 5.3 3.1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18.5" cy="5.5" r="4.6" fill="currentColor"/><path d="M18.5 3.3v4.4M16.3 5.5h4.4" stroke="var(--fy-badge-ink, #fff)" stroke-width="1.8" stroke-linecap="round"/>'),
     pencil: svg('<path d="m4 20 1-4.2L15.6 5.2a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19 4 20Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m13.8 7 3.2 3.2" stroke="currentColor" stroke-width="2"/>'),
     plus: svg('<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/>'),
-    sliders: svg('<path d="M4 7h9m4 0h3M4 17h3m4 0h9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="15" cy="7" r="2.4" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="9" cy="17" r="2.4" fill="none" stroke="currentColor" stroke-width="2.2"/>'),
+    sliders: svg('<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h10m4 0h4M3 12h3m4 0h11M3 19h10m4 0h4"/><circle cx="15" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="15" cy="19" r="2"/></g>'),
 };
 
 let stylesheet = null;
@@ -47,6 +50,8 @@ function ensureStyles() {
     return stylesheet;
 }
 
+export { ensureStyles as ensureSwitcherStyles };
+
 const listOf = (value) => (Array.isArray(value) ? value : value?.identities || []).slice().sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
 
 /**
@@ -62,13 +67,21 @@ const store = {
     async load() {
         const generation = ++store.generation;
         const run = (async () => {
+            const owner = forYouUserId();
+            const remembered = rememberedChatAccount(owner);
             const selection = await currentForYouSelection();
-            let profiles = [];
+            let profiles = [], confirmed = false;
             if (selection && !isWatchOnly(selection)) {
                 const setupAPI = await forYouSetupAPI();
-                profiles = listOf(await setupAPI?.profiles().catch(() => null));
+                const result = await setupAPI?.profiles().catch(() => null);
+                confirmed = Array.isArray(result) || Array.isArray(result?.identities);
+                profiles = listOf(result);
             }
-            if (generation !== store.generation) return;
+            if (generation !== store.generation || owner !== forYouUserId()) return;
+            // A failed list is not a deletion. Another tab can also pick a
+            // newer profile while this request is outstanding.
+            if (remembered && (confirmed || isWatchOnly(selection)) && !profiles.some(p => p.id === remembered)
+                && rememberedChatAccount(owner) === remembered) rememberChatAccount(owner, null);
             store.selection = selection;
             store.profiles = profiles;
         })();
@@ -89,8 +102,14 @@ const store = {
         const key = `${identity.id}|${identity.avatar_version || ""}`;
         const kept = store.avatars.get(identity.id);
         if (kept?.key === key) return kept.url;
+        const generation = store.generation;
         const setupAPI = await forYouSetupAPI();
+        if (generation !== store.generation) return null;
         const url = await setupAPI?.avatar(identity.id).catch(() => null);
+        if (generation !== store.generation) {
+            if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+            return null;
+        }
         if (kept?.url?.startsWith("blob:")) URL.revokeObjectURL(kept.url);
         store.avatars.set(identity.id, { key, url });
         return url;
@@ -115,7 +134,15 @@ function dismissedHere(id) {
     try { return localStorage.getItem(dismissalKey(id)) === "1"; } catch { return false; }
 }
 
-function autoProfileBanner(layer, api, enabled, identity) {
+function syncBannerImport(card) {
+    if (!card) return;
+    const button = card.querySelector("[data-auto-import]");
+    if (forYouConfig().for_you_tiktok_import_enabled !== true) button?.remove();
+    else if (!button) card.querySelector("[data-auto-dismiss]").insertAdjacentHTML("beforebegin",
+        '<button type="button" aria-label="Use my TikTok" data-auto-import>Use my TikTok</button>');
+}
+
+function autoProfileBanner(layer, api, enabled, identity, onDismiss) {
     if (!identity?.auto_named || dismissedHere(identity.id) || !enabled()) return null;
     const owner = api.userId();
     const card = document.createElement("div");
@@ -125,10 +152,11 @@ function autoProfileBanner(layer, api, enabled, identity) {
     card.innerHTML = `<span class="fy-auto-avatar">${ICONS.person}</span>
         <span class="fy-auto-name"><span>You’re <strong>@${esc(identity.username.slice(0, -4))}</strong></span><strong>${esc(identity.username.slice(-4))}</strong></span>
         <button type="button" aria-label="Edit" data-auto-edit>Edit</button>
-        ${allowImport() ? '<button type="button" aria-label="Use my TikTok" data-auto-import>Use my TikTok</button>' : ""}
         <button type="button" data-auto-dismiss aria-label="Dismiss">×</button>`;
+    syncBannerImport(card);
     layer.querySelector(".fy-header").append(card);
-    const current = () => card.isConnected && enabled() && owner === api.userId() && identity.id === store.active()?.id;
+    const active = () => enabled() && owner === api.userId() && identity.id === store.active()?.id;
+    const current = () => card.isConnected && active();
     card.addEventListener("click", async event => {
         const action = event.target.closest("button");
         if (!action || !current() || card.inert) return;
@@ -136,14 +164,17 @@ function autoProfileBanner(layer, api, enabled, identity) {
             dismissed.add(identity.id);
             try { localStorage.setItem(dismissalKey(identity.id), "1"); } catch { /* Session-only in private browsing. */ }
             card.remove();
+            onDismiss();
             return;
         }
         card.inert = true;
         try {
             if (action.hasAttribute("data-auto-edit")) {
-                const { openProfileEditor } = await import("./profile-edit.js");
+                const { openProfileEditor, editorImport } = await import("./profile-edit.js");
                 const setupAPI = await forYouSetupAPI();
-                if (current() && setupAPI && await openProfileEditor({ identity, setupAPI }) && current()) profilesChanged();
+                if (!current() || !setupAPI) return;
+                const saved = await openProfileEditor({ identity, setupAPI, ...editorImport(identity, setupAPI, active) });
+                if (saved && active()) profilesChanged();
             } else {
                 const { importTikTok } = await import("./tiktok-import.js");
                 const available = () => current() && allowImport();
@@ -159,12 +190,21 @@ export async function mountHeaderProfile(layer, api, enabled) {
     await ensureStyles();
     const slot = layer.querySelector("[data-fy-header-end]");
     if (!slot) return;
+    layer.querySelector(".fy-header").addEventListener("error", onAvatarError, true);
     // A header too narrow for its buttons puts the switch on its own line
     // (profile-switcher.css): the posts under it move down by what it grew.
     const row = layer.querySelector(".fy-header-row");
     if (row && typeof ResizeObserver === "function") {
-        new ResizeObserver(() => {
-            const extra = Math.max(0, Math.round(row.getBoundingClientRect().height - 44));
+        new ResizeObserver(([{ contentRect }]) => {
+            // Both dimensions must be in layout pixels. At 150% zoom Firefox
+            // reports a 44px button as 66px in getBoundingClientRect().
+            const compact = contentRect.width < 300;
+            if (compact !== row.classList.contains("is-compact")) {
+                // Changing the row's height inside the observer would cause a
+                // resize loop. Measure the resulting height on the next pass.
+                requestAnimationFrame(() => row.classList.toggle("is-compact", compact));
+            }
+            const extra = Math.max(0, Math.round(contentRect.height - 44));
             if (extra > 1) layer.style.setProperty("--fy-header-extra", `${extra}px`);
             else layer.style.removeProperty("--fy-header-extra");
         }).observe(row);
@@ -180,6 +220,7 @@ export async function mountHeaderProfile(layer, api, enabled) {
     async function draw() {
         const mine = ++drawn;
         layer.querySelector("[data-fy-auto-profile]")?.remove();
+        layer.querySelector("[data-fy-friend-ask]")?.remove();
         await store.load();
         if (mine !== drawn) return;
         if (!store.selection || isWatchOnly(store.selection)) {
@@ -193,12 +234,21 @@ export async function mountHeaderProfile(layer, api, enabled) {
             button.innerHTML = `<span class="fy-header-profile-create">${SWITCHER_ICONS.createProfile}</span>`;
             return;
         }
-        if (!button.querySelector(".fy-header-profile-photo")) button.innerHTML = `<span class="fy-header-profile-photo" aria-hidden="true">${ICONS.person}</span>`;
-        const card = autoProfileBanner(layer, api, enabled, active);
+        button.innerHTML = `<span class="fy-header-profile-photo" aria-hidden="true">${ICONS.person}</span>`;
+        const owner = api.userId();
+        const sameSession = api.shareSession(owner);
+        const current = () => mine === drawn && enabled() && sameSession() && active.id === store.active()?.id;
+        const ask = () => {
+            if (current()) void askFriends(layer.querySelector(".fy-header"), active, current).catch(() => {});
+        };
+        const card = autoProfileBanner(layer, api, enabled, active, ask);
+        if (!card) ask();
         const url = await store.avatar(active);
         if (mine !== drawn) return;
-        if (card && url) card.querySelector(".fy-auto-avatar").innerHTML = `<img src="${esc(url)}" alt="" decoding="async">`;
-        button.querySelector(".fy-header-profile-photo").innerHTML = url ? `<img src="${esc(url)}" alt="" decoding="async">` : ICONS.person;
+        const photo = url ? `<img data-fy-avatar src="${esc(url)}" alt="" decoding="async">` : ICONS.person;
+        const avatar = layer.querySelector(".fy-header .fy-auto-avatar");
+        if (avatar && url) avatar.innerHTML = photo;
+        button.querySelector(".fy-header-profile-photo").innerHTML = photo;
     }
 
     button.addEventListener("click", async () => {
@@ -208,6 +258,7 @@ export async function mountHeaderProfile(layer, api, enabled) {
         await requireForYouProfile("header");
         return undefined;
     });
+    globalThis.addEventListener("valid:config-refreshed", () => syncBannerImport(layer.querySelector("[data-fy-auto-profile]")));
     globalThis.addEventListener(PROFILES_CHANGED, (event) => {
         if (event.detail?.reset) store.reset();
         void draw();
@@ -250,58 +301,165 @@ export function openMyProfile(identity) {
     });
 }
 
+// A dismissed picker may still have a selection in flight. Only the
+// latest explicit choice can supply the answer for this session.
+let choiceVersion = 0;
+globalThis.addEventListener?.(PROFILES_CHANGED, () => choiceVersion++);
+
 /** The switcher sheet (ForYouProfileSwitcherSheet). */
-export async function openSwitcher() {
-    // The rows use setup.css's avatar and text button.
-    await Promise.all([ensureStyles(), import("./setup.js").then(({ ensureSetupStyles }) => ensureSetupStyles())]);
-    await store.load();
-    const state = { activating: null, error: null };
+export async function openSwitcher({ onImport = null, isCurrent = null, chats = null } = {}) {
+    const userId = forYouUserId();
+    const host = forYouScreens();
+    const account = host?.getAPI();
+    const session = account?.sessionRevision;
+    const sameSession = () => userId && userId === forYouUserId() && host === forYouScreens()
+        && account === host?.getAPI() && session === account?.sessionRevision;
+    const allowed = () => sameSession() && (!chats || host?.chatEnabled());
+    if (!allowed()) return false;
+    const { avatarImage, ensureSetupStyles, noticeMarkup } = await import("./setup.js");
+    await Promise.all([ensureStyles(), ensureSetupStyles(), store.load()]);
+    if (!allowed() || isCurrent?.() === false || !store.selection || isWatchOnly(store.selection)
+        || document.querySelector("dialog[data-for-you-switcher][open]")) return false;
+    if (chats && !store.active()) throw new Error(SETUP_COPY.loadFailed);
+    const state = { activating: null, editing: false, error: null };
     const dialog = document.createElement("dialog");
+    const canChoose = () => dialog.open && allowed() && isCurrent?.(dialog) !== false;
     dialog.className = "ui-sheet fy-sheet fy-switcher";
     dialog.setAttribute("aria-labelledby", "fySwitcherTitle");
     dialog.dataset.forYouSwitcher = "";
+    if (chats) dialog.dataset.chatPicker = "";
     const body = document.createElement("div");
     body.className = "fy-sheet-body fy-switcher-body";
     dialog.append(body);
 
+    let unread, revision = 0;
+    function updateBadges() {
+        const turn = ++revision;
+        unread?.stop();
+        if (!dialog.open || !store.active() || !forYouScreens()?.chatEnabled?.()) return;
+        void import("../for-you-chat/unread.js").then(({ watchProfiles, badge }) => {
+            if (turn !== revision || !dialog.open || !allowed() || !store.active()) return;
+            if (chats) badge(body.querySelector("[data-switcher-main]"), chats.unread);
+            const targets = new Map([...body.querySelectorAll("[data-switcher-use]")].map(el => [el.dataset.switcherUse, el]));
+            unread = watchProfiles(targets, () => dialog.open && !body.inert);
+        }).catch(() => {});
+    }
     function render() {
         const active = store.active();
+        const main = chats ? `<li class="fy-switcher-row">
+                <button class="fy-switcher-use" type="button" data-switcher-main data-haptic="selection" aria-pressed="${!chats.currentId}"${state.activating ? " disabled" : ""}>
+                    ${avatarImage(chats.photo, 44)}<span class="fy-switcher-handle">${esc(chats.main)}<small>Your chats</small></span>
+                    ${chats.currentId ? "" : `<span class="fy-switcher-check">${ICONS.check}</span>`}
+                </button></li><li><h3>${esc(SWITCHER_COPY.title)}</h3></li>` : "";
         const rows = store.profiles.map((identity) => {
-            const isActive = active?.id === identity.id;
-            const photo = store.avatars.get(identity.id)?.url;
+            const isActive = (chats ? chats.currentId : active?.id) === identity.id;
             return `<li class="fy-switcher-row">
-                <button class="fy-switcher-use" type="button" data-switcher-use="${esc(identity.id)}" aria-pressed="${isActive}"${state.activating ? " disabled" : ""}>
-                    <span class="fy-setup-avatar" data-size="44" aria-hidden="true">${photo ? `<img src="${esc(photo)}" alt="" decoding="async">` : ICONS.person}</span>
-                    <span class="fy-switcher-handle">@${esc(identity.username)}</span>
+                <button class="fy-switcher-use" type="button" data-switcher-use="${esc(identity.id)}" data-haptic="${isActive ? "manual" : "selection"}" aria-pressed="${isActive}"${state.activating ? " disabled" : ""}>
+                    ${avatarImage(null, 44)}
+                    <span class="fy-switcher-handle">@${esc(identity.username)}${chats ? '<span class="fy-title-tag">For You</span>' : ""}</span>
                     ${state.activating === identity.id ? '<span class="fy-setup-spinner" aria-hidden="true"></span>' : isActive ? `<span class="fy-switcher-check">${ICONS.check}</span>` : ""}
                 </button>
-                <button class="fy-switcher-edit" type="button" data-switcher-edit="${esc(identity.id)}" aria-label="${esc(SWITCHER_COPY.edit(identity.username))}">${SWITCHER_ICONS.pencil}</button>
+                ${chats ? "" : `<button class="fy-switcher-edit" type="button" data-switcher-edit="${esc(identity.id)}" aria-label="${esc(SWITCHER_COPY.edit(identity.username))}">${SWITCHER_ICONS.pencil}</button>`}
             </li>`;
         }).join("");
         body.innerHTML = `<span class="fy-grabber" aria-hidden="true"></span>
             <div class="fy-switcher-bar"><button class="fy-setup-text-button" type="button" data-switcher="done">${esc(SWITCHER_COPY.done)}</button></div>
-            <h2 id="fySwitcherTitle" class="fy-switcher-title">${esc(SWITCHER_COPY.title)}</h2>
-            <ul class="fy-switcher-list">${rows}</ul>
-            ${state.error ? `<p class="fy-switcher-error" role="alert">${esc(state.error)}</p>` : ""}
-            ${store.profiles.length < MAX_PROFILES ? `<button class="fy-switcher-action" type="button" data-switcher="create"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.plus}</span><span>${esc(SWITCHER_COPY.create)}</span></button>` : ""}
-            <button class="fy-switcher-action" type="button" data-switcher="manage"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.sliders}</span><span>${esc(SWITCHER_COPY.manage)}</span></button>`;
+            <h2 id="fySwitcherTitle" class="fy-switcher-title">${chats ? "Chats" : esc(SWITCHER_COPY.title)}</h2>
+            <ul class="fy-switcher-list">${main}${rows}</ul>
+            ${noticeMarkup(state.error)}
+            ${!chats && store.profiles.length < MAX_PROFILES ? `<button class="fy-switcher-action" type="button" data-switcher="create"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.plus}</span><span>${esc(SWITCHER_COPY.create)}</span></button>` : ""}
+            ${chats ? "" : `<button class="fy-switcher-action" type="button" data-switcher="manage"><span class="fy-switcher-action-icon">${SWITCHER_ICONS.sliders}</span><span>${esc(SWITCHER_COPY.manage)}</span></button>`}`;
+        updateBadges();
+        // A late avatar must not replace the button under a finger, reset the
+        // scroll position, or take keyboard focus away from another row.
+        for (const identity of store.profiles) {
+            const slot = body.querySelector(`[data-switcher-use="${CSS.escape(identity.id)}"] .fy-setup-avatar`);
+            void store.avatar(identity).then((url) => {
+                if (url && slot?.isConnected && dialog.open) slot.outerHTML = avatarImage(url, 44);
+            });
+        }
+    }
+
+    async function editProfile(id) {
+        if (state.editing || state.activating) return;
+        state.editing = true;
+        body.inert = true;
+        state.error = null;
+        try {
+            const { openProfileEditor, editorImport } = await import("./profile-edit.js");
+            const setupAPI = await forYouSetupAPI();
+            const identity = store.profiles.find((item) => item.id === id);
+            if (!dialog.open || userId !== forYouUserId() || !setupAPI || !identity) return;
+            const saved = await openProfileEditor({
+                identity, setupAPI,
+                ...editorImport(identity, setupAPI, () => dialog.open && store.active()?.id === id, onImport),
+            });
+            if (!dialog.open || userId !== forYouUserId()) return;
+            // Photo and privacy changes save independently of the text fields.
+            // The header may already be refreshing the store after a text save.
+            const previousLoad = store.loading;
+            if (saved) profilesChanged();
+            if (store.loading === previousLoad) await store.load();
+            else await store.loading;
+        } catch {
+            state.error = SETUP_COPY.loadFailed;
+        } finally {
+            state.editing = false;
+            body.inert = false;
+        }
+        if (!dialog.open || userId !== forYouUserId()) return;
+        if (!store.selection || isWatchOnly(store.selection)) return dialog.close();
+        render();
+        body.querySelector(`[data-switcher-edit="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
     }
 
     let picked = false;
     async function activate(identity) {
         if (state.activating) return;
-        if (store.active()?.id === identity.id) { picked = true; return dialog.close(); }
+        const previous = store.active()?.id;
+        if (!chats && previous === identity.id) {
+            rememberChatAccount(userId, identity.id);
+            picked = true;
+            return dialog.close();
+        }
+        const route = location.href;
+        const turn = ++choiceVersion;
         state.activating = identity.id;
         state.error = null;
         render();
         try {
             const setupAPI = await forYouSetupAPI();
-            const answer = await setupAPI.select(identity.id);
-            profilesChanged({ selection: answer?.identity_id ? answer : { identity_id: identity.id, for_you_mode: "profile", for_you_mode_reason: null } });
-            state.activating = null;
-            picked = true;
-            return dialog.close();
+            if (!canChoose() || turn !== choiceVersion) return dialog.close();
+            let answer;
+            try {
+                answer = await setupAPI.select(identity.id);
+            } catch (error) {
+                // A lost response can still mean the server is acting as the new profile.
+                if (!sameSession() || turn !== choiceVersion) return dialog.close();
+                answer = await setupAPI.selection().catch(() => null);
+                if (!sameSession() || turn !== choiceVersion) return dialog.close();
+                if (!hasForYouProfile(answer) || answer.identity_id !== identity.id) {
+                    // Publishing an unchanged choice would dismiss the still-valid inbox.
+                    if (!hasForYouProfile(answer) || answer.identity_id !== previous) {
+                        profilesChanged({ selection: answer ?? undefined });
+                    }
+                    throw error;
+                }
+            }
+            if (!sameSession() || turn !== choiceVersion) return dialog.close();
+            if (!hasForYouProfile(answer) || answer.identity_id !== identity.id) throw new Error();
+            // Back or backgrounding cancels navigation, not a committed server change.
+            if (route === location.href && canChoose() && !document.hidden) {
+                rememberChatAccount(userId, identity.id);
+                picked = chats ? identity.id : true;
+            }
+            dialog.close();
+            // Re-selecting this inbox may supersede an in-flight change.
+            // Its server write matters, but its mounted room is still valid.
+            if (!chats || previous !== identity.id) profilesChanged({ selection: answer, switched: true });
+            return;
         } catch (error) {
+            if (!canChoose()) return dialog.close();
             state.error = refusalMessage(error) || SWITCHER_COPY.switchFailed;
         }
         state.activating = null;
@@ -309,19 +467,29 @@ export async function openSwitcher() {
         return undefined;
     }
 
+    const dismiss = () => dialog.close();
+    const checkAccess = () => { if (!canChoose()) dismiss(); };
+    if (chats) {
+        window.addEventListener(PROFILES_CHANGED, dismiss);
+        window.addEventListener("valid:config-refreshed", checkAccess);
+    }
     let next = null;
     dialog.addEventListener("click", (event) => {
+        if (!canChoose()) return dialog.close();
+        if (state.editing || state.activating) return;
         if (event.target === dialog) return dialog.close();
+        if (chats && event.target.closest("[data-switcher-main]")) {
+            rememberChatAccount(userId, null);
+            picked = null;
+            return dialog.close();
+        }
         const use = event.target.closest("[data-switcher-use]");
         if (use) {
             const identity = store.profiles.find((item) => item.id === use.dataset.switcherUse);
             return identity ? activate(identity) : undefined;
         }
         const edit = event.target.closest("[data-switcher-edit]");
-        if (edit) {
-            next = { edit: store.profiles.find((item) => item.id === edit.dataset.switcherEdit) };
-            return dialog.close();
-        }
+        if (edit) return editProfile(edit.dataset.switcherEdit);
         const action = event.target.closest("[data-switcher]")?.dataset.switcher;
         if (action === "done") return dialog.close();
         if (action === "create" || action === "manage") {
@@ -330,22 +498,19 @@ export async function openSwitcher() {
         }
         return undefined;
     });
-    const closed = new Promise((resolve) => dialog.addEventListener("close", () => { dialog.remove(); resolve(); }, { once: true }));
+    const closed = new Promise((resolve) => onProfileDismiss(dialog, () => { dialog.remove(); resolve(); }));
     document.body.append(dialog);
     render();
     dialog.showModal();
+    updateBadges();
     dialog.querySelector("[data-switcher=done]").focus({ preventScroll: true });
-    for (const identity of store.profiles) {
-        void store.avatar(identity).then(() => { if (dialog.open) render(); });
-    }
     await closed;
-    if (next?.edit) {
-        const { openProfileEditor } = await import("./profile-edit.js");
-        const saved = await openProfileEditor({ identity: next.edit, setupAPI: await forYouSetupAPI() });
-        if (saved) profilesChanged();
-    } else if (next?.manage) {
+    window.removeEventListener(PROFILES_CHANGED, dismiss);
+    window.removeEventListener("valid:config-refreshed", checkAccess);
+    unread?.stop();
+    if (next?.manage && userId === forYouUserId()) {
         const { openManageProfiles } = await import("./profiles-manage.js");
-        await openManageProfiles({ startsCreating: next.create });
+        await openManageProfiles({ startsCreating: next.create, onImport });
     }
     return picked;
 }

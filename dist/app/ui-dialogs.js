@@ -23,7 +23,8 @@ function element(tag, properties = {}, children = []) {
     return node;
 }
 
-function presentSheet({ title, message, className = "", body = [], footer = [], confirmLabel, cancelLabel, destructive, prepare, result, cancelled, secondary }) {
+/** The card itself, for a screen with its own field in it (for-you/sound-name.js). */
+export function presentSheet({ signal, title, message, className = "", body = [], footer = [], confirmLabel, cancelLabel, destructive, prepare, result, cancelled, secondary }) {
     const id = `ui-sheet-${++sheetSequence}`;
     const previousFocus = document.activeElement;
     const heading = element("h2", { id: `${id}-title`, text: title || "Are you sure?" });
@@ -70,8 +71,11 @@ function presentSheet({ title, message, className = "", body = [], footer = [], 
             if (!inside) dialog.close("cancel");
         });
         dialog.addEventListener("cancel", () => { dialog.returnValue = "cancel"; });
+        const dismiss = () => dialog.close("cancel");
+        signal?.addEventListener("abort", dismiss, { once: true });
         dialog.addEventListener("close", () => {
-            finish(dialog.returnValue === "confirm");
+            signal?.removeEventListener("abort", dismiss);
+            finish(!signal?.aborted && dialog.returnValue === "confirm");
             dialog.remove();
             if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
         }, { once: true });
@@ -88,8 +92,11 @@ function presentSheet({ title, message, className = "", body = [], footer = [], 
  * @returns {Promise<boolean>} true only when the confirm button is chosen;
  *   Escape, Cancel, and a backdrop tap resolve false.
  */
-export function confirmSheet({ title, message = "", confirmLabel = "OK", cancelLabel = "Cancel", destructive = false, className = "" } = {}) {
-    return presentSheet({ title, message, className, confirmLabel, cancelLabel, destructive, result: () => true, cancelled: false });
+export function confirmSheet({ signal, title, message = "", confirmLabel = "OK", cancelLabel = "Cancel", destructive = false, className = "", manualHaptic = false } = {}) {
+    if (signal?.aborted) return Promise.resolve(false);
+    return presentSheet({ signal, title, message, className, confirmLabel, cancelLabel, destructive, result: () => true, cancelled: false,
+        prepare: ({ confirm }) => { if (manualHaptic) confirm.dataset.haptic = "manual"; },
+    });
 }
 
 /**

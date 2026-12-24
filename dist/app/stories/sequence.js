@@ -40,6 +40,7 @@ export function sharedStoryAuthor(message, viewerUserId, now = Date.now()) {
             published_at: message.story_published_at,
             expires_at: message.story_expires_at,
             viewer_has_viewed: true,
+            sharedFromChat: true,
             view_count: 0,
         }],
     };
@@ -124,12 +125,14 @@ export function createStorySequenceOpener({ root, api, getUser, loadViewer, load
     async function open(message) {
         const run = ++generation;
         const userId = getUser()?.id;
+        const revision = api.sessionRevision;
+        const current = () => run === generation && getUser()?.id === userId && revision === api.sessionRevision;
         const request = storySequenceRequest(message, userId);
         const alone = buildStorySequence(request, null);
         let viewer = null;
         if (alone) {
             viewer = await loadViewer();
-            if (run !== generation) return;
+            if (!current()) return;
             viewer.open([alone.author], 0, 0, { awaitsMore: Boolean(request.ownerUserId) });
         } else if (!request.ownerUserId) {
             return showUnavailable();
@@ -141,14 +144,15 @@ export function createStorySequenceOpener({ root, api, getUser, loadViewer, load
         let serverTime = Date.now();
         let blocked = new Set();
         try {
-            const [response, blockedIds] = await Promise.all([api.getStories(userId), loadBlockedUserIds().catch(() => new Set())]);
+            // Only expand the shared Story when both visibility checks succeeded.
+            const [response, blockedIds] = await Promise.all([api.getStories(userId), loadBlockedUserIds()]);
             blocked = blockedIds;
             feed = storyFeedAuthors(response);
             serverTime = time(response?.server_time) || Date.now();
         } catch (_) {
             feed = null;
         }
-        if (run !== generation || getUser()?.id !== userId) return;
+        if (!current()) return;
         const sequence = buildStorySequence(request, feed, { blockedUserIds: blocked, serverTime });
         if (alone) {
             // A failed load leaves the tapped Story playing alone.
@@ -157,7 +161,7 @@ export function createStorySequenceOpener({ root, api, getUser, loadViewer, load
         }
         if (!sequence) return showUnavailable();
         viewer = await loadViewer();
-        if (run !== generation) return;
+        if (!current()) return;
         placeholder.close();
         const index = sequence.author.items.findIndex((item) => String(item.id) === sequence.startItemId);
         viewer.open([sequence.author], 0, Math.max(0, index));

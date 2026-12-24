@@ -15,6 +15,17 @@ export function clientVersion(doc = globalThis.document) {
 }
 
 /**
+ * What each call that answers with posts carries. X-Valid-Online-Replies
+ * (ClientDiagnostics.swift) also asks for videos that answer a post or a
+ * comment. It is a promise about how they are shown and saved, which
+ * reply-access.js and share.js canSaveVideo keep.
+ */
+export function clientHeaders() {
+    const version = clientVersion();
+    return { "X-Valid-Online-Replies": "1", ...(version ? { "X-Client-Version": version } : {}) };
+}
+
+/**
  * Shown only when the signed-in /config says so: `enable_web_for_you` and
  * `for_you_enabled` (For You itself on for the account; contract §1). On a local development host
  * only, `?foryou=1` (or the saved local flag) turns it on before the server
@@ -41,6 +52,11 @@ export function isWebOff(error) {
         || (code === "post_unavailable" && error?.detail?.reason === "for_you_parent_off");
 }
 
+/** A like or public repost named a profile that is no longer the selected one (409); nothing was written. */
+export function profileChanged(error) {
+    return error?.status === 409 && (error.detail?.code || error.detail?.detail?.code) === "for_you_profile_changed";
+}
+
 /** A For You page read answered "off" for this account: hide For You (§1). */
 export function isOffAnswer(error) {
     if (!error) return false;
@@ -51,17 +67,25 @@ export function isOffAnswer(error) {
     return error.status === 403 && code === "for_you_parent_off";
 }
 
-/** The connection the viewer is on, as the browser says (Chrome/Android only). */
+/** The connection the viewer is on: as the browser says (Chrome/Android only), and as playback found it. */
 export function connectionHint(nav = globalThis.navigator) {
     const connection = nav?.connection;
     return {
         saveData: connection?.saveData === true,
         cellular: connection?.type === "cellular" || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType),
+        slow: linkIsSlow(),
     };
 }
 
+const SLOW_LINK_MS = 10 * 60 * 1000;
+let slowUntil = 0;
+
+/** A clip ran dry (player.js). iPhones don't say what link they are on, so this is how we find out. */
+export function markSlowLink(at = Date.now()) { slowUntil = at + SLOW_LINK_MS; }
+export const linkIsSlow = (at = Date.now()) => at < slowUntil;
+
 /**
- * The video file to play (§2): 480p on cellular or Save-Data, else 720p;
+ * The video file to play (§2): 480p on cellular, Save-Data or a link that just ran dry, else 720p;
  * `media.url` (already the web's H.264 file) when there are no variants.
  * Never anything else, so never the phone's original.
  * @returns {{ url: string, rendition: string } | null}
@@ -69,11 +93,21 @@ export function connectionHint(nav = globalThis.navigator) {
 export function pickVideo(media, hint = connectionHint()) {
     if (!media) return null;
     const variants = (media.variants || []).filter((variant) => variant?.url && /^(480p|720p)$/.test(variant.quality));
-    const want = hint.saveData || hint.cellular ? "480p" : "720p";
+    const want = hint.saveData || hint.cellular || hint.slow ? "480p" : "720p";
     const chosen = variants.find((variant) => variant.quality === want) || variants[0];
     if (chosen) return { url: chosen.url, rendition: chosen.quality };
     if (!media.url) return null;
     return { url: media.url, rendition: "720p" };
+}
+
+// Firefox can send a cross-origin video or audio range directly to the edge
+// in no-cors mode. Viewer-bound media needs the worker's keyed fetch.
+// Pooled players must drop the attribute again for ordinary media.
+export function setVideoSource(video, url, media) {
+    if (hasHeaders(media?.request_headers)) {
+        if (video.crossOrigin !== "anonymous") video.crossOrigin = "anonymous";
+    } else if (video.hasAttribute("crossorigin")) video.removeAttribute("crossorigin");
+    if (video.getAttribute("src") !== url) video.src = url;
 }
 
 /** The expiry (`e=` unix seconds) of a viewer-bound link, or null. */
@@ -99,7 +133,7 @@ function hasHeaders(headers) {
  */
 export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceWorker } = {}) {
     const sent = new Map();
-    function handHeaders(url, headers) {
+    function handHeaders(url, headers, recover = false) {
         if (!hasHeaders(headers) || !url) return true;
         let origin;
         try { origin = new URL(url).origin; } catch (_) { return true; }
@@ -107,7 +141,7 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
         if (!controller) return false;
         const value = JSON.stringify(headers);
         const prior = sent.get(origin);
-        if (prior?.controller === controller && prior.value === value) return true;
+        if (!recover && prior?.controller === controller && prior.value === value) return true;
         // A media fetch can overtake postMessage on a cold worker. Wait once
         // per key and controller, with a bound for older workers that never reply.
         const { port1, port2 } = new MessageChannel();
@@ -126,7 +160,10 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
     }
     return {
         /** False when the post's media can't be loaded in this browser. */
-        hand(post) {
+        hand(post, recover = false) {
+            // An installed page can outlive the worker's stored key (eviction or
+            // expiry). Re-hand fresh grants once on playback failure only.
+            if (recover) sent.clear();
             let ok = true;
             for (const item of post?.media || []) ok = handHeaders(item?.url || item?.thumbnail_url, item?.request_headers) && ok;
             const owner = post?.owner;

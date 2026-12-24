@@ -99,7 +99,7 @@ for (const [name, line, comes] of [['a good line', { effectiveType: '4g', downli
     const asked = []; page.on('request', r => { if (big.test(r.url())) asked.push(r.url().split('/').pop()); });
     await page.goto('/app/?signin=1');
     await page.evaluate(async release => {
-        const { whenSeen } = await import('/app/weekly-game/ahead.js'), row = Object.assign(document.createElement('div'), { textContent: 'Games' });
+        const { whenSeen } = await import('/app/weekly-game/seen.js'), row = Object.assign(document.createElement('div'), { textContent: 'Games' });
         row.style.cssText = 'position:fixed;inset:0 0 auto;height:60px'; document.body.append(row); whenSeen(row, () => [release]); whenSeen(row, () => [release]);
     }, release);
     await page.waitForTimeout(1000); expect(asked).toEqual([]);

@@ -21,22 +21,76 @@ export function createSetupAPI({ forYouAPI, getAPI, getUserId }) {
     const raw = (path, options) => forYouAPI.raw(path, options);
     const isDemo = () => typeof getAPI()?.demoLogin === "function";
 
+    const profiles = () => raw(`/users/${u()}/posting-identities`);
+    // A timeout may follow a committed privacy change. Reconcile only the
+    // field that was sent, without replaying a write or overwriting a draft.
+    async function updateSetting(id, field, value) {
+        const owner = getUserId();
+        try {
+            const result = await raw(`/users/${u()}/posting-identities/${enc(id)}`, { method: "PUT", body: { [field]: value } });
+            if (result?.id === id && result[field] === value) return result;
+        } catch (error) {
+            if (error?.staleAccount || (error?.status >= 400 && error.status < 500 && error.status !== 408)) throw error;
+        }
+        if (!owner || getUserId() !== owner) throw new Error();
+        const list = await profiles().catch(() => null);
+        const fresh = (Array.isArray(list) ? list : list?.identities || []).find(row => row.id === id);
+        if (fresh?.[field] !== value) throw Object.assign(new Error(), { unconfirmed: fresh?.[field] === undefined });
+        return fresh;
+    }
+
     return {
         selection() { return raw(`/users/${u()}/for-you-profile-selection`); },
         select(identityId) { return raw(`/users/${u()}/for-you-profile-selection`, { method: "PUT", body: { identity_id: identityId } }); },
-        profiles() { return raw(`/users/${u()}/posting-identities`); },
+        profiles,
         create({ username, bio, requestId }) {
             return raw(`/users/${u()}/posting-identities`, { method: "POST", body: { username, bio: bio ?? null, client_request_id: requestId } });
         },
-        /** PUT with the handle and bio (no song: the web has no song editor). */
-        edit(identityId, { username, bio }) {
-            return raw(`/users/${u()}/posting-identities/${enc(identityId)}`, { method: "PUT", body: { username, bio: bio ?? null } });
+        edit(identityId, { username, bio, song, expectedSong }) {
+            const body = { username, bio: bio ?? null };
+            if (song !== undefined) {
+                body.favorite_song_track_id = song?.track_id ?? null;
+                body.favorite_song_expected_track_id = expectedSong?.track_id ?? null;
+                if (song) body.favorite_song_provider = song.provider || "spotify";
+            }
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}`, { method: "PUT", body });
+        },
+        songs(q) {
+            const path = `/users/${u()}/for-you-favorite-song`;
+            return q ? raw(`${path}/search`, { method: "POST", body: { q, limit: 10 } }) : raw(`${path}/popular`);
+        },
+        views(id, cursor) {
+            return raw(`/users/${u()}/posting-identities/${enc(id)}/profile-view-history${query({ cursor })}`);
+        },
+        setViews(id, enabled) {
+            return raw(`/users/${u()}/posting-identities/${enc(id)}/profile-view-history`, { method: "PUT", body: { enabled } });
+        },
+        seenViews(id, through) {
+            return raw(`/users/${u()}/posting-identities/${enc(id)}/profile-view-history/seen`, { method: "PUT", body: { through } });
         },
         setPrivate(identityId, isPrivate) {
-            return raw(`/users/${u()}/posting-identities/${enc(identityId)}`, { method: "PUT", body: { is_private: isPrivate } });
+            return updateSetting(identityId, "is_private", isPrivate);
         },
         setShowFollowLists(identityId, show) {
-            return raw(`/users/${u()}/posting-identities/${enc(identityId)}`, { method: "PUT", body: { show_follow_lists: show } });
+            return updateSetting(identityId, "show_follow_lists", show);
+        },
+        setCommentsFrom(identityId, commentsFrom) {
+            return updateSetting(identityId, "comments_from", commentsFrom);
+        },
+        messagesFrom(identityId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/messages`);
+        },
+        setMessagesFrom(identityId, messagesFrom) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/messages`, { method: "PUT", body: { messages_from: messagesFrom } });
+        },
+        blockedWords(identityId) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/blocked-words`);
+        },
+        setBlockedWords(identityId, words) {
+            return raw(`/users/${u()}/posting-identities/${enc(identityId)}/blocked-words`, { method: "PUT", body: { words } });
+        },
+        friendSuggestions(identityId, cursor) {
+            return raw(`/users/${u()}/for-you-friend-suggestions${query({ identity_id: identityId, cursor })}`);
         },
         friendSuggestionConsent(identityId) {
             return raw(`/users/${u()}/posting-identities/${enc(identityId)}/friend-suggestion-consent`);
@@ -50,9 +104,9 @@ export function createSetupAPI({ forYouAPI, getAPI, getUserId }) {
             form.append("file", jpeg, "avatar.jpg");
             return raw(`/users/${u()}/posting-identities/${enc(identityId)}/avatar${onlyIfAbsent ? "?only_if_absent=true" : ""}`, { method: "POST", body: form });
         },
-        /** The owner's photo of one of their profiles, as an object URL; null without one. */
-        async avatar(identityId) {
-            const path = `/users/${u()}/posting-identities/${enc(identityId)}/avatar?variant=thumb`;
+        /** Public list photos must go through the viewer-authorized public route. */
+        async avatar(identityId, { publicProfile = false, signal } = {}) {
+            const path = `/users/${u()}/posting-identities/${enc(identityId)}/${publicProfile ? "public/" : ""}avatar?variant=thumb`;
             if (isDemo()) {
                 const answer = await raw(path);
                 return answer?.url || null;
@@ -62,7 +116,7 @@ export function createSetupAPI({ forYouAPI, getAPI, getUserId }) {
             const version = clientVersion();
             if (version) headers["X-Client-Version"] = version;
             if (api.token) headers.Authorization = `Bearer ${api.token}`;
-            const response = await fetch(`${api.baseURL}${path}`, { credentials: "include", headers, cache: "no-store" });
+            const response = await fetch(`${api.baseURL}${path}`, { credentials: "include", headers, cache: "no-store", signal });
             if (response.status === 404) return null;
             if (!response.ok) throw Object.assign(new Error("avatar"), { status: response.status });
             return URL.createObjectURL(await response.blob());

@@ -45,9 +45,12 @@
 //                        waiting + 3 fan adds (Tess, Nina, Leo; 2 a page);
 //                        it follows one public account (Zoe)
 //   follows=old          an older server: /people/followers and /following 404
+// "People you know on Valid" after sign-up: nobody, unless mutuals=<ids>
+// lists them (mutuals=person-lena,person-sam).
 // Always: @kai.t's lookup and Add answer 404 (found only by people who know
 // him, out of reach), and his card has no school.
 
+import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { demoError } from "../feature-request.js";
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -189,6 +192,10 @@ export function createDemo(api) {
         return { ...base, can_add: !blocked, blocked_by_viewer: blocked };
     };
 
+    window.addEventListener(BLOCK_CHANGE_EVENT, ({ detail }) => {
+        if (detail.blocked === false) state.blocked.delete(detail.personId);
+    });
+
     // MARK: - Shapes
 
     const relationOf = (id) => {
@@ -290,6 +297,9 @@ export function createDemo(api) {
                     .map((item) => ({ ...personCard(item.id), reason: item.reason, label: item.label, reason_label: item.reason_label, mutual_count: item.mutual_count, known_outside_school: item.known_outside_school, asks_before_adding: item.asks_before_adding })),
             };
         }
+        if (route[0] === "friends" && route[1] === "mutual-contacts") {
+            return { enabled: true, people: (params.get("mutuals") || "").split(",").filter((id) => people.has(id) && relationOf(id) === "none").map(personCard) };
+        }
         if (route[0] === "people" && route[1] === "add-quota") {
             if (!state.canAddPeople) throw demoError(403, { code: "people_adding_unavailable", message: "Adding people isn't available on this account." });
             if (mode === "limit") return { daily_limit: 100, remaining_today: 0, resets_at: new Date(Date.now() + 3 * 3_600_000).toISOString(), pending: 2, pending_limit: 200 };
@@ -301,6 +311,22 @@ export function createDemo(api) {
             const match = [...people.values()].find((person) => String(person.username || "").toLowerCase() === username);
             if (!match || state.hiddenFromLookup.has(match.user_id)) throw demoError(404, { code: "people_not_found", message: "We couldn't find that person." });
             return lookupCard(match.user_id);
+        }
+        if (method === "POST" && route[0] === "chats" && route[2] === "add-friends") {
+            maybeFail();
+            const results = body.user_ids.map(user_id => {
+                if (mode === "limit") return { user_id, status: "rate_limited" };
+                if (!people.has(user_id) || state.blocked.has(user_id)) return { user_id, status: "unavailable" };
+                if (state.friends.has(user_id)) return { user_id, status: "friends" };
+                if (state.incoming.delete(user_id)) {
+                    const chat_id = ensureChat(user_id);
+                    state.friends.set(user_id, { chat_id, since: new Date().toISOString(), source: "group" });
+                    return { user_id, status: "accepted", chat_id };
+                }
+                state.outgoing.set(user_id, { requested_at: new Date().toISOString(), source: "group", source_chat_id: route[1] });
+                return { user_id, status: "requested" };
+            });
+            return { results };
         }
         if (route[0] === "people" && route[1] === "requests" && route.length === 2 && method === "POST") {
             const id = String(body?.user_id || "");
@@ -375,6 +401,12 @@ export function createDemo(api) {
                 throw demoError(404, { code: "add_link_not_found", message: "This link isn't active." });
             }
             return lookupCard(match.user_id);
+        }
+        if (route[0] === "people" && route[1] === "fans" && route[2] === "ignore" && method === "POST") {
+            maybeFail();
+            const ignored = state.fans.size;
+            state.fans.clear();
+            return { ignored, remaining: 0 };
         }
         if (route[0] === "people" && ["followers", "following", "fans"].includes(route[1]) && method === "GET") {
             if (followsMode === "old" && route[1] !== "fans") throw demoError(404, "Not Found");

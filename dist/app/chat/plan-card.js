@@ -57,7 +57,28 @@ export function cardFromDetail(p, previous) {
         time_suggestion: proposal && previous.updated_at === updated_at && p.time_suggestions?.some(item => item.id === proposal.id) ? proposal : null };
 }
 
-export function planCardMarkup(card, api) {
+// ChatPlanTimeline.mementoCounts: the pics this person added to a plan here.
+export function addedPics(messages, planId, viewer) {
+    return messages.filter(m => m.plan_memento?.plan_id === planId && m.status === "active" && String(m.sender_user_id) === String(viewer)).length;
+}
+
+// PlanMementoLimit.perPerson. The server has the last word.
+const MOST_PICS = 20;
+
+// hangout is null while adding is off, else { pics, explains }: how many the
+// person added, and whether to say what a Hangout is (once per account).
+function hangoutButton({ pics }) {
+    if (pics >= MOST_PICS) return `<span>${uiIcon("checkmark-circle-filled")}In the Hangout</span>`;
+    return `<button type="button" data-chat-plan-action="hangout">${pics ? "Add another" : "Add to the Hangout"}</button>`;
+}
+function hangoutTip({ pics, explains }) {
+    if (pics) return "";
+    return explains() ? `<small class="chat-plan-tip">Everyone's pics from the plan go into one Hangout.
+        <button type="button" data-chat-plan-tip aria-label="Got it">${uiIcon("close")}</button></small>`
+        : "<small>📸 Add your pic to the Hangout when you're there</small>";
+}
+
+export function planCardMarkup(card, api, hangout) {
     const { plan, moved, proposal, owner } = card;
     const { emoji, label } = plan.activity;
     const active = plan.status === "active";
@@ -75,7 +96,8 @@ export function planCardMarkup(card, api) {
         ${invite ? `<button type="button" data-chat-plan-action="invite" aria-label="Invite friends">${uiIcon("plus")}</button>` : ""}</header>`;
     const confirm = proposal && owner;
     return start + title + `<span>${uiIcon("clock")}${esc(whenText(plan.when))}${plan.when?.confirmed ? " · set" : ""}</span>
-        ${plan.where ? `<span><span aria-hidden="true">📍</span>${esc(plan.where)}</span>` : ""}
-        ${proposal ? `<small>${esc(proposal.first_name || "Someone")} suggested ${esc(whenText(proposal.when))}?</small>` : ""}
-        <button type="button" data-chat-plan-action="${confirm ? "confirm" : "time"}">${confirm ? "Sounds good" : plan.when?.confirmed ? "Change time" : "Figure out when"}</button></div>`;
+        ${plan.where ? `<span>${uiIcon("place")}${esc(plan.where)}</span>` : ""}
+        ${proposal ? `<small>${esc(proposal.first_name || "Someone")} suggested ${esc(whenText(proposal.when))}?</small>` : hangout ? hangoutTip(hangout) : ""}
+        <div class="chat-plan-actions"><button type="button" data-chat-plan-action="${confirm ? "confirm" : "time"}">${confirm ? "Sounds good" : plan.when?.confirmed ? "Change time" : "Figure out when"}</button>
+            ${hangout ? hangoutButton(hangout) : ""}</div></div>`;
 }

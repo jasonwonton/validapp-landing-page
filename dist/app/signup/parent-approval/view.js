@@ -24,7 +24,7 @@ function titleBlock(title, subtitle) {
     return `<div class="pa-title-block"><h2 id="parentApprovalTitle">${lines(title)}</h2><p>${lines(subtitle)}</p></div>`;
 }
 
-const logo = (small = false) => `<img class="signup-step-logo pa-logo ${small ? "is-small" : ""}" src="../assets/valid_logo.png" alt="" width="964" height="372" decoding="async">`;
+const logo = (small = false) => `<img class="signup-step-logo pa-logo ${small ? "is-small" : ""}" src="../assets/valid_logo.webp" alt="" width="964" height="372" decoding="async">`;
 const emoji = (glyph) => `<span class="pa-emoji" aria-hidden="true">${glyph}</span>`;
 const note = (text) => `<p class="pa-note">${escapeHTML(text)}</p>`;
 const link = (text, href, { external = true } = {}) => `<a class="pa-link" href="${escapeHTML(href)}" ${external ? 'target="_blank" rel="noopener"' : ""}>${escapeHTML(text)}</a>`;
@@ -159,6 +159,7 @@ export function frameMarkup(copy) {
     return `<div class="pa-screen">
         <div class="signup-flow-controls"><button class="signup-back-button" type="button" data-pa-action="back" aria-label="${escapeHTML(copy.backToAge)}">‹</button></div>
         <div class="pa-body" data-pa-body></div>
+        <div class="signup-turnstile" data-pa-check aria-label="Security verification"></div>
         <div class="pa-actions" data-pa-actions></div>
     </div>`;
 }

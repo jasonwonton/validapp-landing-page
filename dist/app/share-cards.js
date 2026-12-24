@@ -1,6 +1,7 @@
 // Story-sized share images for polls, Ask Me replies, Ask Me links and the
 // votes are in. Loaded on demand the first time someone shares, so it stays
 // out of the startup shell.
+import { showToast } from "./toast.js";
 import { COPY, initials, pickedMe } from "./votes-are-in/model.js";
 
 let api = null;
@@ -10,6 +11,78 @@ let formatVoterDemographicsStatement = () => "Poll";
 
 export function configureShareCards(context) {
     ({ api, state, displayName, formatVoterDemographicsStatement } = context);
+}
+
+// Keep image generation and retries together. A retry needs the original File
+// synchronously on the new tap, even if preparing it took several seconds.
+export async function shareDetailImage({ item, reply, platform, label, imageOnly, linkCopy, pollURL }, view, files) {
+    const { current, busy, finish, status, message } = view;
+    const { copyShareLink, downloadShareFile } = files;
+    const file = await (reply ? createAnonymousAnswerShareFile(item, reply.answer, platform) : createPollShareFile(item));
+    if (!current()) return;
+    const payload = { files: [file] };
+    const supported = navigator.share && navigator.canShare?.(payload);
+    const copied = await (linkCopy || (!reply && !supported && copyShareLink(pollURL)));
+    if (!current()) return;
+    if (!imageOnly) {
+        payload.title = reply?.answer ? `Share your Valid reply to ${label}` : `Share to ${label}`;
+        if (!reply) payload.text = `A poll on Valid · ${pollURL}`;
+    }
+
+    function download() {
+        if (!current()) return;
+        downloadShareFile(file);
+        if (!reply && !imageOnly) {
+            showToast(copied ? "Image saved • Link copied" : "Image saved");
+            finish(copied ? `Poll photo saved and link copied. Open ${label} to post it.` : `Poll photo saved. Open ${label} to post it.`);
+            return;
+        }
+        if (copied) reply?.linkCopied();
+        message.textContent = `Download started. Choose the image in ${label}.`;
+        status.replaceChildren(message);
+    }
+
+    function offerImage(retry) {
+        message.textContent = retry ? "Your image is ready." : `Download the image and open it in ${label}.`;
+        const actions = document.createElement("span");
+        actions.className = "ui-sheet-actions";
+        actions.innerHTML = '<button type="button" class="secondary-button">Download image</button><button type="button" class="primary-button">Share image</button>';
+        const [save, share] = actions.children;
+        save.addEventListener("click", download);
+        if (retry) share.addEventListener("click", () => void handoff(false));
+        else {
+            share.textContent = "Cancel";
+            share.addEventListener("click", () => finish());
+        }
+        status.replaceChildren(message, actions);
+        status.scrollIntoView({ block: "center" });
+    }
+
+    async function handoff(first) {
+        if (!current()) return;
+        status.replaceChildren(message);
+        message.textContent = copied ? `Link copied. Choose ${label} in the share sheet, then paste it.` : `Choose ${label} in the share sheet.`;
+        if (!first) busy(true);
+        try {
+            await navigator.share(payload);
+        } catch (error) {
+            if (!current()) return;
+            if (error.name === "AbortError") finish();
+            else offerImage(first && error.name === "NotAllowedError");
+            return;
+        } finally {
+            if (!first) busy(false);
+        }
+        if (!current()) return;
+        finish();
+        if (reply) {
+            if (copied) reply.linkCopied();
+            reply.handedOff(copied, file);
+        } else showToast(copied ? "Poll photo shared • Link copied" : "Poll photo shared");
+    }
+
+    if (supported) await handoff(true);
+    else download();
 }
 
 function canvasRoundedRect(context, x, y, width, height, radius) {
@@ -295,92 +368,101 @@ function drawAnonymousAnswerStoryCard(context, { badge, text, fill, y, height, p
     context.fillText(badge, x + 12, y + 12);
 }
 
-export async function createAnonymousAnswerShareFile(question) {
+/**
+ * iOS AnonymousQuestionAnswerStoryCard, at its own 900 × 1600 frames. Without
+ * an `answer` it is the question alone, to answer on the Story. Snapchat's and
+ * Instagram's have the Link sticker's slot; a TikTok Story can't carry a link.
+ */
+export async function createAnonymousAnswerShareFile(question, answer, platform) {
     await document.fonts?.ready;
     const canvas = document.createElement("canvas");
     canvas.width = 900;
     canvas.height = 1600;
     const context = canvas.getContext("2d");
     const centerX = canvas.width / 2;
+    const slot = platform === "tiktok" ? null : ASK_SLOTS[platform];
 
     context.fillStyle = "#ccf7f4";
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = "rgba(255,184,214,.62)";
-    context.beginPath();
-    context.arc(830, -440, 260, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = "rgba(255,177,94,.46)";
-    context.beginPath();
-    context.arc(-180, 1500, 240, 0, Math.PI * 2);
-    context.fill();
+    for (const [x, y, radius, color] of [[830, 100, 260, "rgba(255,184,214,.62)"], [60, 1500, 240, "rgba(255,177,94,.46)"]]) {
+        context.fillStyle = color;
+        context.beginPath();
+        context.arc(x, y, radius, 0, Math.PI * 2);
+        context.fill();
+    }
 
     const askerLabel = question.provenance_label || "Anonymous";
-    context.font = '30px "Jua", "Apple Color Emoji", sans-serif';
-    const labelWidth = Math.min(760, Math.max(210, context.measureText(askerLabel).width + 56));
-    context.fillStyle = "#ffb8d6";
-    canvasRoundedRect(context, centerX - labelWidth / 2, 118, labelWidth, 60, 30);
-    context.fill();
-    context.strokeStyle = "#000000";
-    context.lineWidth = 5;
-    context.stroke();
-    context.fillStyle = "#000000";
+    const labelTop = slot ? 216 : answer ? 228 : 301;
+    context.font = '28px "Jua", "Apple Color Emoji", sans-serif';
+    const labelWidth = Math.min(772, context.measureText(askerLabel).width + 52);
+    fillAskBox(context, centerX - labelWidth / 2, labelTop, labelWidth, 52, 26, ASK_PINK);
+    outlineAskBox(context, 5);
+    context.fillStyle = ASK_INK;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText(askerLabel, centerX, 149);
+    context.fillText(askerLabel, centerX, labelTop + 27);
 
+    const questionTop = labelTop + 78;
+    const questionHeight = !answer ? 460 : slot ? 330 : 390;
     drawAnonymousAnswerStoryCard(context, {
         badge: "M",
         text: question.body,
-        fill: "#ffffff",
-        y: 220,
-        height: 390,
-        preferredSize: String(question.body || "").length > 130 ? 45 : 54,
+        fill: ASK_PAPER,
+        y: questionTop,
+        height: questionHeight,
+        preferredSize: String(question.body || "").length > 130 ? 44 : 52,
     });
-
-    context.strokeStyle = "#ffb15e";
-    context.fillStyle = "#ffb15e";
-    context.lineWidth = 18;
-    context.lineCap = "round";
-    context.beginPath();
-    context.moveTo(centerX, 642);
-    context.lineTo(centerX, 692);
-    context.stroke();
-    context.beginPath();
-    context.moveTo(centerX - 22, 676);
-    context.lineTo(centerX, 702);
-    context.lineTo(centerX + 22, 676);
-    context.closePath();
-    context.fill();
-
-    drawAnonymousAnswerStoryCard(context, {
-        badge: "R",
-        text: question.answer_text,
-        fill: "#ffb15e",
-        y: 730,
-        height: 500,
-        preferredSize: String(question.answer_text || "").length > 260 ? 42 : 55,
-    });
-
-    const username = state.profile?.username || api.user?.username;
-    if (username) {
-        context.fillStyle = "#3d7777";
-        context.font = '34px "Jua", sans-serif';
-        context.textAlign = "center";
-        context.textBaseline = "top";
-        context.fillText(`@${username}`, centerX, 1262);
+    if (answer) {
+        const arrowY = questionTop + questionHeight + 53;
+        drawAskArrow(context, centerX, arrowY, ASK_PEACH, 0, false);
+        drawAnonymousAnswerStoryCard(context, {
+            badge: "R",
+            text: answer,
+            fill: ASK_PEACH,
+            y: arrowY + 54,
+            height: slot ? 350 : 410,
+            preferredSize: answer.length > 220 ? 40 : 50,
+        });
     }
 
+    if (slot) {
+        const link = printedAskLink(state.askLink);
+        const slotTop = 1442 - (link ? 93 : 0) - slot.height / 1.2;
+        const cueY = slotTop - 32;
+        context.font = '34px "Jua", sans-serif';
+        context.fillStyle = ASK_INK;
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText("send me anonymous messages", centerX, cueY + 2);
+        const arrowX = context.measureText("send me anonymous messages").width / 2 + 31;
+        // The slot and the arrows are drawn at the Ask Me picture's 1.2 scale.
+        context.save();
+        context.scale(1 / 1.2, 1 / 1.2);
+        drawAskArrow(context, (centerX - arrowX) * 1.2, cueY * 1.2, ASK_PINK, -12, false);
+        drawAskArrow(context, (centerX + arrowX) * 1.2, cueY * 1.2, ASK_PINK, 12, false);
+        drawAskSlot(context, { ...slot, top: slotTop * 1.2 }, link);
+        context.restore();
+    }
+
+    // The handle, then valid_logo fitted in 170 × 64, side by side.
+    const username = state.profile?.username || api.user?.username;
+    const handle = username ? `@${username}` : "";
+    context.font = '30px "Jua", sans-serif';
+    const handleWidth = handle ? context.measureText(handle).width + 18 : 0;
+    const footerLeft = centerX - (handleWidth + 170) / 2;
+    context.fillStyle = "#3d7777";
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.fillText(handle, footerLeft, 1505);
     const logo = await loadShareArtwork(new URL("/assets/valid_logo.png", import.meta.url).href);
     if (logo) {
-        const logoWidth = 250;
-        const logoHeight = Math.min(96, logoWidth * (logo.naturalHeight / logo.naturalWidth));
-        context.drawImage(logo, centerX - logoWidth / 2, 1390, logoWidth, logoHeight);
+        const logoWidth = Math.min(170, 64 * (logo.naturalWidth / logo.naturalHeight));
+        const logoHeight = logoWidth * (logo.naturalHeight / logo.naturalWidth);
+        context.drawImage(logo, footerLeft + handleWidth + (170 - logoWidth) / 2, 1504 - logoHeight / 2, logoWidth, logoHeight);
     } else {
-        context.fillStyle = "#000000";
-        context.font = '58px "Jua", sans-serif';
-        context.textAlign = "center";
-        context.textBaseline = "top";
-        context.fillText("Valid", centerX, 1390);
+        context.fillStyle = ASK_INK;
+        context.font = '52px "Jua", sans-serif';
+        context.fillText("Valid", footerLeft + handleWidth, 1505);
     }
 
     const blob = await canvasBlob(canvas);
@@ -388,77 +470,175 @@ export async function createAnonymousAnswerShareFile(question) {
     return new File([blob], `valid-reply-${identifier}.png`, { type: "image/png" });
 }
 
-function drawAskStoryBubble(context, x, y, width, height, color, rotation = 0) {
-    context.save();
-    context.translate(x + width / 2, y + height / 2);
-    context.rotate(rotation * Math.PI / 180);
-    context.translate(-width / 2, -height / 2);
-    context.fillStyle = "#000000";
-    canvasRoundedRect(context, 14, 16, width, height, 54);
-    context.fill();
-    context.fillStyle = color;
-    canvasRoundedRect(context, 0, 0, width, height, 54);
-    context.fill();
-    context.strokeStyle = "#000000";
-    context.lineWidth = 8;
-    context.stroke();
-    context.fillStyle = "rgba(0,0,0,.72)";
-    [width / 2 - 52, width / 2, width / 2 + 52].forEach((dotX) => {
-        context.beginPath();
-        context.arc(dotX, height / 2, 17, 0, Math.PI * 2);
-        context.fill();
-    });
-    context.restore();
-}
+// MARK: - The Ask Me Story picture
+// iOS AnonymousAskStoryCard (AnonymousAskShareService.swift) with AskStickerZone
+// (AnonymousQuestionAnswerShareService.swift) at its 1.2 scale: the same
+// 1080 × 1920 frames, so the Link sticker's slot is where the iPhone's is.
 
-function drawAskStoryArrow(context, x, y, direction, color, rotation = 0) {
+const ASK_INK = "#000000";
+const ASK_PAPER = "#ffffff";
+const ASK_PINK = "#ffb8d6";
+const ASK_PEACH = "#ffb15e";
+const ASK_YELLOW = "#ffc729";
+/** Where the Link sticker goes, and its words for whoever is posting. Snapchat's link card is see-through, so its words are dim. */
+const ASK_SLOTS = {
+    instagram: { top: 1119, width: 600, height: 180, radius: 90, text: "paste your link sticker here", ink: ASK_PAPER },
+    snapchat: { top: 1152, width: 552, height: 192, radius: 38.4, text: "paste your link here", ink: "rgba(255,255,255,.5)" },
+};
+
+/** Runs `draw` with the origin at (x, y), turned by `degrees`. */
+function drawTurned(context, x, y, degrees, draw) {
     context.save();
     context.translate(x, y);
-    context.rotate(rotation * Math.PI / 180);
-    context.strokeStyle = "rgba(0,0,0,.2)";
-    context.fillStyle = "rgba(0,0,0,.2)";
-    context.lineWidth = 17;
-    context.lineCap = "round";
-    context.beginPath();
-    context.moveTo(5, direction === "down" ? 5 : 73);
-    context.lineTo(5, direction === "down" ? 73 : 5);
-    context.stroke();
-    context.beginPath();
-    if (direction === "down") {
-        context.moveTo(-25, 51);
-        context.lineTo(5, 86);
-        context.lineTo(35, 51);
-    } else {
-        context.moveTo(-25, 27);
-        context.lineTo(5, -8);
-        context.lineTo(35, 27);
-    }
-    context.closePath();
-    context.fill();
-    context.translate(-4, -5);
-    context.strokeStyle = color;
-    context.fillStyle = color;
-    context.beginPath();
-    context.moveTo(5, direction === "down" ? 5 : 73);
-    context.lineTo(5, direction === "down" ? 73 : 5);
-    context.stroke();
-    context.beginPath();
-    if (direction === "down") {
-        context.moveTo(-25, 51);
-        context.lineTo(5, 86);
-        context.lineTo(35, 51);
-    } else {
-        context.moveTo(-25, 27);
-        context.lineTo(5, -8);
-        context.lineTo(35, 27);
-    }
-    context.closePath();
-    context.fill();
+    context.rotate(degrees * Math.PI / 180);
+    draw();
     context.restore();
 }
 
-/** `prompt`: the Story card's headline (iOS AskPromptTheme.headline). */
-export async function askStoryCanvas(platform, prompt = "send me anonymous messages", scale = 1) {
+function fillAskBox(context, x, y, width, height, radius, color) {
+    context.fillStyle = color;
+    canvasRoundedRect(context, x, y, width, height, radius);
+    context.fill();
+}
+
+function outlineAskBox(context, lineWidth) {
+    context.strokeStyle = ASK_INK;
+    context.lineWidth = lineWidth;
+    context.stroke();
+}
+
+function drawAskBubble(context, centerX, centerY, width, height, color, degrees) {
+    drawTurned(context, centerX, centerY, degrees, () => {
+        fillAskBox(context, 14 - width / 2, 16 - height / 2, width, height, 54, ASK_INK);
+        fillAskBox(context, -width / 2, -height / 2, width, height, 54, color);
+        outlineAskBox(context, 8);
+        context.fillStyle = "rgba(0,0,0,.75)";
+        for (const x of [-56, 0, 56]) {
+            context.beginPath();
+            context.arc(x, 0, 17, 0, Math.PI * 2);
+            context.fill();
+        }
+    });
+}
+
+function drawAskArrow(context, centerX, centerY, color, degrees, shadow = true) {
+    drawTurned(context, centerX, centerY, degrees, () => {
+        context.lineCap = context.lineJoin = "round";
+        context.lineWidth = 11.6;
+        for (const [x, y, ink] of [...(shadow ? [[4, 5, "rgba(0,0,0,.22)"]] : []), [0, 0, color]]) {
+            context.strokeStyle = ink;
+            context.beginPath();
+            context.moveTo(x, y - 22.6);
+            context.lineTo(x, y + 22.4);
+            context.moveTo(x - 19.4, y + 3);
+            context.lineTo(x, y + 22.4);
+            context.lineTo(x + 19.4, y + 3);
+            context.stroke();
+        }
+    });
+}
+
+const ASK_HAND = "M-29-23C-21-28-9-35-3.5-37.7C1-40 6.5-37 6.5-31.5C6.5-28 4-26 1.5-24.5L-10-17.7L34.5-23.4"
+    + "C38-23.7 41.3-21 41.3-17.5C41.3-14 39-11.5 35-11L4.5-6.7L13-6C17-6 19-3 19 0C19 4 16 6.5 12 7L6 7.8L11 8.2"
+    + "C15 8 16.5 11 16.3 14C16 18 13 20 9.5 20.8L5.5 21.5L9 22C12 22.5 13.2 25 13 28C12.5 33 7 35 1 36"
+    + "C-7 37.3-13 37.5-18 37C-35 35.5-45 23-45 4C-45-9-39-18-29-23Z";
+
+/** A hand pointing right at the slot; `mirrored` points left. Already tilted, like the iPhone's. */
+function drawAskHand(context, centerX, centerY, mirrored) {
+    const hand = new Path2D(ASK_HAND);
+    for (const [x, y, ink] of [[mirrored ? 3.9 : 5.6, mirrored ? 6.6 : 5.3, ASK_INK], [0, 0, ASK_YELLOW]]) {
+        context.save();
+        context.translate(centerX + x, centerY + y);
+        if (mirrored) context.scale(-1, 1);
+        context.fillStyle = ink;
+        context.fill(hand);
+        context.restore();
+    }
+}
+
+/** Two linked loops on the diagonal, the lower half of one over the other. */
+function drawAskLinkIcon(context, centerX, centerY) {
+    drawTurned(context, centerX, centerY, -45, () => {
+        const loop = (x) => {
+            for (const [ink, width] of [[ASK_PAPER, 8.6], [ASK_PEACH, 5.4]]) {
+                canvasRoundedRect(context, x - 14, -7.6, 28, 15.2, 7.6);
+                context.strokeStyle = ink;
+                context.lineWidth = width;
+                context.stroke();
+            }
+        };
+        loop(-8.4);
+        loop(8.4);
+        context.beginPath();
+        context.rect(-12, 0, 24, 14);
+        context.clip();
+        loop(-8.4);
+    });
+}
+
+/** iOS AskPrintedLink: no scheme, `www.` or query; nothing for a link that is off. */
+export function printedAskLink(link) {
+    if (!link?.is_active) return null;
+    try {
+        const url = new URL(link.share_url);
+        return url.host.replace(/^www\./, "") + url.pathname.replace(/\/+$/, "");
+    } catch (_) {
+        return null;
+    }
+}
+
+/** iOS AskPrintedLinkLabel: long links shrink to one line, never cut. */
+function drawAskPrintedLink(context, text, top) {
+    const font = (size) => `700 ${size}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
+    const around = 33.6 * 2 + 43 + 14.4;
+    context.font = font(43.2);
+    const natural = context.measureText(text).width;
+    const scale = Math.min(1, (792 - around) / natural);
+    const width = around + natural * scale;
+    const height = 33.6 + Math.max(46, 51.6 * scale);
+    const left = 540 - width / 2;
+    fillAskBox(context, left + 7.2, top + 8.4, width, height, height / 2, ASK_INK);
+    fillAskBox(context, left, top, width, height, height / 2, ASK_PAPER);
+    outlineAskBox(context, 6);
+    drawAskLinkIcon(context, left + 33.6 + 23, top + height / 2);
+    context.font = font(43.2 * scale);
+    context.fillStyle = ASK_INK;
+    context.textAlign = "left";
+    context.textBaseline = "alphabetic";
+    context.fillText(text, left + 33.6 + 43 + 14.4, top + height / 2 + 15.2 * scale);
+}
+
+/** iOS AskStickerZone (dropZone): the slot, a hand on each side, and the printed link under it. */
+function drawAskSlot(context, slot, link) {
+    const { top, width, height, radius } = slot;
+    const left = 540 - width / 2;
+    const centerY = top + height / 2;
+    fillAskBox(context, left + 10.8, top + 12, width, height, radius, ASK_PEACH);
+    fillAskBox(context, left, top, width, height, radius, ASK_INK);
+    context.save();
+    canvasRoundedRect(context, left + 12, top + 12, width - 24, height - 24, radius - 12);
+    context.strokeStyle = "rgba(255,255,255,.9)";
+    context.lineWidth = 7.2;
+    context.lineCap = "round";
+    context.setLineDash([21.6, 15.6]);
+    context.stroke();
+    context.restore();
+    context.font = '31.2px "Jua", sans-serif';
+    context.fillStyle = slot.ink;
+    context.textAlign = "center";
+    context.textBaseline = "alphabetic";
+    context.fillText(slot.text, 540, centerY + 9.4);
+    drawAskHand(context, left - 61, centerY + 0.5, false);
+    drawAskHand(context, left + width + 59, centerY + 0.5, true);
+    if (link) drawAskPrintedLink(context, link, top + height + 26.4);
+}
+
+/**
+ * `prompt`: the Story card's headline (iOS AskPromptTheme.headline). `link`:
+ * printed under the slot on the picture people post; the previews leave it
+ * out, like the iPhone's (AskStoryPicture).
+ */
+export async function askStoryCanvas(platform, prompt = "send me anonymous messages", scale = 1, link = null) {
     await document.fonts?.ready;
     const canvas = document.createElement("canvas");
     canvas.width = 1080 * scale;
@@ -470,72 +650,45 @@ export async function askStoryCanvas(platform, prompt = "send me anonymous messa
 
     context.fillStyle = "#ccf7f4";
     context.fillRect(0, 0, 1080, 1920);
-    context.fillStyle = "rgba(255,184,214,.5)";
-    context.beginPath();
-    context.arc(970, -40, 310, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = "rgba(255,177,94,.45)";
-    context.beginPath();
-    context.arc(-70, 1680, 260, 0, Math.PI * 2);
-    context.fill();
-
-    drawAskStoryBubble(context, 20, 255, 410, 175, "#ffb8d6", -10);
-    drawAskStoryBubble(context, 700, 850, 360, 155, "#ffb15e", 9);
-
-    context.fillStyle = "#000000";
-    canvasRoundedRect(context, 137, 374, 850, 610, 76);
-    context.fill();
-    context.fillStyle = "#ffffff";
-    canvasRoundedRect(context, 115, 350, 850, 610, 76);
-    context.fill();
-    context.strokeStyle = "#000000";
-    context.lineWidth = 10;
-    context.stroke();
-
-    context.fillStyle = "#000000";
-    context.font = '94px "Jua", "Apple Color Emoji", sans-serif';
-    const titleBottom = drawCenteredCanvasText(context, prompt, centerX, 490, 735, 106, 3);
-    context.fillStyle = "#3d7777";
-    context.font = '46px "Jua", sans-serif';
-    drawCenteredCanvasText(context, `@${username}`, centerX, titleBottom + 42, 710, 54, 1);
-
-    const targetWidth = platform === "snapchat" ? 600 : 650;
-    const targetHeight = platform === "snapchat" ? 132 : 126;
-    const targetX = centerX - targetWidth / 2;
-    const targetY = platform === "snapchat" ? 1280 : 1245;
-    [centerX - 230, centerX, centerX + 230].forEach((x, index) => {
-        drawAskStoryArrow(context, x, targetY - 120, "down", index === 1 ? "#ffb15e" : "#ffb8d6", (index - 1) * 12);
-        drawAskStoryArrow(context, x, targetY + targetHeight + 46, "up", index === 1 ? "#ffb8d6" : "#ffb15e", (1 - index) * 12);
-    });
-    context.fillStyle = "#000000";
-    canvasRoundedRect(context, targetX + 13, targetY + 15, targetWidth, targetHeight, targetHeight / 2);
-    context.fill();
-    canvasRoundedRect(context, targetX, targetY, targetWidth, targetHeight, targetHeight / 2);
-    context.fill();
-    context.strokeStyle = platform === "snapchat" ? "#ffb15e" : "#000000";
-    context.lineWidth = 8;
-    context.stroke();
-    if (platform === "instagram") {
-        context.fillStyle = "#ffffff";
-        context.font = '35px "Jua", sans-serif';
-        context.textAlign = "center";
-        context.textBaseline = "middle";
-        context.fillText("ADD LINK STICKER HERE", centerX, targetY + targetHeight / 2 + 2);
-    } else {
-        context.fillStyle = "#ffb8d6";
-        context.font = '35px "Jua", sans-serif';
-        context.textAlign = "center";
-        context.textBaseline = "middle";
-        context.fillText("ADD LINK STICKER HERE", centerX, targetY + targetHeight / 2 + 2);
+    for (const [x, y, radius, color] of [[970, 200, 310, "rgba(255,184,214,.5)"], [70, 1680, 260, "rgba(255,177,94,.45)"]]) {
+        context.fillStyle = color;
+        context.beginPath();
+        context.arc(x, y, radius, 0, Math.PI * 2);
+        context.fill();
     }
 
+    drawAskBubble(context, 180, 285, 410, 175, ASK_PINK, -10);
+    drawAskBubble(context, 900, 985, 360, 155, ASK_PEACH, 9);
+    fillAskBox(context, 137, 354, 850, 610, 76, ASK_INK);
+    fillAskBox(context, 115, 330, 850, 610, 76, ASK_PAPER);
+    outlineAskBox(context, 10);
+
+    // The prompt, 35 under it the handle, centered in the card together. Jua's line is its size: .8 above the baseline.
+    const size = prompt.length > 26 ? 78 : 94;
+    context.font = `${size}px "Jua", "Apple Color Emoji", sans-serif`;
+    const lines = canvasTextLines(context, prompt, 734, 4);
+    const textHeight = lines.length * (size + 5) - 5;
+    const textTop = 635 - (textHeight + 35 + 46) / 2;
+    context.textAlign = "center";
+    context.textBaseline = "alphabetic";
+    context.fillStyle = ASK_INK;
+    lines.forEach((line, index) => context.fillText(line, centerX, textTop + index * (size + 5) + size * .8));
+    context.font = '46px "Jua", sans-serif';
+    context.fillStyle = "#38696c";
+    context.fillText(`@${username}`, centerX, textTop + textHeight + 35 + 46 * .8, 830);
+
+    const slot = ASK_SLOTS[platform] || ASK_SLOTS.instagram;
+    [-247.5, 0, 247.5].forEach((x, index) => drawAskArrow(context, centerX + x, slot.top - 53, index === 1 ? ASK_PEACH : ASK_PINK, (index - 1) * 12));
+    drawAskSlot(context, slot, link);
+
+    // valid_logo, fitted in 324 × 99.
     const logo = await loadShareArtwork(new URL("/assets/valid_logo.png", import.meta.url).href);
     if (logo) {
-        const logoWidth = 324;
+        const logoWidth = Math.min(324, 99 * (logo.naturalWidth / logo.naturalHeight));
         const logoHeight = logoWidth * (logo.naturalHeight / logo.naturalWidth);
-        context.drawImage(logo, centerX - logoWidth / 2, 1550, logoWidth, logoHeight);
+        context.drawImage(logo, centerX - logoWidth / 2, 1595.5 - logoHeight / 2, logoWidth, logoHeight);
     } else {
-        context.fillStyle = "#000000";
+        context.fillStyle = ASK_INK;
         context.font = '72px "Jua", sans-serif';
         context.textAlign = "center";
         context.textBaseline = "top";
@@ -545,8 +698,9 @@ export async function askStoryCanvas(platform, prompt = "send me anonymous messa
     return canvas;
 }
 
+/** The picture people post, with the account's own link printed (never the tracked one). */
 export async function createAskStoryFile(platform, prompt) {
-    const canvas = await askStoryCanvas(platform, prompt);
+    const canvas = await askStoryCanvas(platform, prompt, 1, printedAskLink(state.askLink));
     const blob = await canvasBlob(canvas);
     return new File([blob], `valid-ask-${platform}.png`, { type: "image/png" });
 }

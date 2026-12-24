@@ -4,11 +4,12 @@ import { uiIcon } from "./ui-icons.js";
 // The same sheet serves polls, TBHs and both kinds of comment. Each opening
 // owns its pending reads, even when the user reopens the same target.
 const PAGE = 50;
-export function bindReactionLedger({ dialog, list, ensureBlocks, blocked, openProfile, reactions, avatar, time, esc }) {
+export function bindReactionLedger({ dialog, list, ensureBlocks, blocked, openProfile, reactions, avatar, time, esc, offerAdds }) {
     let active;
 
     function clear() {
         active?.observer?.disconnect();
+        active?.life.abort();
         active = null;
         list.replaceChildren();
     }
@@ -23,11 +24,13 @@ export function bindReactionLedger({ dialog, list, ensureBlocks, blocked, openPr
         const name = [person.first_name, person.last_name].filter(Boolean).join(" ").trim() || "Valid user";
         const reaction = reactions.get(person.reaction_type);
         const stamp = time(person.reacted_at);
-        return `<button class="reactor-row" type="button" data-reactor-id="${esc(String(person.user_id))}">
+        const id = esc(String(person.user_id));
+        return `<div class="reactor-row"><button type="button" data-reactor-id="${id}">
             ${avatar(person, "row-avatar")}<span><strong>${esc(name)}</strong>
-            ${stamp ? `<time datetime="${esc(person.reacted_at)}">${esc(stamp)}</time>` : ""}</span>
-            <span role="img" aria-label="${esc(reaction?.label || "Reaction")}">${reaction?.emoji || uiIcon("smile")}</span>
-        </button>`;
+            ${stamp ? `<time datetime="${esc(person.reacted_at)}">${esc(stamp)}</time>` : ""}</span></button>
+            <span class="reactor-mark" role="img" aria-label="${esc(reaction?.label || "Reaction")}">${reaction?.emoji || uiIcon("smile")}</span>
+            <span class="add-slot" data-add-slot="${id}" hidden></span>
+        </div>`;
     }
 
     async function load(view) {
@@ -52,6 +55,7 @@ export function bindReactionLedger({ dialog, list, ensureBlocks, blocked, openPr
             }
             footer.insertAdjacentHTML("beforebegin", rows.join(""));
             footer.replaceChildren();
+            view.adds?.fill();
             const last = page.at(-1);
             // Advance by raw server rows, including blocked and duplicate
             // entries. A repeated boundary cannot trigger an endless fetch.
@@ -104,7 +108,7 @@ export function bindReactionLedger({ dialog, list, ensureBlocks, blocked, openPr
         const footer = document.createElement("div");
         footer.className = "reactor-status";
         footer.setAttribute("role", "status");
-        const view = active = { viewer, valid, read, people: new Map(), offset: 0, footer };
+        const view = active = { viewer, valid, read, people: new Map(), offset: 0, footer, life: new AbortController() };
         if ("IntersectionObserver" in window) {
             view.observer = new IntersectionObserver(entries => {
                 if (entries.some(entry => entry.isIntersecting)) void load(view);
@@ -114,5 +118,9 @@ export function bindReactionLedger({ dialog, list, ensureBlocks, blocked, openPr
         dialog.showModal();
         list.scrollTop = 0;
         void load(view);
+        void offerAdds({
+            root: list, noticesAfter: list, signal: view.life.signal, current: () => active === view && dialog.open && valid(),
+            find: id => view.people.has(id) ? { person: view.people.get(id) } : null,
+        }).then(adds => { view.adds = adds; }, () => null);
     };
 }

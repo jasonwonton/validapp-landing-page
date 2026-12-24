@@ -9,7 +9,7 @@ export function openViews(identity, api, editor = null) {
     const screens = forYouScreens();
     const account = screens?.getAPI();
     const session = account?.sessionRevision;
-    let enabled, cursor, busy = false;
+    let enabled, cursor, busy = false, failed = false;
     const seen = new Map();
     const dialog = profileDetail("Profile views", editor, () => busy);
     const sameSession = () => owner && forYouUserId() === owner && screens === forYouScreens()
@@ -20,8 +20,9 @@ export function openViews(identity, api, editor = null) {
         <button type="button" class="fy-setup-secondary" data-toggle></button>
         <p class="fy-setup-detail" role="status" hidden></p>
         <div class="fy-setup-card fy-privacy-card" data-list hidden></div>
-        <button type="button" class="fy-setup-secondary" data-more hidden>Load more</button>`;
+        <button type="button" class="fy-setup-secondary" data-more hidden>Try again</button>`;
     const list = body.querySelector("[data-list]");
+    const scroll = body.parentElement;
     const more = body.querySelector("[data-more]");
     const toggle = body.querySelector("[data-toggle]");
     const status = body.querySelector("[role=status]");
@@ -29,7 +30,7 @@ export function openViews(identity, api, editor = null) {
         toggle.textContent = enabled === undefined ? "See profile views" : enabled ? "Turn off profile views" : "Turn on profile views";
         toggle.disabled = more.disabled = busy;
         list.hidden = !seen.size;
-        more.hidden = !cursor;
+        more.hidden = !cursor || !failed;
         status.textContent = message || (busy ? "Loading…" : enabled === false ? "Your visits are hidden. Turning this on starts a new history."
             : enabled && !seen.size ? "No profile views in the last 7 days." : "");
         status.hidden = !status.textContent;
@@ -38,6 +39,7 @@ export function openViews(identity, api, editor = null) {
     async function update(change = false) {
         if (!current() || busy) return;
         busy = true;
+        failed = false;
         draw();
         let message;
         try {
@@ -79,12 +81,18 @@ export function openViews(identity, api, editor = null) {
                 });
             }
         } catch {
+            failed = true;
             message = change ? "Couldn't change profile views. Try again." : "Couldn't load profile views. Try again.";
         } finally {
             busy = false;
-            if (current()) draw(message);
+            if (current()) { draw(message); loadNear(); }
         }
     }
+    // As on the iPhone, the last row coming near brings the next page; only a failed one needs a tap.
+    function loadNear() {
+        if (cursor && !busy && !failed && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 200) void update();
+    }
+    scroll.addEventListener("scroll", loadNear, { passive: true });
     toggle.onclick = () => update(enabled !== undefined);
     more.onclick = () => update();
     list.onclick = async event => {

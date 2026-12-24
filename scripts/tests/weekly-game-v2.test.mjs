@@ -149,8 +149,8 @@ test('every challenge starts and answers inside the player’s limits',()=>{
 test('the hand games in the Feed’s row score from the hands the web sees',async()=>{
     // One full round, with a hand put where `at` says from the last picture; returns the score,
     // or null when the player would stop the game for an answer outside its limits.
-    const play=async(name,at)=>{
-        const {sha256}=published.find(p=>p.game===name),pkg=JSON.parse(await readFile(new URL(`assets/weekly-game/packages/${sha256}.six7game.json`,root))),sandbox=vm.createContext({});vm.runInContext(pkg.script,sandbox,{timeout:2000});
+    const play=async(name,at,file='')=>{
+        const {sha256}=published.find(p=>p.game===name && p.sha256.startsWith(file)),pkg=JSON.parse(await readFile(new URL(`assets/weekly-game/packages/${sha256}.six7game.json`,root))),sandbox=vm.createContext({});vm.runInContext(pkg.script,sandbox,{timeout:2000});
         let out=sandbox.Six7Camera.start({protocol:1,seed:7,rules:{duration_seconds:20,game:{}}});
         for(let ms=33;ms<20_000;ms+=33){const hand=at(ms,out);const was=out.score;out=sandbox.Six7Camera.frame({elapsed_ms:ms,samples:[],hands:hand?[[ms,1,...hand.map(Math.round)]]:[]});if(!parseOutput(JSON.stringify(out),was))return null;}
         return out.score;
@@ -158,8 +158,9 @@ test('the hand games in the Feed’s row score from the hands the web sees',asyn
     const fly=(_,out)=>{const spot=out.sprites.find(([name])=>String(name).startsWith('fly_'));return spot?[spot[1],spot[2]]:null;};
     const caught=await play('firefly',fly);assert.ok(caught>100);assert.ok(await play('firefly',()=>[500,500])<caught/4);
     const circle=(squash=1)=>ms=>{const a=ms/2500*Math.PI*2;return[5000+2200*Math.cos(a),5800+2200*Math.sin(a)*9/16*squash];};
-    // The published file stops at the first finished circle, here and on the iPhone, so it's hidden.
-    assert.equal(await play('air-circle',circle()),null);
-    const {sha256}=published.find(p=>p.game==='air-circle'),broken={id:'a'.repeat(64),runtime:'camera-v1',renderer_version:1,camera_mode:'hand-package-v2',score_validator:'self-reported-v1',max_score:100,title:'Air Circle',game_id:'air-circle',bundle:{sha256},rules:{}};
-    assert.equal(webPlayable(broken),false);assert.equal(weeklyGameEntry(broken),null);
+    // The first file stops at the first finished circle, here and on the iPhone, so it's hidden. The one published 12-24 plays.
+    assert.equal(await play('air-circle',circle(),'e8aa'),null);
+    const round=await play('air-circle',circle(),'b645');assert.ok(round>80,String(round));assert.ok(await play('air-circle',circle(.5),'b645')<round/2);
+    const offered=start=>{const {sha256}=published.find(p=>p.game==='air-circle' && p.sha256.startsWith(start));const release={id:'a'.repeat(64),runtime:'camera-v1',renderer_version:1,camera_mode:'hand-package-v2',score_validator:'self-reported-v1',max_score:100,title:'Air Circle',game_id:'air-circle',bundle:{sha256},rules:{}};return[webPlayable(release),weeklyGameEntry(release)];};
+    assert.deepEqual(offered('e8aa'),[false,null]);assert.deepEqual(offered('b645'),[true,'play']);
 });

@@ -1,5 +1,5 @@
 import { uiIcon } from "../ui-icons.js";
-import { chatSeparatorBefore, escapeChatHTML, isGroupChatSummary } from "./models.js";
+import { dayHeaderMarkup, escapeChatHTML, isGroupChatSummary } from "./models.js";
 
 // A preview never enters the room store or its message renderer. Even a future
 // response with media URLs must stay inert until the invitation is accepted.
@@ -17,8 +17,7 @@ function lockedMedia({ kind, story_share_context }) {
 }
 
 function previewRow(message, index, rows) {
-    const separator = chatSeparatorBefore(message, rows[index - 1]);
-    const date = separator ? `<div class="chat-day-separator"><time datetime="${separator.at}"><strong>${escapeChatHTML(separator.day)}</strong> ${escapeChatHTML(separator.time)}</time></div>` : "";
+    const date = dayHeaderMarkup(message, rows[index - 1], true);
     return date + (message.kind === "text"
         ? `<div class="chat-request-bubble" dir="auto">${escapeChatHTML(message.body)}</div>`
         : lockedMedia(message));

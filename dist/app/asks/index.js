@@ -17,8 +17,11 @@ import {
     COPY, PAGE_SIZE, appendPage, emptyMessage, hiddenAskerBlocks, hiddenAskerRow,
     normalizeInbox, pageHasMore, sentItems, sentTimestamp, sortSent, upsertAnswer,
 } from "./model.js";
-import { createAskCard, mountProfileAsk } from "./inbox-card.js";
+import { createAskCard } from "./inbox-card.js";
+import { createMessageShare } from "./message-share.js";
 import { cardShown } from "./inbox-card-model.js";
+import { mountProfileAsk } from "./picture-card.js";
+import { createStoryPicture } from "./story-picture.js";
 import { askClassmateMarkup, hiddenAskersMarkup, loadMoreMarkup, segmentMarkup, sentDetailMarkup, sentRowMarkup } from "./view.js";
 
 /** Loaded with this module, on demand, so neither joins the startup shell. */
@@ -47,7 +50,7 @@ const SCREEN_ID = "askSentDetailScreen";
  * @param {boolean} options.demoMode
  * @param {() => string|null} options.getUserId
  * @param {() => object|null} options.getInbox the loaded inbox (app.js state.anonymousInbox)
- * @param {() => { personal: boolean, filter: string, searching: boolean }} options.getInboxView
+ * @param {() => { personal: boolean, filter: string, searching: boolean, loaded: boolean }} options.getInboxView
  * @param {() => void} options.renderFeed redraws the Feed list
  * @param {(value: unknown) => string} options.escapeHTML
  * @param {(profile: object, className?: string) => string} options.avatarMarkup
@@ -61,8 +64,11 @@ const SCREEN_ID = "askSentDetailScreen";
  * @param {() => void} [options.onAskSent] a sent ask: the Sent list reloads
  * @param {() => object|null} [options.getConfig] /config (the Ask Me card's switches)
  * @param {(platform: string, share: object) => Promise<void>} [options.shareStory] app.js startAskStoryShare
+ * @param {(prompt: string, scale: number) => Promise<HTMLCanvasElement>} [options.drawStory] share-cards.js askStoryCanvas
  * @param {(text: string) => Promise<boolean>} [options.copyText]
  * @param {(link: object) => void} [options.onLinkChange] app.js keeps state.askLink
+ * @param {() => object|null} [options.getLink] state.askLink
+ * @param {(kind: string) => void} [options.haptic]
  * @param {() => void} [options.openLinkSettings] the Ask Me settings sheet (AskLinkSheet)
  * @param {(platform: string) => string} [options.shareIconMarkup]
  */
@@ -70,8 +76,8 @@ export function createAsks({
     getAPI, demoMode, getUserId, getInbox, getInboxView, renderFeed,
     escapeHTML, avatarMarkup, relativeTime, openScreen, closeScreen, openProfile,
     getProfile = () => null, openPlay = () => {}, onAuraEarned = () => {}, onAskSent = () => {},
-    getConfig = () => null, shareStory = async () => {}, copyText = async () => false, onLinkChange = () => {},
-    openLinkSettings = () => {}, shareIconMarkup = () => "",
+    getConfig = () => null, shareStory = async () => {}, drawStory = async () => null, copyText = async () => false, onLinkChange = () => {},
+    openLinkSettings = () => {}, shareIconMarkup = () => "", getLink = () => null, haptic = () => {},
 }) {
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
     /** Paging per loaded inbox object, so a stale page never lands in a newer inbox. */
@@ -87,9 +93,12 @@ export function createAsks({
     /** Bumped by reset() (sign-out): any answer that arrives later is dropped. */
     let session = 0;
     let previewHost = null;
+    /** All has loaded and holds nothing (the Feed's last render). */
+    let allEmpty = false;
+    const picture = createStoryPicture({ draw: drawStory, getUsername: () => getProfile()?.username || "", openScreen, closeScreen, shareIconMarkup });
     const askCard = createAskCard({
-        request, getUserId, getConfig, escapeHTML, shareIconMarkup, shareStory, copyText, onLinkChange,
-        openSettings: openLinkSettings, redraw: () => drawCard(),
+        request, getUserId, shareIconMarkup, shareStory, copyText, onLinkChange,
+        openSettings: openLinkSettings, picture, redraw: () => drawCard(),
     });
 
     // Ask a classmate (classmates.js): loaded on the first tap or School row.
@@ -167,18 +176,22 @@ export function createAsks({
         return view.personal && !view.searching && view.filter === "ask_me";
     }
 
-    /** AskLinkInboxSlot: the Ask Me card on All and on the Ask Me filter. */
+    /** AskLinkInboxSlot: the Ask Me card on the Ask Me filter, and on All while it's empty. */
     function cardOn() {
         const view = getInboxView();
-        return cardShown({ config: getConfig(), hasProfile: Boolean(getProfile()), filter: view.filter, personal: view.personal, searching: view.searching });
+        return cardShown({
+            config: getConfig(), hasProfile: Boolean(getProfile()), filter: view.filter, personal: view.personal, searching: view.searching,
+            empty: allEmpty && view.loaded,
+        });
     }
 
     /**
-     * The Ask Me card above the list (its last line: Received | Sent and Ask
-     * a classmate on the Ask Me filter, Ask a classmate on All) and the
-     * load-more row below it.
+     * The Ask Me card above the list (on the Ask Me filter its last line is
+     * Received | Sent and Ask a classmate) and the load-more row below it.
+     * `empty`: the list this render draws has no rows.
      */
-    function renderChrome() {
+    function renderChrome({ empty = allEmpty } = {}) {
+        allEmpty = empty;
         const shown = cardOn();
         const controls = document.getElementById("personalInboxControls");
         if (!segmentHost && controls && shown) {
@@ -199,26 +212,9 @@ export function createAsks({
 
     function drawCard() {
         if (!segmentHost || segmentHost.hidden || !cardOn()) return;
-        // AskInboxControls on the Ask Me filter (once the inbox is loaded); the pill alone on All.
-        const direction = askFilterShown() && Boolean(getInbox());
-        const lastLine = `<div class="ask-inbox-controls">${direction ? segmentMarkup(segment) : ""}${askClassmateMarkup()}</div>`;
-        const html = askCard.markup({ lastLine });
-        if (segmentHost.dataset.html === html) return;
-        const focusedKey = focusKey(document.activeElement);
-        segmentHost.innerHTML = html;
-        segmentHost.dataset.html = html;
-        if (focusedKey) segmentHost.querySelector(focusedKey)?.focus({ preventScroll: true });
-    }
-
-    /** Keep focus on the same control across a redraw (the switch, a Story button). */
-    function focusKey(element) {
-        if (!element || !segmentHost?.contains(element)) return null;
-        for (const name of ["data-ask-card-toggle", "data-ask-card-theme", "data-ask-card-copy", "data-ask-card-settings", "data-ask-classmates-open"]) {
-            if (element.hasAttribute(name)) return `[${name}]`;
-        }
-        if (element.dataset.askCardStory) return `[data-ask-card-story="${element.dataset.askCardStory}"]`;
-        if (element.dataset.askSegment) return `[data-ask-segment="${element.dataset.askSegment}"]`;
-        return null;
+        // AskInboxControls on the Ask Me filter (Received | Sent once the inbox is loaded); none on All.
+        const footer = askFilterShown() ? `<div class="ask-inbox-controls">${getInbox() ? segmentMarkup(segment) : ""}${askClassmateMarkup()}</div>` : "";
+        askCard.draw(segmentHost, { footer });
     }
 
     /**
@@ -256,8 +252,8 @@ export function createAsks({
     }
 
     /** The profile's "Ask anonymously", or a link, straight into the composer. */
-    function openComposer(target) {
-        return classmates().then((module) => module.openComposer(target));
+    function openComposer(target, current) {
+        return classmates().then((module) => (!current || current()) && module.openComposer(target));
     }
 
     function openDirectory() {
@@ -392,10 +388,11 @@ export function createAsks({
 
     /**
      * Fills `root` (a section under the named blocked people) once the list
-     * loads; `root.hidden` stays true while it is empty, unavailable (404) or
-     * failed, like iOS, which reports errors only on pull to refresh.
+     * loads. An unavailable list (404) stays hidden. Other load failures
+     * reach the Blocked screen so it can offer a read-only retry.
      */
-    function mountHiddenAskers({ root, onChange = () => {}, isCurrent = () => true }) {
+    async function mountHiddenAskers({ root, onChange = () => {}, onLoadError = () => {}, isCurrent = () => true }) {
+        if (!isCurrent()) return;
         const userId = getUserId();
         let blocks = [];
         let busy = false;
@@ -412,12 +409,19 @@ export function createAsks({
         const fetchList = async () => {
             try {
                 const result = await loadHiddenAskers(request, userId);
+                if (!Array.isArray(result?.blocked_senders)) throw new Error("Invalid hidden askers response");
                 if (current()) blocks = hiddenAskerBlocks(result);
             } catch (error) {
-                if (current() && error?.status === 404) blocks = [];
+                if (error?.status !== 404) throw error;
+                if (current()) blocks = [];
             }
         };
-        root.addEventListener("click", async (event) => {
+        await fetchList();
+        if (!current()) return;
+        draw();
+        // A retry can remount this section. Replace its previous handler.
+        root.onclick = async (event) => {
+            if (!current()) return;
             const button = event.target.closest("[data-unblock-hidden-asker]");
             const block = button && blocks.find((entry) => entry.handle === button.dataset.unblockHiddenAsker);
             if (!block || busy || block.can_unblock !== true) return;
@@ -428,12 +432,20 @@ export function createAsks({
             let failure = null;
             try {
                 await unblockHiddenAsker(request, userId, block.handle);
+                if (!current()) return;
                 blocks = blocks.filter((entry) => entry.handle !== block.handle);
                 window.ValidPreferences?.haptic?.("success");
             } catch (error) {
                 failure = error;
                 // The server refused it (now a safety case, or the list is off): show the rows as they are.
-                if (error?.status === 404) await fetchList();
+                if (current() && error?.status === 404) {
+                    try { await fetchList(); }
+                    catch {
+                        // The old list may still permit an unsafe unblock.
+                        blocks = [];
+                        onLoadError();
+                    }
+                }
             }
             busy = false;
             if (!current()) return;
@@ -442,8 +454,7 @@ export function createAsks({
                 const message = failure.status === 404 ? COPY.tryAgain : userMessage(failure, COPY.tryAgain);
                 await alertSheet({ title: COPY.unblockFailedTitle, message });
             }
-        });
-        void fetchList().then(() => { if (current()) draw(); });
+        };
     }
 
     // MARK: - Lifecycle
@@ -452,11 +463,12 @@ export function createAsks({
         session += 1;
         segment = "received";
         selectedId = null;
+        allEmpty = false;
+        picture.reset();
         askCard.reset();
         if (segmentHost) {
             segmentHost.hidden = true;
             segmentHost.innerHTML = "";
-            delete segmentHost.dataset.html;
         }
         if (sentinel) sentinel.hidden = true;
         if (previewHost) {
@@ -483,7 +495,8 @@ export function createAsks({
         openReplyFromPush,
         openComposer,
         openDirectory,
-        mountProfileAsk,
+        messageShare: createMessageShare({ getAPI, getUserId, getLink, copyText, haptic }),
+        mountProfileAsk: (host, card) => mountProfileAsk(host, { ...card, picture }),
         syncAskLink: (link) => askCard.syncLink(link),
         mountHiddenAskers,
         reset,

@@ -6,12 +6,12 @@
 // profile and Delete), Create while fewer than five exist, and Blocked For
 // You profiles.
 
-import { confirmSheet } from "../ui-dialogs.js";
+import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { COPY, formatShort } from "./model.js";
 import { ICONS, esc } from "./view.js";
 import { forYouScreens, forYouSetupAPI, forYouUserId, profilesChanged } from "./profile-gate.js";
 import {
-    MAX_PROFILES, SETUP_COPY, createJournal, creationFailure, refusalMessage, setupPhase,
+    MAX_PROFILES, SETUP_COPY, isWatchOnly, createJournal, creationFailure, refusalMessage, setupPhase,
 } from "./setup-model.js";
 import { ensureSetupStyles, noticeMarkup, openSetup, openWhySheet, sendFirstPhoto, unsentFirstPhotos } from "./setup.js";
 
@@ -100,6 +100,7 @@ function screenElement(className, label) {
 }
 
 function whenHidden(screen) {
+    if (screen.classList.contains("hidden")) return Promise.resolve();
     return new Promise((resolve) => {
         const watcher = new MutationObserver(() => {
             if (!screen.classList.contains("hidden")) return;
@@ -135,12 +136,12 @@ const PENCIL = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><pat
 const TRASH = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 
 /** Your For You profiles (PostingIdentitiesScreen). */
-export async function openManageProfiles({ startsCreating = false } = {}) {
+export async function openManageProfiles({ startsCreating = false, onImport = null } = {}) {
+    const userId = forYouUserId();
     await ensureSetupStyles();
     const screens = forYouScreens();
     const setupAPI = await forYouSetupAPI();
-    if (!screens || !setupAPI) return;
-    const userId = forYouUserId();
+    if (!screens || !setupAPI || !userId || userId !== forYouUserId()) return;
     const journal = createJournal(userId);
     const state = {
         loaded: false, working: false, error: null, profiles: [],
@@ -162,23 +163,34 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
             <div data-manage-content aria-live="polite"></div>
         </div>`;
     const content = screen.querySelector("[data-manage-content]");
+    const current = () => userId === forYouUserId() && screen.isConnected && !screen.classList.contains("hidden");
+    let initialActive;
+    let loading = 0;
 
     async function load() {
+        if (!current() || state.working || state.selectWorking) return;
+        const generation = ++loading;
         state.working = true;
         render();
         try {
             state.pending = journal.load();
-            state.profiles = listOf(await setupAPI.profiles());
+            const profiles = listOf(await setupAPI.profiles());
+            if (!current()) return;
+            state.profiles = profiles;
             state.loaded = true;
             state.error = null;
+            await loadSelection();
+            if (current() && isWatchOnly(state.selection)) return screens.closeScreen(screen);
         } catch (_) {
-            if (!state.loaded) state.error = MANAGE_COPY.loadFailed;
+            state.loaded = false;
+            state.phase = null;
+            state.error = MANAGE_COPY.loadFailed;
         } finally {
             state.working = false;
         }
-        await loadSelection();
+        if (!current()) return;
         render();
-        for (const identity of state.profiles) void loadCard(identity);
+        if (state.loaded) for (const identity of state.profiles) void loadCard(identity, generation);
     }
 
     /** ForYouProfileSetupModel.load: which one For You uses. */
@@ -195,24 +207,44 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
         }
     }
 
-    async function loadCard(identity) {
+    async function loadCard(identity, generation) {
+        const fresh = () => current() && generation === loading;
         const key = `${identity.id}|${identity.avatar_version || ""}`;
         if (identity.has_avatar !== false && state.avatars.get(identity.id)?.key !== key) {
             const url = await setupAPI.avatar(identity.id).catch(() => null);
+            if (!fresh()) {
+                if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+                return;
+            }
             if (url?.startsWith("blob:")) urls.add(url);
             state.avatars.set(identity.id, { key, url });
         }
-        try { state.stats.set(identity.id, await setupAPI.stats(identity.id)); } catch (_) { /* no counts rather than 0 */ }
-        render();
+        const stats = await setupAPI.stats(identity.id).catch(() => null);
+        if (!fresh()) return;
+        state.stats.set(identity.id, stats);
+        const button = content.querySelector(`[data-manage-open="${CSS.escape(identity.id)}"]`);
+        const card = button?.closest("li");
+        // Keep buttons mounted while the user's finger is down. Replacing
+        // the whole card between pointerdown and click drops the selection.
+        if (!card) return;
+        const template = document.createElement("template");
+        template.innerHTML = cardMarkup(identity);
+        button.querySelector(".fy-setup-avatar").replaceWith(template.content.querySelector(".fy-setup-avatar"));
+        const counts = card.querySelector(".fy-manage-stats");
+        const updated = template.content.querySelector(".fy-manage-stats");
+        if (updated && !counts) card.querySelector(".fy-manage-top").after(updated);
+        else if (updated) counts.replaceWith(updated);
+        else counts?.remove();
     }
 
     const activeId = () => (state.phase === "ready" ? state.selection?.identity_id : null);
 
     function cardMarkup(identity) {
         const isActive = activeId() === identity.id;
-        const canUse = state.phase !== "unavailable" && !state.selectWorking;
+        const canUse = !state.working && state.phase !== "unavailable" && !state.selectWorking;
         const photo = state.avatars.get(identity.id)?.url;
-        const parts = statsParts(state.stats.get(identity.id));
+        const pending = !state.stats.has(identity.id);
+        const parts = statsParts(pending ? { likes: 0 } : state.stats.get(identity.id));
         return `<li class="fy-setup-card fy-manage-card">
             <div class="fy-manage-top">
                 <button class="fy-manage-open" type="button" data-manage-open="${esc(identity.id)}" aria-description="${esc(MANAGE_COPY.opensPosts)}">
@@ -224,7 +256,7 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
                 </button>
                 <button class="fy-follows-more" type="button" data-manage-more="${esc(identity.id)}" aria-label="${esc(MANAGE_COPY.options(identity.username))}"${state.working ? " disabled" : ""}>${ICONS.more}</button>
             </div>
-            ${parts.length ? `<p class="fy-manage-stats">${parts.map((part) => (part.list
+            ${parts.length ? `<p class="fy-manage-stats"${pending ? ' aria-hidden="true" inert' : ""}>${parts.map((part) => (part.list
                 ? `<button type="button" class="fy-manage-stat" data-manage-list="${part.list}" data-manage-id="${esc(identity.id)}"><b>${esc(part.value)}</b> ${esc(part.label)}</button>`
                 : `<span class="fy-manage-stat"><b>${esc(part.value)}</b> ${esc(part.label)}</span>`)).join("")}</p>` : ""}
             ${unsentFirstPhotos.has(identity.id) ? `<p class="fy-manage-unsent"><span>${esc(MANAGE_COPY.photoNotUploaded)}</span><button class="fy-setup-compact" type="button" data-manage-retry-photo="${esc(identity.id)}">${esc(MANAGE_COPY.retry)}</button></p>` : ""}
@@ -235,6 +267,7 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
     }
 
     function render() {
+        const active = state.loaded && state.profiles.find(item => item.id === activeId());
         let profiles;
         if (!state.loaded && state.working) profiles = '<div class="fy-setup-loading" aria-busy="true"><span class="fy-setup-spinner" aria-hidden="true"></span></div>';
         else if (!state.loaded) profiles = `<div class="fy-setup-card">${noticeMarkup(state.error || MANAGE_COPY.loadFailed, { actionLabel: MANAGE_COPY.tryAgain, action: "reload" })}</div>`;
@@ -251,6 +284,11 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
             : state.loaded && state.profiles.length && state.phase === "choose" ? noticeMarkup(MANAGE_COPY.chooseNote, { tone: "note" }) : "";
         content.innerHTML = `${noticeMarkup(state.loaded ? state.error : null)}${selectionNotice}${profiles}
             <div class="fy-setup-card fy-manage-links">
+                ${active ? `<button class="fy-manage-link" type="button" data-manage="friends">
+                    <span class="fy-requests-icon" aria-hidden="true">${ICONS.search}</span>
+                    <span class="fy-manage-link-text"><span>Find friends</span><small>Follow friends' For You profiles as @${esc(active.username)}</small></span>
+                    <span class="fy-requests-chevron" aria-hidden="true">${ICONS.back}</span>
+                </button>` : ""}
                 <button class="fy-manage-link" type="button" data-manage="blocks">
                     <span class="fy-requests-icon" aria-hidden="true">${ICONS.hand}</span>
                     <span class="fy-manage-link-text"><span>${esc(MANAGE_COPY.blockedTitle)}</span><small>${esc(MANAGE_COPY.blockedDetail)}</small></span>
@@ -266,15 +304,17 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
         render();
         try {
             const answer = await setupAPI.select(identity.id);
-            profilesChanged({ selection: answer?.identity_id ? answer : { identity_id: identity.id, for_you_mode: "profile", for_you_mode_reason: null } });
+            if (userId !== forYouUserId()) return;
+            profilesChanged({ switched: answer?.identity_id === identity.id, selection: answer?.identity_id ? answer : { identity_id: identity.id, for_you_mode: "profile", for_you_mode_reason: null } });
         } catch (error) {
+            if (userId !== forYouUserId()) return;
             const confirmed = await setupAPI.selection().catch(() => null);
-            if (confirmed?.identity_id === identity.id) profilesChanged({ selection: confirmed });
+            if (userId !== forYouUserId()) return;
+            if (confirmed?.identity_id === identity.id) profilesChanged({ selection: confirmed, switched: true });
             else state.selectionMessage = refusalMessage(error) || SETUP_COPY.choiceFailed;
-        } finally {
-            state.selectWorking = false;
         }
-        if (!state.selectionMessage) await loadSelection();
+        if (current() && !state.selectionMessage) await loadSelection();
+        state.selectWorking = false;
         render();
     }
 
@@ -288,7 +328,7 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
             await setupAPI.create({ username: pending.username, bio: pending.bio, requestId: pending.requestId });
             journal.clear();
             state.pending = null;
-            profilesChanged();
+            if (current()) profilesChanged();
         } catch (error) {
             const failure = creationFailure(error, pending.username);
             if (failure.final) { journal.clear(); state.pending = null; }
@@ -301,14 +341,18 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
 
     async function create() {
         const result = await openSetup({ setupAPI, user: null, userId, variant: "another" });
-        if (result?.profile) profilesChanged();
+        if (current() && result?.profile) profilesChanged();
         await load();
     }
 
     async function edit(identity) {
-        const { openProfileEditor } = await import("./profile-edit.js");
-        const saved = await openProfileEditor({ identity, setupAPI });
-        if (saved) profilesChanged();
+        const { openProfileEditor, editorImport } = await import("./profile-edit.js");
+        if (!current()) return;
+        const saved = await openProfileEditor({
+            identity, setupAPI,
+            ...editorImport(identity, setupAPI, () => current() && activeId() === identity.id, initialActive === identity.id ? onImport : null),
+        });
+        if (current() && saved) profilesChanged();
         await load();
     }
 
@@ -316,7 +360,7 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
         const deleted = await openDeleteSheet({ identity, isActive: activeId() === identity.id, setupAPI, photo: state.avatars.get(identity.id)?.url });
         // The server clears a deleted selection: For You reads it again and
         // asks for an explicit choice, never another profile by itself.
-        if (deleted) profilesChanged({ selection: undefined });
+        if (current() && deleted) profilesChanged({ selection: undefined });
         await load();
     }
 
@@ -324,17 +368,36 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
         const control = event.target.closest("[data-manage], [data-setup]");
         const action = control?.dataset.manage || control?.dataset.setup;
         if (action === "back") return screens.closeScreen(screen);
+        if (!current() || state.working || state.selectWorking) return;
         if (action === "why") return openWhySheet();
         if (action === "reload") return load();
-        if (action === "reselect") { await loadSelection(); return render(); }
+        if (action === "reselect") return load();
         if (action === "create") return create();
         if (action === "retry-pending") return retryPending();
         if (action === "blocks") return openBlockedProfiles({ setupAPI, screens });
         const find = (id) => state.profiles.find((item) => item.id === id);
+        if (action === "friends") {
+            const identity = find(activeId());
+            if (!identity) return;
+            if (control.disabled) return;
+            control.disabled = true;
+            try {
+                const { showSuggestions } = await import("./friend-suggestions.js");
+                if (!current() || activeId() !== identity.id || !control.isConnected) return;
+                await showSuggestions({ identity, setupAPI, screens, current, whenHidden,
+                    screen: screenElement("fy-find-screen", "Find friends") });
+            } catch {
+                if (current()) await alertSheet({ title: "Couldn't load suggestions. Try again.", confirmLabel: COPY.ok });
+            } finally {
+                control.disabled = false;
+            }
+            return load();
+        }
         const open = event.target.closest("[data-manage-open]");
         if (open) {
             const identity = find(open.dataset.manageOpen);
-            return identity && screens.openProfile({ user_id: identity.id, identity_kind: "alt", username: identity.username, has_avatar: identity.has_avatar, is_mine: true });
+            if (identity) await screens.openProfile({ user_id: identity.id, identity_kind: "alt", username: identity.username, has_avatar: identity.has_avatar, is_mine: true });
+            return load();
         }
         const use = event.target.closest("[data-manage-use]");
         if (use) { const identity = find(use.dataset.manageUse); return identity ? select(identity) : undefined; }
@@ -343,11 +406,13 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
             const identity = find(list.dataset.manageId);
             if (!identity) return undefined;
             const { openFollowLists } = await import("./follow-lists.js");
-            return openFollowLists({
+            if (!current()) return;
+            await openFollowLists({
                 identityId: identity.id, handle: identity.username, list: list.dataset.manageList, own: true, isPrivate: Boolean(identity.is_private),
                 setupAPI, mediaKeys: screens.mediaKeys, openScreen: screens.openScreen, closeScreen: screens.closeScreen,
                 openProfile: screens.openProfile, blockMessage: `${COPY.blockProfileMessage} You can undo this in For You profiles.`,
             });
+            return load();
         }
         const retryPhoto = event.target.closest("[data-manage-retry-photo]");
         if (retryPhoto) {
@@ -366,17 +431,23 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
                 { key: "edit", label: MANAGE_COPY.editProfile, icon: PENCIL },
                 { key: "delete", label: MANAGE_COPY.delete, icon: TRASH, destructive: true },
             ]);
+            if (!current()) return;
             if (choice === "edit") return edit(identity);
             if (choice === "delete") return remove(identity);
         }
         return undefined;
     });
-    const onChanged = () => { if (!screen.classList.contains("hidden")) render(); };
+    const onChanged = event => {
+        if (event.detail?.reset) screen.classList.add("hidden");
+        else if (current()) render();
+    };
     globalThis.addEventListener("valid:for-you-profiles", onChanged);
 
     screens.openScreen(screen);
-    await load();
-    if (startsCreating && state.loaded && !state.pending && state.profiles.length < MAX_PROFILES) await create();
+    void load().then(() => {
+        initialActive = activeId();
+        if (current() && startsCreating && state.loaded && !state.pending && state.profiles.length < MAX_PROFILES) void create();
+    });
     await whenHidden(screen);
     globalThis.removeEventListener("valid:for-you-profiles", onChanged);
     for (const url of urls) URL.revokeObjectURL(url);
@@ -385,6 +456,7 @@ export async function openManageProfiles({ startsCreating = false } = {}) {
 
 /** ⋯ → Delete: what goes, read from the server, then Delete twice. Resolves true once it is gone. */
 export function openDeleteSheet({ identity, isActive, setupAPI, photo = null }) {
+    const owner = forYouUserId();
     const flow = { phase: "loadingImpact", impact: null, impactFailed: false, problem: null };
     const dialog = document.createElement("dialog");
     dialog.className = "ui-sheet fy-sheet fy-delete-sheet";
@@ -408,7 +480,7 @@ export function openDeleteSheet({ identity, isActive, setupAPI, photo = null }) 
             ${noticeMarkup(flow.problem)}
             <div class="fy-delete-actions">
                 <button class="fy-setup-text-button fy-delete-cancel" type="button" data-delete="cancel"${working ? " disabled" : ""}>${esc(MANAGE_COPY.cancel)}</button>
-                <button class="fy-delete-confirm${working ? " is-working" : ""}" type="button" data-delete="confirm" aria-busy="${working}"${flow.phase === "loadingImpact" || working ? " disabled" : ""}><span>${esc(flow.phase === "armed" || working ? MANAGE_COPY.tapAgain : MANAGE_COPY.deleteButton(identity.username))}</span></button>
+                <button class="fy-delete-confirm${working ? " is-working" : ""}" type="button" data-delete="confirm" data-haptic="manual" aria-busy="${working}"${flow.phase === "loadingImpact" || working ? " disabled" : ""}><span>${esc(flow.phase === "armed" || working ? MANAGE_COPY.tapAgain : MANAGE_COPY.deleteButton(identity.username))}</span></button>
             </div>`;
     }
 
@@ -422,7 +494,7 @@ export function openDeleteSheet({ identity, isActive, setupAPI, photo = null }) 
     }
 
     /** PostingIdentitiesModel.delete: a 404 is already gone; anything unclear is read back. */
-    async function remove() {
+    async function remove(trusted) {
         flow.phase = "deleting";
         flow.problem = null;
         render();
@@ -442,6 +514,7 @@ export function openDeleteSheet({ identity, isActive, setupAPI, photo = null }) 
         }
         if (gone) {
             deleted = true;
+            if (trusted && dialog.open && owner && owner === forYouUserId()) window.ValidPreferences?.haptic?.("success");
             return dialog.close();
         }
         flow.problem = problem || MANAGE_COPY.deleteFailed;
@@ -458,8 +531,14 @@ export function openDeleteSheet({ identity, isActive, setupAPI, photo = null }) 
         if (key === "cancel") return dialog.close();
         if (key === "impact") return loadImpact();
         if (key === "confirm") {
-            if (flow.phase === "ready") { flow.problem = null; flow.phase = "armed"; return render(); }
-            if (flow.phase === "armed") return remove();
+            // The first tap arms Delete. Only a confirmed removal gets the success pattern.
+            if (flow.phase === "ready") {
+                flow.problem = null;
+                flow.phase = "armed";
+                if (event.isTrusted) window.ValidPreferences?.haptic?.("medium");
+                return render();
+            }
+            if (flow.phase === "armed") return remove(event.isTrusted);
         }
         return undefined;
     });
@@ -490,7 +569,7 @@ export async function openBlockedProfiles({ setupAPI, screens }) {
     const state = { blocks: [], cursor: null, loaded: false, loading: false, error: null };
     const screen = screenElement("fy-blocks-screen", MANAGE_COPY.blockedTitle);
     screen.innerHTML = `<header class="fy-screen-bar">
-            <button class="fy-icon-button" type="button" data-blocks="back" aria-label="${esc(COPY.back)}">${ICONS.back}</button>
+            <button class="fy-icon-button" type="button" data-blocks="back" data-focus-on-open aria-label="${esc(COPY.back)}">${ICONS.back}</button>
             <strong></strong><span></span>
         </header>
         <div class="fy-follows-body">

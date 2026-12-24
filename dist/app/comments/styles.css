@@ -1,3 +1,4 @@
+.comments-screen[inert] { visibility: hidden; }
 .comments-screen { --comments-surface: #fff; --comments-raised: #f3fbfa; --comments-text: #001f21; --comments-muted: #476264; --comments-quiet: #6d8182; --comments-border: rgba(0, 63, 66, .16); --comments-primary: #006d70; --comments-danger: #b42318; background: rgba(0, 0, 0, .4); z-index: 62; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; } /* above detail screens (60): comments open over a poll or TBH, like the iOS sheet */
 .comments-header { display: grid; grid-template-columns: 72px minmax(0, 1fr) 72px; align-items: center; min-height: 44px; padding: 0 16px; }
 .comments-header > strong { color: var(--comments-text); font-size: 1.15rem; font-weight: 400; text-align: center; }
@@ -47,10 +48,6 @@
 .comment-composer-meta { color: var(--comments-quiet); display: flex; font-size: .73rem; justify-content: space-between; margin: 4px auto 0; max-width: 688px; padding: 0 4px; }
 .comment-reply-context { align-items: center; color: var(--comments-muted); display: flex; font-size: .8rem; justify-content: space-between; margin: 0 auto 5px; max-width: 688px; }
 .comment-reply-context button { background: none; border: 0; color: var(--comments-muted); font-size: 1.25rem; min-height: 32px; min-width: 32px; }
-.comment-reactors-dialog { max-height: min(70dvh, 640px); }
-.comment-reactors-list { max-height: 52dvh; overflow: auto; padding: 8px 18px; }
-.comment-reactor-row { align-items: center; display: grid; gap: 10px; grid-template-columns: 42px minmax(0, 1fr) auto; min-height: 54px; }
-.comment-reactor-row > span:last-child { font-size: 1.15rem; }
 @keyframes comment-highlight { 0%, 35% { background: color-mix(in srgb, var(--comments-primary) 24%, transparent); } 100% { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .comment-row.highlighted { animation: none; outline: 2px solid var(--comments-primary); } }
 :root[data-theme="dark"] .comments-screen { --comments-surface: #0b2528; --comments-raised: #12363a; --comments-text: #f5ffff; --comments-muted: #b8d2d3; --comments-quiet: #8eaaac; --comments-border: rgba(218, 255, 252, .17); --comments-primary: #74e2dc; --comments-danger: #ff8b82; }

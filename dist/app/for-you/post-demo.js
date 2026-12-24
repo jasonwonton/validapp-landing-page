@@ -10,11 +10,38 @@
 // badphoto (finalize fails), lock (a parent keeps Everyone off), narrow (the
 // server posts to Followers), ingest (the server converts browser videos:
 // /media-ingests profile_post), ingestoff (that route answers 422, as before
-// #2409 is deployed), ingestfail (the conversion fails media_unreadable).
+// #2409 is deployed), ingestfail (the conversion fails media_unreadable),
+// soundfail (a sound's bytes can't be read), soundgone (409 sound_unavailable
+// on create), soundsearchfail (searching sounds answers 503), nosounds (no
+// sound anywhere).
 
 const FIXTURES = "/tests/fixtures/for-you";
 const MAIN = "d4000000-0000-4000-8000-000000000001";
 const SECOND = "d4000000-0000-4000-8000-000000000002";
+
+// The same made-up sounds as demo.js's Discover, plus the library's; each plays a tone made here.
+const SOUNDS = [
+    { id: "e1000000-0000-4000-8000-000000000001", title: "late night keys", owner_username: "leo_on_keys", posts_count: 42, week_uses: 12, trend: "up", duration_ms: 14_000, tags: ["piano"], notes: [262, 330, 392, 523] },
+    { id: "e1000000-0000-4000-8000-000000000002", title: "", owner_username: "maya.makes", posts_count: 7, duration_ms: 9000, tags: [], notes: [440, 494] },
+    { id: "e1000000-0000-4000-8000-000000000003", title: "Valid theme", owner_username: null, posts_count: 1204, duration_ms: 20_000, tags: ["valid"], notes: [392, 523, 659], pinned: true },
+    { id: "e2000000-0000-4000-8000-000000000001", title: "Hallway Hype", owner_username: null, posts_count: 88, duration_ms: 12_000, tags: ["school", "hype"], notes: [330, 415, 494], library: true },
+    { id: "e2000000-0000-4000-8000-000000000002", title: "Late bus", owner_username: "ana.p", posts_count: 3, duration_ms: 8000, tags: ["chill"], notes: [294, 349], library: true },
+];
+/** A quiet tone, `seconds` long, as a WAV file. */
+function toneFile({ notes, duration_ms: ms }) {
+    const rate = 8000;
+    const count = Math.floor((ms / 1000) * rate);
+    const view = new DataView(new ArrayBuffer(44 + count * 2));
+    const text = (at, value) => [...value].forEach((character, index) => view.setUint8(at + index, character.charCodeAt(0)));
+    text(0, "RIFF"); view.setUint32(4, 36 + count * 2, true); text(8, "WAVEfmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, count * 2, true);
+    for (let at = 0; at < count; at += 1) {
+        const beat = at / (rate / 2);
+        const fade = 1 - (beat % 1) * 0.8;
+        view.setInt16(44 + at * 2, Math.sin((at / rate) * 2 * Math.PI * notes[Math.floor(beat) % notes.length]) * fade * 6000, true);
+    }
+    return new Blob([view.buffer], { type: "audio/wav" });
+}
 
 const error = (status, detail, message = detail?.message || "Request failed") => Object.assign(new Error(message), { status, detail });
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -41,6 +68,7 @@ export function createPostDemo({ getUserId }) {
     const posts = [];
     const sessions = new Map();
     const ingests = new Map();
+    const tones = new Map();
     const ingestStatus = (ingest) => ({
         ingest_id: ingest.ingest_id, purpose: "profile_post", media_kind: "video", view_once: false, state: ingest.state,
         segments: ingest.segment ? [ingest.segment] : [], failure_code: ingest.failure_code ?? null, failure_message: ingest.failure_message ?? null,
@@ -65,7 +93,22 @@ export function createPostDemo({ getUserId }) {
         if (p.endsWith("/for-you-profile-selection")) return structuredClone(selection);
         if (p.endsWith("/content-audience")) return { audience: "school_contacts", everyone_allowed: true, locked_by_parent: cases.has("lock") };
         if (p.endsWith("/posting-identities") && method === "GET") return structuredClone(identities);
-        if (p.endsWith("/discover")) return { challenges: [], trending_tags: [{ tag: "skate", posts_count: 1200, scope: "school" }, { tag: "sunset", posts_count: 87, scope: "everywhere" }, { tag: "fyp", posts_count: 9000, scope: "everywhere" }] };
+        const listed = cases.has("nosounds") ? [] : SOUNDS.map(({ notes, library, ...sound }) => ({ ...sound, library, reusable: true }));
+        if (p.endsWith("/sound-catalog")) return { sounds: listed.filter((sound) => sound.library), next_cursor: null };
+        if (p.endsWith("/saved-sounds")) return { sounds: listed.slice(1, 2) };
+        if (p.endsWith("/sounds")) {
+            if (cases.has("soundsearchfail") && url.searchParams.get("q")) throw error(503);
+            const q = (url.searchParams.get("q") || "").toLowerCase().replace(/^[@#]/, "");
+            return { sounds: listed.filter((sound) => `${sound.title} ${sound.owner_username || ""} ${sound.tags.join(" ")}`.toLowerCase().includes(q)) };
+        }
+        if (p.endsWith("/sound-picker/impressions")) return null;
+        if ((match = p.match(/\/sounds\/([^/]+)$/))) {
+            const sound = SOUNDS.find((item) => item.id === match[1]);
+            if (!sound) throw error(404, "Not found");
+            if (!tones.has(sound.id)) { const file = toneFile(sound); tones.set(sound.id, { file, url: URL.createObjectURL(file) }); }
+            return { ...listed.find((item) => item.id === sound.id), status: "live", audio_url: tones.get(sound.id).url, audio_request_headers: {}, saved: false, is_mine: false };
+        }
+        if (p.endsWith("/discover")) return { sounds: listed.filter((sound) => !sound.library).slice(1), trending_sounds: listed.slice(0, 1), fresh_sounds: [], challenges: [], trending_tags: [{ tag: "skate", posts_count: 1200, scope: "school" }, { tag: "sunset", posts_count: 87, scope: "everywhere" }, { tag: "fyp", posts_count: 9000, scope: "everywhere" }] };
         if (p.endsWith("/hashtags")) {
             const q = (url.searchParams.get("q") || "").toLowerCase();
             return { tags: ["skatepark", "skateboarding", "skate", "sunset", "snacks", "fyp"].filter((tag) => tag.startsWith(q)).map((tag, index) => ({ tag, posts_count: 1000 - index * 300 })) };
@@ -158,10 +201,12 @@ export function createPostDemo({ getUserId }) {
             const identity = identities.find((item) => item.id === match[1]);
             if (!identity) throw error(404, { code: "identity_unavailable" });
             for (const id of body.media_asset_ids) if (sessions.get(id)?.state !== "ready") throw error(409, { code: "media_not_ready" });
+            if (cases.has("soundgone") && body.sound_id) throw error(409, { code: "sound_unavailable", message: "That sound isn't available." });
             const known = posts.find((post) => post.id === body.post_id);
             const audience = cases.has("narrow") ? "followers" : body.audience;
             if (body.kind === "video" && body.media_asset_ids.some((id) => sessions.get(id)?.contentType !== "video/mp4")) throw error(422, { code: "media_invalid" });
-            if (!known) posts.push({ id: body.post_id, identity: identity.id, kind: body.kind, media: body.media_asset_ids.length, caption: body.caption, audience, comments_from: body.comments_from ?? null });
+            if (!known) posts.push({ id: body.post_id, identity: identity.id, kind: body.kind, media: body.media_asset_ids.length, caption: body.caption, audience, comments_from: body.comments_from ?? null,
+                texts: body.text_overlays?.length || 0, sound_id: body.sound_id ?? null });
             return { id: body.post_id, kind: body.kind, caption: body.caption, audience, owner: { user_id: identity.id, identity_kind: "alt", username: identity.username, is_mine: true }, media: [] };
         }
         throw error(404, { message: "Not found" });
@@ -191,10 +236,17 @@ export function createPostDemo({ getUserId }) {
         onProgress?.(1);
     }
 
+    /** A sound's bytes (post-api.js soundFile); `soundfail`: refused, as a host without CORS does. */
+    async function soundFile(url) {
+        await delay(30);
+        if (cases.has("soundfail")) throw new TypeError("Failed to fetch");
+        return [...tones.values()].find((tone) => tone.url === url).file;
+    }
+
     async function avatar(id) {
         return id === MAIN ? `${FIXTURES}/photo1.jpg` : null;
     }
 
-    shared = { requests, uploads, posts, selection, ingests, api: { request, put, avatar }, owner: getUserId() };
+    shared = { requests, uploads, posts, selection, ingests, api: { request, put, avatar, soundFile }, owner: getUserId() };
     return shared.api;
 }

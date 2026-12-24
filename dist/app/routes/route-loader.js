@@ -1,22 +1,29 @@
-const routeImports = {
+const routes = new Map(Object.entries({
     feed: () => import("./feed.js"),
     play: () => import("./play.js"),
     chats: () => import("./chats.js"),
     profile: () => import("./profile.js"),
-};
+}));
+let attempt = 0;
 
-const routeModules = new Map();
+// Browsers remember a failed module URL for this document. A new fragment
+// retries the exact same HTTP resource, including its offline cache entry.
+function retryRoute(name) {
+    const file = document.documentElement.getAttribute("data-route-" + name);
+    const path = file && /^chunk-[A-Z0-9]+\.js$/.test(file) ? file : name + ".js";
+    const target = "./" + path + "#" + ++attempt;
+    return import(target);
+}
 
 export function preloadRoute(name) {
-    if (!routeImports[name]) return Promise.resolve(null);
-    if (!routeModules.has(name)) {
-        // A failed import (offline, a flaky first open) is forgotten, so the
-        // next visit or reconnect fetches the route again.
-        const loading = routeImports[name]();
-        routeModules.set(name, loading);
-        loading.catch(() => { if (routeModules.get(name) === loading) routeModules.delete(name); });
-    }
-    return routeModules.get(name);
+    const load = routes.get(name);
+    if (!load) return Promise.resolve(null);
+    if (typeof load !== "function") return load;
+    // A preload, a tap and a reconnect all share one import and one view.
+    const pending = load();
+    routes.set(name, pending);
+    pending.catch(() => routes.set(name, () => retryRoute(name)));
+    return pending;
 }
 
 export async function activateRoute(name, context) {

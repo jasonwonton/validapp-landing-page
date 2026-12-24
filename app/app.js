@@ -458,7 +458,7 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
     try {
         const result = await api.getWeeklyGame();
         if (generation !== weeklyGameGeneration || !api.user?.id) return;
-        const [{ weeklyGameEntry }, { gameArtMarkup }, { whenSeen }] = await Promise.all([import('./weekly-game/compat.js'), import('./weekly-game/home.js'), import('./weekly-game/ahead.js')]);
+        const [{ weeklyGameEntry }, { gameArtMarkup }, { whenSeen }] = await Promise.all([import('./weekly-game/compat.js'), import('./weekly-game/home.js'), import('./weekly-game/seen.js')]);
         if (generation !== weeklyGameGeneration) return;
         weeklyGameState.artMarkup = gameArtMarkup;
         weeklyGameState.featured = result || null;

@@ -18,12 +18,13 @@ async function schoolLogo(src){
 }
 
 // Accept only the fields printed on the card. No profile links, photos or account identifiers.
-export async function rankStory({school,rank,rating,scope,lines,average=false,logo}) {
+export async function rankStory({school,rank,rating,scope,lines,average=false,weekly=false,level,logo}) {
     const personal=scope==='school';
     // An already open game may still call this lazy module with only its own rank.
     lines ??= [{name:personal?'Me':school,rank,rating,me:true}];
     const group=scope==='state'?'in the state':'within 50 miles';
-    const summary=(personal?'I’m #'+rank+' at '+school:school+' is #'+rank+' '+group)+' · '+rating+' Elo';
+    const kind={high:'High schools ',middle:'Middle schools '}[weekly && level] || '';
+    const summary=(personal?'I’m #'+rank+' at '+school:school+' is #'+rank+' '+group)+' · '+rating+(weekly?' points this week':' Elo');
     const alt=lines.length<2?summary:summary+'. '+lines.map(row=>'#'+row.rank+' '+row.name+' '+row.rating).join(', ');
     const [badge]=await Promise.all([schoolLogo(logo),document.fonts.load('80px QuizJua').catch(()=>{})]);
     const canvas=document.createElement('canvas');
@@ -90,12 +91,12 @@ export async function rankStory({school,rank,rating,scope,lines,average=false,lo
         label(words.slice(i).join(' '),top+467,68);
     }else label(title,top+397,75,ink,915);
     const panel=top+570+(wrap?70:0);
-    label(personal?'In 1v1 trivia':scope==='state'?'In the state':'Within 50 miles',panel-93,51,green);
+    label(personal?'In 1v1 trivia':kind?kind+group:scope==='state'?'In the state':'Within 50 miles',panel-93,51,green);
     box(74,panel+10,952,height+10,80,ink);
     box(64,panel-5,952,height+10,80,ink);
     box(73,panel+4,934,height-8,71,white);
     label(personal?'My school':'Schools',panel+69,45,green,380,135,'left');
-    label(average?'Average Elo':'Elo',panel+69,45,green,380,945,'right');
+    label(weekly?'This week':average?'Average Elo':'Elo',panel+69,45,green,380,945,'right');
     lines.forEach(({name,rank,rating,me},i)=>{
         const y=panel+119+123*i;
         if(me)box(99,y,882,114,39,orange);

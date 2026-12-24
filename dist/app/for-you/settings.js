@@ -5,12 +5,14 @@
 // - Refresh your For You (Views/Settings/ForYouRefreshRow.swift,
 //   ViewModels/Settings/ForYouRefreshModel.swift): Start fresh?, then
 //   "Your For You is fresh" (or why not).
-// Drawn into #forYouSettings (index.html) while For You is loaded for the
+// Drawn into #forYouSettings and #forYouActivity (index.html) while For You is loaded for the
 // signed-in account; emptied on sign-out. The words are the iPhone's.
 
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { showToast } from "../toast.js";
-import { esc } from "./view.js";
+import { currentForYouSelection } from "./profile-gate.js";
+import { isWatchOnly } from "./setup-model.js";
+import { ICONS, esc } from "./view.js";
 
 export const SETTINGS_COPY = Object.freeze({
     feedTitle: "For You feed",
@@ -43,6 +45,7 @@ export const SETTINGS_COPY = Object.freeze({
 const ICON_FEED = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 4h10M10.5 11v5l4-2.5-4-2.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 const ICON_REFRESH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4.2h-4.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.8h3.8M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.5v.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 const ICON_LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>';
 
 const PARENT_LOCK_CODES = new Set(["for_you_feed_locked_by_parent", "for_you_parent_off"]);
@@ -58,53 +61,67 @@ export function refreshMessage(error) {
 /**
  * @param {object} options
  * @param {HTMLElement} options.host #forYouSettings
+ * @param {HTMLElement} [options.activityHost] #forYouActivity, "Your activity"
  * @param {object} options.api the For You API (feedSettings, setFeedSettings, refresh)
  * @param {() => string|null} options.getUserId
  * @param {(enabled: boolean) => void} options.onFeedChanged the switch saved: For You shows or hides
  * @param {() => void} [options.onRefreshed] the feed starts again
  */
-export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRefreshed = () => {}, openWatchHistory = null }) {
+export function createForYouSettings({ host, activityHost, api, getUserId, onFeedChanged, onRefreshed = () => {}, openWatchHistory = null }) {
     let settings = null;
+    let canManage = false;
     let saving = false;
     let error = null;
     let owner = null;
     let refreshing = false;
+    let revision = 0;
     // One request id per tap; a retry after no answer sends the same one (ForYouRefreshModel.pending).
     let pendingRefresh = null;
 
     function render() {
         if (!host) return;
-        if (!owner || !settings || settings.available === false) { host.replaceChildren(); host.hidden = true; return; }
+        if (!owner || !settings || settings.available === false) {
+            for (const element of [host, activityHost]) { element?.replaceChildren(); if (element) element.hidden = true; }
+            return;
+        }
         host.hidden = false;
         const locked = settings.locked_by_parent === true;
         const enabled = settings.enabled !== false && !locked;
         const subtitle = saving ? SETTINGS_COPY.saving : locked ? SETTINGS_COPY.lockedSubtitle : enabled ? SETTINGS_COPY.onSubtitle : SETTINGS_COPY.offSubtitle;
         host.innerHTML = `<div class="fy-settings-feed">
-                <button class="haptics-control fy-settings-switch" type="button" role="switch" aria-checked="${enabled}" data-fy-feed-switch${saving || locked ? " disabled" : ""}>
+                <button class="haptics-control fy-settings-switch" type="button" role="switch" aria-checked="${enabled}" data-haptic="selection" data-fy-feed-switch${saving || locked ? " disabled" : ""}>
                     <span class="fy-settings-icon" aria-hidden="true">${ICON_FEED}</span>
                     <span><span>${SETTINGS_COPY.feedTitle}</span><small>${subtitle}</small></span>
                     <span class="settings-switch" aria-hidden="true"><span></span></span>
                 </button>
-                <button class="fy-settings-info" type="button" data-fy-feed-info aria-label="${SETTINGS_COPY.moreInfo}">i</button>
+                <button class="fy-settings-info" type="button" data-fy-feed-info aria-label="${SETTINGS_COPY.moreInfo}">${ICON_INFO}</button>
             </div>
+            ${canManage && !locked ? `<button class="settings-row fy-settings-row" type="button" data-fy-manage-profiles>
+                <span class="settings-icon fy-settings-row-icon" aria-hidden="true">${ICONS.person}</span>
+                <span><strong>For You profiles</strong><small>Manage profiles</small></span>
+                <span aria-hidden="true">›</span>
+            </button>` : ""}
             ${locked ? `<p class="fy-settings-locked">${ICON_LOCK}<span>${SETTINGS_COPY.lockedMessage}</span></p>` : ""}
-            ${error ? `<p class="fy-settings-error" role="alert">${esc(error)}</p>` : ""}
-            ${enabled ? `<h3 class="fy-settings-heading">${SETTINGS_COPY.activity}</h3>
-            ${openWatchHistory ? `<button class="settings-row fy-settings-row" type="button" data-fy-watch-history>
+            ${error ? `<p class="fy-settings-error" role="alert">${esc(error)}</p>` : ""}`;
+        if (!activityHost) return;
+        activityHost.hidden = !enabled;
+        activityHost.innerHTML = enabled ? `<h3 class="fy-settings-heading">${SETTINGS_COPY.activity}</h3>
+            <div class="settings-card-rows">${openWatchHistory ? `<button class="settings-row fy-settings-row" type="button" data-fy-watch-history>
                 <span class="settings-icon fy-settings-row-icon" aria-hidden="true">${ICON_CLOCK}</span>
                 <span><strong>${SETTINGS_COPY.watchTitle}</strong><small>${SETTINGS_COPY.watchSubtitle}</small></span>
-                <span></span>
+                <span aria-hidden="true">›</span>
             </button>` : ""}
-            <button class="settings-row fy-settings-row" type="button" data-fy-refresh${refreshing ? " disabled" : ""}>
+            <button class="settings-row fy-settings-row" type="button" data-haptic="selection" data-fy-refresh${refreshing ? " disabled" : ""}>
                 <span class="settings-icon fy-settings-row-icon" aria-hidden="true">${ICON_REFRESH}</span>
                 <span><strong>${SETTINGS_COPY.refreshTitle}</strong><small>${SETTINGS_COPY.refreshSubtitle}</small></span>
-                ${refreshing ? `<span class="fy-row-spinner is-on" aria-label="Refreshing For You"></span>` : "<span></span>"}
-            </button>` : ""}`;
+                ${refreshing ? `<span class="fy-row-spinner is-on" aria-label="Refreshing For You"></span>` : '<span aria-hidden="true">›</span>'}
+            </button></div>` : "";
     }
 
     async function load() {
         const userId = getUserId();
         owner = userId;
+        canManage = false;
         try {
             const answer = await api.feedSettings();
             if (getUserId() !== userId) return;
@@ -114,6 +131,30 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
             settings = null;
         }
         render();
+        if (!settings || settings.available === false || settings.locked_by_parent) return;
+        const selection = await currentForYouSelection();
+        if (owner === userId && userId === getUserId() && selection && !isWatchOnly(selection)) {
+            canManage = true;
+            render();
+        }
+    }
+
+    async function manage(button) {
+        const userId = owner;
+        button.disabled = true;
+        try {
+            const [{ openManageProfiles }, { ensureSwitcherStyles }] = await Promise.all([
+                import("./profiles-manage.js"), import("./profile-switcher.js"),
+            ]);
+            await ensureSwitcherStyles();
+            if (button.isConnected && owner === userId && getUserId() === userId && canManage && !settings?.locked_by_parent) {
+                await openManageProfiles();
+            }
+        } catch {
+            if (owner === userId) showToast("Couldn't load your For You profiles.");
+        } finally {
+            button.disabled = false;
+        }
     }
 
     async function save(value) {
@@ -138,51 +179,69 @@ export function createForYouSettings({ host, api, getUserId, onFeedChanged, onRe
         }
     }
 
-    async function refresh() {
+    async function refresh(trusted) {
         if (refreshing) return;
+        const userId = owner;
+        const session = revision;
+        const current = () => userId && session === revision && getUserId() === userId;
+        // ForYouRefreshRow gives feedback on the result. Avoid a second
+        // buzz on Confirm or masking a fast result with the tap throttle.
+        const result = (message, kind) => {
+            showToast(message);
+            if (trusted && (activityHost || host).getClientRects().length) window.ValidPreferences?.haptic?.(kind);
+        };
         const ok = await confirmSheet({
             title: SETTINGS_COPY.refreshConfirmTitle, message: SETTINGS_COPY.refreshConfirmMessage,
             confirmLabel: SETTINGS_COPY.refreshConfirmAction, cancelLabel: SETTINGS_COPY.cancel, destructive: true,
+            manualHaptic: true,
         });
-        if (!ok) return;
-        const userId = getUserId();
+        if (!ok || !current()) return;
         const requestId = pendingRefresh?.userId === userId ? pendingRefresh.requestId : crypto.randomUUID();
         pendingRefresh = { userId, requestId };
         refreshing = true;
         render();
         try {
             await api.refresh(requestId);
+            if (!current()) return;
             pendingRefresh = null;
-            if (getUserId() !== userId) return;
-            showToast(SETTINGS_COPY.refreshDone);
+            result(SETTINGS_COPY.refreshDone, "success");
             onRefreshed();
         } catch (caught) {
+            if (!current()) return;
             // A definite answer (limited, off): the next tap is a new request.
             const status = Number(caught?.status);
             if (status >= 400 && status < 500 && status !== 408 && status !== 409) pendingRefresh = null;
-            if (getUserId() === userId) showToast(refreshMessage(caught));
+            result(refreshMessage(caught), "light");
         } finally {
-            refreshing = false;
-            if (getUserId() === userId) render();
+            if (current()) {
+                refreshing = false;
+                render();
+            }
         }
     }
 
-    host?.addEventListener("click", (event) => {
+    const onClick = (event) => {
+        const profiles = event.target.closest("[data-fy-manage-profiles]");
+        if (profiles) return void manage(profiles);
         const toggle = event.target.closest("[data-fy-feed-switch]");
         if (toggle && !toggle.disabled) return void save(toggle.getAttribute("aria-checked") !== "true");
         if (event.target.closest("[data-fy-feed-info]")) {
             const locked = settings?.locked_by_parent === true;
             return void alertSheet({ title: SETTINGS_COPY.feedTitle, message: locked ? `${SETTINGS_COPY.info}\n\n${SETTINGS_COPY.lockedInfo}` : SETTINGS_COPY.info, confirmLabel: SETTINGS_COPY.ok });
         }
-        if (event.target.closest("[data-fy-refresh]")) return void refresh();
+        if (event.target.closest("[data-fy-refresh]")) return void refresh(event.isTrusted);
         if (event.target.closest("[data-fy-watch-history]")) return void openWatchHistory?.();
-    });
+    };
+    host?.addEventListener("click", onClick);
+    activityHost?.addEventListener("click", onClick);
 
     return {
         load,
         /** Sign-out: nothing of the account stays drawn. */
         reset() {
+            revision++;
             owner = null;
+            canManage = false;
             settings = null;
             error = null;
             saving = false;

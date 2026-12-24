@@ -10,7 +10,7 @@
 <link rel="icon" type="image/png" href="/assets/AppIconV2.png">
 <link rel="apple-touch-icon" href="/assets/AppIconV2.png">
 <link rel="preload" href="/assets/Jua-Latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/landing.css">
+<link rel="stylesheet" href="/assets/landing.css?v=5">
 <meta name="theme-color" content="#f2fffd">
 <meta name="apple-itunes-app" content="app-id=6755367062">
 <meta property="og:type" content="website">
@@ -89,115 +89,105 @@
     }
   ]
 }</script>
+<script defer src="/app/crash-reports.js" data-page="home"></script>
 <script defer src="/assets/public-analytics.js"></script>
 </head>
 <body>
-<style>
-  /* National Bullying Prevention Month banner: the first thing on the page. */
-  .nbpm { display: block; text-decoration: none; color: #000; background: linear-gradient(180deg, #ff9a3c, #ff7a0a); border-bottom: 4px solid #000; font-family: "Jua-Regular", "Jua", system-ui, sans-serif; }
-  .nbpm-inner { max-width: 960px; margin: 0 auto; padding: 14px 16px; display: flex; align-items: center; gap: 14px; }
-  .nbpm svg { flex: none; width: 56px; height: 56px; background: #fff3e3; border: 3px solid #000; border-radius: 16px; }
-  .nbpm-text { flex: 1; min-width: 0; line-height: 1.25; }
-  .nbpm-text strong { display: block; font-weight: 400; font-size: 1.15rem; }
-  .nbpm-text span { font-size: 0.98rem; }
-  .nbpm-cta { flex: none; box-sizing: border-box; max-width: 100%; padding: 10px 16px; border-radius: 999px; background: #fff; border: 3px solid #000; font-size: 1rem; white-space: nowrap; }
-  .nbpm:hover .nbpm-cta { background: #fff3e3; }
-  @media (max-width: 560px) {
-    .nbpm-inner { flex-wrap: wrap; }
-    .nbpm-cta { width: 100%; text-align: center; }
-  }
-</style>
-<a class="nbpm" href="/validchallenge.html" data-analytics-event="valid_challenge_banner">
-  <div class="nbpm-inner">
-    <svg viewBox="0 0 100 100" aria-hidden="true">
-      <defs><linearGradient id="nbpm-orange" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8514"/><stop offset="1" stop-color="#ed6105"/></linearGradient></defs>
-      <path d="M27.8 84.8 L50 55.9 C73.7 29.3 66.3 17.4 50 17.4 C33.7 17.4 26.3 29.3 50 55.9" fill="none" stroke="#000" stroke-width="19.2" stroke-linejoin="round"/>
-      <path d="M27.8 84.8 L50 55.9 C73.7 29.3 66.3 17.4 50 17.4 C33.7 17.4 26.3 29.3 50 55.9" fill="none" stroke="url(#nbpm-orange)" stroke-width="12.6" stroke-linejoin="round"/>
-      <path d="M44.1 48.5 L72.2 84.8" fill="none" stroke="#000" stroke-width="19.2"/>
-      <path d="M44.1 48.5 L72.2 84.8" fill="none" stroke="url(#nbpm-orange)" stroke-width="12.6"/>
-    </svg>
-    <div class="nbpm-text">
-      <strong>October is National Bullying Prevention Month</strong>
-      <span>Every #ValidChallenge video = $1 to stop bullying</span>
-    </div>
-    <span class="nbpm-cta">Join the challenge →</span>
-  </div>
-</a>
-<div id="valid-simple" aria-label="Valid – Compliment Classmates">
+<div id="valid-simple">
+  <header class="vs-top">
+    <a href="/"><img class="vs-logo" src="/assets/valid-logo.webp" width="964" height="372" decoding="async" alt="Valid"></a>
+    <nav aria-label="Main"><a href="/parents.html">Parents</a><a href="/brands.html">Brands</a></nav>
+  </header>
   <main>
     <section class="vs-hero">
-      <img class="vs-logo" src="/assets/valid-logo.webp" width="964" height="372" decoding="async" alt="Valid">
-      <h1>Connect with classmates</h1>
-      <p class="vs-intro">Give classmates compliments and make memories<br>through Mementos and chats.</p>
-      <div class="vs-actions">
-        <a class="vs-button" data-analytics-event="download_ios" href="https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062" target="_blank" rel="noopener"><img class="vs-platform-logo" src="/assets/apple.svg" width="21" height="21" alt="" aria-hidden="true"><span>Download on the App Store</span></a>
-        <a class="vs-button" data-analytics-event="download_android" href="https://validapp.lol/app/?install=1&amp;signup=1" target="_blank" rel="noopener"><img class="vs-platform-logo" src="/assets/chrome.svg" width="21" height="21" alt="" aria-hidden="true"><span>Use on Android</span></a>
+      <div>
+        <h1>Connect with classmates</h1>
+        <p class="vs-intro">Give classmates compliments and make memories<br> through Mementos and chats.</p>
+        <div class="vs-actions">
+          <a class="vs-button" data-analytics-event="download_ios" href="https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062" target="_blank" rel="noopener"><img class="vs-platform-logo" src="/assets/apple.svg" width="21" height="21" alt="" aria-hidden="true"><span>Download on the App Store</span></a>
+          <a class="vs-button" data-analytics-event="download_android" href="https://validapp.lol/app/?install=1&amp;signup=1" target="_blank" rel="noopener"><img class="vs-platform-logo" src="/assets/chrome.svg" width="21" height="21" alt="" aria-hidden="true"><span>Use on Android</span></a>
+        </div>
       </div>
-      <a class="vs-parent" data-analytics-event="parent_faq_click" href="/parents.html">FAQ for Parents</a>
-      <img class="vs-phones" src="/assets/phone-preview.webp" width="553" height="589" decoding="async" alt="Answer polls about friends and see the compliments classmates give you on Valid.">
+      <div class="vs-demo">
+        <div class="vs-phone" role="img" aria-label="Valid on a phone: picking a classmate in a poll, seeing a compliment, and sharing a Memento in a chat.">
+          <img src="/assets/site/demo-1-play.webp" width="624" height="1280" fetchpriority="high" decoding="async" alt="">
+          <span class="vs-tap"></span>
+        </div>
+        <button class="vs-pause" type="button" aria-label="Pause the animation" aria-pressed="false" hidden><svg viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path class="vs-bars" d="M3 2h4v14H3zM11 2h4v14h-4z"/><path class="vs-go" d="M4 1.5v15L16 9z"/></svg></button>
+      </div>
+    </section>
+    <section class="vs-doors" aria-label="Parents and brands">
+      <a class="vs-door vs-parent" data-analytics-event="parent_faq_click" href="/parents.html"><h3>Parents</h3><p>See the parental controls and how to link up.</p></a>
+      <a class="vs-door" href="/brands.html"><h3>Brands <span class="vs-soon">Coming soon</span></h3><p>Make a challenge people want to film.</p></a>
     </section>
     <section class="vs-info" aria-label="About Valid and common questions">
-      <h2>What is Valid?</h2>
-      <p>Valid — Compliment Classmates is a social app for your school community. Answer polls about friends, see the compliments you receive, earn aura, and stay connected with your school.</p>
-      <p>This is Valid’s official website: <strong>validapp.lol</strong>. Valid — Compliment Classmates is developed by RevueAI, Inc., as listed on our <a href="https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062">official App Store page</a>.</p>
-      <details open id="android">
-        <summary>Can I use Valid on Android?</summary>
-        <p><strong>Yes. Use <a href="https://validapp.lol/app/?install=1&amp;signup=1">Valid’s official Android web app</a> in Chrome.</strong> Follow the Install Valid prompt, or open Chrome’s menu and choose Install app or Add to Home screen when available. No Google Play download or APK file is needed. The iPhone app is available on the App Store; the web app and iPhone app can differ in features.</p>
+      <h2>Questions</h2>
+      <details id="what-is-valid">
+        <summary>What is Valid?</summary>
+        <p>Valid — Compliment Classmates is a social app for your school community. Answer polls about friends, see the compliments you receive, earn aura, and stay connected with your school.</p>
+        <p>This is Valid’s official website: <strong>validapp.lol</strong>. Valid — Compliment Classmates is developed by RevueAI, Inc., as listed on our <a href="https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062">official App Store page</a>.</p>
       </details>
-      <details open id="parental-controls">
+      <details id="parental-controls">
         <summary>Does Valid have parental controls?</summary>
         <p><strong>Yes. Parent access on iPhone lets linked parents read their child's text chats and polls from their own phone.</strong> For linked teen accounts, parents can also choose who can add or message their child and whether activity status is visible.</p>
         <p>See <a href="/parents.html#parental-controls">screenshots of the parental controls and how to link a parent</a> in our parent FAQ.</p>
       </details>
-      <details id="official-app">
-        <summary>Is Valid a real app, and where can I read reviews?</summary>
-        <p>Yes. You can verify <strong>Valid — Compliment Classmates by RevueAI, Inc.</strong> on its <a href="https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062">App Store listing</a> and read <a href="https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062?see-all=reviews&amp;platform=iphone">member ratings, reviews, and developer responses</a>. Check the full name and developer: other products also use the name Valid.</p>
-        <p>Before joining, review the <a href="/parents.html">parent FAQ</a> for moderation, contact permissions, anonymity and reveal features, and optional purchases. For a question about your own experience, <a href="/contact.html">contact the Valid team</a>.</p>
-      </details>
-      <details open>
+      <details>
         <summary>How does Valid handle bullying?</summary>
         <p>We care deeply about students’ experience on Valid, and we do our best to make it a kind, welcoming place. <strong>Every poll is reviewed by a human moderator before it is published.</strong> Our rules prohibit bullying, harassment, impersonation, and manipulating votes. Students also have reporting and blocking tools to help protect their experience.</p>
         <p><strong>Our moderation SLA is under 15 minutes.</strong> That is our commitment to a fast moderation turnaround when content needs review.</p>
         <p>No social app can prevent every harmful interaction, including sarcasm or conflict that carries over from school. If something feels wrong, we want students and parents to report it so we can address it. Read our <a href="/parents.html">parent FAQ</a> for more about safety and support.</p>
       </details>
-      <details open id="data-privacy">
+      <details id="data-privacy">
         <summary>Does Valid buy or sell data?</summary>
         <p><strong>No. We do not buy or sell data, nor will we ever.</strong> Our <a href="/privacy-policy.html">Privacy Policy</a> explains how we collect, use, and share information to operate Valid.</p>
       </details>
-      <details open id="contact-list">
+      <details id="contact-list">
         <summary>Does Valid automatically text everyone in my contacts?</summary>
         <p><strong>No. Installing Valid or granting contact access does not automatically invite everyone in your contacts.</strong> On iPhone, members review invitations in the Messages composer and choose whether to send. Every Valid text is personally sent by a classmate. <a href="/text-messages.html#contact-list">See how contact access, invitations, and service texts differ</a>, including how to stop messages.</p>
       </details>
-      <details>
-        <summary>Received a text about Valid?</summary>
-        <p>Texts about Valid can include invitations shared by members and activity notifications sent by Valid. People saved in a member’s contacts can be included in polls before they create an account.</p>
-        <p>Receiving a text does not mean you have created a Valid account. Read <a href="/text-messages.html">why you received a text from Valid</a> for the different message types and how to stop messages or request removal.</p>
-        <p>Here is an example of the invite prompt a user can see after voting for someone who hasn't joined. Tapping <strong>Invite</strong> opens a text message composer, where the user can review the invitation and choose whether to send it.</p>
-        <figure class="vs-invite-preview">
-        <img src="/assets/text-invite-prompt.png" width="1170" height="900" loading="lazy" alt="Valid invite prompt: Invite Alex? Valid is more fun with more people! :) Buttons: Cancel and Invite.">
-        <figcaption>An example of a user-initiated invitation in Valid.</figcaption>
-        </figure>
-        <p>If you or your child do not want to participate, email <a href="mailto:support@validapp.lol?subject=Remove%20my%20information%20and%20stop%20contact">support@validapp.lol</a> and ask for information removal, text opt-out, and suppression from voting. We usually respond within five minutes. We're also working on a self-service way to delete your information and opt out.</p>
-        <p>For help with a specific message or an opt-out request, <a href="/contact.html">contact support</a>.</p>
-      </details>
-      <details open id="peek-affiliation">
-        <summary>Is Valid affiliated with Peek: Secret Compliment?</summary>
-        <p><strong>No. Valid and Peek: Secret Compliment are separate, unaffiliated apps.</strong> <strong>Valid does not automatically send invitations to your entire contact list when you install the app or grant contact access.</strong> Members choose whether to send invitations through their phone’s message composer. Valid also sends separate activity notifications through its messaging service. <a href="/text-messages.html">Read how Valid texts work and how to stop them.</a></p>
-<p><a href="/parents.html#peek-affiliation">Read Valid’s FAQ about Peek and our non-affiliation.</a></p>
-        <p>For Valid’s own practices, read <a href="/text-messages.html">how our texts, invitations, and opt-outs work</a>.</p>
-      </details>
-      <details><summary>Is Valid free?</summary><p>Valid is free to download, with optional in-app purchases including God Mode. Current prices and benefits are shown in the app.</p></details>
       <details id="cancel-god-mode">
         <summary>How do I cancel my God Mode subscription?</summary>
         <p>In Valid, go to your profile and tap <strong>Profile information</strong>. Tap <strong>Manage God Mode</strong>, then <strong>Unsubscribe</strong>. If an offer appears, choose <strong>Unsubscribe anyway</strong>, then follow the prompts to confirm cancellation.</p>
         <p>On the web app, choose <strong>Unsubscribe from God Mode</strong> in Profile information. You can also use our <a href="/manage-subscription.html">Manage God Mode page</a> for web billing or App Store subscriptions. To stop future charges, cancel your subscription using the steps above before deleting your account. Uninstalling Valid does not cancel your subscription.</p>
       </details>
-      <details><summary>Are compliments anonymous?</summary><p>Voter identities are hidden by default, but reveal features can show a voter’s name and profile photo to the recipient. Valid does not offer complete anonymity. Read the <a href="/parents.html">parent FAQ</a> for details.</p></details>
-      <details><summary>Who can use Valid?</summary><p>Valid is for students ages 13 and older. It’s available on the iPhone App Store and as a web app for Android.</p></details>
+      <details class="vs-more">
+        <summary>More questions</summary>
+        <details id="android">
+          <summary>Can I use Valid on Android?</summary>
+          <p><strong>Yes. Use <a href="https://validapp.lol/app/?install=1&amp;signup=1">Valid’s official Android web app</a> in Chrome.</strong> Follow the Install Valid prompt, or open Chrome’s menu and choose Install app or Add to Home screen when available. No Google Play download or APK file is needed. The iPhone app is available on the App Store; the web app and iPhone app can differ in features.</p>
+        </details>
+        <details id="official-app">
+          <summary>Is Valid a real app, and where can I read reviews?</summary>
+          <p>Yes. You can verify <strong>Valid — Compliment Classmates by RevueAI, Inc.</strong> on its <a href="https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062">App Store listing</a> and read <a href="https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062?see-all=reviews&amp;platform=iphone">member ratings, reviews, and developer responses</a>. Check the full name and developer: other products also use the name Valid.</p>
+          <p>Before joining, review the <a href="/parents.html">parent FAQ</a> for moderation, contact permissions, anonymity and reveal features, and optional purchases. For a question about your own experience, <a href="/contact.html">contact the Valid team</a>.</p>
+        </details>
+        <details>
+          <summary>Received a text about Valid?</summary>
+          <p>Texts about Valid can include invitations shared by members and activity notifications sent by Valid. People saved in a member’s contacts can be included in polls before they create an account.</p>
+          <p>Receiving a text does not mean you have created a Valid account. Read <a href="/text-messages.html">why you received a text from Valid</a> for the different message types and how to stop messages or request removal.</p>
+          <p>Here is an example of the invite prompt a user can see after voting for someone who hasn't joined. Tapping <strong>Invite</strong> opens a text message composer, where the user can review the invitation and choose whether to send it.</p>
+          <figure class="vs-invite-preview">
+          <img src="/assets/text-invite-prompt.png" width="1170" height="900" loading="lazy" alt="Valid invite prompt: Invite Alex? Valid is more fun with more people! :) Buttons: Cancel and Invite.">
+          <figcaption>An example of a user-initiated invitation in Valid.</figcaption>
+          </figure>
+          <p>If you or your child do not want to participate, email <a href="mailto:support@validapp.lol?subject=Remove%20my%20information%20and%20stop%20contact">support@validapp.lol</a> and ask for information removal, text opt-out, and suppression from voting. We usually respond within five minutes. We're also working on a self-service way to delete your information and opt out.</p>
+          <p>For help with a specific message or an opt-out request, <a href="/contact.html">contact support</a>.</p>
+        </details>
+        <details id="peek-affiliation">
+          <summary>Is Valid affiliated with Peek: Secret Compliment?</summary>
+          <p><strong>No. Valid and Peek: Secret Compliment are separate, unaffiliated apps.</strong> <strong>Valid does not automatically send invitations to your entire contact list when you install the app or grant contact access.</strong> Members choose whether to send invitations through their phone’s message composer. Valid also sends separate activity notifications through its messaging service. <a href="/text-messages.html">Read how Valid texts work and how to stop them.</a></p>
+  <p><a href="/parents.html#peek-affiliation">Read Valid’s FAQ about Peek and our non-affiliation.</a></p>
+          <p>For Valid’s own practices, read <a href="/text-messages.html">how our texts, invitations, and opt-outs work</a>.</p>
+        </details>
+        <details><summary>Is Valid free?</summary><p>Valid is free to download, with optional in-app purchases including God Mode. Current prices and benefits are shown in the app.</p></details>
+        <details><summary>Are compliments anonymous?</summary><p>Voter identities are hidden by default, but reveal features can show a voter’s name and profile photo to the recipient. Valid does not offer complete anonymity. Read the <a href="/parents.html">parent FAQ</a> for details.</p></details>
+        <details><summary>Who can use Valid?</summary><p>Valid is for students ages 13 and older. It’s available on the iPhone App Store and as a web app for Android.</p></details>
+      </details>
     </section>
   </main>
-  <footer><nav aria-label="Footer"><a href="/parents.html">For Parents</a><a href="/contact.html">Contact</a><a href="/manage-subscription.html">Manage God Mode</a><a href="/privacy-policy.html">Privacy</a><a href="/terms.html">Terms</a></nav>© 2026 Valid</footer>
+  <footer><nav aria-label="Footer"><a href="/parents.html">For Parents</a><a href="/brands.html">Brands</a><a href="/contact.html">Contact</a><a href="/manage-subscription.html">Manage God Mode</a><a href="/privacy-policy.html">Privacy</a><a href="/terms.html">Terms</a></nav>© 2026 Valid</footer>
 </div>
-
+<script type="module" src="/assets/site/home.js"></script>
 </body>
 </html>

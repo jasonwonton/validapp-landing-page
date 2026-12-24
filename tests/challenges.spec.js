@@ -159,7 +159,8 @@ test.describe('nothing leaves the camera on or the player stuck', () => {
 test('two quick taps on Explore open one list, and a photo taken meanwhile is kept', async ({ page, browserName }) => {
     test.setTimeout(60_000); test.skip(browserName !== 'chromium', 'Synthetic browser camera is Chromium-only.');
     await page.route('https://validappcdn.com/**', route => route.abort()); let go, held = new Promise(r => { go = r; });
-    await page.route('**/weekly-game/challenges.js*', async route => { await held; await route.continue(); });
+    // Held by what's in it: a finished build gives the list's code a name of its own.
+    await page.route(/\/app\/.*\.js(\?|$)/, async route => { const response = await route.fetch(), body = await response.text(); if (body.includes('data-challenge')) await held; await route.fulfill({ response, body }); });
     await page.goto('/app/?demo=1&signin=1&challenges=1'); await page.getByRole('button', { name: /^sign in$/i }).click();
     await page.getByRole('button', { name: 'Chats', exact: true }).click(); await page.getByRole('button', { name: /Noah Williams/ }).click(); await page.getByRole('button', { name: 'Open camera' }).click();
     const dialog = page.locator('[data-chat-media-dialog]'), explore = dialog.getByRole('button', { name: 'Explore' }); await expect(explore).toBeVisible({ timeout: 20_000 });

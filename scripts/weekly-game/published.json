@@ -173,5 +173,12 @@
     "byte_size": 369890,
     "camera_mode": "hand-package-v1",
     "script_sha256": "b05b1f7576b857ed281e12f89270844846475dc99cc0a0fead717adf5a457560"
+  },
+  {
+    "game": "air-circle",
+    "sha256": "b645347016958f4bd610eb9c810cffc1b48e740ce350022dfdc5101344678985",
+    "byte_size": 376167,
+    "camera_mode": "hand-package-v2",
+    "script_sha256": "e0e96e257e87ca986d8eeb00dc66284454d4c63e3ef4bbbd61556fe98397addd"
   }
 ]
