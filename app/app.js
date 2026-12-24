@@ -778,6 +778,7 @@ async function refreshConfig({ force = false } = {}) {
             const before = state.config || {};
             const previousLayout = profileRedesign();
             state.config = { ...before, ...fresh };
+            window.ValidCrashReports?.settings(state.config);
             graduation?.sync();
             if (previousLayout !== profileRedesign()) {
                 if (state.activePanel === "profile") renderProfilePanel();
@@ -810,6 +811,7 @@ function refreshFeedIfStale(maxAgeMs) {
 }
 
 startPerformanceMonitoring({ disabled: demoMode, getRoute: () => state.activePanel });
+window.ValidCrashReports?.screen(() => (document.body.classList.contains("authenticated") ? state.activePanel : "signed_out"));
 
 const parkedUIRoots = new Map();
 
@@ -1731,6 +1733,7 @@ async function showSignedIn() {
         state.profile = profile;
         state.classmatesStatus = classmatesStatus;
         state.config = config;
+        window.ValidCrashReports?.settings(config);
         if (profile.is_graduated && !profile.past_school_id) void college().then(flow => flow?.prompt());
         // The Feed may have activated before config arrived: build Stories now.
         void feedView?.refreshStories?.();
