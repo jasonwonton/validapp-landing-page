@@ -115,11 +115,13 @@ test("a drawing with a class of its own never collapses to nothing", async ({ pa
         const row = Object.assign(document.createElement("span"), { innerHTML: uiIcon("flag", "a-class-without-a-size") });
         row.style.cssText = "display: grid; justify-content: start";
         document.body.append(row);
-        const { width, height } = row.firstElementChild.getBoundingClientRect();
+        row.innerHTML += uiIcon("flag", "a-class-without-a-size").replace("<svg", '<svg width="14" height="14"');
+        const sizes = [...row.children].map((mark) => mark.getBoundingClientRect().width);
         row.remove();
-        return { width, height };
+        return sizes;
     });
-    expect(box).toEqual({ width: 24, height: 24 });
+    // A drawing that says its own size keeps it.
+    expect(box).toEqual([24, 14]);
 });
 
 test("no screen keeps its own copy of an icon", async () => {

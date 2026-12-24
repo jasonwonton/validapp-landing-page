@@ -29,7 +29,7 @@ const ICONS = {
     grid: uiIcon("grid", "privacy-glyph"),
     offline: uiIcon("wifi-alert", "privacy-glyph"),
     friends: TIER_ICONS.friends, school_contacts: TIER_ICONS.school_contacts, everyone: TIER_ICONS.everyone,
-    hourglass: uiIcon("hourglass"), close: REPORT_ICONS.close, more: uiIcon("more"), smile: uiIcon("smile"), seal: uiIcon("seal-check"),
+    hourglass: uiIcon("hourglass"), close: REPORT_ICONS.close, cancel: uiIcon("close", "privacy-glyph"), more: uiIcon("more"), smile: uiIcon("smile"), seal: uiIcon("seal-check"),
     harassment: REPORT_ICONS.harassment, sexual: REPORT_ICONS.sexual, self_harm: REPORT_ICONS.self_harm, hate: REPORT_ICONS.hate, spam: REPORT_ICONS.spam, other: REPORT_ICONS.other,
     "tab-chats": uiIcon("tab-chats"), "tab-chats-filled": uiIcon("tab-chats-filled"), "tab-feed": uiIcon("tab-feed"), "tab-feed-filled": uiIcon("tab-feed-filled"),
     "tab-profile": uiIcon("tab-profile"), "tab-profile-filled": uiIcon("tab-profile-filled"), "tab-settings-filled": uiIcon("gear-filled"),

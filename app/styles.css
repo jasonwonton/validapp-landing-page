@@ -50,7 +50,7 @@
 
 * { box-sizing: border-box; }
 /* A drawing with a class of its own never collapses to nothing. */
-:where(svg[data-ui-icon]) { width: 24px; height: 24px; flex: 0 0 auto; }
+:where(svg[data-ui-icon]:not([width])) { width: 24px; height: 24px; flex: 0 0 auto; }
 .ui-icon { display: inline-block; width: 24px; height: 24px; flex: 0 0 auto; vertical-align: middle; }
 /* An icon's weight, in hundredths of its box (ui-icons.js). A drawing's own number wins. */
 [data-ui-icon] { stroke-width: calc(var(--weight, 8.8) * 1%); }
@@ -2420,6 +2420,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .notification-save-failure .ui-icon { flex: none; width: 21.25px; height: 21.25px; color: var(--danger-text); --weight: 6.4; }
 .profile-passkey-cta { width: 100%; min-height: 54px; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-top: 20px; padding: 16px; border: 2px solid var(--outline); border-radius: 16px; background: rgba(var(--surface-rgb),.9); color: var(--ink); font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
 .profile-passkey-cta strong { font-weight: inherit; }
+#addPasskeyButton > span:has(> .ui-icon) { display: grid; place-items: center; }
 .profile-passkey-key svg { width: 20px; height: 20px; display: block; --weight: 6.4; }
 .profile-passkey-cta > span:last-child { font-size: 1.3rem; }
 .blocked-users-dialog { position: fixed; inset: 0; margin: 0 auto; width: min(650px,100%); max-width: none; height: 100dvh; max-height: none; padding: max(16px, env(safe-area-inset-top)) 16px 24px; border: 0; background: var(--aqua); color: var(--ink); }
