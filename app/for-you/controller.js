@@ -49,8 +49,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let current = null;
     let sessions = new Map();
     const measures = new Map();
-    // When each post was last left (recheck), and when the worker was last told to keep its clips.
-    const leftAt = new Map();
+    // Where the last swipe settled (recheck), and when the worker was last told to keep its clips.
+    let settledAt = 0;
     let keptClipsAt = 0;
     const pauses = new WeakSet();
     let lastTap = null;
@@ -84,7 +84,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         onSettled: ({ index }) => {
             refreshExpiring(index);
-            recheck(posts[index]);
+            void recheck(index, index < settledAt);
+            settledAt = index;
             hooks.nearEnd?.(index, posts.length);
         },
         onVideoEvent: handleVideoEvent,
@@ -158,7 +159,6 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!current) return;
         playback.cancel();
         const { session } = current;
-        leftAt.set(current.post.id, now());
         current.followersSheet?.close();
         current.friendsSheet?.close();
         sample();
@@ -252,8 +252,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             }
         } else if (type === "release") {
             if (isCurrent) current.seeking = false;
+            const known = mediaKeys.known.get(postId);
+            if (known) known.released = true;
             // A video reply may only be watched while its own access lasts.
-            if (posts.some((post) => post.id === postId && needsAccess(post))) mediaKeys.forgetClips([video.currentSrc]);
+            forget(posts.filter((post) => post.id === postId && needsAccess(post)));
         } else if (type === "waiting" && isCurrent && !video.seeking && !current.seeking) {
             current.session?.stallStarted(now());
         } else if (type === "blocked") {
@@ -264,7 +266,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             } else page?.querySelector("[data-fy-paused]")?.removeAttribute("hidden");
         } else if (type === "error") {
             void recoverMedia(postId);
-        }
+        } else if (type === "loadedmetadata" && !mediaKeys.known.has(postId)) mediaKeys.known.set(postId, { upAt: now(), released: false });
     }
 
     // ---- media links (contract §2/§3) -----------------------------------------
@@ -305,15 +307,36 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     /**
-     * Going back plays a clip from memory, without the media host's say. One
-     * left over a minute ago is asked about here, and goes at once if it was
-     * taken down (refreshPosts); the host itself notices within a minute.
+     * A clip that gave up its player comes back from memory, without the media
+     * host's say. The host itself takes up to a minute to notice that a post is
+     * gone, so memory gets the same minute, and from then on our API is asked:
+     * about this one, and on the way back about the one behind it, before they
+     * get there. Gone, or its creator blocked: it leaves at once (refreshPosts).
+     * No answer, or offline: the clip is forgotten and the host decides, as it
+     * does for any clip not in memory.
      */
-    function recheck(post) {
-        const left = post && leftAt.get(post.id);
-        if (!left || !isVideoPost(post) || now() - left < RECHECK_MS) return;
-        leftAt.delete(post.id);
-        void refreshPosts([post.id]);
+    async function recheck(index, back) {
+        const old = [posts[index], back && posts[index - 1]].filter((post) => {
+            const known = post && mediaKeys.known.get(post.id);
+            return known?.released && now() - known.upAt > RECHECK_MS && isVideoPost(post) && !refreshing.has(post);
+        });
+        if (!old.length) return;
+        const up = await refreshPosts(old.map((post) => post.id));
+        for (const post of old) {
+            if (!posts.includes(post)) continue;
+            if (up.includes(post.id)) { mediaKeys.known.set(post.id, { upAt: now(), released: false }); continue; }
+            await forget([post]);
+            // Chrome also keeps what a player had, by its address.
+            const anew = (item) => ({ ...item, url: item.url && `${item.url.split("#")[0]}#${Math.round(now())}` });
+            post.media = post.media.map((item) => ({ ...anew(item), ...(item.variants ? { variants: item.variants.map(anew) } : {}) }));
+            if (posts.includes(post)) pager.reloadVideo(post, { keepTime: true, restore: playback.beforeScrub(post.id) });
+        }
+    }
+
+    /** These clips are not to be played from memory again. */
+    async function forget(gone) {
+        for (const { id } of gone) mediaKeys.known.delete(id);
+        if (gone.length) await mediaKeys.forgetClips(gone.flatMap(clipUrls));
     }
 
     async function recoverMedia(postId) {
@@ -1141,6 +1164,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         get posts() { return posts; },
         setPosts(next, { end = null } = {}) {
             if (signal.aborted) return;
+            const ids = new Set(next.map((post) => post.id));
+            forget(posts.filter((post) => !ids.has(post.id)));
             posts = next.slice();
             // Profile ownership is server-only. Main posts carry the account id.
             const viewer = api.userId();
@@ -1233,7 +1258,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             const leaving = new Set(posts.filter(predicate).map((post) => post.id));
             if (!leaving.size) return;
             if (current && leaving.has(current.post.id)) endShowing({ pagedAway: true });
-            mediaKeys.forgetClips(posts.filter((post) => leaving.has(post.id)).flatMap(clipUrls));
+            forget(posts.filter((post) => leaving.has(post.id)));
             posts = posts.filter((post) => !leaving.has(post.id));
             pager.setPosts(posts, end === undefined ? {} : { end });
         },
@@ -1251,7 +1276,6 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             endShowing();
             sessions = new Map();
             measures.clear();
-            leftAt.clear();
             pager.setPosts([], { end: null });
         },
         destroy() {

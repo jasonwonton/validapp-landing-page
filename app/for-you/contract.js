@@ -132,7 +132,21 @@ function hasHeaders(headers) {
  * Returns false when keyed media can't load (no worker controls the page).
  */
 export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceWorker } = {}) {
-    const sent = new Map();
+    const sent = new Map(), known = new Map();
+    /** Settles once the worker has done it. */
+    function told(controller, message) {
+        const { port1, port2 } = new MessageChannel();
+        return new Promise((resolve) => {
+            const finish = () => {
+                clearTimeout(timer);
+                port1.close();
+                resolve();
+            };
+            const timer = setTimeout(finish, 1500);
+            port1.onmessage = finish;
+            controller.postMessage(message, [port2]);
+        });
+    }
     function handHeaders(url, headers, recover = false) {
         if (!hasHeaders(headers) || !url) return true;
         let origin;
@@ -144,18 +158,7 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
         if (!recover && prior?.controller === controller && prior.value === value) return true;
         // A media fetch can overtake postMessage on a cold worker. Wait once
         // per key and controller, with a bound for older workers that never reply.
-        const { port1, port2 } = new MessageChannel();
-        const ready = new Promise((resolve) => {
-            const finish = () => {
-                clearTimeout(timer);
-                port1.close();
-                resolve();
-            };
-            const timer = setTimeout(finish, 1500);
-            port1.onmessage = finish;
-        });
-        controller.postMessage({ type: "VALID_MEDIA_KEY", origin, headers }, [port2]);
-        sent.set(origin, { controller, value, ready });
+        sent.set(origin, { controller, value, ready: told(controller, { type: "VALID_MEDIA_KEY", origin, headers }) });
         return true;
     }
     return {
@@ -173,12 +176,14 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
         handHeaders,
         ready: () => Promise.all(Array.from(sent.values(), (entry) => entry.ready)),
         controlled: () => Boolean(serviceWorker?.controller),
-        reset: () => sent.clear(),
+        /** Clips loaded in any player, by post: when each was last known to be up, and whether its player was let go since (controller.js, recheck). */
+        known,
+        reset: () => { sent.clear(); known.clear(); },
         /** The worker keeps clips in memory for the way back (service-worker.js, keptClip): these are gone for good. With none, it only stays awake to keep the rest. */
-        forgetClips(urls = []) {
-            const gone = urls.filter(Boolean);
+        async forgetClips(urls = []) {
             // Only Chrome's worker keeps clips.
-            if (globalThis.navigator?.userAgentData) serviceWorker?.controller?.postMessage({ type: "VALID_FORGET_CLIPS", urls: gone });
+            const controller = globalThis.navigator?.userAgentData && serviceWorker?.controller;
+            if (controller) await told(controller, { type: "VALID_FORGET_CLIPS", urls: urls.filter(Boolean) });
         },
     };
 }
