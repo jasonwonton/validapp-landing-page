@@ -201,7 +201,11 @@ export function createCommentsView(context) {
             .map((reaction) => ({ ...reaction, count: Number(comment.reaction_summary?.[reaction.type] || 0) }))
             .filter((reaction) => reaction.count > 0);
         if (!entries.length) return "";
-        return `<button class="comment-reaction-summary" type="button" data-comment-reactors="${escapeHTML(comment.id)}" aria-label="View ${Number(comment.reaction_count || 0)} reactions"><span aria-hidden="true">${entries.slice(0, 3).map((entry) => entry.emoji).join("")}</span><strong>${Number(comment.reaction_count || 0)}</strong></button>`;
+        // PollCommentReactionControl: the three most used, each with its count, then how many more.
+        const shown = [...entries].sort((left, right) => right.count - left.count).slice(0, 3);
+        const more = Number(comment.reaction_count || 0) - shown.reduce((sum, entry) => sum + entry.count, 0);
+        const pills = shown.map((entry) => `<span class="comment-reaction-pill ${entry.type === comment.current_user_reaction ? "selected" : ""}">${entry.emoji}<strong>${entry.count}</strong></span>`).join("");
+        return `<button class="comment-reaction-summary" type="button" data-comment-reactors="${escapeHTML(comment.id)}" aria-label="View ${Number(comment.reaction_count || 0)} reactions">${pills}${more > 0 ? `<span class="comment-reaction-pill"><strong>+${more}</strong></span>` : ""}</button>`;
     }
 
     function renderReactionPicker(comment) {
@@ -229,13 +233,12 @@ export function createCommentsView(context) {
         return `<article class="comment-row ${reply ? "comment-reply" : ""} ${String(highlightedCommentId) === String(comment.id) ? "highlighted" : ""}" data-comment-id="${escapeHTML(comment.id)}">
             ${avatarMarkup(comment, "row-avatar comment-avatar")}
             <div class="comment-content">
-                <div class="comment-heading"><strong>${escapeHTML(displayName(comment))}</strong><time>${escapeHTML(relativeTime(comment.created_at))}</time></div>
+                <div class="comment-heading"><strong>${escapeHTML(displayName(comment))}</strong><time>${escapeHTML(relativeTime(comment.created_at))}</time>${ownAction}</div>
                 <p>${escapeHTML(comment.body || "Comment unavailable")}</p>
                 <div class="comment-actions">
                     ${restrictionActive() ? "" : `<button type="button" data-reply-comment="${escapeHTML(comment.id)}">Reply</button>`}
-                    <button class="${selected ? "selected" : ""}" type="button" data-toggle-comment-reactions="${escapeHTML(comment.id)}" ${busy ? "disabled" : ""}>${selected ? `${selected.emoji} ${escapeHTML(selected.label)}` : "React"}</button>
-                    ${ownAction}
                     ${renderReactionSummary(comment)}
+                    <button class="comment-react" type="button" data-toggle-comment-reactions="${escapeHTML(comment.id)}" aria-label="${selected ? `Your reaction is ${escapeHTML(selected.label)}. Change reaction` : "React"}" ${busy ? "disabled" : ""}><span class="comment-reaction-pill">${uiIcon("smile")}${Number(comment.reaction_count || 0) ? "" : "<b>React</b>"}</span></button>
                 </div>
                 ${renderReactionPicker(comment)}
             </div>
