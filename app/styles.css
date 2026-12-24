@@ -717,7 +717,7 @@ h3 { font-size: 1.45rem; }
 .feed-empty-state.search-empty p { font-size: 14px; }
 /* FeedView+PersonalInbox: New / Earlier, the Give a TBH card, and paging. */
 .inbox-section-header { margin: 14px 8px 2px; color: var(--muted); font-size: 12px; font-weight: 400; letter-spacing: 1px; text-transform: uppercase; }
-.give-tbh-card { width: calc(100% + 18px); display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 13px; margin: 0 -9px 8px; padding: 10.5px 6px; border: 3px solid var(--outline); border-radius: 13.5px; background: var(--soft-pink); color: var(--ink); cursor: pointer; font: inherit; text-align: left; }
+.give-tbh-card { width: calc(100% + 18px); display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 13px; margin: 0 -9px 8px; padding: 10.5px 12.5px; border: 3px solid var(--outline); border-radius: 13.5px; background: var(--soft-pink); color: var(--ink); cursor: pointer; font: inherit; text-align: left; }
 .give-tbh-badge { width: 48px; height: 48px; display: grid; place-items: center; border: 2px solid var(--outline); border-radius: 50%; background: var(--peach); color: #000; font-size: 12px; }
 .give-tbh-copy { display: grid; gap: 3px; min-width: 0; }
 .give-tbh-copy strong { font-size: 18px; font-weight: 400; }

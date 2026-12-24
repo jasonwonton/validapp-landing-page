@@ -156,12 +156,13 @@
     display: grid;
     gap: 12px;
     margin: 0 -9px 8px;
-    padding: 13px 6px;
+    padding: 13px;
     border: 3px solid var(--outline);
     border-radius: 13.5px;
     background: var(--white);
 }
-.ask-preview-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* "See all" keeps its 44px to press; the row's spare height goes under the padding, so the gaps look even. */
+.ask-preview-card header { margin-block: -11px -7px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ask-preview-card header strong { color: var(--ink); font-size: 18px; font-weight: 400; }
 .ask-preview-see-all {
     min-height: 44px;

@@ -164,7 +164,7 @@ body.play-active .play-progress { font-size: clamp(.875rem, 4.6vw, 1.125rem); wh
     text-align: left;
     width: calc(100% + 18px);
     margin-inline: -9px;
-    padding: 12px 6.5px;
+    padding: 12px 14.75px;
     color: var(--ink);
     background: linear-gradient(to bottom right, color-mix(in srgb, var(--soft-pink) 65%, transparent), color-mix(in srgb, var(--soft-pink) 88%, transparent));
     border: 2.5px solid var(--heart-pink);
