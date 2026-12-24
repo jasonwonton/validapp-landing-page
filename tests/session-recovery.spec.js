@@ -18,7 +18,8 @@ for (const mode of ['network', 'unexpected401', 'serverError']) test(`startup ${
     await expect(page.locator('#retrySessionButton')).toBeVisible();
     await expect(page.locator('#signupDialog')).not.toBeVisible();
     await expect(page.locator('#createAccountButton')).toBeHidden();
-    expect(sessionReads).toBe(mode === 'network' ? 2 : 1);
+    // No network: the page's early question, then the app's own read and its one retry.
+    expect(sessionReads).toBe(mode === 'network' ? 3 : 1);
     recovered = true;
     await page.locator('#retrySessionButton').click();
     await expect(page.locator('#appView')).toBeVisible();
