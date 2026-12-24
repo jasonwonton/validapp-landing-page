@@ -2362,6 +2362,135 @@ test("a video call floats over the app, follows a drag to a corner and returns o
     await page.locator("[data-call-hangup]").click();
 });
 
+// The browser's side of the system's small window, which no headless browser
+// opens by itself. `asks`: Chrome's "enterpictureinpicture".
+async function fakeSystemWindow(page, { asks, android }) {
+    await page.addInitScript(({ asks, android }) => {
+        const agent = android ? "Mozilla/5.0 (Linux; Android 16; Pixel 7) Chrome/143.0 Mobile" : "Mozilla/5.0 (X11; Linux x86_64) Chrome/143.0";
+        Object.defineProperty(Navigator.prototype, "userAgent", { configurable: true, get: () => agent });
+        let shown = null;
+        const put = video => {
+            const before = shown;
+            shown = video;
+            if (before && before !== video) before.dispatchEvent(new Event("leavepictureinpicture"));
+        };
+        Object.defineProperty(document, "pictureInPictureEnabled", { configurable: true, get: () => true });
+        Object.defineProperty(document, "pictureInPictureElement", { configurable: true, get: () => shown });
+        document.exitPictureInPicture = async () => put(null);
+        HTMLVideoElement.prototype.requestPictureInPicture = async function () { put(this); };
+        window.__shutWindow = () => put(null);
+        window.__systemHandlers = {};
+        navigator.mediaSession.setActionHandler = (action, handler) => {
+            if (!asks) throw new TypeError("unknown action");
+            window.__systemHandlers[action] = handler;
+        };
+    }, { asks, android });
+}
+
+async function videoCallWithMaya(page) {
+    await installCallHarness(page);
+    await page.evaluate(async () => {
+        document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+        // A picture that has started, and an element that can show the next one.
+        const attach = __FakeTrack.prototype.attach;
+        __FakeTrack.prototype.attach = function (element) {
+            element ||= attach.call(this);
+            Object.defineProperty(element, "readyState", { configurable: true, value: 4 });
+            return element;
+        };
+        await __calls.start("video", { id: "chat-1", display_name: "Maya", accepted_count: 2 });
+        __fakeRoom.remoteParticipants.set("user-2", { identity: "user-2", name: "Maya", trackPublications: new Map([["camera", { source: "camera", track: new __FakeTrack("video") }]]) });
+        __fakeRoom.handlers.get("participantConnected")();
+    });
+    await expect(page.locator("[data-call-status]")).toHaveText("Connected");
+}
+
+const cameraChanges = page => page.evaluate(() => __callLog.filter(([name]) => name === "camera").map(([, enabled]) => enabled));
+const hidePage = (page, hidden) => page.evaluate(hidden => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    document.dispatchEvent(new Event("visibilitychange"));
+}, hidden);
+
+test("leaving the tab during a video call keeps the other person in a small window and your camera on", async ({ page }) => {
+    await fakeSystemWindow(page, { asks: true, android: false });
+    await videoCallWithMaya(page);
+    await hidePage(page, true);
+    await page.evaluate(() => __systemHandlers.enterpictureinpicture());
+    expect(await page.evaluate(() => document.pictureInPictureElement.closest(".call-participant").textContent)).toContain("Maya");
+    await page.waitForTimeout(900);
+    expect(await cameraChanges(page)).toEqual([true]);
+    // Closing the window there: the camera stops as it did without one.
+    await page.evaluate(() => __shutWindow());
+    await expect.poll(() => cameraChanges(page)).toEqual([true, false]);
+    await hidePage(page, false);
+    await expect.poll(() => cameraChanges(page)).toEqual([true, false, true]);
+    await expect(page.locator(".call-overlay")).toBeVisible();
+    await page.locator("[data-call-hangup]").click();
+    await expect.poll(() => page.evaluate(() => __systemHandlers.enterpictureinpicture)).toBeNull();
+});
+
+test("a browser without that window turns the camera off at once, as before", async ({ page }) => {
+    await fakeSystemWindow(page, { asks: false, android: false });
+    await videoCallWithMaya(page);
+    await hidePage(page, true);
+    expect(await cameraChanges(page)).toEqual([true, false]);
+    await hidePage(page, false);
+    await expect.poll(() => cameraChanges(page)).toEqual([true, false, true]);
+    await page.locator("[data-call-minimize]").click();
+    await expect(page.locator(".call-float video")).toBeVisible();
+    expect(await page.evaluate(() => document.pictureInPictureElement)).toBeNull();
+});
+
+test("on Android Minimize opens the system window; closing it brings the call back", async ({ page }) => {
+    await fakeSystemWindow(page, { asks: true, android: true });
+    await videoCallWithMaya(page);
+    await page.locator("[data-call-minimize]").click();
+    await expect.poll(() => page.evaluate(() => Boolean(document.pictureInPictureElement?.closest(".call-float")))).toBe(true);
+    await expect(page.locator(".call-float")).toBeHidden();
+    await expect(page.locator(".call-overlay")).toBeHidden();
+    // Over other apps the camera goes on.
+    await hidePage(page, true);
+    await hidePage(page, false);
+    expect(await cameraChanges(page)).toEqual([true]);
+    await page.evaluate(() => __shutWindow());
+    await expect(page.locator(".call-overlay")).toBeVisible();
+    await page.locator("[data-call-minimize]").click();
+    await expect.poll(() => page.evaluate(() => Boolean(document.pictureInPictureElement))).toBe(true);
+    // The last camera turns off: the window goes and the bar stands in.
+    await page.evaluate(() => { __fakeRoom.localParticipant.trackPublications.delete("camera"); __fakeRoom.remoteParticipants.get("user-2").trackPublications.delete("camera"); __fakeRoom.handlers.get("trackUnsubscribed")(); });
+    await expect.poll(() => page.evaluate(() => Boolean(document.pictureInPictureElement))).toBe(false);
+    await expect(page.locator(".call-compact-bar")).toBeVisible();
+    await page.locator("[data-call-compact-end]").click();
+    await expect(page.locator(".call-compact-bar")).toBeHidden();
+});
+
+test("on Android a tapped video call fills the screen, which its Home window needs, until it shrinks or ends", async ({ page }, info) => {
+    await fakeSystemWindow(page, { asks: true, android: true });
+    await installCallHarness(page);
+    await page.evaluate(() => {
+        document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+        const button = document.createElement("button");
+        button.id = "startVideo";
+        button.textContent = "Start video";
+        Object.assign(button.style, { position: "fixed", top: "80px", left: "80px", zIndex: 9999 });
+        button.addEventListener("click", () => { button.remove(); void __calls.start("video", { id: "chat-1", display_name: "Maya", accepted_count: 2 }); });
+        document.body.append(button);
+    });
+    const filled = () => page.evaluate(() => document.fullscreenElement?.className || "");
+    await page.locator("#startVideo").click();
+    await expect.poll(filled).toBe("call-card");
+    await expect(page.locator("[data-call-video]")).toHaveAttribute("aria-label", "Turn camera off");
+    await expect(page.locator("[data-call-hangup]")).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath("video-call-full-screen.png"), scale: "css", animations: "disabled" });
+    await page.locator("[data-call-minimize]").click();
+    await expect.poll(filled).toBe("");
+    await page.locator(".call-float").click();
+    await expect.poll(filled).toBe("call-card");
+    await page.locator("[data-call-hangup]").click();
+    await expect.poll(filled).toBe("");
+    await expect(page.locator(".call-overlay")).toBeHidden();
+});
+
 test("a phone whose clock is days ahead keeps its call: only the server ends it", async ({ page }) => {
     await installCallHarness(page);
     await page.clock.install();
