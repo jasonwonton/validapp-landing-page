@@ -126,7 +126,7 @@ body.play-active .choice-button {
     text-align: start;
     overflow-wrap: anywhere;
 }
-body.play-active .play-progress { font-size: clamp(.875rem, 4.6vw, 1.125rem); white-space: normal; text-wrap: balance; }
+body.play-active .play-progress { font-size: clamp(.875rem, 4.62vw, 1.125rem); white-space: normal; text-wrap: balance; }
 @media (max-width: 375px) {
     body.play-active .choice-button { gap: 5px; padding-inline: 5px; font-size: 1rem; }
     .feed-detail-option { font-size: 1.125rem; }

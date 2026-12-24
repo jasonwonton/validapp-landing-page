@@ -205,6 +205,12 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 @keyframes ask-card-spin { to { transform: rotate(360deg); } }
 .ask-card-divider { width: 100%; height: 0; margin: 0; border: 0; border-top: 1px solid rgba(0, 0, 0, .12); }
 :root[data-theme="dark"] .ask-card-divider { border-top-color: rgba(255, 255, 255, .14); }
+/* A 360 wide phone: the two Story buttons keep air beside their words. */
+@container (max-width: 312px) {
+    .profile-ask-story { grid-template-columns: min(36%, 120px) minmax(0, 1fr); gap: 10px; }
+    .profile-ask-actions { column-gap: 6px; }
+    .profile-ask-actions button[data-share-link] { gap: 4px; }
+}
 @container (max-width: 290px) {
     .profile-ask-story { gap: 8px; }
     .profile-ask-actions { gap: 8px; grid-template-columns: 1fr; }
