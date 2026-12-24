@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "valid-web-";
-const CACHE_NAME = `${CACHE_PREFIX}v158`;
+const CACHE_NAME = `${CACHE_PREFIX}v159`;
 // Every module the startup graph imports statically must be listed here, or the
 // installed app cannot start offline; scripts/tests/service-worker-shell.test.mjs
 // walks the import graph and enforces it. Dynamic imports that need the network
@@ -342,6 +342,8 @@ self.addEventListener("message", (event) => {
         event.waitUntil(storeMediaKey(event.data).then(() => event.ports?.[0]?.postMessage(true)));
     }
     else if (event.data?.type === "VALID_CLEAR_MEDIA_KEYS") event.waitUntil(clearMediaKeys());
+    // Also keeps the worker, and the clips in it, while For You is on screen (contract.js).
+    else if (event.data?.type === "VALID_FORGET_CLIPS" && fromThisApp(event.source)) forgetClips(Array.isArray(event.data.urls) ? event.data.urls : []);
     else if (event.data?.type === "VALID_CLEAR_MEDIA_CACHE") {
         event.waitUntil(clearMediaKeys());
         pendingMedia.clear();
@@ -355,7 +357,7 @@ self.addEventListener("message", (event) => {
 // (a `v=` query) need the viewer's x-valid-media-key header, which <video>
 // and <img> can't send. The page hands the key over per origin
 // (VALID_MEDIA_KEY); this worker re-fetches those GETs with it (and the
-// Range header) and passes the answer through; nothing here caches it. Keys live in memory
+// Range header) and passes the answer through; clips are kept in memory (keptClip). Keys live in memory
 // and IndexedDB (the worker restarts at any time); signing out clears them.
 // Keys are used only for these origins, live 24 hours (an exposure token's
 // life), and are dropped by a sign-out or a clear, including one that arrives
@@ -398,6 +400,7 @@ async function storeMediaKey({ origin, headers } = {}) {
     const generation = mediaKeysGeneration;
     await readMediaKeys();
     if (generation !== mediaKeysGeneration) return;
+    if (JSON.stringify(mediaKeys.get(origin)?.headers) !== JSON.stringify(clean)) forgetClips();
     mediaKeys.set(origin, { headers: clean, at: Date.now() });
     await badgeStore("readwrite", (store) => store.put(Object.fromEntries(mediaKeys), "mediaKeys")).catch(() => null);
     // A clear that came in during the write wins.
@@ -407,8 +410,150 @@ async function storeMediaKey({ origin, headers } = {}) {
 async function clearMediaKeys() {
     mediaKeysGeneration += 1;
     mediaKeys.clear();
+    forgetClips();
     mediaKeysRead = Promise.resolve();
     await badgeStore("readwrite", (store) => store.delete("mediaKeys")).catch(() => null);
+}
+
+function fetchKeyedMedia(url, keyHeaders, range, signal) {
+    const headers = new Headers(keyHeaders);
+    if (range) headers.set("range", range);
+    // No `cache: "no-store"`: it disables Chrome's preflight cache (contract
+    // draft 2). The edge answers viewer-bound media private, no-store anyway.
+    return fetch(url, { mode: "cors", credentials: "omit", headers, signal });
+}
+
+// Clips kept in memory (Chrome). A phone has few video players, so a clip is
+// asked for again on the way back, and Chrome also stops a waiting clip's
+// download and asks again later. Here a clip has one download: it feeds the
+// player as it arrives, waits when the player does, goes on where it stopped,
+// and what came is kept for the way back. Oldest go first. Nothing is written
+// to the phone: it ends with this worker, a sign-out, another account's key,
+// or the post leaving the page (VALID_FORGET_CLIPS).
+// Safari and Firefox ask for media in their own way and pass straight through.
+const KEEPS_CLIPS = Boolean(self.navigator?.userAgentData);
+const CLIP_MEMORY_BYTES = (self.navigator?.deviceMemory > 4 ? 60 : 30) * 1024 * 1024;
+const CLIP_KEPT_MS = 10 * 60 * 1000;
+// Chrome drops a request and asks again at another place when it seeks.
+const CLIP_HOLD_MS = 60;
+// Further ahead than this than what came is its own request, not a wait.
+const CLIP_SKIP_BYTES = 1024 * 1024;
+const clips = new Map();
+
+/** Asks for a clip from where it stopped. Null, or the answer when it is not one to keep. */
+async function openClip(clip) {
+    const stop = new AbortController();
+    const answer = await fetchKeyedMedia(clip.url, clip.key, `bytes=${clip.have}-`, stop.signal);
+    const [, start, size] = /^bytes (\d+)-\d+\/(\d+)$/.exec(answer.headers.get("content-range") || "") || [];
+    if (answer.status !== 206 || !answer.body || Number(start) !== clip.have || Number(size) > CLIP_MEMORY_BYTES / 2 || (clip.size && clip.size !== Number(size))) return answer;
+    clip.size = Number(size);
+    clip.type = answer.headers.get("content-type") || "video/mp4";
+    clip.reader = answer.body.getReader();
+    clip.stop = () => { clip.reader = null; stop.abort(); };
+    return null;
+}
+
+/** The next piece from the network, once for everyone waiting. A dropped connection is picked up once, then waits longer each time. */
+function moreOfClip(clip) {
+    return clip.reading ||= (async () => {
+        for (let again = false; ; again = true) {
+            try {
+                if (!clip.reader && await openClip(clip)) throw new Error("refused");
+                const { done, value } = await clip.reader.read();
+                if (done) throw new Error("ended early");
+                clip.parts.push(value);
+                clip.have += value.length;
+                clip.failures = 0;
+                if (clip.have >= clip.size) clip.reader = null;
+                return trimClips();
+            } catch (error) {
+                clip.reader = null;
+                if (!again && clip.players) continue;
+                clip.failures += 1;
+                clip.retryAt = Date.now() + Math.min(30_000, 500 * 2 ** clip.failures);
+                throw error;
+            }
+        }
+    })().finally(() => { clip.reading = null; });
+}
+
+function trimClips() {
+    let bytes = 0;
+    for (const clip of clips.values()) bytes += clip.have;
+    for (const clip of clips.values()) {
+        if (bytes <= CLIP_MEMORY_BYTES) return;
+        if (clip.players) continue;
+        bytes -= clip.have;
+        forgetClip(clip);
+    }
+}
+
+function forgetClip(clip) {
+    if (clips.get(clip.id) === clip) clips.delete(clip.id);
+    if (clip.reader) clip.stop();
+}
+
+function forgetClips(urls = null) {
+    const ids = urls && new Set(urls.map((url) => { try { return new URL(url).pathname; } catch (_) { return null; } }));
+    for (const clip of [...clips.values()]) if (!ids || ids.has(clip.id)) forgetClip(clip);
+}
+
+/** The answer to a player's request from the one download, or null to let it through as it is. */
+async function keptClip(url, key, header) {
+    const id = new URL(url).pathname;
+    const range = /^bytes=(\d+)-(\d*)$/.exec(header || "");
+    if (!range) return null;
+    const from = Number(range[1]);
+    let clip = clips.get(id);
+    if (clip && Date.now() - clip.at > CLIP_KEPT_MS && !clip.players) { forgetClip(clip); clip = null; }
+    if (!clip) {
+        if (from) return null;
+        clip = { id, url, key, parts: [], have: 0, size: 0, players: 0, failures: 0, retryAt: 0, at: Date.now() };
+        clips.set(id, clip);
+        clip.opening = openClip(clip);
+    } else if (from > clip.have + CLIP_SKIP_BYTES) return null;
+    else if (clip.retryAt > Date.now()) return Response.error();
+    let refused;
+    try { refused = await clip.opening; } catch (error) { forgetClip(clip); throw error; }
+    if (refused) { forgetClip(clip); return refused.bodyUsed ? null : refused; }
+    // Newest last, and with the newest link.
+    if (clips.get(id) === clip) { clips.delete(id); clips.set(id, clip); }
+    Object.assign(clip, { url, key, at: Date.now() });
+    const end = Math.min(range[2] ? Number(range[2]) : Infinity, clip.size - 1);
+    if (from > end) return new Response(null, { status: 416, headers: { "content-range": `bytes */${clip.size}` } });
+    return new Response(clipStream(clip, from, end), { status: 206, headers: {
+        "content-type": clip.type, "accept-ranges": "bytes", "cache-control": "no-store",
+        "content-length": String(end - from + 1), "content-range": `bytes ${from}-${end}/${clip.size}`,
+    } });
+}
+
+function clipStream(clip, from, end) {
+    let at = from, part = 0, start = 0, here = true;
+    clip.players += 1;
+    const leave = () => {
+        if (!here) return;
+        here = false;
+        clip.players -= 1;
+        setTimeout(() => { if (!clip.players && clip.reader) clip.stop(); }, CLIP_HOLD_MS);
+    };
+    return new ReadableStream({
+        async pull(controller) {
+            try {
+                while (at >= clip.have) await moreOfClip(clip);
+                if (!here) return;
+                while (at >= start + clip.parts[part].length) start += clip.parts[part++].length;
+                const piece = clip.parts[part].subarray(at - start, end + 1 - start);
+                at += piece.length;
+                controller.enqueue(piece);
+                if (at <= end) return;
+                controller.close();
+            } catch (error) {
+                if (here) controller.error(error);
+            }
+            leave();
+        },
+        cancel: leave,
+    }, { highWaterMark: 0 });
 }
 
 function forYouKeyedMedia(event, url) {
@@ -419,12 +564,10 @@ function forYouKeyedMedia(event, url) {
             mediaKeys.delete(url.origin);
             return fetch(event.request);
         }
-        const headers = new Headers(stored.headers);
         const range = event.request.headers.get("range");
-        if (range) headers.set("range", range);
-        // No `cache: "no-store"`: it disables Chrome's preflight cache (contract
-        // draft 2). The edge answers viewer-bound media private, no-store anyway.
-        return fetch(event.request.url, { mode: "cors", credentials: "omit", headers });
+        const plain = () => fetchKeyedMedia(event.request.url, stored.headers, range);
+        if (!KEEPS_CLIPS || event.request.destination !== "video") return plain();
+        return keptClip(event.request.url, stored.headers, range).catch(() => null).then((kept) => kept || plain());
     }));
     return true;
 }

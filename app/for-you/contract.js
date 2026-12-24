@@ -174,5 +174,11 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
         ready: () => Promise.all(Array.from(sent.values(), (entry) => entry.ready)),
         controlled: () => Boolean(serviceWorker?.controller),
         reset: () => sent.clear(),
+        /** The worker keeps clips in memory for the way back (service-worker.js, keptClip): these are gone for good. With none, it only stays awake to keep the rest. */
+        forgetClips(urls = []) {
+            const gone = urls.filter(Boolean);
+            // Only Chrome's worker keeps clips.
+            if (globalThis.navigator?.userAgentData) serviceWorker?.controller?.postMessage({ type: "VALID_FORGET_CLIPS", urls: gone });
+        },
     };
 }

@@ -27,6 +27,9 @@ const REFRESH_BEFORE_MS = 60_000;
 // ForYouMediaFreshness.isStale: a video reply has only a minute to begin with.
 const REFRESH_REPLY_BEFORE_MS = 10_000;
 const PHOTOS_AHEAD = 2;
+const KEEP_CLIPS_MS = 20_000;
+const RECHECK_MS = 60_000;
+const clipUrls = (post) => (post?.media || []).flatMap((item) => [item?.url, ...(item?.variants || []).map((variant) => variant?.url)]);
 
 /**
  * @param {object} options
@@ -46,6 +49,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let current = null;
     let sessions = new Map();
     const measures = new Map();
+    // When each post was last left (recheck), and when the worker was last told to keep its clips.
+    const leftAt = new Map();
+    let keptClipsAt = 0;
     const pauses = new WeakSet();
     let lastTap = null;
     let tickTimer = null;
@@ -78,6 +84,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         },
         onSettled: ({ index }) => {
             refreshExpiring(index);
+            recheck(posts[index]);
             hooks.nearEnd?.(index, posts.length);
         },
         onVideoEvent: handleVideoEvent,
@@ -151,6 +158,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!current) return;
         playback.cancel();
         const { session } = current;
+        leftAt.set(current.post.id, now());
         current.followersSheet?.close();
         current.friendsSheet?.close();
         sample();
@@ -188,6 +196,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const at = now();
         const elapsed = at - lastTick;
         lastTick = at;
+        // Browsers end a worker nobody has used for 30 s, and the clips it keeps with it.
+        if (shown && !document.hidden && at - keptClipsAt > KEEP_CLIPS_MS) { keptClipsAt = at; mediaKeys.forgetClips(); }
         if (!current?.session || !shown || document.hidden || (sheetsOpen > 0 && !current.commentsOpen)) return;
         const { post, session } = current;
         if (isVideoPost(post)) {
@@ -240,8 +250,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 current.session?.stallEnded(now());
                 markFirstFrame(postId, video);
             }
-        } else if (type === "release" && isCurrent) {
-            current.seeking = false;
+        } else if (type === "release") {
+            if (isCurrent) current.seeking = false;
+            // A video reply may only be watched while its own access lasts.
+            if (posts.some((post) => post.id === postId && needsAccess(post))) mediaKeys.forgetClips([video.currentSrc]);
         } else if (type === "waiting" && isCurrent && !video.seeking && !current.seeking) {
             current.session?.stallStarted(now());
         } else if (type === "blocked") {
@@ -290,6 +302,18 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         } finally {
             wanted.forEach(item => refreshing.delete(item));
         }
+    }
+
+    /**
+     * Going back plays a clip from memory, without the media host's say. One
+     * left over a minute ago is asked about here, and goes at once if it was
+     * taken down (refreshPosts); the host itself notices within a minute.
+     */
+    function recheck(post) {
+        const left = post && leftAt.get(post.id);
+        if (!left || !isVideoPost(post) || now() - left < RECHECK_MS) return;
+        leftAt.delete(post.id);
+        void refreshPosts([post.id]);
     }
 
     async function recoverMedia(postId) {
@@ -1209,6 +1233,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             const leaving = new Set(posts.filter(predicate).map((post) => post.id));
             if (!leaving.size) return;
             if (current && leaving.has(current.post.id)) endShowing({ pagedAway: true });
+            mediaKeys.forgetClips(posts.filter((post) => leaving.has(post.id)).flatMap(clipUrls));
             posts = posts.filter((post) => !leaving.has(post.id));
             pager.setPosts(posts, end === undefined ? {} : { end });
         },
@@ -1226,6 +1251,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             endShowing();
             sessions = new Map();
             measures.clear();
+            leftAt.clear();
             pager.setPosts([], { end: null });
         },
         destroy() {

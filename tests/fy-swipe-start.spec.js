@@ -44,13 +44,13 @@ const swipe = async (page, at) => {
     await expect.poll(() => page.evaluate(() => window.pager.activeIndex())).toBe(at);
 };
 
-test("someone swiping on quickly has the next two clips waiting; someone watching has one each way", async ({ page }) => {
+test("someone swiping on quickly has the next two clips waiting, someone watching the next one, and both the one before", async ({ page }) => {
     await mount(page);
     await plays(page, 0);
     for (const at of [1, 2, 3]) await swipe(page, at);
     await ready(page, 4);
     await ready(page, 5);
-    expect(await clip(page, 2)).toBeNull();
+    expect(await clip(page, 2)).not.toBeNull();
     // A long look, then on: the clip just left stays, so going back is free.
     await page.waitForTimeout(1600);
     await swipe(page, 4);
@@ -91,11 +91,50 @@ test("a clip that shows its own picture fetches no poster", async ({ page }) => 
     expect(posters.length).toBe(first);
 });
 
+test("a clip whose player went to another leaves its last picture, and fetches no poster on the way back", async ({ page }) => {
+    const { posters } = await mount(page);
+    await plays(page, 0);
+    for (const at of [1, 2, 3, 4]) {
+        await ready(page, at);
+        await page.waitForTimeout(1600);
+        await swipe(page, at);
+        await plays(page, at);
+    }
+    await expect.poll(() => clip(page, 1)).toBeNull();
+    const still = page.locator("[data-fy-page='1'] canvas[data-fy-poster]");
+    await expect(still).toHaveCount(1);
+    expect(await still.evaluate((canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some((value, at) => at % 4 < 3 && value > 40))).toBe(true);
+    const before = posters.length;
+    for (const at of [3, 2, 1]) await swipe(page, at);
+    await plays(page, 1);
+    expect(posters.length).toBe(before);
+});
+
 test("a clip that can't show a picture still gets its poster", async ({ page }) => {
     await page.route(/720\.mp4\?at=[12]$/, () => { /* never answers */ });
     const { posters } = await mount(page);
     await plays(page, 0);
     await expect.poll(() => posters).toContain(1);
+});
+
+test("on a phone's mobile data, where Chrome loads a waiting clip's outline only, that clip has run one muted frame and is ready to go", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "Chrome's own rule for mobile data");
+    await mount(page, { before: () => {
+        const own = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "preload");
+        Object.defineProperty(HTMLMediaElement.prototype, "preload", { ...own, set() { own.set.call(this, "metadata"); } });
+    } });
+    await plays(page, 0);
+    await expect.poll(() => clip(page, 1)).toMatchObject({ paused: true, muted: false });
+    await expect.poll(async () => (await clip(page, 1)).time).toBeGreaterThan(0);
+    await page.waitForTimeout(400);
+    const { time, paused } = await clip(page, 1);
+    expect(paused).toBe(true);
+    expect(time).toBeLessThan(0.3);
+    // Off screen and silent: it never counts as playing.
+    expect((await page.evaluate(() => window.events)).filter((event) => event === "playing 1")).toEqual([]);
+    await swipe(page, 1);
+    await plays(page, 1);
+    expect((await clip(page, 1)).muted).toBe(false);
 });
 
 test.describe("Safari", () => {
