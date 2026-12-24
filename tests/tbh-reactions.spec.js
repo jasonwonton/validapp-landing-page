@@ -85,6 +85,7 @@ test("Inbox filters match iOS All, Polls, TBHs, and Ask Me sections", async ({ p
 
     await filters.getByRole("button", { name: /TBHs/ }).click();
     await expect(page.locator("#personalInboxDescription")).toHaveText("Honest notes, requests, and TBHs you sent.");
+    await expect(page.locator("[data-tbh-detail^='sent:'] .tbh-feed-title")).toHaveText("You sent Eli Brooks a TBH");
     await expect(page.locator("[data-tbh-request]")).toHaveCount(1);
     await expect(page.locator("[data-tbh-detail^='received:'], [data-tbh-detail^='sent:']")).toHaveCount(2);
     await expect(page.locator("[data-feed-detail], [data-anonymous-question], [data-ask-sent-row]")).toHaveCount(0);

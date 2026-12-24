@@ -1197,6 +1197,10 @@ export class ValidAPI {
         return this.request(`/users/${userId}/anonymous-questions/${questionId}/open`, { method: "POST" });
     }
 
+    recordAnonymousReplyShare(userId, questionId, body) {
+        return this.request(`/users/${userId}/anonymous-questions/${questionId}/reply-share-events`, { method: "POST", body: JSON.stringify(body) });
+    }
+
     answerAnonymousQuestion(userId, questionId, answerText) {
         return this.request(`/users/${userId}/anonymous-questions/${questionId}/answer`, {
             method: "POST",

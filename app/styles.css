@@ -434,7 +434,7 @@ h3 { font-size: 1.45rem; }
 .play-card { padding: 18px; border: 0; background: transparent; box-shadow: none; }
 .play-card h3 { margin-bottom: 20px; font-size: 26px; text-align: center; line-height: 1.15; }
 .question-attribution { display: flex; align-items: center; gap: 9px; max-width: 420px; margin: -7px auto 14px; }
-.question-attribution > span { display: grid; }
+.question-attribution > span, .question-attribution > .person-link > span { display: grid; }
 .question-attribution small { color: var(--muted); }
 .attribution-avatar { width: 34px; height: 34px; display: grid; place-items: center; overflow: hidden; border: 1px solid rgba(0,0,0,.15); border-radius: 50%; background: var(--mint); color: var(--dark-teal); font-size: .7rem; }
 .attribution-avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -1016,6 +1016,9 @@ h3 { font-size: 1.45rem; }
 .earn-invite-card strong, .earn-message-button strong { font-size: 1.05rem; }
 .earn-invite-card small, .earn-message-button small { color: inherit; font-size: .78rem; line-height: 1.25; }
 .earn-invite-card:disabled, .earn-message-button:disabled { opacity: .62; cursor: wait; }
+.earn-invite-contacts { display: grid; gap: 12px; }
+.earn-invite-contacts > .play-invite-empty { padding: 4px 16px 8px; }
+.earn-invite-contacts > .play-spinner { justify-self: center; }
 .earn-message-button { background: #00e02d; color: #000; cursor: pointer; }
 .earn-message-button > span:last-child { color: inherit; font-size: 2rem; line-height: 1; }
 .earn-god-mode-content > .status-message:empty { display: none; }
@@ -1078,8 +1081,6 @@ h3 { font-size: 1.45rem; }
 .share-platform-button[aria-busy="true"], .share-platform-button:disabled { opacity: .6; cursor: wait; }
 .share-platform-button[aria-busy="true"] > .share-platform-art { opacity: .25; }
 .share-platform-button:not([aria-busy="true"]):active { opacity: .95; }
-.anonymous-share-section { display: grid; gap: 12px; padding: 0; border: 0; background: transparent; text-align: left; }
-.anonymous-share-section > strong { font-size: 1.1rem; }
 .detail-share-row { width: 100%; gap: 10px; }
 .detail-share-row > .share-platform-button:not(.expanded) { width: 58px; height: 58px; }
 .classmate-picker-dialog { overflow: hidden; }
@@ -2150,8 +2151,11 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .question-history-card { border-radius: 12px; }
 .detail-engagement-row .detail-send-button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid rgba(0,0,0,.18); border-radius: 999px; background: var(--peach); color: var(--on-peach); font-size: 14px; }
 .detail-send-button .ui-icon { width: 18px; height: 18px; }
+/* OpensPersonProfile: a photo and name look the same and open that person's profile. */
+.person-link { position: relative; min-width: 0; display: flex; align-items: center; gap: inherit; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.person-link::after { content: ""; position: absolute; inset: -4px -6px -10px; }
 .poll-submitter-row { display: flex; align-items: center; gap: 10px; margin: 0 12px; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; }
-.poll-submitter-row > span { display: grid; gap: 2px; }
+.poll-submitter-row > span, .poll-submitter-row > .person-link > span { display: grid; gap: 2px; }
 .poll-submitter-row small { font-size: 12px; color: var(--muted); }
 .poll-submitter-row strong, .poll-submitter-row .submitter-reveal-label { font-size: 14px; }
 .poll-submitter-row .attribution-avatar { width: 32px; height: 32px; }

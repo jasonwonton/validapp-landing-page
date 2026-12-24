@@ -35,8 +35,8 @@ export function openMessages({ demoMode }, phone, text) {
  * the person picks who gets it in Messages.
  * @param {{ createTrackedInvite: Function, apple: boolean, demoMode?: boolean }} host
  */
-export async function inviteByText(host, { phone, surface = "contact_row", current = () => true }) {
-    const invite = await host.createTrackedInvite(host.apple ? "imessage" : "other", { surface });
+export async function inviteByText(host, { phone, surface = "contact_row", godMode = false, current = () => true }) {
+    const invite = await host.createTrackedInvite(host.apple ? "imessage" : "other", godMode ? { godMode, surface } : { surface });
     if (!current()) return { opened: Promise.resolve(false) };
     if (!invite?.share_url) throw new Error("Couldn't create your invite link. Please try again.");
     return {

@@ -523,6 +523,8 @@ const state = {
     schoolFeedSort: "recent",
     schoolFeedContent: "all",
     feedSearch: "",
+    // The search text while it is a classmate picked from the results.
+    feedPickedClassmate: "",
     feedClassmateResults: [],
     // A search of all history (search/), for one account, query and scope.
     inboxSearch: null,
@@ -699,7 +701,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedUnread", "feedCla
     "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "godModeCancellation",
     "godModeBilling", "godModeCheckoutBusy", "godModePlan", "stripeCheckout", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
     "profilePanelLoadedAt", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
-    "personalFeedLoaded", "tbhLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
+    "personalFeedLoaded", "tbhLoaded", "tabScrollPositions", "feedSearch", "feedPickedClassmate", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
     "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
     "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "profilePrompt", "pendingAskPrompt", "askLinkBusy", "pendingAskActivation", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
     "blockedPeopleRead", "blockedPeopleAccount"];
@@ -2601,7 +2603,7 @@ function profileInviteTracker({ goal, progress, reached }) {
     const slots = Array.from({ length: Math.min(6, goal) }, (_, index) => index < progress
         ? `<span class="invite-counted"><i>${uiIcon("person-2-fill")}<b>${uiIcon("check")}</b></i>\u2713</span>`
         : index < progress + pending ? `<span class="invite-waiting"><i>${uiIcon("person-2-fill")}<b>${uiIcon("clock")}</b></i></span>`
-            : '<button type="button" data-profile-invite="imessage"><span aria-hidden="true">+</span>Invite</button>');
+            : '<button type="button" data-profile-invite-list><span aria-hidden="true">+</span>Invite</button>');
     return `<div class="invite-counts"><strong>${progress} of ${goal} friends</strong>
         ${reached ? "" : `<small>${left} more for a week of God Mode</small>`}</div>
         <div class="invite-slots" role="group" aria-label="${progress} counted, ${Math.min(pending, left)} waiting, ${Math.max(0, slots.length - progress - pending)} empty">${slots.join("")}</div>
@@ -2704,6 +2706,17 @@ async function shareRewardLink(channel, surface, current, visible) {
     // Messages. Recheck once on return if the same tracker is still open.
     if (visible()) rewardReturn = { current, visible };
     return share ? "" : "Invite link copied.";
+}
+
+/** The same counting link, in Messages to one friend. Undefined when Messages never opened. */
+async function textRewardLink(phone, surface, current, visible) {
+    const { inviteByText } = await import("./contacts/invite.js");
+    const shown = () => current() && visible();
+    if (!shown()) return;
+    const { opened } = await inviteByText(contactsHost, { phone, surface, godMode: true, current: shown });
+    if (!await opened || !shown()) return;
+    rewardReturn = { current, visible };
+    return "";
 }
 
 // Profile, Earn, Play and Contacts share one status. Order successful reads,
@@ -3706,8 +3719,39 @@ function openEarnGodModeDialog() {
     refreshEarnStatus(dialog);
 }
 
-function openInviteFriendsDialog() {
+// InviteFriendsView's rows on the invite page: the contacts Play's invite list
+// shows, each with an Invite whose friend counts toward God Mode.
+let earnInvited = new Set();
+function renderEarnContacts({ loading = false } = {}) {
+    const contacts = invitablePlayContacts();
+    $("#earnInviteContacts").innerHTML = contacts.length ? playInviteListMarkup(contacts)
+        : loading ? '<span class="play-spinner" role="status" aria-label="Loading"></span>'
+            : `<div class="play-invite-empty">${playInviteEmptyMarkup()}</div>`;
+    earnInvited.forEach(markEarnInvited);
+}
+
+function markEarnInvited(key) {
+    earnInvited.add(key);
+    $(`#earnInviteContacts [data-play-invite-contact="${CSS.escape(key)}"]`)?.replaceWith(playInvitedMark());
+}
+
+async function loadEarnContacts() {
+    const current = accountScope();
+    const loading = !state.playContacts?.length;
+    renderEarnContacts({ loading });
+    if (!loading) return;
+    const contacts = await api.getAllContacts(api.user.id).catch(() => null);
+    if (!current()) return;
+    // Redraws this page too (valid:contacts-changed).
+    if (contacts?.length) contactsHost.arrived(contacts);
+    else renderEarnContacts();
+}
+
+function openInviteFriendsDialog(surface = "god_mode_earn") {
     const dialog = mountUIRoot($("#earnGodModeDialog"));
+    dialog.dataset.surface = surface;
+    earnInvited = new Set();
+    void loadEarnContacts();
     dialog.querySelector(".earn-god-mode-actions").inert = false;
     dialog.querySelector("[data-share-god-mode-invite][aria-busy]")?.removeAttribute("aria-busy");
     $("#earnGodModeStatus").textContent = "";
@@ -3729,7 +3773,7 @@ function openCreatorProgram() {
     void creatorProgramPromise.then((program) => program.open()).catch(() => null);
 }
 
-async function shareGodModeInvite(button, channel) {
+async function shareGodModeInvite(button, channel, contact = null) {
     const current = accountScope();
     const dialog = $("#earnGodModeDialog");
     const visit = earnVisit;
@@ -3739,11 +3783,18 @@ async function shareGodModeInvite(button, channel) {
     const status = $("#earnGodModeStatus");
     actions.inert = true;
     button.setAttribute("aria-busy", "true");
+    if (contact) setButtonLoading(button, true, "Opening…");
     status.classList.add("is-neutral");
-    status.textContent = "Opening…";
+    status.textContent = contact ? "" : "Opening…";
     try {
-        const receipt = await shareRewardLink(channel, "god_mode_earn", current, visible);
+        const surface = dialog.dataset.surface;
+        const phone = contact && invitePhone(contact);
+        const receipt = await (phone ? textRewardLink(phone, surface, current, visible) : shareRewardLink(channel, surface, current, visible));
         if (current() && visible()) status.textContent = receipt || "";
+        if (contact && receipt !== undefined && current()) {
+            markEarnInvited(playContactKey(contact));
+            if (contact.invite_suggested) recordPlayInvited(contact);
+        }
     } catch (error) {
         if (current() && visible()) {
             status.classList.remove("is-neutral");
@@ -3753,6 +3804,7 @@ async function shareGodModeInvite(button, channel) {
         if (visit === earnVisit) {
             actions.inert = false;
             button.removeAttribute("aria-busy");
+            if (contact && button.isConnected) setButtonLoading(button, false);
         }
         if (current() && visible()) await refreshInviteStatus(visible);
     }
@@ -6711,8 +6763,8 @@ function prepareFeedView() {
                 personalInboxFilters: PERSONAL_INBOX_FILTERS,
                 reactionByType: REACTION_BY_TYPE,
                 avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: shortRelativeTime,
-                normalizeReactionState, dominantReaction, promptForKey, tbhAuthorLine,
-                tbhRequestsEnabled, renderTabBadges, formatVoterHint, showToast,
+                normalizeReactionState, dominantReaction, promptForKey, tbhAuthorLine, renderFeedFilters,
+                tbhRequestsEnabled, renderTabBadges, formatVoterHint, personLink, showToast,
                 commentControlMarkup, personalInboxUnreadCounts,
                 askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
@@ -6826,17 +6878,25 @@ function renderFeedSkeleton(list = $("#feedList")) {
     </article>`).join("");
 }
 
+// FeedView+Header.searchBar: each side's filters leave while you search. A
+// classmate picked from the results filters School, so its chips come back.
+function renderFeedFilters() {
+    const searching = Boolean(state.feedSearch.trim());
+    $("#personalInboxControls").classList.toggle("hidden", state.feedType !== "personal" || searching);
+    $("#schoolFeedControls").classList.toggle("hidden", state.feedType !== "school" || (searching && state.feedSearch !== state.feedPickedClassmate));
+}
+
 function selectFeedClassmate(classmateId) {
     const classmate = state.feedClassmateResults.find((item) => String(item.user_id) === String(classmateId));
     if (!classmate) return;
     const name = displayName(classmate);
-    state.feedSearch = name;
+    state.feedSearch = state.feedPickedClassmate = name;
     $("#feedSearch").value = name;
     state.feedType = "school";
     state.myVotesOnly = false;
     state.schoolFeedContent = "all";
     $$("[data-feed]").forEach((button) => button.classList.toggle("active", button.dataset.feed === "school"));
-    $("#schoolFeedControls").classList.remove("hidden");
+    renderFeedFilters();
     loadFeed(true);
 }
 
@@ -7009,17 +7069,19 @@ async function sendContentLink(button) {
 
 // "Question submitted by" avatar and lines. An anonymous question reads the
 // same to its author, who also sees a private hint (question-attribution.js).
-function submitterAttributionContent(attribution, avatarURL) {
+// A named author opens their profile; an anonymous one only once revealed.
+function submitterAttributionContent(attribution, avatarURL, authorId) {
     const anonymous = attribution.kind === "anonymous";
     const name = anonymous ? ANONYMOUS_SUBMITTER_NAME : attribution.name;
     const hint = anonymous && attribution.viewerIsAuthor ? `<small class="submitter-author-hint" data-submitter-author-hint>${uiIcon("lock")}${AUTHOR_ANONYMITY_HINT}</small>` : "";
-    return `${avatarMarkup({ first_name: anonymous ? "Anonymous" : name, profile_picture_url: anonymous ? "../assets/app/anonymous.webp" : avatarURL }, "attribution-avatar")}<span><small>Question submitted by</small><strong>${escapeHTML(name)}</strong>${hint}</span>`;
+    const content = `${avatarMarkup({ first_name: anonymous ? "Anonymous" : name, profile_picture_url: anonymous ? "../assets/app/anonymous.webp" : avatarURL }, "attribution-avatar")}<span><small>Question submitted by</small><strong>${escapeHTML(name)}</strong>${hint}</span>`;
+    return anonymous ? content : personLink({ id: authorId, name, picture: avatarURL }, content);
 }
 
 function questionSubmitterMarkup(item) {
     const attribution = feedQuestionAttribution(item, api.user?.id);
     if (attribution.kind === "none") return '';
-    const content = submitterAttributionContent(attribution, item.question_submitted_by_profile_picture_url);
+    const content = submitterAttributionContent(attribution, item.question_submitted_by_profile_picture_url, item.question_submitted_by_user_id);
     return attribution.kind === "anonymous" && item.can_reveal_question_submitter ? `<button class="poll-submitter-row" data-reveal-question-submitter type="button">${content}<span class="submitter-reveal-label">Reveal</span></button>` : `<div class="poll-submitter-row">${content}</div>`;
 }
 
@@ -7084,7 +7146,8 @@ function renderFeedDetail() {
     revealButton.classList.toggle("hidden", !canRevealThisVote);
     const revealedSender = $("#feedDetailRevealedSender");
     revealedSender.classList.toggle("hidden", !(personalVote && item.voter_name));
-    revealedSender.innerHTML = personalVote && item.voter_name ? `${avatarMarkup({ first_name: item.voter_name, profile_picture_url: item.voter_profile_picture_url }, "row-avatar")}<strong>Sent by ${escapeHTML(item.voter_name)}</strong>` : "";
+    revealedSender.innerHTML = personalVote && item.voter_name ? personLink({ id: item.voter_id, name: item.voter_name, picture: item.voter_profile_picture_url },
+        `${avatarMarkup({ first_name: item.voter_name, profile_picture_url: item.voter_profile_picture_url }, "row-avatar")}<strong>Sent by ${escapeHTML(item.voter_name)}</strong>`) : "";
     if (canRevealThisVote) {
         const remaining = Math.max(0, Number(state.profile?.remaining_reveals || 0));
         const auraCost = Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST));
@@ -7183,15 +7246,18 @@ function downloadShareFile(file) {
 
 function shareFeedItem(platform = "other") {
     const item = selectedFeedItem();
-    if (item) return shareDetailImage(platform, item, false);
+    if (item) return shareDetailImage(platform, item);
 }
 
 // Instagram and TikTok accept the PNG alone. A slow artwork fetch can outlive
 // Safari's user activation, so a retry must hand off the same File on the tap.
-async function shareDetailImage(platform, item, reply) {
+// `reply`: an Ask Me message's share (shareAnonymousAnswer), else a poll's.
+async function shareDetailImage(platform, item, reply = null) {
     const label = { snapchat: "Snapchat", instagram: "Instagram", tiktok: "TikTok" }[platform] || "your app";
     const imageOnly = POLL_SHARE_COPIES_LINK.has(platform);
     const button = $(reply ? `[data-share-anonymous="${platform}"]` : `[data-share-feed-platform="${platform}"]`);
+    // One Ask Me share at a time, as on iPhone.
+    const buttons = reply ? $$("[data-share-anonymous]") : [button];
     const status = $(reply ? "#anonymousAnswerStatus" : "#feedDetailStatus");
     const screen = status.closest(".detail-screen");
     const account = accountScope();
@@ -7206,7 +7272,7 @@ async function shareDetailImage(platform, item, reply) {
         && (reply ? selectedAnonymousQuestion() === item && item.answer_text === answer : selectedFeedItem() === item);
     const busy = (on) => {
         if (!button) return;
-        button.disabled = on;
+        buttons.forEach((each) => { each.disabled = on; });
         if (on) button.setAttribute("aria-busy", "true");
         else button.removeAttribute("aria-busy");
     };
@@ -7214,12 +7280,12 @@ async function shareDetailImage(platform, item, reply) {
         status.classList.remove("share-progress");
         status.textContent = text;
     };
-    status.classList.toggle("share-progress", reply);
+    status.classList.toggle("share-progress", Boolean(reply));
     status.replaceChildren(message);
-    message.textContent = reply ? `Creating your reply image for ${label}…` : `Creating poll photo for ${label}…`;
+    message.textContent = !reply ? `Creating poll photo for ${label}…` : reply.answer ? `Creating your reply image for ${label}…` : "Creating story…";
     busy(true);
     // Clipboard access must start within the original tap.
-    const linkCopy = !reply && imageOnly ? copyShareLink(POLL_SHARE_URL) : null;
+    const linkCopy = reply ? reply.linkCopy : imageOnly ? copyShareLink(POLL_SHARE_URL) : null;
     try {
         const cards = await shareCards();
         if (!current()) return;
@@ -7229,9 +7295,9 @@ async function shareDetailImage(platform, item, reply) {
             { copyShareLink, downloadShareFile },
         );
     } catch (error) {
-        if (current()) finish(error.name === "AbortError" ? "" : reply
-            ? "Could not create the reply image. Please try again."
-            : "Could not create the poll photo. Please try again.");
+        if (current()) finish(error.name === "AbortError" ? "" : !reply
+            ? "Could not create the poll photo. Please try again."
+            : reply.answer ? "Could not create the reply image. Please try again." : "Could not create the story image.");
     } finally {
         busy(false);
     }
@@ -7281,6 +7347,7 @@ async function revealFeedSender() {
 
 function applyFeedSenderReveal(item, result) {
     item.voter_name = result.full_name;
+    item.voter_id = result.voter_user_id ?? item.voter_id;
     item.voter_profile_picture_url = result.profile_picture_url;
     clearOptimisticEarnedProfile();
     if (state.profile) {
@@ -7546,6 +7613,7 @@ function asks() {
         drawStory: async (prompt, scale) => (await shareCards()).askStoryCanvas("instagram", prompt, scale),
         copyText: copyShareLink,
         onLinkChange: (link) => { state.askLink = link; renderAskLink(); },
+        getLink: () => state.askLink, haptic: softHaptic,
         openLinkSettings: openAskLinkSettings,
         shareIconMarkup,
     }))).catch((error) => {
@@ -7713,7 +7781,8 @@ function renderAnonymousQuestionDialog() {
     $("#anonymousAnswerButton").dataset.label = answered ? "Update reply" : "Send reply";
     $("#anonymousAnswerButton").textContent = $("#anonymousAnswerButton").dataset.label;
     updateAnonymousAnswerButton();
-    $("#anonymousAnswerShare").classList.toggle("hidden", !answered);
+    $("#copyAnonymousAskLink").classList.toggle("hidden", restricted);
+    $("#anonymousAnswerShare").classList.toggle("hidden", restricted);
     $("#anonymousAnswerStatus").textContent = "";
     $("#anonymousAnswerStatus").classList.remove("share-progress");
 }
@@ -7724,15 +7793,40 @@ function updateAnonymousAnswerButton() {
     button.disabled = !$("#anonymousAnswerText").value.trim();
 }
 
-function shareAnonymousAnswer(platform) {
+function anonymousDraft() {
+    return $("#anonymousAnswerText").value.trim().split(/\s+/).join(" ");
+}
+
+// AskInboxModel.shareStory: words not saved yet are saved first, and an empty
+// box shares the question alone, to answer on the Story.
+async function shareAnonymousAnswer(platform) {
     const question = selectedAnonymousQuestion();
-    if (question?.answer_text) return shareDetailImage(platform, question, true);
+    const share = asksView?.messageShare;
+    if (!question || !share || askAccessRestricted()) return;
+    const draft = anonymousDraft();
+    const saving = Promise.resolve(!draft || draft === question.answer_text || saveAnonymousAnswer());
+    const linkCopy = share.copyForShare(platform, saving);
+    if (!await saving || selectedAnonymousQuestion() !== question) return;
+    const handedOff = share.record(question, platform);
+    return shareDetailImage(platform, question, {
+        answer: draft && question.answer_text,
+        linkCopy,
+        linkCopied: () => share.linkCopied(platform),
+        handedOff: (copied, file) => {
+            handedOff();
+            if (platform !== "snapchat") return;
+            // Then the posting steps, over the picture just saved.
+            Object.assign(state, { pendingAskStoryPlatform: platform, askStoryFile: file, askStoryShareURL: share.url() });
+            openAskStoryInstructions(platform, copied, true);
+        },
+    });
 }
 
 async function openAnonymousQuestionDialog(questionId) {
     state.selectedAnonymousQuestionId = questionId;
     renderAnonymousQuestionDialog();
     openDetailScreen($("#anonymousQuestionDialog"));
+    asksView?.messageShare.open();
     const question = selectedAnonymousQuestion();
     if (!question || question.opened_at) return;
     try {
@@ -7745,14 +7839,15 @@ async function openAnonymousQuestionDialog(questionId) {
     }
 }
 
-async function answerAnonymousQuestion(event) {
-    event.preventDefault();
+/** Saves the reply in the box; true once the server has it. */
+async function saveAnonymousAnswer() {
     const question = selectedAnonymousQuestion();
-    if (!question) return;
-    const answerText = $("#anonymousAnswerText").value.trim().split(/\s+/).join(" ");
-    if (!answerText) return;
+    const answerText = anonymousDraft();
     const button = $("#anonymousAnswerButton");
+    const shares = $$("[data-share-anonymous]");
+    if (!question || !answerText || shares.some((share) => share.disabled)) return false;
     setButtonLoading(button, true, "Sending reply…");
+    shares.forEach((share) => { share.disabled = true; });
     $("#anonymousAnswerStatus").textContent = "";
     try {
         const updated = await api.answerAnonymousQuestion(api.user.id, question.id, answerText);
@@ -7771,15 +7866,19 @@ async function answerAnonymousQuestion(event) {
         renderAnonymousQuestionDialog();
         const confirmationButton = $("#anonymousAnswerButton");
         confirmationButton.textContent = "✓ Reply sent";
-        clearTimeout(answerAnonymousQuestion.confirmationTimer);
-        answerAnonymousQuestion.confirmationTimer = setTimeout(() => {
+        clearTimeout(saveAnonymousAnswer.confirmationTimer);
+        saveAnonymousAnswer.confirmationTimer = setTimeout(() => {
             if (String(state.selectedAnonymousQuestionId) !== String(question.id)) return;
             confirmationButton.textContent = "Update reply";
         }, 1200);
         refreshProfile();
+        return true;
     } catch (error) {
+        setButtonLoading(button, false);
         $("#anonymousAnswerStatus").textContent = userMessage(error, "Could not answer this question.");
+        return false;
     } finally {
+        shares.forEach((share) => { share.disabled = false; });
         updateAnonymousAnswerButton();
     }
 }
@@ -7986,6 +8085,19 @@ async function openFeedRowProfile(userId, rowPreview = null) {
     const row = state.feedItems.find((item) => String(item.contact_user_id) === String(userId));
     const preview = { user_id: userId, first_name: row?.voted_for_name || row?.contact_name || "", last_name: "", profile_picture_url: row?.voted_for_profile_picture_url || null, ...(rowPreview || {}), rowPreview: true };
     await openClassmateProfile(userId, preview, { unavailableToast: true });
+}
+
+// OpensPersonProfile: a name or photo that opens the person's profile. Callers
+// pass only someone already shown by name; yourself, or a name the server sent
+// without an account, stays as it was.
+function personLink({ id, name, picture }, content) {
+    if (!id || String(id) === String(api.user?.id)) return content;
+    return `<button class="person-link" type="button" data-opens-person="${escapeHTML(id)}" data-person-name="${escapeHTML(name)}" data-person-picture="${escapeHTML(picture || "")}" aria-description="Opens their profile">${content}</button>`;
+}
+
+function openPersonLink({ opensPerson, personName, personPicture }) {
+    softHaptic();
+    void openFeedRowProfile(opensPerson, { first_name: personName, profile_picture_url: personPicture || null });
 }
 
 // The blocked list is one account's: kept with that account's cached rows
@@ -8649,6 +8761,11 @@ function schoolInvite(active) {
     };
 }
 
+/** The number of someone picked in this tab, for Messages: kept in memory only. */
+function invitePhone(contact) {
+    return ((isAppleTouchDevice() || isAndroidDevice()) && contactNumbers()?.get(playContactKey(contact).toLowerCase())) || null;
+}
+
 // One invite, shared the web way: the system share sheet, or a copied link
 // (iOS SnapchatInviteModal's fallback copies the link, then opens Snapchat).
 async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null, available = () => true, contact = null } = {}) {
@@ -8656,7 +8773,7 @@ async function sharePlayInvite({ channel = "web", surface = "play_lock", button 
     if (button) setButtonLoading(button, true, "Opening…");
     try {
         // Picked in this tab: Messages to that person, with the link filled in.
-        const phone = contact && (isAppleTouchDevice() || isAndroidDevice()) && contactNumbers()?.get(playContactKey(contact).toLowerCase());
+        const phone = contact && invitePhone(contact);
         if (phone) {
             const { inviteByText } = await import("./contacts/invite.js");
             if (!available()) return false;
@@ -8698,6 +8815,11 @@ function playInviteRowMarkup(contact) {
     </li>`;
 }
 
+const playInviteListMarkup = (contacts, more = true) => `<ul class="play-invite-list" aria-label="Contacts to invite">${contacts.map(playInviteRowMarkup).join("")}</ul>${more ? playChooseMarkup("secondary-button play-invite-choose", "Choose More Friends") : ""}`;
+const playChooseMarkup = (className, label) => `<button class="${className}" type="button" data-choose-friends>${label}</button>`;
+const playInviteEmptyMarkup = () => `<span class="play-invite-empty-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><strong>No contacts to invite</strong><p>Invite your friends to join Valid!</p>${playChooseMarkup("primary-button", "Choose Friends")}`;
+const playInvitedMark = () => Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" });
+
 // InviteFriendsView: "Unlock More Polls" from the lock screen, "Invite
 // Friends" after a set or part way through one. Resolves when the sheet closes.
 function openPlayInviteDialog({ mode = "unlock", available = () => true, contacts = invitablePlayContacts() } = {}) {
@@ -8711,17 +8833,15 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
     dialog.className = "ui-sheet play-invite-dialog";
     dialog.setAttribute("aria-labelledby", "playInviteTitle");
     const snapchat = `<div class="play-invite-snapchat"><img src="../assets/app/snapchat-logo.webp" width="40" height="40" decoding="async" alt=""><span><strong>Share on Snapchat</strong><small>Invite your friends to join</small></span><button type="button" data-play-invite-snapchat>Share</button></div>`;
-    const choose = (className, label) => `<button class="${className}" type="button" data-choose-friends>${label}</button>`;
     const sent = new Set();
-    const invitedMark = () => Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" });
     const draw = () => { dialog.innerHTML = `<div class="play-invite-sheet">
         <div class="play-invite-toolbar"><span class="ui-sheet-grabber" aria-hidden="true"></span><button class="play-invite-done" type="button" data-play-invite-done>${mode === "midround" ? "Not now" : "Done"}</button></div>
         <header class="play-invite-header"><div><img src="../assets/app/letter_aligned.webp" width="96" height="96" decoding="async" alt=""><h2 id="playInviteTitle">${unlock ? "Unlock More Polls" : "Invite Friends"}</h2></div><p>${unlock ? "Invite one friend to earn an unlock for your next poll set." : "Valid is more fun when there are more classmates"}</p></header>
         ${contacts.length
-            ? `<div class="play-invite-scroll">${snapchat}<ul class="play-invite-list" aria-label="Contacts to invite">${contacts.map(playInviteRowMarkup).join("")}</ul>${mode === "midround" ? "" : choose("secondary-button play-invite-choose", "Choose More Friends")}</div>`
-            : `<div class="play-invite-empty"><span class="play-invite-empty-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><strong>No contacts to invite</strong><p>Invite your friends to join Valid!</p>${choose("primary-button", "Choose Friends")}<button class="play-invite-snapchat-button" type="button" data-play-invite-snapchat><img src="../assets/app/snapchat-logo.webp" width="28" height="28" decoding="async" alt="">Share on Snapchat</button><button class="play-invite-messages-button" type="button" data-play-invite-messages>${uiIcon("message-fill")}Invite via Messages</button></div>`}
+            ? `<div class="play-invite-scroll">${snapchat}${playInviteListMarkup(contacts, mode !== "midround")}</div>`
+            : `<div class="play-invite-empty">${playInviteEmptyMarkup()}<button class="play-invite-snapchat-button" type="button" data-play-invite-snapchat><img src="../assets/app/snapchat-logo.webp" width="28" height="28" decoding="async" alt="">Share on Snapchat</button><button class="play-invite-messages-button" type="button" data-play-invite-messages>${uiIcon("message-fill")}Invite via Messages</button></div>`}
     </div>`;
-        for (const key of sent) dialog.querySelector(`[data-play-invite-contact="${CSS.escape(key)}"]`)?.replaceWith(invitedMark());
+        for (const key of sent) dialog.querySelector(`[data-play-invite-contact="${CSS.escape(key)}"]`)?.replaceWith(playInvitedMark());
     };
     draw();
     // Friends picked over this sheet join it.
@@ -8752,7 +8872,7 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
             const contact = contacts.find((item) => playContactKey(item) === invite.dataset.playInviteContact);
             if (!await share("web", invite, contact?.votes_label ? `${surface}_votes` : surface, contact)) return;
             sent.add(invite.dataset.playInviteContact);
-            dialog.querySelector(`[data-play-invite-contact="${CSS.escape(invite.dataset.playInviteContact)}"]`)?.replaceWith(invitedMark());
+            dialog.querySelector(`[data-play-invite-contact="${CSS.escape(invite.dataset.playInviteContact)}"]`)?.replaceWith(playInvitedMark());
             success(contact);
         });
         dialog.addEventListener("close", () => {
@@ -8860,7 +8980,7 @@ function renderPlay() {
         ? `<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button>
             <div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${!named ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${!named ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${PERSON_SAFETY_COPY.block}</button>`}</div></div>` : "";
     const attribution = submitter.kind === "none" ? actions
-        : `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url)}${reveal}${actions}</div>`;
+        : `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url, question.submitted_by_user_id)}${reveal}${actions}</div>`;
     const remainingSkips = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
     const previousCard = card.dataset.questionId && card.dataset.questionId !== String(question.id) ? card.querySelector(":scope > .play-card") : null;
     card.innerHTML = `<article class="play-card">
@@ -13132,8 +13252,7 @@ function bindEvents() {
         state.myVotesOnly = false;
         state.schoolFeedContent = "all";
         $$(".segment").forEach((segment) => segment.classList.toggle("active", segment === button));
-        $("#schoolFeedControls").classList.toggle("hidden", state.feedType !== "school");
-        $("#personalInboxControls").classList.toggle("hidden", state.feedType !== "personal");
+        renderFeedFilters();
         loadFeed(true);
     }));
     $("#personalInboxControls").addEventListener("click", (event) => {
@@ -13167,6 +13286,7 @@ function bindEvents() {
     });
     $("#feedSearch").addEventListener("input", (event) => {
         state.feedSearch = event.currentTarget.value;
+        state.feedPickedClassmate = "";
         state.inboxSearch = null;
         // The search module (and the words under the results) loads at the first keystroke.
         const firstLoad = !inboxSearchModule;
@@ -13213,6 +13333,8 @@ function bindEvents() {
         if (event.target.closest("[data-give-tbh]")) return openGiveTbhSheet();
         const feedProfile = event.target.closest("[data-feed-profile]");
         if (feedProfile) return void openFeedRowProfile(feedProfile.dataset.feedProfile);
+        const person = event.target.closest("[data-opens-person]");
+        if (person) return openPersonLink(person.dataset);
         const tbhRequest = event.target.closest("[data-tbh-request]");
         const tbhDismiss = event.target.closest("[data-tbh-dismiss]");
         const tbhSuppress = event.target.closest("[data-tbh-suppress]");
@@ -13238,6 +13360,8 @@ function bindEvents() {
             closeDetailScreen($("#feedDetailDialog"));
         }
         if (event.target.closest("#revealFeedSenderButton")) revealFeedSender();
+        const person = event.target.closest("[data-opens-person]");
+        if (person) openPersonLink(person.dataset);
         const share = event.target.closest("[data-share-feed-platform]");
         if (share) shareFeedItem(share.dataset.shareFeedPlatform);
         if (event.target.closest("[data-report-feed-item]")) {
@@ -13257,7 +13381,10 @@ function bindEvents() {
         if (event.target.closest("[data-vote-to-unlock]")) switchPanel("play");
         if (event.target.closest("[data-enable-feed-notifications]")) handleFeedNotificationCard();
     });
-    $("#anonymousAnswerForm").addEventListener("submit", answerAnonymousQuestion);
+    $("#anonymousAnswerForm").addEventListener("submit", (event) => {
+        event.preventDefault();
+        void saveAnonymousAnswer();
+    });
     $("#anonymousAnswerText").addEventListener("input", updateAnonymousAnswerButton);
     $("#acknowledgeAskSafetyNotice").addEventListener("click", acknowledgeAskSafetyNotice);
     $("#askSafetyNoticeDialog").addEventListener("cancel", (event) => event.preventDefault());
@@ -13275,6 +13402,7 @@ function bindEvents() {
             handleAnonymousSafetyAction(action.dataset.anonymousAction);
         }
         if (share) shareAnonymousAnswer(share.dataset.shareAnonymous);
+        if (event.target.closest("#copyAnonymousAskLink")) void asksView?.messageShare.copyLink();
     });
     document.addEventListener("click", (event) => {
         if (!event.target.closest(".detail-overflow")) closeDetailActionMenus();
@@ -13320,6 +13448,8 @@ function bindEvents() {
         const choice = event.target.closest("[data-choice]");
         const skip = event.target.closest("[data-skip]");
         const invite = event.target.closest("[data-invite-unlock]");
+        const person = event.target.closest("[data-opens-person]");
+        if (person) openPersonLink(person.dataset);
         if (choice) answerPlayQuestion(choice.dataset.choice);
         if (skip) skipPlayQuestion(Number(skip.dataset.skip));
         if (invite) inviteAndUnlock(invite);
@@ -13422,6 +13552,7 @@ function bindEvents() {
         if (event.target.closest("#profileSignOutButton")) void confirmSignOut();
         const invite = event.target.closest("[data-profile-invite]");
         if (invite) shareProfileInvite(invite, invite.dataset.profileInvite);
+        if (event.target.closest("[data-profile-invite-list]")) openInviteFriendsDialog("profile_invite");
         if (event.target.closest("[data-open-creator-program]")) openCreatorProgram();
         const schoolUnlock = event.target.closest("[data-school-unlock]");
         if (schoolUnlock?.dataset.schoolUnlock === "vote") switchPanel("play");
@@ -13509,13 +13640,17 @@ function bindEvents() {
         const option = event.target.closest("[data-earn-option]")?.dataset.earnOption;
         if (!option) return;
         $("#godModeEarnChooserDialog").close();
-        if (option === "invite") void openInviteFriendsDialog();
+        if (option === "invite") openInviteFriendsDialog();
         if (option === "creator") openCreatorProgram();
     });
     $("#earnGodModeDialog").addEventListener("click", (event) => {
         const button = event.target.closest("[data-share-god-mode-invite]");
         if (button) shareGodModeInvite(button, button.dataset.shareGodModeInvite);
+        const row = event.target.closest("[data-play-invite-contact]");
+        const contact = row && invitablePlayContacts().find((item) => playContactKey(item) === row.dataset.playInviteContact);
+        if (contact) shareGodModeInvite(row, "other", contact);
     });
+    window.addEventListener("valid:contacts-changed", () => { if ($("#earnGodModeDialog").open) renderEarnContacts(); });
     $("#pollSummaryDialog").addEventListener("click", (event) => {
         if (event.target.closest("[data-close-top-poll]")) {
             event.preventDefault();
