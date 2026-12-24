@@ -158,7 +158,6 @@
 }
 
 .signup-major-actions { display: grid; gap: 4px; }
-.signup-major-actions .primary-button { margin: 0; }
 .signup-major-skip { min-height: 44px; color: var(--ink); }
 
 .keyboard-open .signup-major-logo { display: none; }
@@ -173,7 +172,7 @@
     font-size: 1.25rem;
 }
 .keyboard-open .signup-major-hint { font-size: .82rem; }
-.keyboard-open .signup-major-actions .primary-button { min-height: var(--button-height-small); }
+.keyboard-open .signup-major-actions .primary-button { min-height: 50px; }
 
 @media (max-height: 600px) {
     /* Share the top row with Back so all eight years fit on a short phone. */

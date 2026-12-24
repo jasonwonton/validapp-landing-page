@@ -60,13 +60,13 @@ test("shared action buttons use the iOS button tokens", async ({ page }) => {
     });
 
     expect(await styleSnapshot(page.locator("#passkeyButton"))).toEqual({
-        minHeight: "60px",
-        borderRadius: "30px",
-        borderWidth: "0px",
+        minHeight: "56px",
+        borderRadius: "28px",
+        borderWidth: "3px",
         background: "rgb(255, 177, 94)",
         color: "rgb(0, 0, 0)",
-        boxShadow: "none",
-        fontSize: "22px",
+        boxShadow: "rgb(0, 0, 0) 3px 4px 0px 0px",
+        fontSize: "20px",
     });
     expect(await styleSnapshot(page.locator("#signupRecoverAccount"))).toMatchObject({
         minHeight: "50px",
@@ -77,14 +77,14 @@ test("shared action buttons use the iOS button tokens", async ({ page }) => {
         boxShadow: "none",
         fontSize: "16px",
     });
-    await expect(page.locator("#deleteAccountDialog .danger-button")).toHaveCSS("background-color", "rgb(255, 0, 0)");
+    await expect(page.locator("#deleteAccountDialog .danger-button")).toHaveCSS("background-color", "rgb(214, 41, 33)");
     await expect(page.locator("#deleteAccountDialog .danger-button")).toHaveCSS("color", "rgb(255, 255, 255)");
 
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     const godMode = page.locator(".god-mode-start-button");
-    await expect(godMode).toHaveCSS("min-height", "50px");
-    await expect(godMode).toHaveCSS("border-radius", "16px");
+    await expect(godMode).toHaveCSS("min-height", "56px");
+    await expect(godMode).toHaveCSS("border-radius", "28px");
     await expect(godMode).toHaveCSS("background-color", "rgb(255, 177, 94)");
 
     await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -232,7 +232,7 @@ test("targeted boost and TBH share the iOS-style row; a classmate's row keeps it
     const askButton = classmateProfile.getByRole("link", { name: "Ask anonymously", exact: true });
     await expect(askButton).toHaveAttribute("href", "../a/demo-maya_c");
     await expect(askButton).toHaveCSS("border-top-width", "3px");
-    await expect(askButton).toHaveCSS("box-shadow", "rgb(0, 0, 0) 4px 5px 0px 0px");
+    await expect(askButton).toHaveCSS("box-shadow", "rgb(0, 0, 0) 3px 4px 0px 0px");
     // iOS UserProfileHeaderCard: Ask anonymously, then the stat cards. Poke's
     // round button sits at the end of Ask's row (ProfilePokeSlot), so the
     // first thing drawn after that row is the stats grid.

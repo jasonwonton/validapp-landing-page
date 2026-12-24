@@ -5,5 +5,4 @@
 .target-back-sheet h2 { margin: 0; font-size: 1.375rem; }
 .target-back-missing { font-size: 1.125rem; }
 .target-back-detail { margin: 0; padding: 0 4px; color: var(--muted); font-size: .9375rem; }
-.target-back-sheet .primary-button { width: 100%; }
 .target-back-close { min-height: 44px; color: var(--muted); font-size: .9375rem; }

@@ -9,7 +9,7 @@
 .stories-rail .story-author-button.unviewed .story-avatar::after { border-color: var(--peach); }
 .story-avatar img, .story-avatar > span { width: 60px; height: 60px; border-radius: 50%; object-fit: cover; }
 .story-avatar > span { display: grid; place-items: center; background: var(--mint); color: var(--peach); font-size: 23px; }
-.story-author-button small { width: 72px; overflow: hidden; font-size: 12px; line-height: 1.2; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.story-author-button small { width: 72px; overflow: hidden; overflow: clip visible; min-width: 0; font-size: 12px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .own-story { position: relative; flex: 0 0 72px; }
 .story-avatar-wrap { position: relative; }
 .story-add-badge { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 25px; height: 25px; border: 2px solid var(--aqua); border-radius: 50%; background: var(--peach); color: var(--on-peach); }
@@ -59,7 +59,7 @@
 .story-media .story-backdrop { inset: -72px; width: calc(100% + 144px); height: calc(100% + 144px); max-width: none; object-fit: cover; filter: blur(36px) brightness(.72); }
 .story-media img, .story-media video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .story-overlays { position: absolute; inset: 0; pointer-events: none; }
-.story-text-overlay { position: absolute; display: -webkit-box; width: 100%; overflow: hidden; padding: 4px 14px; background: rgba(0,0,0,.42); box-shadow: 0 2px 4px rgba(0,0,0,.35); color: #fff; font-size: clamp(14px, 5.35cqw, 28px); font-weight: 500; line-height: 1.2; text-align: center; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; transform: translate(-50%, -50%); }
+.story-text-overlay { position: absolute; display: -webkit-box; width: 100%; overflow: hidden; padding: 4px 14px; background: rgba(0,0,0,.42); box-shadow: 0 2px 4px rgba(0,0,0,.35); color: #fff; font-size: clamp(14px, 5.35cqw, 28px); font-weight: 500; text-align: center; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; transform: translate(-50%, -50%); }
 .story-media-state { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; background: rgba(0,0,0,.45); text-align: center; pointer-events: none; }
 .story-media-state.quiet { background: transparent; }
 .story-media-state strong { font-size: 18px; }
@@ -85,7 +85,7 @@
 .story-top header { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .story-author-link { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: transparent; color: #fff; font: inherit; text-align: left; cursor: pointer; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
 .story-author-link:disabled { cursor: default; opacity: 1; }
-.story-author-link strong { overflow: hidden; font-size: 15px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.story-author-link strong { overflow: hidden; overflow: clip visible; min-width: 0; font-size: 15px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .story-header-avatar { flex: 0 0 34px; width: 34px; height: 34px; overflow: hidden; border-radius: 50%; background: var(--mint); }
 .story-header-avatar img, .story-header-avatar > span { display: grid; width: 100%; height: 100%; place-items: center; object-fit: cover; color: var(--peach); }
 .story-author { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
@@ -101,14 +101,14 @@
    than the whole Story on WebKit. Keep every control inside the stage. */
 .story-bottom { grid-template-columns: minmax(0, 1fr); position: absolute; inset: auto 0 0; z-index: 3; display: grid; gap: 10px; padding: 28px 14px max(12px, var(--safe-bottom)); pointer-events: none; }
 .story-bottom > * { pointer-events: auto; }
-.story-capture-note { color: rgba(255,255,255,.72); font-size: 11px; line-height: 1.3; text-align: center; text-shadow: 0 1px 2px rgba(0,0,0,.6); pointer-events: none; }
+.story-capture-note { color: rgba(255,255,255,.72); font-size: 11px; text-align: center; text-shadow: 0 1px 2px rgba(0,0,0,.6); pointer-events: none; }
 .story-capture-note[hidden] { display: none; }
 /* "with Mia, Jake" (StoryTagChips) and the notice after a reply or send (StoryViewerNotices). */
 .story-tags { display: flex; align-items: center; gap: 8px; margin: 0 -14px; padding: 0 14px; overflow-x: auto; scrollbar-width: none; color: #fff; filter: drop-shadow(0 1px 4px rgba(0,0,0,.35)); }
 .story-tags::-webkit-scrollbar { display: none; }
 .story-tags > .ui-icon { flex: 0 0 auto; width: 15px; height: 15px; }
 .story-tags button { flex: 0 0 auto; display: grid; place-items: center; min-height: 44px; padding: 0; border: 0; background: transparent; color: #fff; font: inherit; }
-.story-tags button span { padding: 6px 12px; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; background: rgba(255,255,255,.22); font-size: 14px; line-height: 1.2; }
+.story-tags button span { padding: 6px 12px; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; background: rgba(255,255,255,.22); font-size: 14px; }
 .story-notice { justify-self: center; display: flex; align-items: center; gap: 8px; max-width: 100%; margin: 0 0 6px; padding: 10px 14px; border-radius: 999px; background: rgba(0,0,0,.78); color: #fff; font-size: 14px; animation: story-notice-in .2s ease-out; }
 .story-notice .ui-icon { flex: 0 0 auto; width: 16px; height: 16px; }
 @keyframes story-notice-in { from { opacity: 0; transform: translateY(8px); } }
@@ -136,7 +136,7 @@
 .story-viewers-sheet { height: auto; min-height: min(52dvh, 460px); }
 .story-sheet::backdrop { background: rgba(5,9,20,.55); backdrop-filter: blur(3px); }
 .story-sheet header { display: grid; grid-template-columns: 76px minmax(0, 1fr) 76px; align-items: center; min-height: 58px; padding: 4px 10px; text-align: center; }
-.story-sheet header strong { overflow: hidden; font-size: 20px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.story-sheet header strong { overflow: hidden; overflow: clip visible; min-width: 0; font-size: 20px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .story-sheet header button { min-width: 44px; min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: inherit; font-size: 16px; }
 .story-sheet header button:first-child { justify-self: start; }
 .story-sheet header button:last-child { justify-self: end; }
@@ -161,8 +161,8 @@
 .story-share-avatar { flex-basis: 48px; width: 48px; height: 48px; }
 .story-viewer-avatar img, .story-viewer-avatar > span, .story-share-avatar img, .story-share-avatar > span { display: grid; width: 100%; height: 100%; place-items: center; object-fit: cover; color: var(--peach); font-size: 18px; }
 .story-viewer-copy, .story-share-name { flex: 1; min-width: 0; display: grid; gap: 4px; }
-.story-viewer-copy strong, .story-share-name strong { overflow: hidden; font-size: 17px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.story-viewer-copy small, .story-share-name small { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.story-viewer-copy strong, .story-share-name strong { overflow: hidden; overflow: clip visible; min-width: 0; font-size: 17px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.story-viewer-copy small, .story-share-name small { overflow: hidden; overflow: clip visible; min-width: 0; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .story-capture-badge { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 9px; border-radius: 999px; background: rgba(216,41,82,.12); color: #c3203d; }
 .story-capture-badge .ui-icon { width: 15px; height: 15px; }
 .story-capture-badge b { font-family: ui-rounded, system-ui, sans-serif; font-size: 12px; }
@@ -200,7 +200,7 @@
 .story-share-people label.selected { border: 2px solid var(--dark-teal); background: color-mix(in srgb, var(--peach) 45%, var(--white)); }
 .story-share-people label.sent { cursor: default; }
 .story-share-name small { display: flex; align-items: center; gap: 6px; }
-.story-share-name small > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.story-share-name small > span:first-child { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; }
 .story-share-contact { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; color: var(--dark-teal); font-size: 10px; }
 .story-share-contact .ui-icon { width: 11px; height: 11px; }
 .story-share-check { flex: 0 0 28px; display: grid; width: 28px; height: 28px; place-items: center; border: 2px solid var(--muted); border-radius: 50%; color: transparent; }
@@ -214,7 +214,7 @@ label.failed .story-share-check .ui-icon { width: 28px; height: 28px; stroke-wid
 .story-share-empty strong { color: var(--ink); font-size: 18px; font-weight: 400; }
 .story-share-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 16px calc(10px + var(--safe-bottom)); border-top: 1px solid rgba(0,0,0,.08); }
 .story-share-summary { display: grid; gap: 1px; padding: 0 6px; }
-.story-share-summary strong { overflow: hidden; font-size: 15px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.story-share-summary strong { overflow: hidden; overflow: clip visible; min-width: 0; font-size: 15px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .story-share-summary small { color: var(--muted); font-size: 12px; }
 .story-share-summary small:empty { display: none; }
 .story-share-send.sending .ui-icon { animation: story-spin .8s linear infinite; }
