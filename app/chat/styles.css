@@ -38,7 +38,7 @@
 .live-camera-heading strong, .live-camera-heading span { padding: 5px 12px; border-radius: 12px; background: rgba(0,0,0,.65); }
 .live-camera-heading strong { font-size: 20px; }
 .live-camera-heading span { font: 600 13px system-ui, sans-serif; }
-.live-camera-message:not(:empty) { position: absolute; inset: 40% 24px auto; padding: 20px; border-radius: 16px; background: rgba(0,0,0,.8); text-align: center; font: 500 16px/1.5 system-ui, sans-serif; }
+.live-camera-message:not(:empty) { position: absolute; inset: 40% 24px auto; padding: 20px; border-radius: 16px; background: rgba(0,0,0,.8); text-align: center; font: 16px/1.5 var(--app-font); }
 .live-camera-controls { display: grid; grid-template-columns: 1fr 87px 1fr; align-items: center; justify-items: center; gap: 16px; }
 .live-camera-controls button { min-width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #242424; color: #fff; }
 /* CameraShutterFace: a 5px ring drawn on an 82px circle, a 66px face in it. */

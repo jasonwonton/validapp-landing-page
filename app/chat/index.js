@@ -933,7 +933,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                     onCapture: async ([bitmap]) => { showChatMediaReview(); await prepareSelectedChatMedia(bitmap); },
                     onFallback: ({ failed }) => {
                         phoneCameraSince = failed ? Date.now() : 0;
-                        showChatMediaReview();
                         $('.chat-media-file-input').click();
                     },
                     recording: {

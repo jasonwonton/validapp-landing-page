@@ -118,7 +118,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     }
     const shutter = $('[data-camera-shutter]'), flashButton = $('[data-camera-flash]'), zoomButton = $('[data-camera-zoom]');
     if (singlePhoto) $('[data-camera-library]').setAttribute('aria-label', 'Photo library');
-    let stream = null, previewStart = null, generation = 0, pending = null, busy = false, opened = false;
+    let stream = null, previewStart = null, generation = 0, pending = null, busy = false, opened = false, picking = false;
     let facing = initialFacing, firstFacing = initialFacing, photos = [], insetURL = null, permissionTimer = null;
     // The camera each photo came from, as the browser reports it (null: it doesn't say).
     let side = null, sides = [];
@@ -403,6 +403,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         if (!opened || document.hidden || pending || !navigator.mediaDevices?.getUserMedia) releaseStreamRequest(prefetched);
         if (!opened) return;
         if (document.hidden) return failure('Camera paused. Tap Try camera again when you return.');
+        picking = false;
         if (pending) return failure('Respond to the camera permission prompt first, then try again.');
         stop();
         const requestGeneration = generation;
@@ -914,7 +915,9 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         if ($('[data-camera-library]').hidden) return;
         // "Try camera again" showing means the camera isn't there to use.
         const failed = !$('[data-camera-retry]').hidden;
-        close(); onFallback({ failed });
+        // The camera stays under the picker, for whoever picks nothing.
+        picking = !failed;
+        onFallback({ failed });
     }
     $('[data-camera-flip]').addEventListener('click', flip);
     $('[data-camera-retry]').addEventListener('click', () => void start());
@@ -929,8 +932,11 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     });
     $('[data-camera-library]').addEventListener('click', fallback);
     document.addEventListener('visibilitychange', () => {
-        if (!opened || !document.hidden) return;
-        stop(); failure('Camera paused while you were away. Tap Try camera again to resume.');
+        if (!opened) return;
+        // Android's picker hides the page: the camera comes back with it.
+        if (!document.hidden) { if (picking) void start(); return; }
+        stop();
+        if (!picking) failure('Camera paused while you were away. Tap Try camera again to resume.');
     }, { signal });
     window.addEventListener('pagehide', () => { if (opened) { stop(); failure('Camera paused. Tap Try camera again to resume.'); } }, { signal });
     signal?.addEventListener('abort', close, { once: true });

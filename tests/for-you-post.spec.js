@@ -121,6 +121,8 @@ test("the carousel: order, cover, the tools and the photo count, as on the iPhon
     await expect(page.locator("[data-fy-car-zoom-value]")).toHaveText("1.0×");
     // Filter: the review looks.
     await page.getByRole("button", { name: "Filter", exact: true }).click();
+    // Each pill has room beside its word: its paint reaches past the letters.
+    await expect(page.locator("[data-fy-car-look]").first()).toHaveCSS("background-clip", "padding-box");
     await expect(page.locator("[data-fy-car-look]")).toHaveText(["Original", "Golden Hour", "Frost", "Pop", "Dreamy", "Retro", "Mono"]);
     await page.getByRole("button", { name: "Mono" }).click();
     await expect(page.getByRole("button", { name: "Mono" })).toHaveAttribute("aria-pressed", "true");

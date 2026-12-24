@@ -321,7 +321,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-share-search { display: flex; gap: 10px; align-items: center; min-height: 44px; padding-top: 6px; }
 .fy-share-search-field { flex: 1; display: flex; gap: 8px; align-items: center; height: 40px; padding: 0 12px; border-radius: 999px; background: var(--white); color: var(--muted); }
 .fy-share-search-field .fy-icon { flex: none; width: 18px; height: 18px; }
-.fy-share-search-field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; outline: none; }
+.fy-share-search-field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; outline: none; text-overflow: ellipsis; }
 .fy-share-chats { min-height: 92px; }
 .fy-share-chat-row { display: flex; gap: 14px; padding: 2px 0; overflow-x: auto; scrollbar-width: none; }
 .fy-share-chat-row::-webkit-scrollbar { display: none; }

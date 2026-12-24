@@ -17,7 +17,8 @@ export const COPY = Object.freeze({
     onePic: "One pic a day: you + what you’re doing (both cameras, one tap)",
     lands: "Lands in your friends’ chats and on their home screen",
     streak: "Send one every day to keep your streak",
-    shutterHint: "Tap once — we take the back, then you",
+    // MementoSequentialCameraView.hintText: here each photo is its own tap.
+    shutterHint: "Back camera first, then you",
 });
 
 export function walkthroughTitle(hasPicks) {

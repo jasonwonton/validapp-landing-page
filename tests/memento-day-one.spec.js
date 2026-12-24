@@ -62,10 +62,10 @@ test("after sign-up: Start a streak, the camera, the picks ticked, then say some
     await walkthrough.getByRole("button", { name: "Open camera" }).click();
     const camera = page.getByRole("dialog", { name: "Today's Memento" });
     await expect(camera).toBeVisible();
-    await expect(camera.getByText("Tap once — we take the back, then you")).toBeVisible();
+    await expect(camera.locator(".day1-shutter-hint")).toHaveText("Back camera first, then you");
     await camera.getByRole("button", { name: "Take the back photo", exact: true }).click();
     await camera.getByRole("button", { name: "Take the front photo", exact: true }).click();
-    await expect(camera.getByText("Tap once — we take the back, then you")).toHaveCount(0);
+    await expect(camera.locator(".day1-shutter-hint")).toHaveCount(0);
     await expect(camera.getByText("Next: Maya, Ava and 1 more are picked")).toBeVisible();
     await expect(camera.locator(".memento-publish")).toBeEnabled();
     await camera.locator(".memento-publish").click();
