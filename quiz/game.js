@@ -69,7 +69,9 @@ export function mount(root, {request, member = false, photo, close, profile, des
             body.op==='join' && 'school-quiz-cpu-elo-v1',
             // Without this, the maker's list shows this player as Someone.
             body.challenge && told && 'school-quiz-results-v1',
-            live && 'school-quiz-live-v1'
+            live && 'school-quiz-live-v1',
+            // Counted, nothing more: this start is polled because a line failed here.
+            !lines && body.op==='join' && 'school-quiz-live-lost-v1'
         ].filter(Boolean).join(', ');
         return request(endpoint, {method:'POST',body:JSON.stringify(body),headers:features ? {'X-Easter-Egg-Features':features} : {}});
     };
