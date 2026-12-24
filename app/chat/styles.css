@@ -898,6 +898,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-status-visual .chat-status-word.incoming { color: var(--ink); font-weight: 700; }
 .chat-status-visual .chat-status-text { overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 .chat-status-line.missedCall .chat-status-visual, .chat-status-line.failed .chat-status-visual { color: #ff3b30; font-weight: 700; }
+.chat-status-line.requested .ui-icon { width: 14px; height: 14px; }
 .chat-status-line.missedCall time { color: #ff3b30; opacity: .75; }
 .chat-status-call .ui-icon { width: 14px; height: 14px; fill: currentColor; stroke-width: 0; }
 .chat-status-call { display: inline-grid; width: 17px; height: 17px; place-items: center; font-style: normal; }
