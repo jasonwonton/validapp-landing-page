@@ -92,6 +92,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["stories/sequence.js", "a chat's Story opens in its person's run from the live Stories feed"],
     ["lenses/index.js", "face lenses need the MediaPipe model download"],
     ["safety/index.js", "report sheets and Privacy send to the API; they open only online"],
+    ["safety/devices.js", "Privacy's Devices page reads and ends logins on the server"],
     ["friends/index.js", "Friends and Add read and write people links on the server; nothing shows offline"],
     ["contacts/index.js", "Contacts on the web uploads the picked friends and asks the server who is on Valid; offline there is nothing to choose for"],
     ["contacts/row.js", "the Friends page's way into contacts/index.js"],

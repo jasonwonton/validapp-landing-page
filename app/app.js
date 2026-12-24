@@ -1001,6 +1001,11 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     if (state.signedInUserId) forgetSharedLink();
     void creatorProgramPromise?.then((program) => program.reset()).catch(() => null);
     clearCachedAppState(userId);
+    // Unsent messages, drafts and a question being written go as with Sign out,
+    // also when another device logged this one out (Privacy > Devices). Play's
+    // unsent votes wait for the same account (iOS handleSessionInvalidation).
+    if (userId) void import("./chat/outbox.js").then(({ clearChatOutboxes }) => clearChatOutboxes(userId)).catch(() => null);
+    clearQuestionSubmissionState();
     inboxSearchModule?.observeSearchPager(null);
     pausePlayVotes();
     forgetForYouOutboxes();
@@ -13718,7 +13723,7 @@ function bindEvents() {
         void forgetPlayVotes();
         void waitForSignOut();
     });
-    addEventListener("valid:session-expired", () => showSignedOut("Your session expired. Sign in with your passkey again."));
+    addEventListener("valid:session-expired", () => showSignedOut("You were signed out. Log in again."));
     addEventListener("popstate", handleAppPopState);
     addEventListener("offline", updateNetworkStatus);
     addEventListener("online", updateNetworkStatus);

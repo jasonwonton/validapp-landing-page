@@ -1089,6 +1089,10 @@ export class DemoAPI {
             return (await import("./plans/demo.js")).demoPlansRequest(this, path, options);
         // Privacy → Parent access (the under-13 approval keeps its own fixtures).
         if (path === "/parent-approvals/my-status" || path.startsWith("/parent-links/")) return (await import("./parents/demo.js")).demoLinkRequest(this, path, options);
+        if (path.startsWith("/auth/devices")) {
+            this.devices ||= (await import("./safety/devices-demo.js")).createDemo();
+            return this.devices.request(path, options);
+        }
         if (path.includes("/repeat-picks/")) {
             this.repeatDemo ||= (await import("./repeat-picks/demo.js")).createRepeatPickDemo();
             return this.repeatDemo(path, options);
@@ -1111,6 +1115,8 @@ export class DemoAPI {
             enable_web_media_ingest: ["1", "fail"].includes(query.get("ingest")),
             // ?ownreactions=<how many stickers the viewer has>: chat/sticker-reactions.js.
             ...(query.has("ownreactions") && { chat_sticker_reactions_enabled: true }),
+            // ?devices=: Privacy > Devices; the states are in safety/devices-demo.js.
+            ...(query.has("devices") && { devices_page_enabled: true }),
             // ?photogroups=1: several photos sent together (chat/photo-groups.js).
             ...(query.get("photogroups") === "1" && { chat_photo_groups_enabled: true }),
             contacts_upload_disclosure_text: CONTACTS_COPY.note,

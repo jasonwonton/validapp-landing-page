@@ -415,6 +415,58 @@
     padding-inline: 10px;
 }
 
+/* Privacy > Devices, and the code that comes first */
+.devices-list { gap: 8px; margin: 0; list-style: none; }
+.device-row { min-height: 64px; cursor: default; }
+.device-log-out,
+.devices-resend {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--danger-text);
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+}
+.devices-screen button:disabled,
+.devices-code button:disabled { opacity: var(--button-disabled-opacity); cursor: default; }
+.device-working { display: grid; place-items: center; width: 44px; height: 44px; }
+.devices-loading { display: grid; place-items: center; min-height: 50vh; margin: 0; }
+.devices-loading .feed-load-more-spinner { width: 24px; height: 24px; border-width: 3px; }
+.devices-confirm .ui-sheet-message { white-space: pre-line; }
+.devices-code { display: grid; gap: 16px; padding: 14px 4px; }
+.devices-code p { margin: 0; }
+.devices-code-message { color: var(--muted); font-size: 16px; line-height: 1.4; }
+.devices-code input {
+    width: 100%;
+    min-height: 56px;
+    padding: 14px;
+    border: 2px solid var(--outline);
+    border-radius: 14px;
+    background: var(--white);
+    color: var(--ink);
+    font: inherit;
+    font-size: 22px;
+}
+.devices-code .privacy-error:empty { display: none; }
+.devices-code .danger-button {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    min-height: var(--button-height-small);
+    padding: 10px 18px;
+    border: 2px solid var(--outline);
+    border-radius: 25px;
+    font: inherit;
+    font-size: 17px;
+    cursor: pointer;
+}
+.devices-code .danger-button .feed-load-more-spinner { width: 20px; height: 20px; border-color: rgba(255, 255, 255, .4); border-top-color: #fff; }
+.devices-code .devices-resend { color: var(--dark-teal); font-variant-numeric: tabular-nums; }
+.devices-code .devices-resend:disabled { color: var(--muted); opacity: 1; }
+
 /* On narrow tiles give the subtitle the full line below both actions. */
 @media (max-width: 420px) {
     .privacy-toggle { gap: 0 6px; }
