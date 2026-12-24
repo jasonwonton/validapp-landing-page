@@ -28,6 +28,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["weekly-game/web-game.js", "loaded by the weekly game"],
     ["weekly-game/camera.js", "loaded by the weekly game"],
     ["weekly-game/home.js", "the game home (Best, Rank, Play, leaderboard) reads the live leaderboard"],
+    ["weekly-game/challenges.js", "opened from the camera; its games and pictures are downloaded"],
     ["weekly-game/demo-release.js", "demo fixture"],
     ["chat/active-call.js", "Joining an ongoing call requires fresh server permission and a live media session"],
     ["calls/livekit.bundle.js", "built at package time and loaded only when a call starts"],

@@ -157,7 +157,7 @@ let sheetSequence = 0;
  * @param {() => Map<string, string> | null} [options.inviteNumbers] memento: phone hash → number for
  *   contacts picked in this tab; only those can be offered as invites (held in memory, never stored).
  * @param {boolean} [options.isDay1] the day-one step or the Camera tab's "Start a streak".
- * @param {{ blob: Blob, kind: "photo" | "video", durationMs?: number, poster?: Blob, cameraFilterId?: string | null } | null} [options.forYouMedia]
+ * @param {{ blob: Blob, kind: "photo" | "video", durationMs?: number, poster?: Blob, cameraFilterId?: string | null, cameraChallenge?: { game: string } | null } | null} [options.forYouMedia]
  *   capture: the final file (the one chats get) for Post to For You; without it the row is not offered.
  * @returns {Promise<{ story: boolean, tags: string[], chatIds: string[], chats: object[], started: object[], counts: object | null, forYou: boolean } | null>}
  */
@@ -733,6 +733,7 @@ export function openSendTo({
                     const post = { blob: forYouMedia.blob, kind: forYouMedia.kind };
                     if (forYouMedia.kind === "video") Object.assign(post, { durationMs: forYouMedia.durationMs, poster: forYouMedia.poster });
                     if (forYouMedia.cameraFilterId) post.cameraFilterId = forYouMedia.cameraFilterId;
+                    if (forYouMedia.cameraChallenge) post.cameraChallenge = forYouMedia.cameraChallenge;
                     if (!(await state.forYou.post(post))) throw new Error("post_declined");
                     state.forYouPosted = true;
                 } catch (error) {

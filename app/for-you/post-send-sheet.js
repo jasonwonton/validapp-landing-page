@@ -244,12 +244,14 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
          * row's caption, audience, profile and comments. `textOverlay` is
          * ignored: the camera's caption never reaches For You.
          */
-        async post({ blob, kind: mediaKind = kind, durationMs = null, poster = null, cameraFilterId = null } = {}) {
+        async post({ blob, kind: mediaKind = kind, durationMs = null, poster = null, cameraFilterId = null, cameraChallenge = null } = {}) {
             const profile = identity();
             if (!selected || goingPublic || !profile || !blob) return false;
             const picked = keepAudience(profile, audience);
             const body = { caption, audience: picked, text_overlays: [] };
             if (cameraFilterId) body.camera_filter_id = cameraFilterId;
+            // The video's Play button opens the same challenge (PostsAPI.swift camera_challenge).
+            if (cameraChallenge && mediaKind === "video") body.camera_challenge = cameraChallenge;
             let media;
             if (mediaKind === "video") {
                 const { inspectMP4, directLimits, ingestAnnounced } = await import("./post-video.js");

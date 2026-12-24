@@ -293,7 +293,7 @@ export function connectPosting({ layer, context, ensureSelection }) {
  * The camera send sheet's "Post to For You" row (CaptureSendSheet.swift):
  * `const row = await mountSendSheetForYou(host, context, { kind })` draws the
  * row and its options into `host` and returns
- * `{ selected(), ready(), setSelected(on), post({ blob, kind, durationMs, poster, cameraFilterId }), destroy() }`,
+ * `{ selected(), ready(), setSelected(on), post({ blob, kind, durationMs, poster, cameraFilterId, cameraChallenge }), destroy() }`,
  * or null when For You isn't on for this account (the caller hides the row).
  */
 export async function mountSendSheetForYou(host, context, { kind = "photo" } = {}) {
