@@ -37,7 +37,7 @@
 .parents-child-button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .parents-child-button .privacy-glyph { flex: none; width: 16.25px; height: 16.25px; color: var(--dark-teal); rotate: 90deg; --weight: 10.5; }
 .parents-options { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--dark-teal); cursor: pointer; }
-.parents-options .ui-icon { --weight: 12; }
+.parents-options .ui-icon { width: 22.5px; height: 22.5px; --weight: 10.5; }
 
 .parents-notices { width: min(100%, 600px); margin-inline: auto; padding-inline: 20px; text-align: center; }
 .parents-notices > :last-child { margin-bottom: 8px; }
@@ -100,7 +100,7 @@
 /* Chats. */
 .parents-chats { padding: 8px 16px 0; }
 .parents-note { display: flex; gap: 10px; margin: 0 0 12px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--dark-teal) 10%, transparent); color: var(--muted); font-size: 14px; line-height: 1.35; }
-.parents-note .privacy-glyph { flex: none; width: 17px; height: 17px; color: var(--dark-teal); }
+.parents-note .privacy-glyph { flex: none; width: 17.5px; height: 17.5px; color: var(--dark-teal); }
 .parents-for-you-chats { display: grid; gap: 8px; padding-top: 24px; }
 .parents-for-you-chats h3, .parents-identities h3 { margin: 0; font-size: 20px; font-weight: 400; }
 
@@ -153,14 +153,15 @@
 .parents-tile-art img { width: 100%; height: 100%; object-fit: cover; }
 .parents-tile::after { content: ""; position: absolute; inset: auto 0 0; height: 40px; background: linear-gradient(transparent, rgba(0, 0, 0, .6)); pointer-events: none; }
 .parents-tile-views { position: absolute; z-index: 1; bottom: 7px; left: 7px; display: flex; align-items: center; gap: 3px; font-size: 15px; line-height: 1; }
-.parents-tile-views .privacy-glyph { width: 13px; height: 13px; }
+.parents-tile-views .privacy-glyph { width: 13.75px; height: 13.75px; }
 .parents-tile-pinned { position: absolute; z-index: 1; top: 6px; left: 6px; padding: 3px 6px; border-radius: 4px; background: #c22a3d; font-size: 12px; line-height: 1; }
 .parents-tile-lock, .parents-tile-stack { position: absolute; z-index: 1; top: 7px; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .6)); }
 .parents-tile-lock { left: 7px; }
 .parents-tile-stack { right: 7px; }
-.parents-tile-lock .privacy-glyph, .parents-tile-stack .privacy-glyph { width: 17px; height: 17px; }
+.parents-tile-lock .privacy-glyph { width: 16.25px; height: 16.25px; }
+.parents-tile-stack .privacy-glyph { width: 18.75px; height: 18.75px; --weight: 10.5; }
 .parents-grid-state { display: grid; justify-items: center; gap: 8px; text-align: center; }
-.parents-grid-state > .privacy-glyph { width: 34px; height: 34px; color: var(--dark-teal); }
+.parents-grid-state > .privacy-glyph { width: 42.5px; height: 42.5px; color: var(--dark-teal); }
 .parents-grid-state strong { font-size: 20px; font-weight: 400; }
 
 .parents-post { inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; background: #000; color: #fff; }
@@ -181,7 +182,7 @@
 .parents-post-foot p { max-height: 30vh; margin: 0; overflow-y: auto; white-space: pre-line; }
 .parents-post-foot .parents-post-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; color: rgba(255, 255, 255, .8); font-size: 13px; }
 .parents-post-facts > span { display: inline-flex; align-items: center; gap: 4px; }
-.parents-post-facts .privacy-glyph { width: 13px; height: 13px; }
+.parents-post-facts .privacy-glyph { width: 13.75px; height: 13.75px; }
 
 /* Settings, and the child's linked detail. */
 .parents-settings { display: grid; gap: 22px; padding: 8px 16px 10px; }

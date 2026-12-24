@@ -209,7 +209,7 @@ export function createProfileCorrection({
             return `<button class="signup-school-result ${selected ? "selected" : ""}" type="button" role="option" aria-selected="${selected}" data-profile-school="${escapeHTML(school.id)}">
                 <span class="signup-school-logo">${logoURL ? mediaImageMarkup(logoURL, { initials }) : escapeHTML(initials)}</span>
                 <span><strong>${escapeHTML(school.name)}</strong><small>${escapeHTML(schoolLocationLabel(school))}${Number.isFinite(Number(school.distance_miles)) ? ` · ${Number(school.distance_miles).toFixed(1)} mi` : ""}</small></span>
-                <span class="signup-school-check" aria-hidden="true">${uiIcon(selected ? "check" : "next")}</span>
+                <span class="signup-school-check" aria-hidden="true">${uiIcon(selected ? "checkmark-circle-filled" : "next")}</span>
             </button>`;
         }).join("");
     }

@@ -35,6 +35,7 @@
 .live-camera.is-record-locked .camera-shutter span { border-radius: 22%; transform: scale(.52); }
 /* RecordLockIndicator: 88px left of the shutter's middle; it fills in as the finger slides to it, white once locked. */
 .live-camera-lock { position: absolute; top: 50%; right: calc(100% + 22px); width: 44px; height: 44px; margin-top: -22px; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,var(--lock-fill, .55)); color: #fff; pointer-events: none; }
+.live-camera-lock .ui-icon { width: 21.25px; height: 21.25px; --weight: 10.5; }
 .live-camera.is-record-locked .live-camera-lock { background: #fff; color: #000; }
 .live-camera.is-record-locked .live-camera-lock > i { display: none; }
 .live-camera-lock > .ui-icon + .ui-icon, .live-camera.is-record-locked .live-camera-lock .ui-icon:first-child { display: none; }
@@ -177,6 +178,8 @@
 .chat-camera-sheet .chat-photo-tools button { background: rgba(0,0,0,.45); }
 .chat-camera-sheet .chat-photo-tools [data-close-chat-media] { width: 44px; padding: 0; }
 .chat-camera-sheet .chat-photo-tools [data-retake-chat-photo] { padding-inline: 14px; font-size: 16px; }
+.chat-photo-tools [data-retake-chat-photo] .ui-icon { width: 20px; height: 20px; --weight: 10.5; }
+.chat-photo-tools [data-close-chat-media] .ui-icon { width: 25px; height: 25px; }
 
 /* CameraModeBar: 44pt targets extend 5pt above and below the 34pt bar. */
 .chat-sheet.is-capturing .camera-mode-bar { bottom: calc(max(10px, env(safe-area-inset-bottom)) - 5px); gap: 30px; }
@@ -184,6 +187,7 @@
 .chat-sheet.is-capturing .camera-mode-bar button.selected::after { bottom: 5px; }
 .chat-sheet.is-capturing .live-camera-controls { position: absolute; left: 0; right: 0; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 20px); z-index: 5; grid-template-columns: 82px 1fr 82px; gap: 0; padding: 0 18px; }
 .chat-sheet.is-capturing .live-camera-controls [data-camera-library] { width: 54px; height: 54px; border: 2px solid rgba(255,255,255,.9); border-radius: 16px; background: rgba(0,0,0,.45); }
+.live-camera-controls [data-camera-library] .ui-icon { width: 26.25px; height: 26.25px; }
 .live-camera-flip { position: absolute; z-index: 4; top: max(12px, env(safe-area-inset-top)); right: 16px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.52); color: #fff; }
 .live-camera-flip:disabled { opacity: .4; }
 .live-camera-flip .ui-icon { width: 25px; height: 25px; }

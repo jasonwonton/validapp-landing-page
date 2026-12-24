@@ -14,6 +14,8 @@
 }
 .fy-round.is-over-media { background: rgba(0,0,0,.32); box-shadow: inset 0 0 0 1px rgba(255,255,255,.5); }
 .fy-round:disabled { opacity: .45; cursor: default; }
+.fy-round svg { --weight: 10.5; }
+.fy-post-screen .fy-round.is-over-media svg { width: 23.75px; height: 23.75px; }
 
 .fy-post-screen .fy-spinner.is-small, .fy-post-sheet .fy-spinner.is-small { width: 16px; height: 16px; border-width: 2px; }
 
@@ -128,6 +130,7 @@
 .fy-car-tile.is-lifted { transform: scale(1.08); opacity: .85; touch-action: none; }
 .fy-car-tile.is-target { box-shadow: 0 0 0 3px #fff; }
 .fy-car-add-tile { display: grid; place-items: center; background: rgba(255,255,255,.15); box-shadow: none; }
+.fy-post-screen .fy-car-add-tile svg { width: 27.5px; height: 27.5px; --weight: 10.5; }
 .fy-car-cover {
     position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); padding: 2px 6px; border-radius: 999px;
     background: var(--peach); color: var(--on-peach); font-size: 10px; line-height: 1.2;

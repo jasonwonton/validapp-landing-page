@@ -1,5 +1,5 @@
 /* Memories and the Vault. Loaded on demand by vault/index.js. */
-.vault-glyph { width: 22px; height: 22px; flex: 0 0 auto; }
+.vault-glyph { width: 22.5px; height: 22.5px; flex: 0 0 auto; }
 
 /* Profile entry row (iOS VaultProfileRow). */
 #memoriesEntry { margin-top: 28px; }
@@ -121,10 +121,10 @@
 .vault-viewer-meta strong { font-size: 1rem; }
 .vault-viewer-meta span { display: inline-flex; align-items: center; gap: 4px; font-size: .8125rem; opacity: .85; }
 .vault-viewer-meta span:empty { display: none; }
-.vault-viewer-meta .vault-glyph { width: 13px; height: 13px; }
+.vault-viewer-meta .vault-glyph { width: 16.25px; height: 16.25px; --weight: 6.4; }
 .vault-viewer-spacer { flex: 1; pointer-events: none; }
 .vault-round-button { width: 48px; height: 48px; flex: 0 0 auto; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .58); color: #fff; cursor: pointer; }
-.vault-round-button .ui-icon, .vault-round-button .vault-glyph { width: 22.5px; height: 22.5px; --weight: 10.5; }
+:is(.vault-round-button, .vault-step) :is(.ui-icon, .vault-glyph) { width: 22.5px; height: 22.5px; --weight: 10.5; }
 .vault-viewer-top .vault-round-button { width: 44px; height: 44px; background: rgba(0, 0, 0, .45); }
 .vault-round-button:disabled, .vault-save-button:disabled { cursor: default; }
 .vault-round-button:active:not(:disabled), .vault-save-button:active:not(:disabled) { opacity: .7; }

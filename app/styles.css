@@ -321,6 +321,7 @@ h3 { font-size: 1.45rem; }
 .feed-classmate-list .row-avatar { width: 46px; height: 46px; }
 .feed-classmate-list button > span:nth-child(2) { display: grid; gap: 2px; }
 .feed-classmate-list button small { color: var(--muted); }
+.feed-classmate-list button .ui-icon { color: var(--muted); --weight: 8.8; }
 
 .anonymous-question-row, .anonymous-reply-row {
     width: 100%;
@@ -870,7 +871,7 @@ h3 { font-size: 1.45rem; }
 .profile-actions a.settings-row { color: inherit; text-decoration: none; }
 .settings-row > img, .settings-icon { width: 42px; height: 42px; display: grid; place-items: center; object-fit: contain; font-size: 1.5rem; }
 .notification-settings-icon, .passkey-settings-icon { border: 2px solid var(--outline); border-radius: 50%; background: var(--aqua); }
-.notification-settings-icon svg, .passkey-settings-icon svg, .feedback-settings-icon svg { width: 22.5px; height: 22.5px; }
+.settings-icon svg { width: 22.5px; height: 22.5px; }
 .feedback-settings-icon { border: 2px solid var(--outline); border-radius: 50%; background: var(--peach); color: var(--on-peach); }
 .settings-row > span:nth-child(2) { display: grid; gap: 2px; }
 .settings-row small { color: var(--muted); }
@@ -1330,6 +1331,7 @@ body.play-active .play-actions { margin: 0; }
 .profile-review-row { display: grid; gap: 6px; padding: 15px; border: 1.5px solid var(--outline); border-radius: 14px; background: var(--white); }
 .profile-review-row small, .profile-review-row span { color: var(--muted); }
 .profile-review-row i { font-style: normal; font-weight: 900; }
+.profile-review-row i .ui-icon { width: 16.25px; height: 16.25px; --weight: 10.5; }
 .profile-review-row strong { font-size: 1.08rem; }
 .profile-school-change-note { margin: 0; padding: 14px; border-radius: 14px; background: rgba(var(--surface-rgb),.72); color: var(--muted); font-size: .84rem; line-height: 1.4; }
 .profile-review-cooldown { display: grid; justify-items: center; gap: 7px; color: var(--danger-text); text-align: center; }
@@ -1387,6 +1389,7 @@ body.play-active .play-actions { margin: 0; }
 .question-crop-header h2 { margin: 0; color: #fff; font-size: 1.2rem; text-align: center; }
 .question-crop-control, .question-crop-use { min-height: 44px; padding: 0; border: 0; color: #fff; cursor: pointer; }
 .question-crop-control { justify-self: start; width: 44px; border-radius: 50%; background: rgba(var(--surface-rgb),.14); font-size: 1.8rem; line-height: 1; }
+.question-crop-control .ui-icon { width: 22.5px; height: 22.5px; }
 .question-crop-use { justify-self: end; background: transparent; font-weight: 800; }
 .question-crop-workspace { min-height: 0; display: grid; align-content: center; justify-items: center; gap: 18px; padding: 18px 20px calc(28px + env(safe-area-inset-bottom)); }
 .question-crop-viewport { position: relative; width: min(100%, 520px); aspect-ratio: 1; overflow: hidden; background: #000; cursor: grab; touch-action: none; user-select: none; }
@@ -1398,7 +1401,8 @@ body.play-active .play-actions { margin: 0; }
 .question-crop-zoom span { color: rgba(255,255,255,.9); font-weight: 700; }
 .question-crop-zoom input { width: 100%; accent-color: var(--peach); }
 .question-refund-copy { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.3; }
-.question-refund-copy > span { width: 18px; height: 18px; flex: 0 0 18px; display: grid; place-items: center; border-radius: 50%; background: #2fab63; color: var(--white); font-size: .72rem; }
+.question-refund-copy > span { flex: none; display: grid; color: #2fab63; }
+.question-refund-copy .ui-icon { width: 17.5px; height: 17.5px; }
 .question-history-panel { width: min(600px, 100%); min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 18px calc(30px + env(safe-area-inset-bottom)); }
 .question-history-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; margin-bottom: 12px; }
 .question-history-toolbar p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.35; }
@@ -1475,8 +1479,9 @@ body.play-active .play-actions { margin: 0; }
 .question-confirm-breakdown > span { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid rgba(5,9,20,.15); border-radius: 18px; background: var(--white); }
 .question-confirm-breakdown small { color: var(--muted); font-size: .82rem; }
 .question-confirm-breakdown strong { font-size: .92rem; }
-.question-confirm-refund { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 8px; padding-inline: 8px; color: var(--muted); font-size: .78rem; line-height: 1.35; text-align: left; }
-.question-confirm-refund > span { width: 19px; height: 19px; display: grid; place-items: center; margin-top: 1px; border-radius: 50%; background: #2fab63; color: var(--white); font-size: .72rem; }
+.question-confirm-refund { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding-inline: 8px; color: var(--muted); font-size: .78rem; line-height: 1.35; text-align: left; }
+.question-confirm-refund > span { display: grid; color: #2fab63; }
+.question-confirm-refund .ui-icon { width: 22.5px; height: 22.5px; }
 .question-confirm-actions { margin-top: 2px; }
 .question-confirm-actions button { min-height: var(--button-height-small); padding-inline: 10px; border-radius: var(--button-radius-capsule); font-size: .9rem; line-height: 1.1; }
 .two-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -1507,6 +1512,8 @@ body.play-active .play-actions { margin: 0; }
 .signup-school-logo { width: 46px; height: 46px; display: grid; place-items: center; overflow: hidden; border: 2px solid var(--outline); border-radius: 50%; background: var(--aqua); font-size: .9rem; }
 .signup-school-logo img { width: 100%; height: 100%; object-fit: cover; }
 .signup-school-check { justify-self: end; font-size: 1.3rem; }
+.signup-school-check .ui-icon { --weight: 8.8; }
+.signup-school-check [data-ui-icon="checkmark-circle-filled"] { width: 27.5px; height: 27.5px; }
 .signup-school-fallback-link { justify-self: center; min-height: 40px; }
 .signup-school-empty { margin: 0; padding: 18px; border: 2px dashed rgba(0,0,0,.35); border-radius: 15px; color: var(--muted); text-align: center; }
 .signup-age-picker { width: min(100%, 420px); display: grid; justify-items: center; gap: 12px; }
@@ -1878,6 +1885,8 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .reaction-control button { height: 32px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
 .reaction-picker-button { width: 36px; font-size: 21px !important; line-height: 1; }
 .reaction-picker-button > span:has(> .ui-icon) { display: grid; }
+.reaction-picker-button .ui-icon { width: 25px; height: 25px; color: var(--peach); --weight: 6.4; }
+.reaction-control.disabled .reaction-picker-button .ui-icon { color: var(--muted); }
 .reaction-count-button { width: 26px; min-width: 26px !important; color: var(--dark-teal); font-size: 12px !important; }
 .reaction-divider { align-self: center; width: 1px; height: 18px; background: rgba(0,0,0,.14); }
 
@@ -2278,7 +2287,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 /* Match the native Appearance and Privacy & Safety cards. */
 .device-preferences, .privacy-settings { display: grid; gap: 14px; margin-top: 20px; padding: 16px; border: 3px solid var(--outline); border-radius: 18px; background: rgba(var(--surface-rgb),.75); }
 .device-preferences h3, .privacy-settings h3 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 22px; }
-.device-preferences svg, .privacy-settings svg { width: 22.5px; height: 22.5px; flex: 0 0 auto; }
+.device-preferences svg, .privacy-settings svg { width: 21.25px; height: 21.25px; flex: 0 0 auto; }
 .settings-row > span:last-child > [data-ui-icon="next"] { width: 17.5px; height: 17.5px; }
 .device-preferences h3 svg, .privacy-settings h3 svg { color: var(--dark-teal); }
 .appearance-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -2358,7 +2367,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .god-mode-billing-row small { color: var(--muted); font-size: 14px; }
 .god-mode-billing-row strong { color: var(--danger-text); font-size: 17px; font-weight: inherit; }
 .god-mode-billing-row em { color: var(--link, #1a73e8); font-size: 14px; font-style: normal; }
-.god-mode-billing-arrow { width: 18px; height: 18px; color: var(--muted); }
+.god-mode-billing-arrow { width: 17.5px; height: 17.5px; color: var(--muted); }
 .god-mode-billing-row:disabled { opacity: .6; cursor: wait; }
 /* InformationEditSheet+Editors.swift: the name hint stays; it turns red while a name is too short. */
 .profile-name-hint { margin: 0; }

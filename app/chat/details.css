@@ -37,12 +37,15 @@
 .chat-details-badge { display: inline-flex; margin-left: 4px; color: var(--dark-teal); vertical-align: -2px; }
 .chat-details-badge .ui-icon { width: 16.25px; height: 16.25px; }
 .chat-details-more { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--dark-teal); }
+.chat-details-more .ui-icon { width: 22.5px; height: 22.5px; }
 .chat-details-all { min-height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border: 0; background: transparent; color: var(--dark-teal); font-size: 14px; }
 .chat-details-all .ui-icon { width: 15px; height: 15px; }
 .chat-details-add { min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 14px; border: 0; border-radius: 18px; background: var(--mint); color: var(--dark-teal); font-size: 16px; text-align: left; }
+.chat-details-add .ui-icon { width: 20px; height: 20px; --weight: 6.4; }
 .chat-details-loading { color: var(--muted); font-size: 14px; }
 
 .chat-details-line { width: calc(100% + 16px); min-height: 48px; display: flex; align-items: center; gap: 14px; padding: 0 16px 0 0; border: 0; border-top: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); background: transparent; color: var(--dark-teal); font-size: 16px; text-align: left; }
+.chat-details-line .ui-icon { width: 21.25px; height: 21.25px; --weight: 6.4; }
 .chat-history-setting .chat-details-card { padding-bottom: 0; overflow: hidden; }
 .chat-history-setting [data-history-status] { padding-bottom: 10px; color: var(--muted); font-size: 13px; }
 .chat-details-retry { min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--dark-teal); }

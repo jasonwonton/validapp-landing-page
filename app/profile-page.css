@@ -211,7 +211,8 @@
 #profileNew .profile-new-title h3 { margin-right: auto; }
 #profileNew .profile-new-title span { color: var(--dark-teal); font-size: 15px; }
 #profileNew i,#profileMore i { width: 32px; height: 32px; flex: none; display: grid; place-items: center; }
-#profileNew i svg,#profileMore i svg { width: 25px; height: 25px; }
+#profileNew i svg { width: 25px; height: 25px; }
+#profileMore i svg { width: 20px; height: 20px; }
 #profileNew .profile-new-pick i { border-radius: 50%; background: var(--mint); color: var(--dark-teal); }
 #profileNew .profile-new-pick i svg,.profile-new-locked svg { width: 17.5px; height: 17.5px; }
 /* One height for the first row: two lines of poll and who it's from, whichever shows. */

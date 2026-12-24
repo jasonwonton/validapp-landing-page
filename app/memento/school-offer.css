@@ -13,6 +13,7 @@
 .school-offer-photos img { width: 0; flex: 1; height: 100%; border-radius: 16px; background: var(--tab-selection); object-fit: contain; }
 .school-offer textarea { width: 100%; min-height: 52px; padding: 14px; border: 0; border-radius: 16px; background: var(--white); color: var(--ink); font: inherit; resize: none; }
 .school-offer-audience { display: flex; align-items: center; gap: 12px; text-align: left; font-size: 15px; }
+.school-offer-audience .ui-icon { width: 18.75px; height: 18.75px; --weight: 6.4; }
 .school-offer [role=alert] { color: var(--danger-text); }
 .school-offer [role=alert]:empty { display: none; }
 .school-offer .primary-button { min-height: var(--button-height-medium); font-size: 19px; }

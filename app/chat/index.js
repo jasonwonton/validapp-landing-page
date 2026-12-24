@@ -426,7 +426,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                     <div class="chat-memento-draft hidden">
                         <img alt="" decoding="async">
                         <span><strong></strong><small>Add an optional message</small></span>
-                        <button type="button" data-remove-memento-draft aria-label="Remove Memento">${uiIcon("close")}</button>
+                        <button type="button" data-remove-memento-draft aria-label="Remove Memento">${uiIcon("close-circle-filled")}</button>
                     </div>
                     <button class="chat-camera-button" type="button" data-open-chat-media aria-label="Open camera"><img src="${MEMENTO_CAMERA_ART}" alt="" width="30" height="30" decoding="async"></button>
                     <button class="chat-attachment-button" type="button" data-open-stickers aria-label="Send a sticker"><span class="native-sticker-icon" aria-hidden="true"></span></button>

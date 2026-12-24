@@ -71,6 +71,7 @@
 .memento-days-viewer header { display: flex; align-items: center; justify-content: space-between; padding: max(8px, env(safe-area-inset-top)) 16px 0; }
 .memento-days-viewer-count { height: 36px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; background: rgba(255,255,255,.14); font-size: .75rem; }
 .memento-days-viewer header button { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; cursor: pointer; }
+.memento-days-viewer header .ui-icon { width: 21.25px; height: 21.25px; --weight: 10.5; }
 .memento-days-pager { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; outline: none; }
 .memento-days-pager::-webkit-scrollbar { display: none; }
 .memento-days-pager figure { flex: 0 0 100%; min-width: 0; height: 100%; display: grid; place-items: center; margin: 0; padding: 12px 0; scroll-snap-align: center; scroll-snap-stop: always; }

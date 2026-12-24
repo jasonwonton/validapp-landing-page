@@ -217,6 +217,7 @@
 .plans-screen .pl-key:not(:focus-visible) { position:absolute; width:1px; height:1px; min-height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .plans-screen .pl-key { position:absolute; z-index:3; top:calc(64px + env(safe-area-inset-top)); left:50%; translate:-50%; width:auto; color:white; background:#262626; border-radius:22px; padding:0 14px; }
 .plans-screen [data-album-swap] { background:#262626; color:white; min-height:44px; }
+.plans-screen [data-album-swap] .ui-icon { width:20px; height:20px; }
 .plans-screen [data-album-swap][aria-busy] { opacity:.65; }
 
 /* Keep camera controls and the photo-free route on screen together. */

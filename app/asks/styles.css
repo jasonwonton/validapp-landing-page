@@ -200,7 +200,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 .profile-ask-actions button[data-profile-prompt] { grid-column: 1 / -1; justify-self: center; padding: 0 14px; }
 .profile-ask-actions button[data-share-link] { min-height: 46px; border-width: 3px; box-shadow: 3px 4px 0 var(--outline); }
 .profile-ask-actions button:active:not(:disabled) { transform: translate(1px, 2px); box-shadow: none; }
-.ask-card-dice { width: 17px; height: 17px; flex: none; color: var(--peach); }
+.ask-card-dice { width: 17.5px; height: 17.5px; flex: none; color: var(--peach); }
 .ask-card-platform, .ask-card-platform .share-platform-art, .ask-card-spinner { width: 22px; height: 22px; display: grid; flex: none; place-items: center; overflow: hidden; border-radius: 6px; }
 .ask-card-platform.snapchat { background: #fffc00; }
 .ask-card-platform :is(img, svg) { width: 100%; height: 100%; }

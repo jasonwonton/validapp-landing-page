@@ -104,6 +104,9 @@
 }
 
 .votes-header { display: flex; }
+.votes-round-button .ui-icon { width: 23.75px; height: 23.75px; --weight: 10.5; }
+.votes-share-icon .ui-icon { width: 18.75px; height: 18.75px; --weight: 10.5; }
+.votes-entry small .ui-icon { width: 15px; height: 15px; --weight: 6.4; }
 .votes-round-button {
     width: 44px;
     height: 44px;

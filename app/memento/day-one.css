@@ -31,6 +31,7 @@
 .day1-send { width: 100%; max-width: 480px; min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 8px 0 24px; border: 2px solid var(--outline); border-radius: 30px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 20px; box-shadow: 0 4px 0 var(--outline); cursor: pointer; }
 .day1-send > span:first-child { flex: 1 1 auto; text-align: center; }
 .day1-send-disc { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--on-peach); color: var(--peach); }
+.day1-send-disc .ui-icon { width: 18.75px; height: 18.75px; --weight: 12; }
 .day1-send:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--outline); }
 
 .day1-say-scroll { flex: 1 1 auto; min-height: 0; display: grid; align-content: start; justify-items: center; gap: 8px; padding: 48px 16px 16px; overflow-y: auto; text-align: center; }

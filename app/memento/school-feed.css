@@ -147,6 +147,7 @@
     z-index: 1;
     background: rgb(47 47 47 / 82%);
 }
+.sm-full > button .ui-icon { width: 21.25px; height: 21.25px; --weight: 10.5; }
 .sm-full-caption {
     position: absolute;
     bottom: calc(16px + env(safe-area-inset-bottom));

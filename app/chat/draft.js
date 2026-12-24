@@ -88,7 +88,7 @@ export function createChatDraft({ screen, api, getUserId, onOpened, onBack, onOp
         const school = String(person.school_name || "").trim();
         const detail = [person.username ? `@${person.username}` : null, school || null].filter(Boolean).join(" · ");
         const headline = mode === "message" ? DRAFT_COPY.sayHi(first) : mode === "requestOnly" ? DRAFT_COPY.requestOnlyTitle(first) : draft.message;
-        const error = draft.error ? `<div class="chat-draft-error" role="alert"><span>${escapeChatHTML(draft.error)}</span><button type="button" data-draft-dismiss-error aria-label="Dismiss">${uiIcon("close")}</button></div>` : "";
+        const error = draft.error ? `<div class="chat-draft-error" role="alert">${uiIcon("alert-circle-filled")}<span>${escapeChatHTML(draft.error)}</span><button type="button" data-draft-dismiss-error aria-label="Dismiss">${uiIcon("close")}</button></div>` : "";
         const bottom = mode === "message"
             ? `<p class="chat-draft-note">${escapeChatHTML(DRAFT_COPY.seesOnAccept(first))}</p>
                <form class="chat-draft-composer" data-draft-form><textarea data-draft-text rows="1" maxlength="2000" placeholder="Send a chat" aria-label="Send a chat">${escapeChatHTML(draft.text)}</textarea><button type="submit" class="chat-draft-send" aria-label="Send" ${!draft.text.trim() || draft.sending ? "disabled" : ""}>${draft.sending ? '<span class="friends-spinner" aria-hidden="true"></span>' : uiIcon("send")}</button></form>`
