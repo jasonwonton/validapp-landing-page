@@ -448,7 +448,7 @@ test.describe("on a phone", () => {
 
     test("a wrong number, a late code and too many tries are each said plainly", async ({ page }) => {
         await camera(page);
-        const server = await serve(page, { account: "user-1", answers: { scan: [{}, refusal(410, "code_expired"), refusal(429, "too_many_tries", "Too many tries. Use a text code on your computer.")], approve: [refusal(409, "wrong_number")] } });
+        const server = await serve(page, { account: "user-1", answers: { scan: [{}, refusal(410, "code_expired"), refusal(503, "try_again", "That didn't work. Try again."), refusal(429, "too_many_tries", "Too many tries. Use a text code on your computer.")], approve: [refusal(409, "wrong_number")] } });
         await page.goto("/app/?manage=computer");
         await see(page);
         await scanner(page).getByRole("textbox").fill("12");
@@ -461,6 +461,8 @@ test.describe("on a phone", () => {
         await see(page);
         await expect(scanner(page).getByRole("heading", { name: "That code ran out" })).toBeVisible();
         await expect(scanner(page)).toContainText("Scan the new one on your computer.");
+        await button(scanner(page), "Scan again").click();
+        await expect(scanner(page)).toContainText("That didn't work. Try again.");
         await button(scanner(page), "Scan again").click();
         await expect(scanner(page)).toContainText("Too many tries. Use a text code on your computer.");
         await button(scanner(page), "Done").click();

@@ -117,9 +117,9 @@ export async function openScanner({ api, returnFocus = () => {} }) {
             api.config = { ...api.config, computer_sign_in_enabled: false };
             return say({ symbol: "cross", title: COPY.stopped, text: COPY.useText, action: COPY.done, then: close });
         }
-        // Too many tries, or not this phone: the server's own sentence.
+        // The server's own sentence where it has one.
         const final = ["too_many_tries", "phone_needed"].includes(code);
-        const text = final ? error.detail.message : userMessage(error, COPY.failed);
+        const text = (code && error.detail.message) || userMessage(error, COPY.failed);
         say({ symbol: "cross", title: COPY.stopped, text, ...(final || error?.status === 403 ? { action: COPY.done, then: close } : again) });
     }
 
