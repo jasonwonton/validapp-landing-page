@@ -138,6 +138,42 @@ test("pin limit rolls back, a retry only writes once and the profile grid reorde
     expect((await writes(page)).map(r => r.method)).toEqual(["PUT", "PUT", "DELETE"]);
 });
 
+test("Mute this post sits above Delete, saves, and says so when it can't", async ({ page }, info) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await signIn(page, "mine&fymute=fail");
+    const sheet = menu(page);
+    await options(page).click();
+    const mute = sheet.getByRole("button", { name: "Mute this post" });
+    await expect(mute).toBeVisible();
+    await expect(sheet.locator("[data-owner-choice]")).toHaveText([/^\s*Who can see this/, "Comments", "Pin to profile", "Mute this post", "Delete"]);
+    for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({ path: info.outputPath(`mute-${colorScheme}.png`), animations: "disabled", scale: "css" });
+    }
+    await mute.click();
+    await expect(sheet.getByRole("alert")).toHaveText("Couldn't save that. Please try again.");
+    await mute.click();
+    await expect(sheet).toHaveCount(0);
+    await options(page).click();
+    // Another page of the sheet keeps the row for Back.
+    await expect(sheet.getByRole("button", { name: "Unmute this post" })).toBeVisible();
+    await sheet.getByText("Comments", { exact: true }).click();
+    await sheet.getByRole("button", { name: "Back" }).click();
+    await sheet.getByRole("button", { name: "Unmute this post" }).click();
+    await expect(sheet).toHaveCount(0);
+    const { requests, current } = await debug(page);
+    expect(requests.filter(r => r.path.startsWith("/notification-preferences") && r.method === "PUT").map(r => [r.path, r.body])).toEqual(
+        [true, true, false].map(muted => [`/notification-preferences/posts/${current}`, { muted }]));
+});
+
+test("a server without post alerts leaves the other options as they were", async ({ page }) => {
+    await signIn(page, "mine&fymute=off");
+    await options(page).click();
+    await expect.poll(async () => (await debug(page)).requests.some(r => r.path.startsWith("/notification-preferences/posts/"))).toBe(true);
+    await page.waitForTimeout(300);
+    await expect(menu(page).locator("[data-owner-choice]")).toHaveText([/^\s*Who can see this/, "Comments", "Pin to profile", "Delete"]);
+});
+
 test("delete requires confirmation and removes exactly the selected post", async ({ page }) => {
     await signIn(page, "mine");
     const { current } = await debug(page);

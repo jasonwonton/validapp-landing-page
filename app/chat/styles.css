@@ -847,6 +847,8 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 }
 .chat-room-screen > .chat-notification-nudge-slot { flex: 0 0 auto; padding: 10px 4px 0; }
 .chat-room-screen:has(.chat-composer.hidden) > .chat-notification-nudge-slot { display: none; }
+/* Only one card at a time, and the call's comes first (ChatRoomComposerContainer). */
+[data-pending-call-slot]:not([hidden]) + .chat-notification-nudge-slot { display: none; }
 /* MainSearchScreen: searching is its own screen, so everything else in the list waits. */
 .chat-list-screen:has(> .chat-search-form:not(.hidden)) > :not(.chat-search-form, .chat-list-status, .chat-search-people, .chat-search-results) { display: none; }
 .chat-notification-nudge { display: grid; gap: 12px; padding: 14px; border: 1px solid rgba(0,0,0,.16); border-radius: 18px; background: var(--white); color: var(--ink); text-align: left; animation: chat-notification-nudge-enter .32s cubic-bezier(.2,.9,.3,1.08); }
