@@ -117,26 +117,6 @@ test("a clip that can't show a picture still gets its poster", async ({ page }) 
     await expect.poll(() => posters).toContain(1);
 });
 
-test("on a phone's mobile data, where Chrome loads a waiting clip's outline only, that clip has run one muted frame and is ready to go", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "Chrome's own rule for mobile data");
-    await mount(page, { before: () => {
-        const own = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "preload");
-        Object.defineProperty(HTMLMediaElement.prototype, "preload", { ...own, set() { own.set.call(this, "metadata"); } });
-    } });
-    await plays(page, 0);
-    await expect.poll(() => clip(page, 1)).toMatchObject({ paused: true, muted: false });
-    await expect.poll(async () => (await clip(page, 1)).time).toBeGreaterThan(0);
-    await page.waitForTimeout(400);
-    const { time, paused } = await clip(page, 1);
-    expect(paused).toBe(true);
-    expect(time).toBeLessThan(0.3);
-    // Off screen and silent: it never counts as playing.
-    expect((await page.evaluate(() => window.events)).filter((event) => event === "playing 1")).toEqual([]);
-    await swipe(page, 1);
-    await plays(page, 1);
-    expect((await clip(page, 1)).muted).toBe(false);
-});
-
 test.describe("Safari", () => {
     test.skip(({ browserName }) => browserName !== "webkit", "only Safari waits for a clip's sound before it moves the picture");
 

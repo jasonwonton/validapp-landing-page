@@ -79,13 +79,16 @@ test("every clip is downloaded once; going back five and looping ask for nothing
     await page.waitForTimeout(1600);
     expect(Object.entries(feed.counts()).filter(([, times]) => times > 1)).toEqual([]);
     expect(feed.clips()).toBeLessThanOrEqual(8 + 3);
-    const before = feed.asked.length + feed.checks.length;
+    const before = [feed.asked.length, feed.checks.length];
     for (let at = 7; at >= 3; at--) { await feed.go(at); await feed.moving(at); await page.waitForTimeout(500); }
     // Three loops of a two-second clip.
     await page.waitForTimeout(6500);
     for (let at = 4; at <= 8; at++) { await feed.go(at); await feed.moving(at); await page.waitForTimeout(300); }
-    expect(feed.asked.slice(before - feed.checks.length).filter((name) => name.startsWith("clip"))).toEqual([]);
-    expect(feed.asked.length + feed.checks.length).toBe(before);
+    // Nothing for the posts seen, or for the next one: only someone quick gets the ones after that ahead of time.
+    const seen = (name) => Number(name.split(" ")[1]) <= 9;
+    expect(feed.asked.slice(before[0]).filter(seen)).toEqual([]);
+    expect(feed.checks.slice(before[1]).filter(seen)).toEqual([]);
+    expect(Object.values(feed.counts()).every((times) => times === 1)).toBe(true);
     feed.close();
 });
 
