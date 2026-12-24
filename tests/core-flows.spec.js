@@ -666,7 +666,7 @@ test("non-subscribers can reach God Mode from a received vote", async ({ page })
     await page.locator("[data-feed-detail='9001']").click();
     await page.getByRole("button", { name: "Get God Mode to Reveal who sent this" }).click();
     const pitch = page.getByRole("dialog", { name: "God Mode", exact: true });
-    await expect(pitch.getByText("See who likes you with")).toBeVisible();
+    await expect(pitch.getByText("See who likes you with").first()).toBeVisible();
     await expect(pitch.getByText("2 Reveals / Week")).toBeVisible();
     await expect(pitch.getByRole("button", { name: /Invite friends to earn God Mode/ })).toBeVisible();
     await expect(pitch.getByRole("button", { name: /Start God Mode/ })).toBeVisible();

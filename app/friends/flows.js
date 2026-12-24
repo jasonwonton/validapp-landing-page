@@ -103,8 +103,12 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
         return store.unfriend(person, { via });
     }
 
-    /** The shared person sheet (PersonSafetyActions): Remove friend (friends only), Report, Block. */
-    async function personMenu(person) {
+    /**
+     * The shared person sheet (PersonSafetyActions): Remove friend (friends only), Report, Block.
+     * `extras`: the surface's own rows, above them (PersonActionsRequest.extras); one picked, or a
+     * report or block that went through, is the result's `choice`.
+     */
+    async function personMenu(person, { extras = [] } = {}) {
         const userId = getUserId();
         if (!userId) return { ok: false };
         const api = getAPI(), revision = api.sessionRevision;
@@ -115,15 +119,15 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
         if (!safetyModule || !current()) return cancelled;
         const { actionSheet, reportPerson } = safetyModule;
         const isFriend = store.relation(person.user_id) === "added";
-        const choice = await actionSheet({
-            title: displayName(person),
-            actions: [
-                ...(isFriend ? [{ value: "unfriend", label: COPY.removeFriend }] : []),
-                { value: "report", label: PERSON_SAFETY_COPY.report, icon: "flag" },
-                { value: "block", label: PERSON_SAFETY_COPY.block, icon: "block", destructive: true },
-            ],
-        });
+        const shared = [
+            ...(isFriend ? [{ value: "unfriend", label: COPY.removeFriend }] : []),
+            { value: "report", label: PERSON_SAFETY_COPY.report, icon: "flag" },
+            { value: "block", label: PERSON_SAFETY_COPY.block, icon: "block", destructive: true },
+        ];
+        if (extras.length) shared[0].divider = true;
+        const choice = await actionSheet({ title: displayName(person), actions: [...extras, ...shared] });
         if (!current()) return cancelled;
+        if (extras.some(({ value }) => value === choice)) return { ok: true, choice };
         if (choice === "unfriend") return unfriend(person);
         if (choice === "report") {
             // Report {first}: the server blocks them too, so they leave every list.
@@ -133,7 +137,7 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
             });
             if (!current()) return cancelled;
             if (sent) { store.forget(person.user_id); onBlocked?.(person.user_id); }
-            return { ok: Boolean(sent) };
+            return { ok: Boolean(sent), choice };
         }
         if (choice === "block") {
             if (!await confirmBlock(firstName(person)) || !current()) return cancelled;
@@ -142,7 +146,7 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
                 if (!current()) return cancelled;
                 store.forget(person.user_id);
                 onBlocked?.(person.user_id);
-                return { ok: true };
+                return { ok: true, choice };
             } catch (error) {
                 if (!current()) return cancelled;
                 return { ok: false, message: userMessage(error, "Could not block this profile.") };

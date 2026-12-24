@@ -6,7 +6,7 @@ import { authAttempt, endWebSession, onOtherSignOut, signOutPending, withSession
 import { BLOCK_CHANGE_EVENT, ValidAPI } from "./api.js";
 import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
-import { feedVoterLine, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
+import { feedVoterLine, rowTime, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
 import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, clearEarlyChallenge, createAdditionalPasskey, createSignupPasskey, passkeysSupported, prefetchSignInChallenge, signInWithPasskey } from "./passkeys.js";
 import { authBrowserURL, signupInviteURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
 import { startPerformanceMonitoring } from "./performance.js";
@@ -1017,7 +1017,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     for (const screen of $$("#feedDetailDialog,#tbhDetailDialog,#tbhComposerDialog")) {
         if (!screen.classList.contains("hidden")) closeDetailScreen(screen, { fromHistory: true });
     }
-    for (const el of $$("#feedDetailBody,#feedDetailRevealedSender,#feedDetailEngagement,#tbhDetailBody")) el.replaceChildren();
+    for (const el of $$("#feedDetailQuestion,#feedDetailBody,#feedDetailRevealedSender,#feedDetailEngagement,#tbhDetailBody")) el.replaceChildren();
     $("#tbhResponseText").value = "";
     for (const el of $$("#tbhComposerHeading,#tbhStarterOptions,#tbhComposerHelper,#tbhComposerStatus,#tbhCharacterCount")) el.replaceChildren();
     state.profile = null;
@@ -3545,11 +3545,11 @@ function godModePaymentHTML() {
 function godModePitchActionsHTML(waiting) {
     const plans = godModeWebPlans();
     return `
-            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>${plans ? "Invite friends to earn God Mode" : "Earn God Mode"}</strong><small id="godModeInviteProgress">${escapeHTML(godModeEarnNote())}</small></button>
+            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>${uiIcon("person-2-fill")}${plans ? "Invite friends to earn God Mode" : "Earn God Mode"}</strong><small id="godModeInviteProgress">${escapeHTML(godModeEarnNote())}</small></button>
             ${plans ? godModePlanSwitchHTML(plans) : ""}
             ${waiting ? "" : godModePaymentHTML()}
-            <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
             <p id="godModeCheckoutStatus" class="status-message" role="status"></p>
+            <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
             <p class="god-mode-legal"><a href="/terms.html">Terms</a><span>·</span><a href="/privacy-policy.html">Privacy Policy</a></p>
         `;
 }
@@ -3586,6 +3586,11 @@ async function refreshPaywallBilling() {
     if (current() && $("#godModePitchDialog").open && !state.godModeCheckoutBusy) renderGodModePitchActions();
 }
 
+// GodModeBenefitCard's heading, inside every card.
+function godModeBenefitHeading(headline = "See who likes you with") {
+    return `<h2><span>${headline}</span> <span class="god-mode-pitch-brand"><img decoding="async" width="40" height="40" src="../assets/app/crown.webp" alt="">God Mode</span></h2>`;
+}
+
 function renderGodModePitch() {
     const weeklyReveals = godModeRevealsPerWeek();
     // GodModeBenefit.offered: Memify's card last while the server offers it.
@@ -3596,6 +3601,7 @@ function renderGodModePitch() {
     const content = $("#godModePitchTemplate").content.cloneNode(true);
     for (const count of content.querySelectorAll("[data-weekly-reveals]")) count.textContent = weeklyReveals;
     if (!memify) for (const node of content.querySelectorAll("[data-needs-memify]")) node.remove();
+    for (const card of content.querySelectorAll(".god-mode-benefit-card")) card.insertAdjacentHTML("afterbegin", godModeBenefitHeading(card.dataset.headline));
     $("#godModePitchBody").replaceChildren(content);
     renderGodModePitchActions(state.godModeBilling?.userId !== api.user?.id);
     $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });
@@ -4124,6 +4130,28 @@ async function submitTbhResponse(event) {
         showToast("TBH sent ✓");
     }
     renderFeed();
+}
+
+// TbhRequestInboxRow's "…": the shared person sheet about who asked, with this request's own rows on top.
+async function openTbhRequestMenu(id) {
+    const request = state.tbhPendingRequests.find((item) => String(item.id) === String(id));
+    if (!request) return;
+    const current = accountScope();
+    const people = await friends().catch(() => null);
+    if (!current()) return;
+    if (!people) return showToast(SAFETY_FLOWS_UNAVAILABLE);
+    const result = await people.flows.personMenu({
+        user_id: request.requester_user_id, first_name: request.requester_first_name,
+        last_name: request.requester_last_name, profile_picture_url: request.requester_profile_picture_url,
+    }, { extras: [
+        { value: "dismiss", label: "Dismiss request", icon: "dismiss" },
+        { value: "suppress", label: `Stop requests from ${request.requester_first_name}`, icon: "mute", destructive: true },
+    ] });
+    if (!current()) return;
+    if (!result.ok) return result.message && showToast(result.message);
+    if (result.choice === "suppress") return removeTbhRequests(request.requester_user_id, true);
+    // A report or block leaves their request behind too.
+    if (["dismiss", "report", "block"].includes(result.choice)) return removeTbhRequests(request.id);
 }
 
 async function removeTbhRequests(id, suppress = false) {
@@ -6818,7 +6846,7 @@ function prepareFeedView() {
                 observeSearchPager: el => inboxSearchModule?.observeSearchPager(el),
                 personalInboxFilters: PERSONAL_INBOX_FILTERS,
                 reactionByType: REACTION_BY_TYPE,
-                avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: shortRelativeTime,
+                avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: rowTime,
                 normalizeReactionState, dominantReaction, promptForKey, tbhAuthorLine, renderFeedFilters,
                 tbhRequestsEnabled, renderTabBadges, formatVoterHint, personLink, showToast,
                 commentControlMarkup, personalInboxUnreadCounts,
@@ -7182,9 +7210,11 @@ function renderFeedDetail() {
     const artworkURL = api.assetURL(item.image_url);
     // QuestionDetailToolbar: the voter line is the title, and there is none without a gender.
     $("#feedDetailDialog .detail-screen-header > strong").textContent = item.voter_gender ? formatVoterStatement(item) : "";
+    // pollPage: the question and who asked it stay above the scroll, so a screenshot always has them. A nomination's is part of its card.
+    const prompt = `<div class="feed-detail-prompt"><h3>${escapeHTML(item.question_text)}</h3>${item.is_nomination ? "" : questionSubmitterMarkup(item)}</div>`;
+    $("#feedDetailQuestion").innerHTML = item.is_nomination ? "" : prompt;
     $("#feedDetailBody").innerHTML = `<article class="feed-detail-card">
-        <div class="feed-detail-prompt"><h3>${escapeHTML(item.question_text)}</h3>
-        ${item.is_nomination ? "" : questionSubmitterMarkup(item)}</div>
+        ${item.is_nomination ? prompt : ""}
         <div class="feed-detail-art-frame"><div class="feed-detail-art">${artworkURL ? mediaImageMarkup(artworkURL) : `<div class="artwork-placeholder"><img loading="lazy" decoding="async" src="../assets/app/pencil-clipboard.webp" alt=""><span>Image unavailable</span></div>`}</div></div>
         ${item.is_nomination ? `<div class="feed-nomination-card"><strong>${escapeHTML(selectedName)}</strong><p>got nominated${item.voter_gender ? ` by ${escapeHTML(formatVoterHint(item).replace(/^(from|by) /, ""))}` : item.voter_name ? ` by ${escapeHTML(item.voter_name)}` : ""}</p><span aria-hidden="true">🎉</span></div>` : options.length ? `<div class="feed-detail-options">${options.map((option, index) => {
             const name = option.name || option.contact_name || "Someone";
@@ -7255,6 +7285,7 @@ async function openFeedDetail(answerId) {
     state.selectedFeedItemId = answerId;
     renderFeedDetail();
     openDetailScreen($("#feedDetailDialog"));
+    $("#feedDetailDialog .feed-detail-content").scrollTop = 0;
 }
 
 function canvasBlob(canvas, type = "image/png", quality) {
@@ -7662,7 +7693,7 @@ function asks() {
             schoolAll: state.feedType === "school" && state.schoolFeedContent === "all" && !state.myVotesOnly && !state.feedSearch.trim(),
             askMeOn: state.config?.enable_ngl_link !== false, hasSchool: Boolean(state.profile?.school_id),
         }),
-        renderFeed, escapeHTML, avatarMarkup, relativeTime: shortRelativeTime,
+        renderFeed, escapeHTML, avatarMarkup, relativeTime: rowTime,
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen) => closeDetailScreen(screen),
         openProfile: (userId, preview) => openFeedRowProfile(userId, preview),
@@ -13408,11 +13439,9 @@ function bindEvents() {
         const person = event.target.closest("[data-opens-person]");
         if (person) return openPersonLink(person.dataset);
         const tbhRequest = event.target.closest("[data-tbh-request]");
-        const tbhDismiss = event.target.closest("[data-tbh-dismiss]");
-        const tbhSuppress = event.target.closest("[data-tbh-suppress]");
+        const tbhMenu = event.target.closest("[data-tbh-menu]");
         const tbhDetail = event.target.closest("[data-tbh-detail]");
-        if (tbhDismiss) return removeTbhRequests(tbhDismiss.dataset.tbhDismiss);
-        if (tbhSuppress) return removeTbhRequests(tbhSuppress.dataset.tbhSuppress, true);
+        if (tbhMenu) return void openTbhRequestMenu(tbhMenu.dataset.tbhMenu);
         if (tbhRequest) return openTbhComposer(tbhRequest.dataset.tbhRequest);
         if (tbhDetail) return openTbhDetail(tbhDetail.dataset.tbhDetail);
         const anonymousQuestion = event.target.closest("[data-anonymous-question]");

@@ -2,6 +2,7 @@ import { createSayHi, dismissSayHiButton } from "../chat/say-hi.js";
 import { uiIcon } from "../ui-icons.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { createStoriesView } from "../stories/index.js";
+import { askSender } from "../feed-sender.js";
 
 export async function activate({ isCurrent, refreshGate, isLocked, hasItems, isStale, load }) {
     await refreshGate();
@@ -100,7 +101,7 @@ export function createFeedView(context) {
 
     function pendingTbhRows() {
         if (state.feedType !== "personal" || !tbhRequestsEnabled() || state.feedSearch.trim()) return [];
-        return state.tbhPendingRequests.map((request) => ({ key: `tbh-request:${request.id}`, timestamp: request.created_at, html: `<article class="tbh-row tbh-request-row ${request.opened_at ? "" : "unread"}"><button class="tbh-row-main" type="button" data-tbh-request="${escapeHTML(request.id)}">${tbhAvatarMarkup({ first_name: request.requester_first_name, last_name: request.requester_last_name, profile_picture_url: request.requester_profile_picture_url }, true)}<span class="tbh-row-copy"><span><strong>${escapeHTML(request.requester_first_name)} wants a TBH</strong>${request.opened_at ? "" : `<i aria-label="Unread"></i>`}</span><small>${escapeHTML(promptForKey(request.prompt_key).title)}</small></span></button><details class="tbh-row-menu"><summary aria-label="More options for ${escapeHTML(request.requester_first_name)}'s TBH request">•••</summary><span><button type="button" data-tbh-dismiss="${escapeHTML(request.id)}">Dismiss request</button><button type="button" data-tbh-suppress="${escapeHTML(request.requester_user_id)}">Stop requests from ${escapeHTML(request.requester_first_name)}</button></span></details></article>` }));
+        return state.tbhPendingRequests.map((request) => ({ key: `tbh-request:${request.id}`, timestamp: request.created_at, html: `<article class="tbh-row tbh-request-row ${request.opened_at ? "" : "unread"}"><button class="tbh-row-main" type="button" data-tbh-request="${escapeHTML(request.id)}">${tbhAvatarMarkup({ first_name: request.requester_first_name, last_name: request.requester_last_name, profile_picture_url: request.requester_profile_picture_url }, true)}<span class="tbh-row-copy"><span><strong>${escapeHTML(request.requester_first_name)} wants a TBH</strong>${request.opened_at ? "" : `<i aria-label="Unread"></i>`}</span><small>${escapeHTML(promptForKey(request.prompt_key).title)}</small></span></button><button class="tbh-row-menu" type="button" data-tbh-menu="${escapeHTML(request.id)}" aria-haspopup="dialog" aria-label="More options for ${escapeHTML(request.requester_first_name)}'s TBH request">${uiIcon("ellipsis")}</button></article>` }));
     }
 
     function tbhFeedRows(items, kind) {
@@ -131,7 +132,10 @@ export function createFeedView(context) {
         // Ask Me's Received | Sent (app/asks/): All shows both; the Ask Me filter one side.
         const segment = state.personalInboxFilter === "ask_me" ? context.askInbox?.()?.segment() : null;
         const answers = segment === "received" ? [] : context.askInbox?.()?.sentRows() || [];
-        const questions = (segment === "sent" ? [] : state.anonymousInbox.questions || []).map((question) => ({ key: `ask-question:${question.id}`, timestamp: question.created_at, html: `<button class="anonymous-question-row ${question.opened_at ? "" : "unread"} ${question.status === "answered" ? "answered" : ""}" type="button" data-anonymous-question="${escapeHTML(question.id)}">${inboxAvatar('<span class="anonymous-row-icon" aria-hidden="true">?</span>', "ask")}<span class="anonymous-row-copy"><span class="anonymous-row-title"><strong>${escapeHTML(question.provenance_label)}</strong>${question.opened_at ? "" : `<span class="anonymous-new-pill">New</span>`}</span><span class="anonymous-row-message">${escapeHTML(question.body)}</span><span class="anonymous-row-meta"><span>${escapeHTML(question.source_platform ? `From ${question.source_platform[0].toUpperCase()}${question.source_platform.slice(1)}` : "Anonymous")}</span><time>${escapeHTML(relativeTime(question.created_at))}</time></span></span><span class="anonymous-row-state" aria-hidden="true">›</span></button>` }));
+        // AnonymousQuestionFeedRow: the message first, then who it is from and when. The Ask Me list itself needs no ASK ME tag.
+        const mark = '<span class="anonymous-row-icon" aria-hidden="true">?</span>';
+        const avatar = state.personalInboxFilter === "ask_me" ? `<span class="inbox-avatar-shell">${mark}</span>` : inboxAvatar(mark, "ask");
+        const questions = (segment === "sent" ? [] : state.anonymousInbox.questions || []).map((question) => ({ key: `ask-question:${question.id}`, timestamp: question.created_at, html: `<button class="anonymous-question-row ${question.opened_at ? "" : "unread"} ${question.status === "answered" ? "answered" : ""}" type="button" data-anonymous-question="${escapeHTML(question.id)}">${avatar}<span class="anonymous-row-copy"><span class="anonymous-row-message">${escapeHTML(question.body)}</span><span class="anonymous-row-meta">${question.opened_at ? "" : `<i role="img" aria-label="New"></i>`}<span>${escapeHTML(askSender(question))} · <time>${escapeHTML(relativeTime(question.created_at))}</time></span></span></span><span class="anonymous-row-state" aria-hidden="true">›</span></button>` }));
         return [...answers, ...questions];
     }
 

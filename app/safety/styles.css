@@ -130,6 +130,9 @@
 
 .safety-action-sheet .is-destructive,
 .safety-action-sheet .is-destructive .safety-action-icon { color: var(--danger-text); }
+/* PersonActionsDivider: between a surface's own rows and the shared ones. */
+.safety-action-sheet .safety-action-divided { display: grid; gap: 16px; margin-top: 8px; }
+.safety-action-sheet .safety-action-divided::before { content: ""; height: 2px; margin-inline: 8px; border-radius: 1px; background: color-mix(in srgb, var(--outline) 35%, transparent); }
 
 .report-flow .report-flow-fields { gap: 12px; }
 .report-flow .report-flow-chosen { display: flex; align-items: center; gap: 10px; }

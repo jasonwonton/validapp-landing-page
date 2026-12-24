@@ -32,7 +32,7 @@
 .ask-segment-host:not([hidden]) ~ #feedList .feed-empty-artwork { margin: 0; }
 .ask-load-more[hidden] { display: none; }
 
-/* The row and avatar shell share the Received geometry. Only the actions differ. */
+/* AskMessageFeedRow: photo and title open the profile, the rest opens the message. */
 #feedList > .ask-sent-row { cursor: default; }
 .ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 .ask-sent-recipient, .ask-sent-asked-title {

@@ -293,7 +293,7 @@ test('feed controls answer to 44px hit areas without changing their drawing', as
     });
     for (const [name, result] of Object.entries(hits)) expect(result.hit, name).toBe(true);
     expect(hits.reactionCountAbove.size).toEqual([26, 32]);
-    const tbhMenu = await page.locator('.tbh-row-menu summary').first().boundingBox();
+    const tbhMenu = await page.locator('.tbh-row-menu').first().boundingBox();
     expect(tbhMenu.width).toBeGreaterThanOrEqual(MIN_TARGET);
     expect(tbhMenu.height).toBeGreaterThanOrEqual(MIN_TARGET);
     // Like iOS FeedItemRow, rows carry no comment button: comments open from the detail.
