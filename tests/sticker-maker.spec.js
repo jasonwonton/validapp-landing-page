@@ -155,3 +155,72 @@ test("saved sticker deletion is confirmed and leaves existing chat messages inta
     await media.getByRole("button", { name: "Close" }).click();
     await expect(page.locator(".chat-message.mine").last().getByRole("img", { name: "Sticker" })).toBeVisible();
 });
+
+// ---- The subject, found and cut out ("We found the subject") -------------------
+// tests/fixtures/lenses holds invented portraits, not real people.
+async function makeSticker(page, file, query = "") {
+    await signInToDemo(page, query);
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    await page.getByRole("button", { name: /Noah Williams/ }).click();
+    await page.getByRole("button", { name: "Send a sticker" }).click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("dialog", { name: "Send a sticker" }).getByRole("button", { name: "Make a sticker" }).click();
+    await (await chooser).setFiles(file);
+    return page.getByRole("dialog", { name: "Make a sticker" });
+}
+
+test("the person in the photo is found and cut out, and Use this cut sends the sticker once", async ({ page }) => {
+    const maker = await makeSticker(page, "tests/fixtures/lenses/solo.jpg");
+    await expect(maker.getByRole("heading", { name: "We found the subject" })).toBeVisible({ timeout: 20_000 });
+    await expect(maker.getByText("Use this cut, or draw your own loop.")).toBeVisible();
+    await maker.getByRole("button", { name: "Use this cut" }).click();
+    await expect(maker).toBeHidden();
+    await expect(page.locator(".chat-message.mine").filter({ has: page.getByRole("img", { name: "Sticker" }) })).toHaveCount(1);
+});
+
+test("Draw my own loop leaves the photo to draw on, and Cancel always works", async ({ page }) => {
+    const maker = await makeSticker(page, "tests/fixtures/lenses/solo.jpg");
+    await maker.getByRole("button", { name: "Draw my own loop" }).click();
+    await expect(maker.locator(".sticker-subject")).toHaveCount(0);
+    await expect(maker.getByRole("button", { name: "Save and send" })).toBeEnabled();
+    await maker.getByRole("button", { name: "Cancel" }).click();
+    await expect(maker).toBeHidden();
+});
+
+test("with two people in the photo it goes straight to drawing, and never asks for the body model", async ({ page }) => {
+    const models = [];
+    page.on("request", (request) => { if (/\.(?:task|tflite)$/.test(request.url())) models.push(request.url().split("/").pop()); });
+    const maker = await makeSticker(page, "tests/fixtures/lenses/group.jpg");
+    await expect(maker.locator(".sticker-subject")).toHaveCount(0, { timeout: 20_000 });
+    await expect(maker.getByText("A center cut is ready.")).toBeVisible();
+    await expect(maker.getByRole("button", { name: "Save and send" })).toBeEnabled();
+    expect(models).toEqual(["face_detector.tflite"]);
+});
+
+test("with nobody in the photo, or a doubtful cut, it goes straight to drawing", async ({ page }) => {
+    const maker = await makeSticker(page, "assets/AppIconV2.png");
+    await expect(maker.locator(".sticker-subject")).toHaveCount(0, { timeout: 20_000 });
+    await expect(maker.getByText("A center cut is ready.")).toBeVisible();
+    const verdicts = await page.evaluate(async () => {
+        const { clearSubject } = await import("/app/chat/sticker-subject.js");
+        const mask = (value) => ({ values: Float32Array.from({ length: 1000 }, (_, i) => value(i)) });
+        return { clear: clearSubject(mask((i) => (i < 400 ? 1 : 0))), doubtful: clearSubject(mask((i) => (i < 400 ? 1 : i < 500 ? .5 : 0))), speck: clearSubject(mask((i) => (i < 5 ? 1 : 0))) };
+    });
+    expect(verdicts).toEqual({ clear: true, doubtful: false, speck: false });
+});
+
+test("a cut is trimmed to the subject, on a white edge, with nothing around it", async ({ page }) => {
+    await page.goto("/app/");
+    const cut = await page.evaluate(async () => {
+        const { cutSubject } = await import("/app/chat/sticker-subject.js");
+        const photo = document.createElement("canvas");
+        photo.width = 400; photo.height = 300;
+        Object.assign(photo.getContext("2d"), { fillStyle: "#1f61d1" }).fillRect(0, 0, 400, 300);
+        // A round subject, 160 across.
+        const values = Float32Array.from({ length: 400 * 300 }, (_, i) => (Math.hypot(i % 400 - 200, Math.floor(i / 400) - 150) < 80 ? 1 : 0));
+        const sticker = cutSubject(photo, { width: 400, height: 300, values }), context = sticker.getContext("2d");
+        const at = (x, y) => [...context.getImageData(x, y, 1, 1).data];
+        return { width: sticker.width, height: sticker.height, corner: at(1, 1)[3], edge: at(Math.floor(sticker.width / 2), 3), middle: at(Math.floor(sticker.width / 2), Math.floor(sticker.height / 2)) };
+    });
+    expect(cut).toEqual({ width: 171, height: 171, corner: 0, edge: [255, 255, 255, 255], middle: [31, 97, 209, 255] });
+});

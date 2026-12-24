@@ -1458,6 +1458,14 @@ export class DemoAPI {
     async skipChatMemento(_userId, chatId) { const row = this.dailyRows[chatId]; row.viewer_has_skipped_today = true; row.view_gate_locked = false; const chat = this.chats.find((item) => item.id === chatId); chat.has_skipped_today_memento = true; return { chat_id: chatId, ledger_date: row.ledger_date, created: true }; }
     async createDailyHighlightUpload(_userId, _sizeBytes, _clientRequestId, secondarySizeBytes = null) { const id = `media-${Date.now()}`; this.dailyMediaAssets[id] = { hasSecondary: Number(secondarySizeBytes || 0) > 0 }; return { media_asset_id: id, upload_url: "", secondary_upload_url: this.dailyMediaAssets[id].hasSecondary ? "" : null, upload_method: "PUT", required_headers: {}, already_finalized: true }; }
     async putDirectUpload() {}
+    async getMementoWidgetFeed() {
+        const rows = Object.values(this.dailyRows);
+        return {
+            ledger_date: localLedgerDate(), viewer_has_posted_today: rows.some((row) => row.viewer_has_posted_today), locked_chats: [], classmates_posted_today: null,
+            entries: rows.flatMap((row) => row.entries.filter((entry) => entry.has_posted && entry.user_id !== "demo-user")
+                .map((entry) => ({ entry_id: entry.entry_id, chat_id: row.chat_id, author_user_id: entry.user_id, first_name: entry.first_name, ledger_date: row.ledger_date, published_at: entry.published_at }))),
+        };
+    }
     async finalizeDailyHighlightUpload(_userId, mediaId) { return { media_asset_id: mediaId, state: "ready" }; }
     async publishDailyHighlight(_userId, mediaId, chatIds, caption) {
         if (!Array.isArray(chatIds) || !chatIds.length) throw new Error("Choose a chat for your Memento.");

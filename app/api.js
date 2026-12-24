@@ -1084,6 +1084,12 @@ export class ValidAPI {
         return this.request(`/users/${userId}/votes-are-in/reveal`, { method: "POST" });
     }
 
+    // The Memento camera's header: who posted today (memento/camera-prompt.js).
+    getMementoWidgetFeed(userId) {
+        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        return this.request(`/users/${userId}/memento-widget-feed?timezone=${encodeURIComponent(timezone)}`);
+    }
+
     // The Memento share card's link (POST /memento-shares; MementoTimeAPI.swift).
     createMementoShare(userId, { destination, timezone, ledger_date = null, owner_user_id = null }) {
         const body = { destination, timezone };

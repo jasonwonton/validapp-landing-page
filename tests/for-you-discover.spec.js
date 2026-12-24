@@ -32,7 +32,7 @@ test("Discover: Challenges this week, Trending at your school / on Valid, Trendi
     // Longer than the field at this width: it ends in "…", never mid-letter.
     const field = discover(page).getByRole("searchbox", { name: "Search" });
     await expect(field).toHaveAttribute("placeholder", "Search For You profiles, tags and sounds");
-    await expect(field).toHaveCSS("text-overflow", "ellipsis");
+    expect(await field.evaluate((node) => getComputedStyle(node, "::placeholder").textOverflow)).toBe("ellipsis");
     // Once a search has answered, videos are in the hint (DiscoverSearchQuery.placeholder).
     await field.fill("skate");
     await expect(field).toHaveAttribute("placeholder", "Search profiles, tags and videos");

@@ -203,7 +203,8 @@
 /* While a clip records, its time is where the zoom control was and the lenses are gone. */
 .chat-sheet.is-capturing .live-camera-timer { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 222px + var(--camera-mode-lift, 0px)); }
 .live-camera.is-recording :is(.live-camera-zoom, .live-camera-zoom-stops, .live-camera-wide) { display: none; }
-.live-camera.is-recording .lens-carousel-slot { visibility: hidden; }
+/* No lenses while recording, or while there is no picture to put them on. */
+:is(.live-camera.is-recording, .live-camera:has([data-camera-retry]:not([hidden]))) .lens-carousel-slot { visibility: hidden; }
 .chat-sheet.is-capturing:has(.live-camera.is-recording) .camera-mode-bar { visibility: hidden; }
 .live-camera-flip.recording-hidden { visibility: hidden; }
 
@@ -222,6 +223,27 @@
 .live-camera.is-memento .live-camera-frame { inset: var(--frame-top) auto auto 50%; width: var(--frame-w); height: calc(var(--frame-w) * 4 / 3); margin-left: calc(var(--frame-w) / -2); border-radius: 22px; background: #111; }
 .live-camera-title { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 72px; right: 72px; line-height: 44px; font-size: 20px; font-weight: 400; text-align: center; }
 .live-camera:not([data-memento-camera]) .live-camera-title { display: none; }
+/* MementoCameraPromptHeader: who posted, or the streak it keeps, in the title's place. */
+.live-camera-title.is-prompt { display: flex; align-items: center; gap: 12px; top: max(9px, env(safe-area-inset-top)); left: 50%; right: auto; width: max-content; max-width: calc(100% - 128px); box-sizing: border-box; padding: 9px 18px; transform: translateX(-50%); border-radius: 999px; background: rgba(28,28,28,.88); line-height: 1.2; }
+.live-camera-title.is-prompt:has(.memento-prompt-faces, .memento-prompt-cards) { padding-inline: 10px; text-align: left; }
+.memento-prompt-words { min-width: 0; display: grid; gap: 2px; }
+.memento-prompt-words > * { overflow: hidden; font-size: 16px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.memento-prompt-words small { color: rgba(255,255,255,.78); font-size: 13px; }
+.memento-prompt-streak { display: inline-flex; align-items: center; gap: 3px; font-size: 14px; }
+.memento-prompt-streak .ui-icon { width: 15px; height: 15px; color: #ff9500; }
+.memento-prompt-faces, .memento-prompt-cards { flex: none; display: flex; align-items: center; }
+.memento-prompt-faces b, .memento-prompt-cards b { width: 23px; height: 31px; box-sizing: border-box; display: grid; place-items: center; border: 1.5px solid #fff; border-radius: 6px; background: linear-gradient(135deg, var(--peach), var(--peach-pressed)); }
+.memento-prompt-faces b { transform: rotate(-7deg); }
+.memento-prompt-faces b .ui-icon { width: 12px; height: 12px; stroke-width: 3; }
+.memento-prompt-faces i { position: relative; width: 24px; height: 24px; box-sizing: border-box; display: grid; place-items: center; margin-left: -8px; overflow: hidden; border: 1.5px solid #000; border-radius: 50%; background: #005c61; color: #fff; font-size: 12px; font-style: normal; transform: translateY(4px); }
+.memento-prompt-faces img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.memento-prompt-cards b { margin-left: -14px; transform: rotate(10deg); }
+.memento-prompt-cards b:nth-child(1) { margin-left: 4px; transform: rotate(-14deg); background: linear-gradient(135deg, #8c9eb8, #5c6680); }
+.memento-prompt-cards b:nth-child(2) { transform: rotate(-2deg); background: linear-gradient(135deg, #fa9e7a, #c2616b); }
+/* Add friends and a flash beside it: the words alone, between them and the X. */
+.memento-sheet.is-camera-tab:has(.camera-friends:not([hidden])) .live-camera:not(.is-second):has(.live-camera-flash:not([hidden])) .live-camera-title.is-prompt { left: calc(50% - 30px); max-width: calc(100% - 188px); padding-inline: 12px; text-align: center; }
+.memento-sheet.is-camera-tab:has(.camera-friends:not([hidden])) .live-camera:not(.is-second):has(.live-camera-flash:not([hidden])) :is(.memento-prompt-faces, .memento-prompt-cards) { display: none; }
+.memento-sheet.is-camera-tab:has(.camera-friends:not([hidden])) .live-camera:not(.is-second):has(.live-camera-flash:not([hidden])) .memento-prompt-words > * { font-size: 13px; }
 .live-camera.is-memento .live-camera-inset { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .live-camera.is-memento .live-camera-next { position: absolute; z-index: 3; top: 2.778%; left: 63.333%; width: 32.963%; height: 32.986%; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: 4px; padding: 6px; border: 2px dashed rgba(255,255,255,.9); border-radius: calc(var(--frame-w) * .0315); background: rgba(0,0,0,.35); color: #fff; font-size: 13px; line-height: 1.2; text-align: center; pointer-events: none; }
 .live-camera.is-memento .live-camera-next small { font-size: inherit; }

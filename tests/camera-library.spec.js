@@ -2,14 +2,15 @@ import { expect, test } from "@playwright/test";
 import { syntheticCamera } from "./fixtures/synthetic-camera.js";
 
 // The everyday camera's Library button and its review, as on the iPhone
-// (VaultCameraButton, CameraReviewControls). Demo people, a painted camera.
+// (VaultCameraButton, CameraReviewControls), for an account without Memories:
+// camera-memories.spec.js has the rest. Demo people, a painted camera.
 
 const camera = (page) => page.getByRole("dialog", { name: "Send media" });
 const shutter = (page) => camera(page).getByRole("button", { name: "Take photo", exact: true });
 
 async function openCamera(page) {
     await syntheticCamera(page);
-    await page.goto("/app/?demo=1&signin=1&recap=off&stories=1");
+    await page.goto("/app/?demo=1&signin=1&recap=off&stories=1&vault=0");
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.locator("[data-camera-tab]").click();
     await page.getByRole("dialog", { name: "Today's Memento" }).getByRole("button", { name: "Camera", exact: true }).click();
@@ -18,7 +19,7 @@ async function openCamera(page) {
 
 async function openLibrary(page) {
     const chooser = page.waitForEvent("filechooser");
-    await camera(page).getByRole("button", { name: "Photo library", exact: true }).click();
+    await camera(page).locator("[data-camera-library]").click();
     return chooser;
 }
 
@@ -49,6 +50,7 @@ test("a picker that hides the page gives the camera back without asking", async 
     await setHidden(page, true);
     await setHidden(page, false);
     await expect(camera(page).getByRole("button", { name: /try camera again/i })).toBeVisible();
+    await expect(camera(page).locator(".lens-carousel-slot")).toBeHidden();
 });
 
 test("a picked photo opens its review and the camera stops", async ({ page }) => {

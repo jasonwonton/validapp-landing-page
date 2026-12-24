@@ -107,7 +107,7 @@ function localLedgerDate(date = new Date()) {
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 
-export function createChatsView({ chatDestinations, demoMode, contactsHost, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, offerAdds = null, openProfile = null, safety = null }) {
+export function createChatsView({ chatDestinations, demoMode, contactsHost, memories, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, offerAdds = null, openProfile = null, safety = null }) {
     const feedback = (kind) => (haptic || globalThis.ValidPreferences?.haptic)?.(kind);
     const attentionPriority = chat => chatAttentionPriority(chat, {
         dailyLedgerEnabled: dailyLedgerEnabled(),
@@ -357,7 +357,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     let creation = null;
     // The shoot-first camera (CameraFirstFlowView: Camera tab, Story rail +)
     // and the Camera tab's Memento camera; null while the camera belongs to
-    // the open chat. { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent }
+    // the open chat. { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent }
     let shootFirst = null;
     let mementoFromTab = null;
 
@@ -995,7 +995,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                     onCapture: async ([bitmap]) => { showChatMediaReview(); await prepareSelectedChatMedia(bitmap); },
                     onFallback: ({ failed }) => {
                         phoneCameraSince = failed ? Date.now() : 0;
-                        $('.chat-media-file-input').click();
+                        void openLibrary();
                     },
                     recording: {
                         // Without the ingest only a small MP4 (Safari) can go straight up.
@@ -1017,6 +1017,19 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (token !== chatCameraToken || !$('[data-chat-media-dialog]').open) return releaseStreamRequest(streamRequest);
         phoneCameraSince = 0;
         chatCamera.open({ stream: streamRequest });
+        memoriesPage = await memories?.() || null;
+        void memoriesPage?.paintCameraButton($('[data-chat-camera] [data-camera-library]')).catch(() => null);
+    }
+    // The Library button (VaultCameraButton): the phone's own picker, over
+    // Memories and the Vault where the account has them.
+    let memoriesPage = null;
+    async function openLibrary() {
+        const pick = () => $('.chat-media-file-input').click();
+        if (memoriesPage) {
+            chatCamera.cover(true);
+            await memoriesPage.open({ camera: { pick, closed: () => chatCamera.cover(false) } });
+        }
+        pick();
     }
     $('[data-retake-chat-photo]').addEventListener('click', startChatCamera);
     async function startMementoCamera() {
@@ -1025,7 +1038,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         const token = ++mementoCameraToken;
         const streamRequest = mementoCamera ? null : cameraStreamRequest('environment');
         $('[data-memento-dialog]').classList.add('is-capturing');
-        mementoFromTab?.day1?.phase?.("capture", $('[data-memento-dialog]'));
         try {
             await ensureMementoCamera();
         } catch (_) {
@@ -1037,6 +1049,27 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         }
         if (token !== mementoCameraToken || !$('[data-memento-dialog]').open) return releaseStreamRequest(streamRequest);
         mementoCamera.open({ stream: streamRequest });
+        mementoFromTab?.day1?.phase?.("capture", $('[data-memento-dialog]'));
+        void showMementoPrompt(token);
+    }
+    // The Camera tab's Memento camera says who posted and the streak it keeps
+    // (MementoCameraPromptHeader); from a chat, and on day one, its title.
+    let mementoPrompt = null;
+    async function showMementoPrompt(token) {
+        const title = $('[data-memento-camera] .live-camera-title');
+        const day = mementoFromTab && !mementoFromTab.day1 ? mementoFromTab.mementoDay : null;
+        const shown = () => token === mementoCameraToken && Boolean(day);
+        title.classList.remove('is-prompt');
+        title.textContent = 'Memento';
+        if (!day) return;
+        const owner = userId(), today = localLedgerDate();
+        if (mementoPrompt?.owner !== owner || Date.now() - mementoPrompt.at > 60_000) mementoPrompt = { owner, at: Date.now(), feed: api.getMementoWidgetFeed(owner).catch(() => null) };
+        try {
+            const [feed, { mementoCameraPrompt, mementoPromptMarkup }] = await Promise.all([mementoPrompt.feed, import('../memento/camera-prompt.js')]);
+            if (!shown() || owner !== userId()) return;
+            title.innerHTML = mementoPromptMarkup(mementoCameraPrompt(feed, day(), today), { escape: escapeChatHTML, photoURL: (url) => safeMediaURL(url, api) });
+            title.classList.add('is-prompt');
+        } catch (_) { /* The title stays. */ }
     }
     $('[data-retake-memento]').addEventListener('click', startMementoCamera);
     let searchGeneration = 0;
@@ -5128,9 +5161,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
     // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null } = {}) {
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
-        const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent, day1, inviteNumbers };
+        const context = { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent, day1, inviteNumbers };
         document.activeElement?.blur();
         renderCameraFriends(!startsWithStory);
         if (mode === "memento") {
@@ -5290,20 +5323,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (store.state.chats.some(chat => ids.includes(chat.id))) drawChatRows();
     }
 
-    // Save keeps a copy on this device (CameraReviewSaveButton): the share
-    // sheet where the browser has one (Save Image on iPhone), else a download.
-    async function saveFile(file, name) {
-        const named = new File([file], name, { type: file.type || "image/jpeg" });
-        if (navigator.canShare?.({ files: [named] })) {
-            try { await navigator.share({ files: [named] }); return true; } catch (error) { if (error?.name === 'AbortError') return false; }
-        }
-        const url = URL.createObjectURL(named);
-        const link = Object.assign(document.createElement('a'), { href: url, download: name });
-        document.body.append(link); link.click(); link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 30_000);
-        return true;
-    }
-
     function renderMementoSave() {
         const button = $('[data-save-memento]');
         button.classList.toggle('saved', mementoSaved);
@@ -5313,9 +5332,29 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         button.disabled = mementoSaved || !selectedMementoFile || mementoPublishing;
     }
 
+    // Save (CameraReviewSaveButton): a copy on the device, through the share
+    // sheet where there is one, and in Memories where the account has them
+    // (CaptureReviewSaves.saveReviewToMemoriesAndPhotos). With Memories the tap
+    // is answered at once, and taken back only when neither copy was made.
+    async function saveCapture(media, name, { isCurrent, mark, status }) {
+        const page = memories?.(), file = new File([media.file], name, { type: media.file.type || "image/jpeg" });
+        if (page) mark(true);
+        let failed = Boolean(page);
+        const copied = import("../media-save.js").then(({ saveFiles }) => saveFiles([file], { video: media.kind === "video" }))
+            .catch((error) => { failed ||= error?.name !== "AbortError"; return false; });
+        const saved = await page?.then((vault) => vault?.keep(media, isCurrent)).catch(() => false) || await copied;
+        if (!isCurrent() || (saved && page)) return;
+        mark(saved);
+        if (failed && !saved) status.textContent = "Couldn't save this. Try again.";
+    }
+
     async function saveMemento() {
-        if (!selectedMementoFile || mementoSaved) return;
-        if (await saveFile(selectedMementoFile, `memento-${localLedgerDate()}.jpg`)) { mementoSaved = true; renderMementoSave(); feedback('success'); }
+        const file = selectedMementoFile;
+        if (!file || mementoSaved) return;
+        await saveCapture({ file }, `memento-${localLedgerDate()}.jpg`, {
+            isCurrent: () => file === selectedMementoFile, status: $('.memento-status'),
+            mark(saved) { mementoSaved = saved; renderMementoSave(); if (saved) feedback('success'); },
+        });
     }
 
     function resetMementoComposer() {
@@ -5395,7 +5434,14 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
             }
             if (!file || media !== selectedChatMedia) return;
             const extension = media.kind === 'video' ? (String(file.type).includes('mp4') ? 'mp4' : 'webm') : 'jpg';
-            if (await saveFile(file, `valid-${Date.now()}.${extension}`)) { chatMediaSaved = true; renderChatMediaSave(); feedback('success'); }
+            media.captureId ||= crypto.randomUUID();
+            const overlay = reviewEditor?.textOverlay();
+            const textOverlays = (overlay?.overlays || (overlay ? [overlay] : [])).map(({ text, x, y }) => ({ text, x, y }));
+            const contentType = media.ingest ? media.contentType : file.type;
+            await saveCapture({ ...media, file, contentType, textOverlays }, `valid-${Date.now()}.${extension}`, {
+                isCurrent: () => media === selectedChatMedia, status: $('.chat-media-status'),
+                mark(saved) { chatMediaSaved = saved; renderChatMediaSave(); if (saved) feedback('success'); },
+            });
         } catch (error) {
             $(".chat-media-status").textContent = userMessage(error, "Couldn't save that.");
         }
@@ -5677,6 +5723,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
 
     async function selectChatMedia(event) {
         const files = [...event.target.files || []], file = files[0];
+        if (file) memoriesPage?.close();
         // Several photos, or more for the ones already picked, wait above the
         // keyboard. A single one opens in the editor.
         if (event.target.multiple && !shootFirst && (files.length > 1 || (file && photoGroups?.active()))) {
@@ -5850,7 +5897,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         return {
             kind: media.kind, file, thumbnail, previewHash,
             contentType: media.ingest ? (media.contentType || file.type) : file.type,
-            ingest: Boolean(media.ingest), durationMs: media.durationMs,
+            ingest: Boolean(media.ingest), durationMs: media.durationMs, captureId: media.captureId || null,
         };
     }
 

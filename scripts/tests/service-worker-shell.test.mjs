@@ -47,6 +47,8 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["memento/days.js", "the Mementos page reads each day's row and signed photos from the API before it shows anything"],
     ["chat/row-menu.js", "a Chats row's long-press menu: every action (read, mute, report, block, leave) needs the network"],
     ["chat/row-menu.js", "a Chats row's long-press menu: every action (read, mute, report, block, leave) needs the network"],
+    ["chat/sticker-subject.js", "the models it finds the person with are never precached; without them a sticker is drawn around"],
+    ["memento/camera-prompt.js", "the Memento camera's header is drawn from GET memento-widget-feed; without it the title stays"],
     ["memento/day-one.js", "the day-one step starts only after GET first-memento-friends answers, right after sign-up"],
     ["memento/days.js", "the Mementos page reads each day's row and signed photos from the API before it shows anything"],
     ["memento/share.js", "the Memento share card mints its link (POST /memento-shares) before anything is drawn"],
