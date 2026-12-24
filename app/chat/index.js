@@ -2524,7 +2524,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (current?.user_id !== person.user_id) return;
         if (!ready) return showToast("Couldn’t load the profile. Try again.");
         if (isBlocked(viewer, person.user_id)) return showToast("Profile unavailable");
-        return openProfile(current, { unavailableToast: true });
+        return openProfile(current);
     }
 
     let roomCall;

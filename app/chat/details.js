@@ -253,7 +253,7 @@ export function createChatDetails(room) {
         void room.openProfile({
             user_id: member.user_id, first_name: member.first_name, last_name: member.last_name, username: member.username,
             profile_picture_url: safeMediaURL(member.profile_picture_url, api), profile_picture_url_thumb: safeMediaURL(member.profile_picture_url_thumb, api),
-        }, { unavailableToast: true });
+        });
         if (!screen || screen.classList.contains("hidden")) return;
         // Its Chat button leaves for the room: then details stay closed.
         let chatting = false;

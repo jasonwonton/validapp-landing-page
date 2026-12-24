@@ -4317,7 +4317,7 @@ async function openSchoolRoster({ targeted = false, targetBack = false, restore 
             vote: () => { dialog.close(); switchPanel("play"); },
             invite: button => shareProfileInvite(button, "imessage"),
             select(person) {
-                if (!targeted) return openClassmateProfile(person.user_id, person, { fromDirectory: true, unavailableToast: true });
+                if (!targeted) return openClassmateProfile(person.user_id, person, { fromDirectory: true });
                 dialog.close();
                 openAuraSpend("targeted", person);
                 if (targetBack && state.pendingAuraPurchase?.kind === "targeted") state.pendingAuraPurchase.targetBack = true;
@@ -4574,7 +4574,7 @@ function classmateOnTop(open) {
     });
 }
 
-async function openClassmateProfile(userId, fallbackPreview = null, { unavailableToast = false, fromDirectory = false } = {}) {
+async function openClassmateProfile(userId, fallbackPreview = null, { fromDirectory = false } = {}) {
     const preview = fromDirectory ? fallbackPreview : [...(state.classmateDirectory || []), ...(state.classmates || [])]
         .find((classmate) => String(classmate.user_id) === String(userId)) || fallbackPreview;
     if (!preview) return;
@@ -4585,6 +4585,7 @@ async function openClassmateProfile(userId, fallbackPreview = null, { unavailabl
     state.selectedClassmateAskTarget = null;
     state.selectedClassmateTopQuestionsWeekly = null;
     state.selectedClassmateTopQuestionsAllTime = null;
+    $("#classmateProfileDialog").classList.remove("is-unavailable");
     renderClassmateProfile();
     $("#classmateProfileStatus").textContent = "Loading profile...";
     openDetailScreen($("#classmateProfileDialog"));
@@ -4596,15 +4597,7 @@ async function openClassmateProfile(userId, fallbackPreview = null, { unavailabl
         api.getProfileAskTarget(userId),
     ]);
     if (generation !== state.classmateProfileGeneration) return;
-    // A feed row's person the server won't show this account (gone, or a block
-    // either way: a content refusal): closed again with the feed's own line.
-    if (unavailableToast && requests[0].status === "rejected" && isContentRefusal(requests[0].reason)) {
-        if (!$("#classmateProfileDialog").classList.contains("hidden")) {
-            closeDetailScreen($("#classmateProfileDialog"));
-            showToast("This person doesn’t have an available profile yet.");
-        }
-        return;
-    }
+    if (requests[0].status === "rejected" && requests[0].reason?.status === 404) return renderUnavailableProfile();
     if (requests[0].status === "fulfilled") state.selectedClassmateProfile = requests[0].value;
     if (requests[1].status === "fulfilled") state.selectedClassmateTopQuestionsWeekly = requests[1].value;
     else state.selectedClassmateTopQuestionsWeekly = [];
@@ -4621,6 +4614,20 @@ async function openClassmateProfile(userId, fallbackPreview = null, { unavailabl
         ? readFailureMessage(requests[0].reason, "Could not load this profile.")
         : "";
     renderClassmateProfile();
+}
+
+// PersonProfileLayout.unavailable: the server has no profile for this account
+// (gone, hidden, or they blocked it). It never says which, and nothing of
+// theirs stays: no name, photo, polls, Add or menu.
+function renderUnavailableProfile() {
+    ensureProfileStyles();
+    closeDetailActionMenus();
+    state.selectedClassmateProfile = null;
+    $("#classmateProfileDialog").classList.add("is-unavailable");
+    $("#classmateProfileStatus").textContent = "";
+    $("#classmateProfileCard").innerHTML = `<div class="profile-unavailable" role="status">${uiIcon("person-circle-x")}<h2>This account isn't available</h2><p>You can't see this profile right now.</p></div>`;
+    $("#classmateWeeklyPolls").replaceChildren();
+    $("#classmateAllTimePolls").replaceChildren();
 }
 
 function backToClassmates() {
@@ -7990,7 +7997,7 @@ function openGiveTbhSheet() {
 async function openFeedRowProfile(userId, rowPreview = null) {
     const row = state.feedItems.find((item) => String(item.contact_user_id) === String(userId));
     const preview = { user_id: userId, first_name: row?.voted_for_name || row?.contact_name || "", last_name: "", profile_picture_url: row?.voted_for_profile_picture_url || null, ...(rowPreview || {}), rowPreview: true };
-    await openClassmateProfile(userId, preview, { unavailableToast: true });
+    await openClassmateProfile(userId, preview);
 }
 
 // The blocked list is one account's: kept with that account's cached rows
@@ -11281,7 +11288,7 @@ const contactsHost = {
     offerAdds, loadBlocks: () => loadBlockedPeople(),
     blockedIds: () => state.playBlockedUserIds || [], assetURL: (path) => api.assetURL(path),
     openScreen: (screen) => openDetailScreen(screen), closeScreen: (screen, options) => closeDetailScreen(screen, options),
-    openProfile: (person) => openClassmateProfile(person.user_id, person, { unavailableToast: true }),
+    openProfile: (person) => openClassmateProfile(person.user_id, person),
     createTrackedInvite, inviteStatus: () => state.inviteStatus, refreshInviteStatus,
     shareInvite: ({ surface, button }) => sharePlayInvite({ surface, button, available: accountScope() }),
     invited: (contact) => { if (contact.invite_suggested) recordPlayInvited(contact); },
@@ -11629,7 +11636,7 @@ function chatsRouteContext() {
         isBlocked: repeatPartnerBlocked, ensureBlocks: loadBlockedPeople,
         // Chats → Requests: the Friends store's add requests beside the invitations.
         getFriends: () => (friendsMayShow() ? friends() : null), offerAdds,
-        openProfile: (person, options) => openClassmateProfile(person.user_id, person, options), safety: safetyFlows,
+        openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
         onPlay: async () => {
             if (!state.profile?.school_id) return showToast('Join a school to play the Game of the Week.');
             await openWeeklyGame({ launch: true });
