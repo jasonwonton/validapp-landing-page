@@ -13,7 +13,7 @@
 .own-story { position: relative; flex: 0 0 72px; }
 .story-avatar-wrap { position: relative; }
 .story-add-badge { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 25px; height: 25px; border: 2px solid var(--aqua); border-radius: 50%; background: var(--peach); color: var(--on-peach); }
-.story-add-badge .ui-icon { width: 13px; height: 13px; stroke-width: 3; }
+.story-add-badge .ui-icon { width: 16.25px; height: 16.25px; --weight: 13.2; }
 .story-add-another { position: absolute; top: 35px; right: -8.5px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
 .story-add-another .story-add-badge { right: 9px; bottom: 9px; }
 :root[data-theme="dark"] .story-avatar::after { border-color: rgba(161,176,179,.45); }
@@ -91,7 +91,7 @@
 .story-author { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
 .story-author small { flex: 0 0 auto; color: rgba(255,255,255,.75); font-family: system-ui, sans-serif; font-size: 13px; }
 .story-icon-button { flex: 0 0 44px; display: grid; width: 44px; height: 44px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
-.story-icon-button .ui-icon { width: 21px; height: 21px; stroke-width: 2.6; }
+.story-icon-button .ui-icon { width: 22.5px; height: 22.5px; --weight: 10.5; }
 .story-sound { display: flex; align-items: center; gap: 7px; min-height: 40px; margin: 10px 0 0 auto; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 14px; }
 .story-sound .ui-icon { width: 18px; height: 18px; }
 .story-person-actions { position: absolute; top: 50%; left: 12px; z-index: 4; display: flex; gap: 8px; }
@@ -117,7 +117,7 @@
 .story-views { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(0,0,0,.52); color: #fff; font-size: 14px; }
 .story-views .ui-icon { width: 17px; height: 17px; }
 .story-round-button { flex: 0 0 44px; display: grid; width: 44px; height: 44px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; }
-.story-round-button .ui-icon { width: 19px; height: 19px; }
+.story-round-button .ui-icon { width: 22.5px; height: 22.5px; --weight: 10.5; }
 .story-reply { display: flex; align-items: center; gap: 9px; }
 .story-reply-field { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 56px; padding: 0 6px 0 15px; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; background: rgba(0,0,0,.55); }
 .story-reply-field:focus-within { border-color: #fff; }
@@ -126,7 +126,7 @@
 .story-reply [type=submit] { flex: 0 0 44px; display: grid; width: 44px; height: 44px; place-items: center; padding: 0; border: 2px solid #000; border-radius: 50%; background: var(--peach); color: var(--on-peach); }
 .story-reply [type=submit]:disabled { border-color: rgba(158,176,179,.4); background: #2a3a3c; color: #9eb0b3; }
 .story-reply [type=submit].sending .ui-icon { animation: story-spin .8s linear infinite; }
-.story-reply [type=submit] .ui-icon { width: 20px; height: 20px; stroke-width: 3; }
+.story-reply [type=submit] .ui-icon { width: 21.25px; height: 21.25px; --weight: 12; }
 .story-viewer .visually-hidden { position: absolute; }
 
 /* Story sheets: viewers and Send Story (StoryViewersSheet, StorySharePeopleView). */
@@ -155,7 +155,7 @@
 .story-viewer-identity { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .story-viewer-identity:disabled { opacity: 1; cursor: default; }
 .story-viewer-more { flex: 0 0 32px; display: grid; width: 32px; height: 44px; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); }
-.story-viewer-more .ui-icon { width: 18px; height: 18px; }
+.story-viewer-more .ui-icon { width: 18.75px; height: 18.75px; }
 .story-viewer-avatar, .story-share-avatar { flex: 0 0 50px; width: 50px; height: 50px; overflow: hidden; border: 1px solid rgba(0,0,0,.12); border-radius: 50%; background: var(--mint); }
 .story-share-avatar { flex-basis: 48px; width: 48px; height: 48px; }
 .story-viewer-avatar img, .story-viewer-avatar > span, .story-share-avatar img, .story-share-avatar > span { display: grid; width: 100%; height: 100%; place-items: center; object-fit: cover; color: var(--peach); font-size: 18px; }
@@ -163,16 +163,16 @@
 .story-viewer-copy strong, .story-share-name strong { overflow: hidden; font-size: 17px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .story-viewer-copy small, .story-share-name small { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .story-capture-badge { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 9px; border-radius: 999px; background: rgba(216,41,82,.12); color: #c3203d; }
-.story-capture-badge .ui-icon { width: 15px; height: 15px; }
+.story-capture-badge .ui-icon { width: 16.25px; height: 16.25px; }
 .story-capture-badge b { font-family: ui-rounded, system-ui, sans-serif; font-size: 12px; }
 .story-viewer-chat { flex: 0 0 44px; display: grid; width: 44px; height: 44px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: radial-gradient(circle, rgba(0,63,66,.12) 16.5px, transparent 17px); color: var(--dark-teal); }
-.story-viewer-chat .ui-icon { width: 15px; height: 15px; }
+.story-viewer-chat .ui-icon { width: 17.5px; height: 17.5px; }
 .story-viewer-chat.opening { opacity: .45; }
 .story-viewer-row.offers-add .story-viewer-chat:not(.opening), .story-viewer-row:has(.story-viewer-chat.opening) .add-slot { display: none; }
 /* Why an Add on a Story didn't go: over it, above the reply bar. */
 .story-stage .add-notices { position: absolute; inset: auto 0 84px; z-index: 4; }
 .story-viewers-state { display: grid; justify-items: center; gap: 10px; padding: 48px 24px; text-align: center; }
-.story-viewers-state > .ui-icon { width: 36px; height: 36px; color: var(--dark-teal); }
+.story-viewers-state > .ui-icon { width: 45px; height: 45px; color: var(--dark-teal); }
 .story-viewers-state strong { font-size: 20px; font-weight: 400; }
 .story-viewers-state p { max-width: 300px; margin: 0; color: var(--muted); font-size: 14px; }
 .story-viewers-more { display: block; height: 1px; }
@@ -203,11 +203,11 @@
 .story-share-contact { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; color: var(--dark-teal); font-size: 10px; }
 .story-share-contact .ui-icon { width: 11px; height: 11px; }
 .story-share-check { flex: 0 0 28px; display: grid; width: 28px; height: 28px; place-items: center; border: 2px solid var(--muted); border-radius: 50%; color: transparent; }
-.story-share-check .ui-icon { width: 16px; height: 16px; stroke-width: 3; }
+.story-share-check .ui-icon { width: 16px; height: 16px; --weight: 12; }
 label.selected .story-share-check { border-color: var(--dark-teal); background: var(--dark-teal); color: #fff; }
 label.sent .story-share-check { border-color: #1eb780; background: #1eb780; color: #fff; }
 label.failed .story-share-check, label.failed.selected .story-share-check { border: 0; background: transparent; color: #c3203d; }
-label.failed .story-share-check .ui-icon { width: 28px; height: 28px; stroke-width: 2; }
+label.failed .story-share-check .ui-icon { width: 28px; height: 28px; }
 .story-share-empty { display: grid; justify-items: center; gap: 6px; margin: 0; padding: 30px 10px; color: var(--muted); text-align: center; }
 .story-share-empty > .ui-icon { width: 34px; height: 34px; margin-bottom: 4px; }
 .story-share-empty strong { color: var(--ink); font-size: 18px; font-weight: 400; }

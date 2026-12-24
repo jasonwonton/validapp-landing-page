@@ -10,7 +10,7 @@ import { setRuntimeStyles } from "../runtime-style.js";
 import { applyReviewFilter, cycleFilterIndex, loadReviewFilters, REVIEW_FILTERS } from "./review-filters.js";
 import { drawScaled } from "./photo-pipeline.js";
 import { createReviewClip } from "./review-clip.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 export const MAX_CAPTIONS = 6;
 export const CAPTION_LIMIT = 160;
@@ -50,7 +50,7 @@ const identity = () => ({ scale: 1, rotation: 0, cx: 0.5, cy: 0.5 });
 const isIdentity = (t) => Math.abs(t.scale - 1) < 0.001 && Math.abs(t.rotation) < 0.0001 && Math.abs(t.cx - 0.5) < 0.0001 && Math.abs(t.cy - 0.5) < 0.0001;
 const sameTransform = (a, b) => a.scale === b.scale && a.rotation === b.rotation && a.cx === b.cx && a.cy === b.cy;
 
-const glyphs = { pencil: uiIcon("edit"), check: uiIcon("check"), undo: uiIcon("undo"), trash: uiIcon("trash"), speakerOff: uiIcon("speaker-off"), sound: uiIcon("sound") };
+const glyphs = { pencil: uiIcon("edit"), check: uiIcon("check"), undo: uiIcon("undo"), trash: uiIcon("trash"), speakerOff: uiIcon("speaker-off"), sound: uiIcon("music") };
 
 // Draws the photo the way the review shows it: centre of `transform` in the
 // middle of the frame, then turned and scaled about it (PhotoZoomCompositor).
@@ -713,7 +713,7 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         const paused = Boolean(clip?.paused);
         pauseButton.classList.toggle("is-paused", paused && !offer);
         pauseButton.setAttribute("aria-label", paused ? "Play" : "Pause");
-        pauseButton.innerHTML = uiIcon(paused ? "play" : "pause-fill");
+        pauseButton.innerHTML = uiIcon(paused ? "play" : "pause");
     }
     // ReviewVideoDuration.
     function renderDuration(durationMs) {

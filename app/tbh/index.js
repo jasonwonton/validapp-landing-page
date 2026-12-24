@@ -2,12 +2,13 @@
 // request, its "…" menu, and one TBH opened with its reactions and share row.
 // Loaded on demand (app.js tbhScreen).
 
+import { uiIcon } from "../ui-icons-more.js";
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { showToast } from "../toast.js";
 import { userMessage } from "../user-message.js";
 
 function classmateSearchMarkup(inputId) {
-    return `<label class="feed-search classmate-picker-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span><input id="${inputId}" type="search" placeholder="Search classmates" autocomplete="off"></label>`;
+    return `<label class="feed-search classmate-picker-search"><span class="search-icon" aria-hidden="true">${uiIcon("search")}</span><input id="${inputId}" type="search" placeholder="Search classmates" autocomplete="off"></label>`;
 }
 
 function newIdempotencyKey() {
@@ -48,8 +49,8 @@ export function createTbhScreen({
         $("#tbhRequestTitle").textContent = "Choose an angle";
         $("#tbhRequestDialog [data-close-tbh-request] span").textContent = "Back";
         body.innerHTML = `<div class="tbh-selected-target">${avatarMarkup(target, "row-avatar")}<span><strong>Asking ${escapeHTML(target.first_name)}</strong><small>What do you want their honest take on?</small></span></div>
-            <div class="tbh-prompt-list">${TBH_PROMPTS.map((prompt) => `<button class="tbh-prompt-row ${state.selectedTbhPrompt === prompt.key ? "selected" : ""}" type="button" data-tbh-prompt="${prompt.key}" aria-pressed="${state.selectedTbhPrompt === prompt.key}"><span class="tbh-prompt-check" aria-hidden="true">${state.selectedTbhPrompt === prompt.key ? "✓" : ""}</span><strong>${escapeHTML(prompt.title)}</strong></button>`).join("")}</div>
-            <div class="tbh-consent-card"><span class="tbh-consent-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 11a4 4 0 1 0-3.6-5.7M8 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 2c-4 0-6 2-6 5v1h12v-1c0-3-2-5-6-5Zm8-1c3.5 0 6 1.8 6 5v2h-6"/></svg></span><span><strong>Public to your school</strong><p>If they answer, your name and their TBH will appear in School for classmates to see and react to. Their name stays private.</p></span></div>
+            <div class="tbh-prompt-list">${TBH_PROMPTS.map((prompt) => `<button class="tbh-prompt-row ${state.selectedTbhPrompt === prompt.key ? "selected" : ""}" type="button" data-tbh-prompt="${prompt.key}" aria-pressed="${state.selectedTbhPrompt === prompt.key}"><span class="tbh-prompt-check" aria-hidden="true">${state.selectedTbhPrompt === prompt.key ? uiIcon("check") : ""}</span><strong>${escapeHTML(prompt.title)}</strong></button>`).join("")}</div>
+            <div class="tbh-consent-card"><span class="tbh-consent-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><span><strong>Public to your school</strong><p>If they answer, your name and their TBH will appear in School for classmates to see and react to. Their name stays private.</p></span></div>
             <button class="primary-button" type="button" data-send-tbh-request>Continue · ${tbhAuraCost().toLocaleString()} aura</button><p id="tbhRequestStatus" class="status-message" role="status"></p>`;
     }
 

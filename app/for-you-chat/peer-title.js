@@ -1,7 +1,7 @@
 import { currentForYouSelection } from "../for-you/profile-gate.js";
 import { PROFILE_MORE_COPY } from "../for-you/profile-more.js";
 import { avatarMarkup, esc, ICONS } from "../for-you/view.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { showToast } from "../toast.js";
 
 // A room names an alternate identity, never a main account. Only make the

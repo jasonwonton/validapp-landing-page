@@ -4,46 +4,45 @@
 import {
     COPY, followBadge, formatShort, isVideoPost, likeCount, likedByLine, ownerLine, relationTag, spokenCount,
 } from "./model.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 export const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 
-const svg = (body, viewBox = "0 0 24 24") => `<svg class="fy-icon" viewBox="${viewBox}" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 const shared = (name) => uiIcon(name, "fy-icon");
 // The app's one icon family (ui-icons.js). Each note names the iPhone's symbol.
 export const ICONS = {
     // arrow.2.squarepath, ellipsis.bubble.fill and arrowshape.turn.up.right.fill (ForYouRail.swift).
-    repost: svg('<path d="M18.75 8.25l2.25-2.25L18.75 3.75M3 12A6 6 0 0 1 9 6H21M5.25 15.75L3 18l2.25 2.25M21 12a6 6 0 0 1-6 6H3"/>'),
+    repost: shared("repost"),
     heart: shared("heart-filled"),
-    comment: svg('<g transform="translate(-1.9 -1.8) scale(1.16)"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6.4 2.6h11.2A4.6 4.6 0 0 1 22.2 7.2v6.6a4.6 4.6 0 0 1-4.6 4.6h-6.5l-4 3.5a1 1 0 0 1-1.65-.75V18.3A4.6 4.6 0 0 1 1.8 13.8V7.2A4.6 4.6 0 0 1 6.4 2.6ZM5.9 10.5a1.45 1.45 0 1 0 2.9 0 1.45 1.45 0 0 0-2.9 0ZM10.55 10.5a1.45 1.45 0 1 0 2.9 0 1.45 1.45 0 0 0-2.9 0ZM15.2 10.5a1.45 1.45 0 1 0 2.9 0 1.45 1.45 0 0 0-2.9 0Z"/></g>'),
-    share: svg('<g transform="translate(-1 -1) scale(1.08)"><path fill="currentColor" stroke-width="1" d="M22.28 11.03l-7.5 7.5A.75.75 0 0 1 13.5 18V14.27c-5.35.31-9.02 3.78-10.05 4.88h0a1.12 1.12 0 0 1-1.94-.9c.35-3.03 2-5.94 4.66-8.19 2.21-1.88 4.9-3.07 7.33-3.28V3a.75.75 0 0 1 1.28-.53l7.5 7.5A.75.75 0 0 1 22.28 11.03Z"/></g>'),
+    comment: shared("bubble-dots"),
+    share: shared("share"),
     more: shared("more"),
     play: shared("play"),
-    muted: svg('<path fill="currentColor" stroke="none" d="M20.8 19.75a.75.75 0 1 1-1.11 1L15.75 16.41v4.56a.78.78 0 0 1-.37.67 .75.75 0 0 1-.84-.05L7.99 16.5H3.75a1.5 1.5 0 0 1-1.5-1.5V9A1.5 1.5 0 0 1 3.75 7.5H7.65L4.7 4.25A.75.75 0 0 1 5.8 3.25ZM18.8 15a.77.77 0 0 0 .7-.77V9.78A.77.77 0 0 0 18.8 9a.75.75 0 0 0-.8.75v4.5A.75.75 0 0 0 18.8 15ZM15.09 11.24a.38.38 0 0 0 .66-.26V3.02a.77.77 0 0 0-.27-.6 .75.75 0 0 0-.94-.01L10.48 5.56a.38.38 0 0 0-.04.55ZM21.7 7.5A.77.77 0 0 0 21 8.28v7.44a.77.77 0 0 0 .7.78 .75.75 0 0 0 .8-.75V8.25A.75.75 0 0 0 21.7 7.5Z"/>'),
+    muted: shared("speaker-off"),
     plus: shared("plus"),
     check: shared("check"),
-    person: shared("tab-profile-filled"),
+    person: shared("person-circle-filled"),
     close: shared("close"),
     back: shared("back"),
-    eye: svg('<path d="M12 5.25C4.5 5.25 1.5 12 1.5 12s3 6.75 10.5 6.75 10.5-6.75 10.5-6.75S19.5 5.25 12 5.25Z"/><circle cx="12" cy="12" r="3.75"/>'),
+    eye: shared("eye"),
     flag: shared("flag"),
-    heartSlash: svg('<path d="M12 21S2.25 15.75 2.25 9.56A5.06 5.06 0 0 1 7.31 4.5c2.12 0 3.93 1.15 4.69 3 .76-1.85 2.57-3 4.69-3a5.06 5.06 0 0 1 5.06 5.06C21.75 15.75 12 21 12 21ZM3.75 3L20.25 21"/>'),
-    hand: shared("tab-play"),
-    grid: svg('<path d="M3 3h5v5H3zM9.5 3h5v5h-5zM16 3h5v5h-5zM3 9.5h5v5H3zM9.5 9.5h5v5h-5zM16 9.5h5v5h-5zM3 16h5v5H3zM9.5 16h5v5h-5zM16 16h5v5h-5z" fill="currentColor"/>'),
-    stack: svg('<path fill="currentColor" stroke="none" d="M18.75 8.25V18.75a1.5 1.5 0 0 1-1.5 1.5H3.75a1.5 1.5 0 0 1-1.5-1.5V8.25A1.5 1.5 0 0 1 3.75 6.75H17.25A1.5 1.5 0 0 1 18.75 8.25Zm1.5-4.5H6a.75.75 0 0 0 0 1.5H20.25V16.5a.75.75 0 0 0 1.5 0V5.25A1.5 1.5 0 0 0 20.25 3.75Z"/>'),
+    heartSlash: shared("heart-slash"),
+    hand: shared("tap"),
+    grid: shared("grid"),
+    stack: shared("stack"),
     // music.note (ForYouCarouselParts.swift).
-    music: svg('<path fill="currentColor" stroke="none" d="M19.72 5.28l-7.5-2.25A.75.75 0 0 0 11.25 3.75V13.9A4.5 4.5 0 1 0 12.75 17.25V4.76l6.53 1.96a.75.75 0 1 0 .44-1.44Z"/>'),
+    music: shared("music"),
     // checkmark.seal.fill (CreatorBadge.swift).
     seal: shared("seal-check"),
     // bell and bell.fill (ForYouPostBellButton).
     bell: shared("bell"),
-    bellFill: svg('<path fill="currentColor" stroke="none" d="M20.79 16.49C20.27 15.6 19.5 13.06 19.5 9.75a7.5 7.5 0 1 0-15 0c0 3.31-.77 5.85-1.29 6.74A1.5 1.5 0 0 0 4.5 18.75H8.33a3.75 3.75 0 0 0 7.34 0H19.5a1.5 1.5 0 0 0 1.29-2.26ZM12 20.25a2.25 2.25 0 0 1-2.12-1.5h4.24A2.25 2.25 0 0 1 12 20.25Z"/>'),
+    bellFill: shared("bell-filled"),
     // wifi.exclamationmark (ProfileLoadErrorCard).
-    wifiOff: svg('<path d="M3 9.5a13 13 0 0 1 18 0M6.2 12.8a8.5 8.5 0 0 1 11.6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 15v3.2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21" r="1.3" fill="currentColor"/>'),
+    wifiOff: shared("wifi-alert"),
     // clock.arrow.circlepath (Watch history, Recent).
-    clock: svg('<path d="M12 7.5v4.5l3.75 2.25M6.75 9.75H2.25V5.25M6.34 18A8.25 8.25 0 1 0 6.17 6.17L2.25 9.75"/>'),
+    clock: shared("clock-back"),
     search: shared("search"),
-    personMinus: svg('<circle cx="10.12" cy="9.38" r="5.62"/><path d="M2.25 18.75c1.93-2.29 4.65-3.75 7.88-3.75s5.94 1.46 7.87 3.75M18.75 12.75h4.5"/>'),
+    personMinus: shared("person-badge-minus"),
     lock: shared("lock-filled"),
 };
 
@@ -230,7 +229,7 @@ export function feedCardMarkup(kind) {
         <button type="button" data-fy-continue hidden></button>
     </section>`;
     const caughtUp = kind === "caught-up";
-    const star = svg('<path fill="currentColor" d="m12 1.7 3.16 6.42 7.08 1.02-5.12 5 1.2 7.04L12 17.85l-6.33 3.33 1.21-7.04-5.12-5 7.08-1.02Z"/>');
+    const star = shared("star-filled");
     return `<section class="fy-page fy-feed-card" data-fy-card="${kind}">
         <div class="fy-feed-message">
             ${caughtUp ? ICONS.seal : star}
@@ -246,7 +245,7 @@ export function endPageMarkup({ failed = false, hasMore = false, loading = false
     const message = failed ? COPY.failedMessage : hasMore ? COPY.pendingMessage : COPY.endMessage;
     return `<section class="fy-page fy-end" data-fy-end aria-label="${esc(title)}">
         <div class="fy-end-inner">
-            <span class="fy-end-icon" aria-hidden="true">${failed ? "!" : ICONS.check}</span>
+            <span class="fy-end-icon" aria-hidden="true">${failed ? ICONS.wifiOff : shared("checkmark-circle")}</span>
             <h2>${esc(title)}</h2>
             <p>${esc(message)}</p>
             ${loading ? `<span class="fy-spinner" role="status" aria-label="${COPY.loadingMore}"></span>`

@@ -6,7 +6,7 @@
 // [data-signup-major-clear] and [data-signup-majors-retry]. Grade buttons keep
 // app.js's own [data-signup-grade] hook. No inline styles (the CSP allows none).
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 function escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, (character) => ({

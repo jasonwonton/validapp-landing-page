@@ -1,5 +1,5 @@
 import { photoPipeline } from "./media.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 
 // ChatRoomPhotoPasteBanner + ChatRoomComposerPhotoPreview. Only the file

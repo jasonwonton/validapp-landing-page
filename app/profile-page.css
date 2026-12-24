@@ -14,7 +14,7 @@
 .profile-v4 #profileCard .add-link-share { left: 0; right: auto; }
 .profile-v4 [data-edit-profile] { right: 44px; }
 .profile-v4 [data-profile-settings] { right: 0; }
-.profile-v4 [data-edit-profile] svg,.profile-v4 [data-profile-settings] svg { width: 22px; height: 22px; }
+.profile-v4 [data-edit-profile] svg,.profile-v4 [data-profile-settings] svg { width: 25px; height: 25px; }
 .profile-v4 .profile-type:not([hidden]) {
     display: flex; align-items: center; grid-row: 2; border: var(--line); border-radius: 32px; overflow: hidden;
     margin: 0 auto 12px; background: var(--white);
@@ -66,7 +66,7 @@
 .known-tiles .profile-poll-copy span { justify-content: center; }
 .known-tiles .profile-poll-chevron { display: none; }
 #profileKnownFor summary { min-height: 44px; padding-top: 14px; cursor: pointer; }
-:is(.profile-v4,.visitor-v4) .profile-stat-card strong :is(svg,img,.heart) { height: 20px; width: 20px; }
+:is(.profile-v4,.visitor-v4) .profile-stat-card strong :is(svg,img,.heart) { height: 22.5px; width: 22.5px; }
 :is(.profile-v4,.visitor-v4) .profile-stat-card strong .heart { display: grid; place-items: center; line-height: 1; }
 .profile-v4 #godModeCard .god-mode-card { border-radius: 18px 18px 0 0; }
 .profile-v4 #godModeCard .god-mode-title > div { display: flex; flex: 1; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
@@ -99,7 +99,7 @@
 .profile-v4 .invite-slots :is(button span,svg) { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; border: 2px dashed var(--muted); background: var(--white); color: var(--ink); font-size: 24px; }
 .profile-v4 .invite-share { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .profile-v4 .invite-share button { min-height: 46px; display: flex; justify-content: center; align-items: center; gap: 6px; border-radius: 32px; background: var(--white); color: var(--ink); font-size: 16px; cursor: pointer; border: 2px solid var(--outline); }
-.profile-v4 .invite-share :is(img,svg) { width: 21px; height: 21px; }
+.profile-v4 .invite-share :is(img,svg) { width: 20px; height: 20px; --weight: 10.5; }
 .profile-v4 .invite-share button.messages { grid-column: 1/-1; background: #00dd39; border: none; font-size: 17px; color: #001b0a; }
 .profile-v4 .invite-share button.messages svg { color: #fff; }
 .profile-v4 .invite-share button.snapchat { background: #fffc00; color: #111; border: none; }
@@ -112,10 +112,10 @@
 .profile-v4 .school-rank-avatar { width: 54px; height: 54px; border: 0; }
 .profile-v4 .school-rank-card small svg { height: 14px; width: 14px; }
 .profile-v4 .school-card :is(.secondary-button,[data-profile-ask]) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 44px; padding: 6px; font-size: clamp(14px,4vw,16px); border-radius: 24px; border: 2px solid var(--outline); }
-.profile-v4 .school-card :is(.secondary-button,[data-profile-ask]) :is(img,svg) { width: 19px; height: 19px; }
+.profile-v4 .school-card :is(.secondary-button,[data-profile-ask]) :is(img,svg) { width: 20px; height: 20px; }
 .profile-v4 .school-card #viewClassmatesButton img { filter: brightness(0); }
 .known-tiles .profile-poll-art { position: relative; }
-.known-tiles .profile-poll-copy svg { color: var(--heart-pink); height: 13px; width: 13px; }
+.known-tiles .profile-poll-copy svg { color: var(--heart-pink); height: 13.75px; width: 13.75px; }
 .visitor-v4 #backToClassmatesButton { background: var(--white); border-radius: 50%; border: 2px solid var(--outline); justify-content: center; }
 .visitor-v4 #backToClassmatesButton span { display: none; }
 .visitor-v4 .detail-overflow-button { width: 44px; height: 44px; background: var(--white); }
@@ -191,8 +191,8 @@
 .profile-finish-pill,.profile-finish-steps button { min-height: 40px; padding: 0 14px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); color: var(--ink); font-size: 16px; cursor: pointer; }
 .profile-finish-pill { position: relative; display: inline-flex; align-items: center; gap: 6px; }
 .profile-finish-pill::after { content: ""; position: absolute; inset: -4px 0; }
-.profile-chevron { width: 16px; height: 16px; flex: none; color: var(--muted); }
-.profile-finish-pill .profile-chevron { width: 13px; height: 13px; color: inherit; transform: rotate(90deg); transition: transform .2s; }
+.profile-chevron { width: 17.5px; height: 17.5px; flex: none; color: var(--muted); }
+.profile-finish-pill .profile-chevron { width: 15px; height: 15px; color: inherit; transform: rotate(90deg); transition: transform .2s; --weight: 10.5; }
 .profile-finish-pill[aria-expanded=true] .profile-chevron { transform: rotate(-90deg); }
 .profile-finish-steps { display: flex; gap: 8px; margin-top: 12px; padding: 2px 1px; overflow: auto hidden; scrollbar-width: none; }
 .profile-finish-steps button { flex: none; font-size: 15px; }
@@ -210,9 +210,9 @@
 #profileNew .profile-new-title h3 { margin-right: auto; }
 #profileNew .profile-new-title span { color: var(--dark-teal); font-size: 15px; }
 #profileNew i,#profileMore i { width: 32px; height: 32px; flex: none; display: grid; place-items: center; }
-#profileNew i svg,#profileMore i svg { width: 22px; height: 22px; }
+#profileNew i svg,#profileMore i svg { width: 25px; height: 25px; }
 #profileNew .profile-new-pick i { border-radius: 50%; background: var(--mint); color: var(--dark-teal); }
-#profileNew .profile-new-pick i svg,.profile-new-locked svg { width: 16px; height: 16px; }
+#profileNew .profile-new-pick i svg,.profile-new-locked svg { width: 17.5px; height: 17.5px; }
 /* One height for the first row: two lines of poll and who it's from, whichever shows. */
 #profileNew .profile-new-pick { min-height: 60px; }
 #profileNew .is-loading,#profileNew .is-empty { display: flex; align-items: center; gap: 10px; }
@@ -299,7 +299,7 @@
 .profile-v4 .invite-slots i { position: relative; width: 44px; height: 44px; display: grid; place-items: center; border: 2px solid var(--outline); border-radius: 50%; background: var(--peach); color: var(--on-peach); }
 .profile-v4 .invite-slots > span i > svg { width: 22px; height: 22px; border: 0; padding: 0; background: none; color: inherit; }
 .profile-v4 .invite-slots b { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; display: grid; place-items: center; border: 1.5px solid var(--dark-teal); border-radius: 50%; background: var(--white); color: var(--dark-teal); }
-.profile-v4 .invite-slots > span b svg { width: 11px; height: 11px; padding: 0; border: 0; background: none; color: inherit; stroke-width: 3.4; }
+.profile-v4 .invite-slots > span b svg { width: 11.25px; height: 11.25px; padding: 0; border: 0; background: none; color: inherit; --weight: 12; }
 .profile-v4 .invite-waiting { opacity: .4; }
 /* A suggested friend: initials on a soft colour of their own, first name, Invite. */
 .profile-v4 .invite-suggested i { border-color: var(--dark-teal); background: color-mix(in srgb,var(--slot-tint) 25%,transparent); color: var(--ink); font-size: 15px; font-style: normal; }
@@ -380,7 +380,7 @@ body.fy-showing .bottom-nav.floating-tabs { background: #000; }
 #profileSettingsScreen .detail-screen-header { grid-template-columns: 52px 1fr 52px; padding-inline: 12px; }
 #profileSettingsScreen .detail-screen-header strong { align-self: center; padding: 0; }
 #profileSettingsScreen .detail-back-button { justify-content: center; }
-#profileSettingsScreen .detail-back-button svg { width: 23px; height: 23px; }
+#profileSettingsScreen .detail-back-button svg { width: 22.5px; height: 22.5px; --weight: 10.5; }
 #profileSettingsScreen .detail-screen-content { padding-top: 8px; display: grid; gap: 20px; }
 #profileSettingsScreen .detail-screen-content > * { min-width: 0; margin: 0; }
 #profileSettingsScreen :is(.device-preferences,.privacy-settings) { border: 2px solid var(--outline); border-radius: 22px; padding: 16px; box-shadow: 2px 3px 0 var(--outline); gap: 10px; }

@@ -1,4 +1,5 @@
 // One explicitly confirmed import. Only Valid resolves the pasted handle or links.
+import { uiIcon } from "../ui-icons-more.js";
 import { openSheet } from "./sheets.js";
 import { esc } from "./view.js";
 import { readIdentity, audienceTitle } from "./post-model.js";
@@ -72,7 +73,7 @@ function cover(item, chosen) {
 }
 
 function rows(items) {
-    const labels = { posted: "✓", posting: "Importing", queued: "Waiting", removed: "Removed", failed: "Failed" };
+    const labels = { posted: uiIcon("check", "fy-icon"), posting: "Importing", queued: "Waiting", removed: "Removed", failed: "Failed" };
     return items.map(item => `<div class="fy-import-result"><span>${esc(item.caption || "Video")}
         ${item.reason_message ? `<small>${esc(item.reason_message)}</small>` : ""}</span>
         <strong>${labels[item.state] || "Skipped"}</strong></div>`).join("");

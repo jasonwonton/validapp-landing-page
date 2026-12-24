@@ -1,5 +1,6 @@
 // ForYouPostMenu and ForYouPostCommentsSetting. Read the post owner's
 // policies only on demand, since the acting profile can be a different one.
+import { uiIcon } from "../ui-icons-more.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { forYouEnabled } from "./contract.js";
 import { isAltOwner } from "./model.js";
@@ -10,8 +11,8 @@ import { openSheet } from "./sheets.js";
 import { errorCode } from "./setup-model.js";
 import { ICONS, esc } from "./view.js";
 
-const PIN = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="m14 3 7 7-3 1-4 4-1 5-9-9 5-1 4-4zM8 16l-5 5"/></svg>';
-const BELL_OFF = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M8.6 4.7A5.5 5.5 0 0 1 17.5 9v3.6l1.7 2.8c.2.4.2.8 0 1.1M15.5 17H5.7c-.8 0-1.3-.9-.9-1.6l1.7-2.8V9l.1-.9M9.8 19.8a2.3 2.3 0 0 0 4.4 0M3.5 3.5l17 17"/></svg>';
+const PIN = uiIcon("pin", "fy-icon");
+const BELL_OFF = uiIcon("bell-slash", "fy-icon");
 const titles = { options: "Post options", comments: "Comments", audience: "Who can see this" };
 
 function row(value, label, icon, detail = "", selected = null) {

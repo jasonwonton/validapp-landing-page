@@ -1,6 +1,6 @@
 import { joinedLine, title } from "./strip.js";
 import { albumViews } from "./album-swap.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
 import { actions, activities, albumMedia, reviewTitle, selectionLimit, times, whenText } from "./model.js";
 
@@ -16,12 +16,12 @@ export const action = (key, label, style = "", id = "", off = false, icon = "") 
 const tip = text => text ? `<p class="pl-tip">${esc(text)}</p>` : "";
 const heading = text => `<h3>${esc(text)}</h3>`;
 const screenTitle = text => `<p class="pl-title" aria-hidden="true">${esc(text)}</p>`;
-const pinIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.4"/></svg>';
-const calendarIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
-const linkIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg>';
-const cancelIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/></svg>';
-const leaveIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9.5" cy="4" r="1.8" fill="currentColor" stroke="none"/><path d="M9.5 8.5v5.5l3 2.5 1 5M9.5 14l-1.5 4-3 3.5M5 13l1-3.5 3.5-1 3 3 2.5.5M16 7h5.5m-2.3-2.3L21.5 7l-2.3 2.3"/></svg>';
-const schoolIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9 12 4l8.5 5ZM5.5 9.5v7.5M9.8 9.5v7.5M14.2 9.5v7.5M18.5 9.5v7.5M3.5 19.5h17"/></svg>';
+const pinIcon = uiIcon("map-pin");
+const calendarIcon = uiIcon("calendar");
+const linkIcon = uiIcon("link");
+const cancelIcon = uiIcon("close-circle");
+const leaveIcon = uiIcon("walk");
+const schoolIcon = uiIcon("bank");
 
 // PlanInviteCopy.names: "Maya", "Maya and Alex", "Maya, Jaden and Alex".
 export function nameList(names) {

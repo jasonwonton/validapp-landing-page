@@ -2,7 +2,7 @@
 // FeedbackPromptManager.refreshTeamResponses): the team's replies this browser
 // hasn't shown, newest first, one card at a time. Loaded on demand.
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { ensureStylesheet, escapeHTML, shortDate } from "./index.js";
 import { markRepliesSeen, seenReplies } from "./seen.js";
 

@@ -7,6 +7,7 @@
 // photo (saved on its own), handle and bio; Private profile; Show followers
 // and following; Suggest this profile to my friends.
 
+import { uiIcon } from "../ui-icons-more.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { friendConsent, rememberFriendChoice } from "./friend-ask.js";
 import { COPY } from "./model.js";
@@ -180,11 +181,9 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null, c
             </div>
             ${songRow(busy)}
             ${onImport && canImport() ? `<button type="button" class="fy-setup-card fy-edit-import" data-edit="import"${busy || state.privacySaving ? " disabled" : ""}>
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M11 5H9a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M14 1v11m-3-3 3 3 3-3M3 9v10a2 2 0 0 0 2 2h10"/>
-                </svg>
+                ${uiIcon("download", "")}
                 <span>Import from TikTok<span class="fy-setup-detail">Bring over your videos, and your name, photo and bio if you want.</span></span>
-                <svg aria-hidden="true" viewBox="0 0 14 14"><path d="m5 2 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                ${uiIcon("next", "")}
             </button>` : ""}
             <div class="fy-setup-card fy-edit-setting">
                 ${switchMarkup("private", EDIT_COPY.privateTitle, SETUP_ICONS.lock, state.isPrivate, state.locked || state.privacySaving)}

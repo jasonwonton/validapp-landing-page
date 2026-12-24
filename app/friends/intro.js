@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { getFriends } from "./api.js";
 import { firstName, listFailureMessage, rowPill, sameId } from "./model.js";
 import { faceMarkup, quickAddCard } from "./view.js";

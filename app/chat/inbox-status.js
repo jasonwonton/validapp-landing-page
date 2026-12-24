@@ -1,7 +1,7 @@
 // The chat list's status line, the Memento streak label and its hourglass,
 // drawn as iOS 1.6033/1.6034 draw them (ChatInboxStatusLine,
 // ChatInboxStatusGlyph, MementoStreakLabel, MementoStreakHourglass).
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import {
     chatInboxStatusDate, chatInboxStatusLabel, compactChatTime, escapeChatHTML, inboxMessageNoun, isGroupChatSummary,
     streakAccessibilityLabel, streakAtRisk, streakBroken, streakCountdown, streakIsFinalHour, streakTimeLeft,

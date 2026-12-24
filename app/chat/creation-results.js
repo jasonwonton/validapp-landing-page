@@ -1,7 +1,7 @@
 // NewChatSendSummary and NewChatSendSummaryCard. The sender includes groups
 // in the results, and two people with the same name are still two outcomes.
 import { COPY, resetTime } from "../friends/model.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { escapeChatHTML as esc } from "./models.js";
 
 let formatter;

@@ -3,6 +3,7 @@
 // God Mode and Delete account rows stay in app.js, which draws and runs them.
 // Loaded on demand (app.js profileCorrection).
 
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { showToast } from "../toast.js";
 import { confirmSheet } from "../ui-dialogs.js";
@@ -208,7 +209,7 @@ export function createProfileCorrection({
             return `<button class="signup-school-result ${selected ? "selected" : ""}" type="button" role="option" aria-selected="${selected}" data-profile-school="${escapeHTML(school.id)}">
                 <span class="signup-school-logo">${logoURL ? mediaImageMarkup(logoURL, { initials }) : escapeHTML(initials)}</span>
                 <span><strong>${escapeHTML(school.name)}</strong><small>${escapeHTML(schoolLocationLabel(school))}${Number.isFinite(Number(school.distance_miles)) ? ` · ${Number(school.distance_miles).toFixed(1)} mi` : ""}</small></span>
-                <span class="signup-school-check" aria-hidden="true">${selected ? "✓" : "›"}</span>
+                <span class="signup-school-check" aria-hidden="true">${uiIcon(selected ? "check" : "next")}</span>
             </button>`;
         }).join("");
     }
@@ -277,7 +278,7 @@ export function createProfileCorrection({
         const draft = state.profileDraft;
         const flags = profileChangeFlags();
         const rows = [];
-        const addRow = (title, oldValue, newValue) => rows.push(`<article class="profile-review-row"><small>${escapeHTML(title)}</small><span>${escapeHTML(oldValue || "Not set")}</span><i aria-hidden="true">↓</i><strong>${escapeHTML(newValue)}</strong></article>`);
+        const addRow = (title, oldValue, newValue) => rows.push(`<article class="profile-review-row"><small>${escapeHTML(title)}</small><span>${escapeHTML(oldValue || "Not set")}</span><i aria-hidden="true">${uiIcon("down")}</i><strong>${escapeHTML(newValue)}</strong></article>`);
         if (flags.name) addRow("Name", `${original.first_name} ${original.last_name}`.trim(), `${draft.first_name} ${draft.last_name}`.trim());
         if (flags.username) addRow("Username", `@${original.username}`, `@${draft.username}`);
         if (flags.school) addRow("School", original.school_name, draft.school_name);

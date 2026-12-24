@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { albumViews, mountAlbumSwap } from "../plans/album-swap.js";
 import { messageTime } from "./models.js";
 

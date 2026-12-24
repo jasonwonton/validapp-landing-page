@@ -8,7 +8,7 @@
 //   a friend's row   [data-add-slot] Add (friends/rows.js), [data-contacts-profile]
 //   anyone else's    [data-contacts-invite]
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { COPY, countsLine, initials } from "./model.js";
 

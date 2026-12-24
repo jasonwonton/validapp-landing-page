@@ -12,6 +12,7 @@
 // a browser that hands the camera over on its side. Any other wide picture (a
 // webcam, a phone on its side) is shown and recorded whole.
 
+import { uiIcon } from "../ui-icons-more.js";
 import { labelledOptics, selectedStopIndex, zoomControl, zoomLabel, zoomRangeOf } from "../camera/zoom-stops.js";
 import { centerCrop } from "../camera/photo-pipeline.js";
 
@@ -114,7 +115,7 @@ export function createViewfinder({ root, video, track, facing, canSwitch, flip, 
         } else if (control.kind === "toggle") {
             markup = `<button type="button" data-fy-zoom="toggle" aria-label="Camera zoom, ${live}×">${live}×</button>`;
         } else if (control.kind === "wide") {
-            markup = `<button type="button" data-fy-zoom="front" class="${frontWide ? "is-on" : ""}" aria-label="Wide selfie" aria-pressed="${frontWide}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${frontWide ? "M4 20l6-6M4 15v5h5M20 4l-6 6M20 9V4h-5" : "M4 20l6-6M10 19v-5H5M20 4l-6 6M14 5v5h5"}"/></svg></button>`;
+            markup = `<button type="button" data-fy-zoom="front" class="${frontWide ? "is-on" : ""}" aria-label="Wide selfie" aria-pressed="${frontWide}">${uiIcon(frontWide ? "expand" : "contract", "")}</button>`;
         }
         if (bar.innerHTML !== markup) bar.innerHTML = markup;
     }

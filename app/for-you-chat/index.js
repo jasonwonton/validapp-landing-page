@@ -8,7 +8,7 @@ import { chatActions } from "./actions.js";
 import { newMessage } from "./new-message.js";
 import { activityGroups, activityList } from "./activity.js";
 import { openRoom } from "./room.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { badge, invalidateUnread, watchOtherAccounts } from "./unread.js";
 import { listen } from "./signals.js";
 import { updateOpeners } from "./safety.js";

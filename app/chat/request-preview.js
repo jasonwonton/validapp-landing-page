@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { dayHeaderMarkup, escapeChatHTML, isGroupChatSummary } from "./models.js";
 
 // A preview never enters the room store or its message renderer. Even a future

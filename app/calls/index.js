@@ -2,7 +2,7 @@ import { callIcon, createCallLayout, createCallTile } from "./layout.js";
 import { createCallFaces } from "./faces.js";
 import { createCallFloat } from "./float.js";
 import { createSystemWindow } from "./system-window.js";
-import { uiIcon } from '../ui-icons.js';
+import { uiIcon } from '../ui-icons-more.js';
 import { userMessage } from '../user-message.js';
 import { confirmSheet } from '../ui-dialogs.js';
 import { openConnectedPeople } from "./participants.js";

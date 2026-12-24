@@ -42,7 +42,7 @@
     <main>
         <section id="authView" class="auth-view hidden">
             <div id="sessionRecoveryCard" class="passkey-card session-recovery-card hidden">
-                <span class="session-recovery-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="8.5"/><circle cx="10" cy="8.2" r="2.8"/><path d="M4.6 15.4c1.3-2 3.1-3 5.4-3 .9 0 1.7.1 2.4.4"/><circle class="session-recovery-badge" cx="17.5" cy="17.5" r="5"/><path class="session-recovery-hands" d="M17.5 15v2.7l1.7 1.1"/></svg></span>
+                <span class="session-recovery-icon" aria-hidden="true"><svg data-icon="person-circle-clock" class="ui-icon"></svg></span>
                 <div class="passkey-copy"><h1>Reconnecting to your account</h1><p id="sessionRecoveryStatus" role="status"></p></div>
                 <button id="retrySessionButton" class="primary-button" type="button">Try again</button>
                 <button id="useAnotherAccountButton" class="text-button session-recovery-switch" type="button">Sign out and use another account</button>
@@ -50,7 +50,7 @@
         </section>
 
         <section id="appView" class="app-view hidden">
-            <div id="pullRefreshIndicator" class="pull-refresh-indicator" aria-hidden="true"><span>↓</span></div>
+            <div id="pullRefreshIndicator" class="pull-refresh-indicator" aria-hidden="true"><span><svg data-icon="down" class="ui-icon"></svg></span></div>
             <p id="pullRefreshStatus" class="visually-hidden" role="status"></p>
             <div id="sessionPendingFrame" class="session-pending-frame" aria-hidden="true"></div>
             <section id="feedPanel" class="panel active-panel">
@@ -62,7 +62,7 @@
                         <button class="segment" data-feed="school" type="button">School</button>
                     </div>
                     <div class="feed-tools">
-                        <label class="feed-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="M15.8 15.8L21 21"/></svg></span><input id="feedSearch" type="search" placeholder="Search your inbox..." autocomplete="off"></label>
+                        <label class="feed-search"><span class="search-icon" aria-hidden="true"><svg data-icon="search" class="ui-icon"></svg></span><input id="feedSearch" type="search" placeholder="Search your inbox..." autocomplete="off"></label>
                     </div>
                     <div id="personalInboxControls" class="personal-inbox-controls" aria-label="Inbox filters">
                         <div class="personal-inbox-filter-rail" role="group" aria-label="Inbox content">
@@ -85,7 +85,7 @@
                                     <button class="detail-back-button sheet-text-control" aria-label="Done" type="button" data-close-anonymous><span>Done</span></button>
                                     <strong>Message</strong>
                                     <div class="detail-overflow">
-                                        <button class="detail-overflow-button" type="button" data-toggle-anonymous-menu aria-label="More message actions" aria-expanded="false">•••</button>
+                                        <button class="detail-overflow-button" type="button" data-toggle-anonymous-menu aria-label="More message actions" aria-expanded="false"><svg data-icon="ellipsis-circle" class="ui-icon"></svg></button>
                                         <div class="detail-overflow-menu hidden" role="menu" aria-label="Message actions">
                                             <button type="button" role="menuitem" data-anonymous-action="delete">Remove from inbox</button>
                                             <button id="anonymousBlockButton" class="danger-menu-item hidden" type="button" role="menuitem" data-anonymous-action="block">Stop questions from this asker</button>
@@ -122,7 +122,7 @@
 
             <section id="playPanel" class="panel hidden">
                 <div class="play-status-bar" aria-label="Play status">
-                    <span class="play-streak-chip"><svg class="ui-icon" data-ui-icon="fire" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6.6 1.9C9.5 1.2 13.6 2.2 16.2 4.4C18.9 6.7 20 10.3 20 13.6C20 18.7 16.6 22.5 12 22.5C7.5 22.5 4 19.2 4 14.7C4 12.2 4.9 10.2 5.6 8.3C5.8 7.6 6.1 7.1 6.6 7.1C7.6 7.1 8.3 8.1 8.7 9.1C8.9 6.8 7.8 4.5 6.2 2.9C5.8 2.5 6 1.9 6.6 1.9ZM11.9 11.3C13.2 12.6 14 14.4 14 16.2C14 18.3 12.9 19.8 11.4 19.8C9.9 19.8 8.9 18.5 8.9 17C8.9 15.6 9.4 14.4 10.3 13.6C10.5 14.2 10.8 14.7 11.2 15C11.1 13.6 11.3 12.3 11.9 11.3Z"/></svg> <strong id="playStreakCount">0</strong><small id="playStreakMultiplier" class="hidden"></small></span>
+                    <span class="play-streak-chip"><svg data-icon="fire" class="ui-icon"></svg> <strong id="playStreakCount">0</strong><small id="playStreakMultiplier" class="hidden"></small></span>
                     <span id="playProgress" class="play-progress"></span>
                     <span class="play-aura-chip"><img src="../assets/app/aura.webp" alt="" width="688" height="856" loading="lazy" decoding="async"><strong id="auraCount">0</strong></span>
                 </div>
@@ -157,17 +157,17 @@
                 </section>
                 <section id="profileSettingsScreen" class="detail-screen hidden" role="dialog" aria-modal="true" aria-label="Settings">
                     <header class="detail-screen-header">
-                        <button class="detail-back-button" type="button" aria-label="Back" data-close-settings data-focus-on-open><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/></svg></button>
+                        <button class="detail-back-button" type="button" aria-label="Back" data-close-settings data-focus-on-open><svg data-icon="back" class="ui-icon"></svg></button>
                         <strong>Settings</strong>
                     </header>
                     <div class="detail-screen-content"></div>
                 </section>
                 <section class="device-preferences" aria-labelledby="devicePreferencesHeading">
-                    <h3 id="devicePreferencesHeading"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></svg>Appearance</h3>
+                    <h3 id="devicePreferencesHeading"><svg data-icon="sun-half" class="ui-icon"></svg>Appearance</h3>
                     <div class="appearance-options" role="group" aria-label="Appearance">
-                        <button type="button" data-appearance="system" aria-label="Use system appearance" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></svg><span>System</span></button>
-                        <button type="button" data-appearance="light" aria-label="Use light appearance" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg><span>Light</span></button>
-                        <button type="button" data-appearance="dark" aria-label="Use dark appearance" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z" fill="currentColor"/><path d="m17 2 .7 2.3L20 5l-2.3.7L17 8l-.7-2.3L14 5l2.3-.7Z" fill="currentColor" stroke="none"/></svg><span>Dark</span></button>
+                        <button type="button" data-appearance="system" aria-label="Use system appearance" aria-pressed="true"><svg data-icon="half-circle" class="ui-icon"></svg><span>System</span></button>
+                        <button type="button" data-appearance="light" aria-label="Use light appearance" aria-pressed="false"><svg data-icon="sun" class="ui-icon"></svg><span>Light</span></button>
+                        <button type="button" data-appearance="dark" aria-label="Use dark appearance" aria-pressed="false"><svg data-icon="moon" class="ui-icon"></svg><span>Dark</span></button>
                     </div>
                     <p id="appearanceHint">Matches your device and changes automatically.</p>
                     <button id="hapticsToggle" class="haptics-control" type="button" role="switch" aria-checked="false" hidden><span>Haptic feedback<small id="hapticsHint"></small></span><span class="settings-switch" aria-hidden="true"><span></span></span></button>
@@ -177,13 +177,13 @@
                 <section id="forYouSettings" class="device-preferences" aria-label="For You" hidden></section>
                 <section id="forYouActivity" class="device-preferences" aria-label="Your activity" hidden></section>
                 <section id="privacySettings" class="privacy-settings settings-card" aria-labelledby="privacyHeading">
-                    <h3 id="privacyHeading"><svg class="settings-card-gear" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.3 1.8h3.4l.6 3a7.6 7.6 0 0 1 1.9 1.1l2.9-1 1.7 3-2.3 2a7.7 7.7 0 0 1 0 2.2l2.3 2-1.7 3-2.9-1a7.6 7.6 0 0 1-1.9 1.1l-.6 3h-3.4l-.6-3a7.6 7.6 0 0 1-1.9-1.1l-2.9 1-1.7-3 2.3-2a7.7 7.7 0 0 1 0-2.2l-2.3-2 1.7-3 2.9 1a7.6 7.6 0 0 1 1.9-1.1ZM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z"/></svg>Settings</h3>
-                    <button id="notificationButton" class="settings-row" type="button" aria-haspopup="dialog"><span class="settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2.2a1.6 1.6 0 0 1 1.6 1.5 6.2 6.2 0 0 1 4.6 6v3.9l2 2.9a1 1 0 0 1-.8 1.6H4.6a1 1 0 0 1-.8-1.6l2-2.9V9.7a6.2 6.2 0 0 1 4.6-6A1.6 1.6 0 0 1 12 2.2ZM9.2 19.3h5.6a2.8 2.8 0 0 1-5.6 0Z"/></svg></span><span><strong>Notifications</strong><small id="notificationStatusText">All on</small></span><span aria-hidden="true">›</span></button>
-                    <button id="privacyButton" class="settings-row" type="button" aria-haspopup="dialog"><span class="settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></span><span><strong>Privacy</strong><small id="privacyStatusText">Posts, adds, messages, blocked</small></span><span aria-hidden="true">›</span></button>
+                    <h3 id="privacyHeading"><svg data-icon="gear-filled" class="ui-icon settings-card-gear"></svg>Settings</h3>
+                    <button id="notificationButton" class="settings-row" type="button" aria-haspopup="dialog"><span class="settings-icon" aria-hidden="true"><svg data-icon="bell-filled" class="ui-icon"></svg></span><span><strong>Notifications</strong><small id="notificationStatusText">All on</small></span><span aria-hidden="true"><svg data-icon="next" class="ui-icon"></svg></span></button>
+                    <button id="privacyButton" class="settings-row" type="button" aria-haspopup="dialog"><span class="settings-icon" aria-hidden="true"><svg data-icon="lock-filled" class="ui-icon"></svg></span><span><strong>Privacy</strong><small id="privacyStatusText">Posts, adds, messages, blocked</small></span><span aria-hidden="true"><svg data-icon="next" class="ui-icon"></svg></span></button>
                 </section>
-                <button id="installAppButton" class="settings-row hidden" type="button"><span class="settings-icon" aria-hidden="true">⇩</span><span><strong>Install Valid</strong><small>Add the app to your home screen</small></span><span aria-hidden="true">›</span></button>
+                <button id="installAppButton" class="settings-row hidden" type="button"><span class="settings-icon" aria-hidden="true"><svg data-icon="download" class="ui-icon"></svg></span><span><strong>Install Valid</strong><small>Add the app to your home screen</small></span><span aria-hidden="true"><svg data-icon="next" class="ui-icon"></svg></span></button>
                 <button id="feedbackButton" class="profile-feedback" type="button">Leave Feedback</button>
-                <button id="addPasskeyButton" class="profile-passkey-cta hidden" type="button"><span class="profile-passkey-key" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7.7" cy="12" r="4.3"/><path d="m11.1 9.4 8-6.2 1.7 1.7-2 2 1.5 1.5-2.2 2.2-1.5-1.5-5.5 4.2"/></svg></span><strong>Don't lose your account! Set up a passkey</strong><small id="passkeyStatusText" class="visually-hidden" role="status"></small><span aria-hidden="true">›</span></button>
+                <button id="addPasskeyButton" class="profile-passkey-cta hidden" type="button"><span class="profile-passkey-key" aria-hidden="true"><svg data-icon="key" class="ui-icon"></svg></span><strong>Don't lose your account! Set up a passkey</strong><small id="passkeyStatusText" class="visually-hidden" role="status"></small><span aria-hidden="true"><svg data-icon="next" class="ui-icon"></svg></span></button>
                 <button id="profileSignOutButton" class="profile-sign-out" type="button">Sign out</button>
             </section>
             <div id="commentsRoot"></div>
@@ -220,10 +220,10 @@
 
     <dialog id="passkeyEnrollmentDialog" class="modal passkey-enrollment-dialog" aria-label="Keep your account">
         <div class="passkey-enrollment-content">
-            <span class="passkey-enrollment-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7.7" cy="12" r="4.3"/><path d="m11.1 9.4 8-6.2 1.7 1.7-2 2 1.5 1.5-2.2 2.2-1.5-1.5-5.5 4.2"/></svg></span>
+            <span class="passkey-enrollment-icon" aria-hidden="true"><svg data-icon="key" class="ui-icon"></svg></span>
             <h2>Keep your account</h2>
             <p>Create a passkey so you can always sign back in—even if you delete the app or change phones.</p>
-            <div class="onboarding-privacy-card"><span aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16M8.5 9v1.5M15.5 9v1.5M12 9v4.5h-1M8.5 16c2 1.6 5 1.6 7 0"/></svg></span><span><strong>Your face stays private</strong><small data-device-copy="private">Face ID stays on your iPhone. Valid never sees it.</small></span></div>
+            <div class="onboarding-privacy-card"><span aria-hidden="true"><svg data-icon="faceid" class="ui-icon"></svg></span><span><strong>Your face stays private</strong><small data-device-copy="private">Face ID stays on your iPhone. Valid never sees it.</small></span></div>
             <button id="enrollPasskeyButton" class="primary-button" type="button">Create passkey</button>
             <p class="passkey-enrollment-fine" data-device-copy="secured">Secured by Apple · Valid never sees your Face ID</p>
             <button class="text-button" type="button" data-close-dialog>Not now</button>
@@ -297,7 +297,7 @@
                 <button id="addSchoolSubmit" class="primary-button" type="submit">Add School</button>
             </div>
             <div id="addSchoolDone" class="add-school-done hidden">
-                <span class="onboarding-check-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.4 3 3 6-6.4"/></svg></span>
+                <span class="onboarding-check-icon" aria-hidden="true"><svg data-icon="checkmark-circle-filled" class="ui-icon"></svg></span>
                 <h2 id="addSchoolDoneTitle">School Added!</h2>
                 <p id="addSchoolDoneCopy"></p>
                 <button id="addSchoolSelect" class="primary-button" type="button">Select</button>
@@ -345,16 +345,16 @@
             <section class="question-image-section" aria-labelledby="questionImageLabel">
                 <strong id="questionImageLabel">Image</strong>
                 <label class="question-image-picker" for="questionImage">
-                    <span id="questionImagePreview" class="question-image-preview"><span class="question-image-placeholder"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="9" cy="10" r="2"></circle><path d="m5.5 17 4.5-4 3 2.5 2.5-2 3 3.5"></path></svg><strong>Tap to add an image</strong><small>Square artwork works best.</small></span></span>
+                    <span id="questionImagePreview" class="question-image-preview"><span class="question-image-placeholder"><svg data-icon="photo" class="ui-icon"></svg><strong>Tap to add an image</strong><small>Square artwork works best.</small></span></span>
                     <span class="question-image-change">Choose image</span>
                 </label>
                 <input id="questionImage" class="question-image-input" type="file" required accept="image/*,.heic,.heif" aria-label="Artwork">
                 <button id="adjustQuestionCrop" class="question-crop-adjust hidden" type="button">Adjust crop</button>
-                <p class="question-refund-copy"><span aria-hidden="true">✓</span> If moderators deny the submission, your aura is refunded.</p>
+                <p class="question-refund-copy"><span aria-hidden="true"><svg data-icon="seal-check" class="ui-icon"></svg></span> If moderators deny the submission, your aura is refunded.</p>
             </section>
             <label class="question-permission-card">
                 <input id="questionPermission" type="checkbox" required>
-                <span class="question-permission-check" aria-hidden="true">✓</span>
+                <span class="question-permission-check" aria-hidden="true"><svg data-icon="check" class="ui-icon"></svg></span>
                 <span><strong>I have permission</strong><small>I confirm that I have permission from anyone featured in this question or image to post this content.</small></span>
             </label>
             <div class="question-cost-row">
@@ -392,7 +392,7 @@
     <dialog id="questionCropDialog" class="question-crop-dialog" aria-labelledby="questionCropTitle">
         <div class="question-crop-content">
             <header class="question-crop-header">
-                <button id="cancelQuestionCrop" class="question-crop-control" type="button" aria-label="Cancel crop">×</button>
+                <button id="cancelQuestionCrop" class="question-crop-control" type="button" aria-label="Cancel crop"><svg data-icon="close" class="ui-icon"></svg></button>
                 <h2 id="questionCropTitle">Adjust crop</h2>
                 <button id="applyQuestionCrop" class="question-crop-use" type="button">Use photo</button>
             </header>
@@ -416,7 +416,7 @@
                 <span><small>Cost</small><strong class="question-aura-value"><img src="../assets/app/aura.webp" alt="" width="688" height="856" loading="lazy" decoding="async"><span id="questionConfirmCost">200</span> aura</strong></span>
                 <span><small>Aura left</small><strong class="question-aura-value"><img src="../assets/app/aura.webp" alt="" width="688" height="856" loading="lazy" decoding="async"><span id="questionConfirmRemaining">0</span> aura</strong></span>
             </div>
-            <p class="question-confirm-refund"><span aria-hidden="true">✓</span>If moderators deny the submission, we will refund your aura.</p>
+            <p class="question-confirm-refund"><span aria-hidden="true"><svg data-icon="seal-check" class="ui-icon"></svg></span>If moderators deny the submission, we will refund your aura.</p>
             <div class="dialog-button-row question-confirm-actions">
                 <button class="secondary-button" type="button" data-close-dialog>Cancel</button>
                 <button id="confirmQuestionSubmit" class="primary-button" type="button">Spend 200 aura</button>
@@ -427,7 +427,7 @@
     <dialog id="signupDialog" class="signup-flow" aria-label="Create your Valid account">
         <form id="signupForm" novalidate>
             <div class="signup-flow-controls">
-                <button class="signup-back-button hidden" aria-label="Back" type="button" data-signup-back>‹</button>
+                <button class="signup-back-button hidden" aria-label="Back" type="button" data-signup-back><svg data-icon="back" class="ui-icon"></svg></button>
             </div>
             <fieldset class="signup-step signup-age-step" data-signup-step="0">
                 <img class="signup-age-logo" src="../assets/valid_logo.webp" alt="Valid" width="964" height="372" loading="lazy" decoding="async">
@@ -503,11 +503,11 @@
             </fieldset>
             <fieldset class="signup-step signup-school-step hidden" data-signup-step="2">
                 <h2>Pick your school</h2>
-                <label class="signup-school-search"><span class="signup-school-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span><input id="signupSchoolSearch" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="School, city, or ZIP" aria-label="School, city, or ZIP"><span id="signupSchoolSpinner" class="signup-school-spinner hidden" aria-hidden="true"></span></label>
+                <label class="signup-school-search"><span class="signup-school-search-icon" aria-hidden="true"><svg data-icon="search" class="ui-icon"></svg></span><input id="signupSchoolSearch" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="School, city, or ZIP" aria-label="School, city, or ZIP"><span id="signupSchoolSpinner" class="signup-school-spinner hidden" aria-hidden="true"></span></label>
                 <p id="signupSchoolMessage" class="signup-school-message hidden" role="status"></p>
                 <div class="signup-school-body">
                     <div id="signupZipCard" class="signup-zip-card">
-                        <span class="signup-zip-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 18s-5.5-4.6-5.5-9a5.5 5.5 0 0 1 11 0c0 4.4-5.5 9-5.5 9Z"/><circle cx="12" cy="9" r="2"/><path d="M7.5 17.3C4.8 17.8 3 18.6 3 19.5c0 1.4 4 2.5 9 2.5s9-1.1 9-2.5c0-.9-1.8-1.7-4.5-2.2"/></svg></span>
+                        <span class="signup-zip-icon" aria-hidden="true"><svg data-icon="place" class="ui-icon"></svg></span>
                         <strong id="signupZipTitle">Find schools nearby</strong>
                         <p id="signupZipCopy">Enter your ZIP code so we can show schools around you.</p>
                         <input id="signupZip" inputmode="numeric" autocomplete="postal-code" maxlength="5" pattern="[0-9]{5}" placeholder="ZIP code" aria-label="ZIP code">
@@ -603,15 +603,15 @@
             <fieldset class="signup-step signup-passkey-step hidden" data-signup-step="11">
                 <div id="signupPasskeyExplainer" class="signup-passkey-panel">
                     <img class="signup-passkey-logo" src="../assets/valid_logo.webp" alt="Valid" width="964" height="372" loading="lazy" decoding="async">
-                    <span class="signup-passkey-key" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7.7" cy="12" r="4.3"/><path d="m11.1 9.4 8-6.2 1.7 1.7-2 2 1.5 1.5-2.2 2.2-1.5-1.5-5.5 4.2"/></svg></span>
+                    <span class="signup-passkey-key" aria-hidden="true"><svg data-icon="key" class="ui-icon"></svg></span>
                     <h2>Keep your account</h2>
                     <p class="signup-passkey-copy">Create a passkey so you can always sign back in—even if you delete the app or change phones.</p>
-                    <div class="onboarding-privacy-card"><span aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16M8.5 9v1.5M15.5 9v1.5M12 9v4.5h-1M8.5 16c2 1.6 5 1.6 7 0"/></svg></span><span><strong>Your face stays private</strong><small data-device-copy="private">Face ID stays on your iPhone. Valid never sees it.</small></span></div>
+                    <div class="onboarding-privacy-card"><span aria-hidden="true"><svg data-icon="faceid" class="ui-icon"></svg></span><span><strong>Your face stays private</strong><small data-device-copy="private">Face ID stays on your iPhone. Valid never sees it.</small></span></div>
                     <button id="signupCreatePasskey" class="primary-button" type="submit">Create passkey</button>
                     <p class="signup-passkey-fine" data-device-copy="required">Required to finish setup · Secured by Apple</p>
                 </div>
                 <div id="signupPasskeyDone" class="signup-passkey-panel hidden">
-                    <span class="onboarding-check-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.4 3 3 6-6.4"/></svg></span>
+                    <span class="onboarding-check-icon" aria-hidden="true"><svg data-icon="checkmark-circle-filled" class="ui-icon"></svg></span>
                     <h2>Your account is secured</h2>
                     <p class="signup-passkey-copy" data-device-copy="signed">You can sign back into Valid with Face ID.</p>
                     <button class="primary-button" type="button" data-signup-next>Continue</button>
@@ -633,7 +633,7 @@
     <dialog id="profileDialog" class="modal profile-information-flow" aria-labelledby="profileEditorTitle">
         <form id="profileForm" method="dialog">
             <div class="profile-editor-heading">
-                <button id="profileEditorBack" class="profile-editor-back hidden" type="button" aria-label="Back">‹</button>
+                <button id="profileEditorBack" class="profile-editor-back hidden" type="button" aria-label="Back"><svg data-icon="back" class="ui-icon"></svg></button>
                 <h2 id="profileEditorTitle">Correct profile information</h2>
                 <button id="profileEditorCancel" class="profile-editor-cancel" type="button">Cancel</button>
             </div>
@@ -644,35 +644,35 @@
                     <button class="profile-editor-row" type="button" data-profile-editor="username">
                         <span class="profile-editor-row-icon" aria-hidden="true"><img src="../assets/app/profile-at.svg" alt="" width="24" height="24" loading="lazy" decoding="async"></span>
                         <span><small>Username <em id="profileUsernameBadge"></em></small><strong id="profileUsernameValue"></strong></span>
-                        <span aria-hidden="true">›</span>
+                        <span aria-hidden="true"><svg data-icon="next" class="ui-icon"></svg></span>
                     </button>
                     <button class="profile-editor-row" type="button" data-profile-editor="name">
                         <span class="profile-editor-row-icon" aria-hidden="true"><img src="../assets/app/profile-person-card.svg" alt="" width="24" height="24" loading="lazy" decoding="async"></span>
                         <span><small>Name <em id="profileNameBadge"></em></small><strong id="profileNameValue"></strong></span>
-                        <span aria-hidden="true">›</span>
+                        <span aria-hidden="true"><svg data-icon="next" class="ui-icon"></svg></span>
                     </button>
                     <button class="profile-editor-row" type="button" data-profile-editor="school">
                         <span class="profile-editor-row-icon" aria-hidden="true"><img src="../assets/app/profile-school.svg" alt="" width="24" height="24" loading="lazy" decoding="async"></span>
                         <span><small>School <em id="profileSchoolBadge"></em></small><strong id="profileSchoolValue"></strong></span>
-                        <span aria-hidden="true">›</span>
+                        <span aria-hidden="true"><svg data-icon="next" class="ui-icon"></svg></span>
                     </button>
                     <button class="profile-editor-row" type="button" data-profile-editor="grade">
                         <span class="profile-editor-row-icon" aria-hidden="true"><img src="../assets/app/profile-graduation-cap.svg" alt="" width="24" height="24" loading="lazy" decoding="async"></span>
                         <span><small>Grade <em id="profileGradeBadge"></em></small><strong id="profileGradeValue"></strong></span>
-                        <span aria-hidden="true">›</span>
+                        <span aria-hidden="true"><svg data-icon="next" class="ui-icon"></svg></span>
                     </button>
                     <button class="profile-editor-row" type="button" data-profile-editor="gender">
                         <span class="profile-editor-row-icon" aria-hidden="true"><img src="../assets/app/profile-person-two.svg" alt="" width="24" height="24" loading="lazy" decoding="async"></span>
                         <span><small>Gender <em id="profileGenderBadge"></em></small><strong id="profileGenderValue"></strong></span>
-                        <span aria-hidden="true">›</span>
+                        <span aria-hidden="true"><svg data-icon="next" class="ui-icon"></svg></span>
                     </button>
                 </div>
                 <p id="profileGodModeStatus" class="status-message" role="status"></p>
                 <p id="profileEditStatus" class="status-message" role="status"></p>
                 <button id="profileReviewButton" class="primary-button" type="button" disabled>Review changes</button>
-                <button id="godModeBillingRow" class="god-mode-billing-row hidden" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg><span><small>God Mode billing</small><strong>Payment failed — update your card</strong><em>Manage billing</em></span><svg class="ui-icon god-mode-billing-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
-                <button id="godModeUnsubscribeButton" class="profile-delete-account-button hidden" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg><span id="godModeUnsubscribeLabel">Manage God Mode</span></button>
-                <button id="deleteAccountButton" class="profile-delete-account-button hidden" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg><span>Delete account</span></button>
+                <button id="godModeBillingRow" class="god-mode-billing-row hidden" type="button"><svg data-icon="card" class="ui-icon"></svg><span><small>God Mode billing</small><strong>Payment failed — update your card</strong><em>Manage billing</em></span><svg data-icon="arrow-up-right" class="ui-icon god-mode-billing-arrow"></svg></button>
+                <button id="godModeUnsubscribeButton" class="profile-delete-account-button hidden" type="button"><svg data-icon="card" class="ui-icon"></svg><span id="godModeUnsubscribeLabel">Manage God Mode</span></button>
+                <button id="deleteAccountButton" class="profile-delete-account-button hidden" type="button"><svg data-icon="trash" class="ui-icon"></svg><span>Delete account</span></button>
             </section>
 
             <section class="profile-editor-panel hidden" data-profile-panel="name">
@@ -723,9 +723,9 @@
 
             <section class="profile-editor-panel hidden" data-profile-panel="gender">
                 <div class="signup-gender-options profile-gender-options" role="radiogroup" aria-label="Gender">
-                    <button class="signup-gender-option boy" type="button" role="radio" aria-checked="false" data-profile-gender="male"><span aria-hidden="true"><svg class="ui-icon" data-ui-icon="person" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="9" r="6"/><path d="M3 20.25c1.82-3.14 5.11-5.25 9-5.25s7.18 2.11 9 5.25"/></svg></span><strong>Boy</strong></button>
-                    <button class="signup-gender-option girl" type="button" role="radio" aria-checked="false" data-profile-gender="female"><span aria-hidden="true"><svg class="ui-icon" data-ui-icon="person" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="9" r="6"/><path d="M3 20.25c1.82-3.14 5.11-5.25 9-5.25s7.18 2.11 9 5.25"/></svg></span><strong>Girl</strong></button>
-                    <button class="signup-gender-option non-binary" type="button" role="radio" aria-checked="false" data-profile-gender="non-binary"><span aria-hidden="true"><svg class="ui-icon" data-ui-icon="person" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="9" r="6"/><path d="M3 20.25c1.82-3.14 5.11-5.25 9-5.25s7.18 2.11 9 5.25"/></svg></span><strong>Non-binary</strong></button>
+                    <button class="signup-gender-option boy" type="button" role="radio" aria-checked="false" data-profile-gender="male"><span aria-hidden="true"><svg data-icon="person" class="ui-icon"></svg></span><strong>Boy</strong></button>
+                    <button class="signup-gender-option girl" type="button" role="radio" aria-checked="false" data-profile-gender="female"><span aria-hidden="true"><svg data-icon="person" class="ui-icon"></svg></span><strong>Girl</strong></button>
+                    <button class="signup-gender-option non-binary" type="button" role="radio" aria-checked="false" data-profile-gender="non-binary"><span aria-hidden="true"><svg data-icon="person" class="ui-icon"></svg></span><strong>Non-binary</strong></button>
                 </div>
                 <button class="primary-button" type="button" data-profile-done="gender">Done</button>
             </section>
@@ -769,13 +769,13 @@
     <dialog id="notificationSettingsDialog" class="modal notification-settings-sheet" aria-labelledby="notificationSettingsTitle">
         <div class="notification-settings-content">
             <div class="notification-settings-header">
-                <span class="notification-settings-bell" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.2a1.6 1.6 0 0 1 1.6 1.5 6.2 6.2 0 0 1 4.6 6v3.9l2 2.9a1 1 0 0 1-.8 1.6H4.6a1 1 0 0 1-.8-1.6l2-2.9V9.7a6.2 6.2 0 0 1 4.6-6A1.6 1.6 0 0 1 12 2.2ZM9.2 19.3h5.6a2.8 2.8 0 0 1-5.6 0Z"/></svg></span>
+                <span class="notification-settings-bell" aria-hidden="true"><svg data-icon="bell-filled" class="ui-icon"></svg></span>
                 <h2 id="notificationSettingsTitle">Notifications</h2>
                 <button class="notification-settings-done" type="button" data-close-dialog>Done</button>
             </div>
             <section id="notificationPermissionBanner" class="notification-permission-banner hidden" aria-labelledby="notificationPermissionTitle">
                 <div class="notification-permission-copy">
-                    <span aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.2a1.6 1.6 0 0 1 1.6 1.5 6.2 6.2 0 0 1 4.6 6v3.9l2 2.9a1 1 0 0 1-.8 1.6H4.6a1 1 0 0 1-.8-1.6l2-2.9V9.7a6.2 6.2 0 0 1 4.6-6A1.6 1.6 0 0 1 12 2.2ZM9.2 19.3h5.6a2.8 2.8 0 0 1-5.6 0Z"/><path d="m3.5 2.5 17 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+                    <span aria-hidden="true"><svg data-icon="bell-slash-filled" class="ui-icon"></svg></span>
                     <span><strong id="notificationPermissionTitle">Notifications aren't on yet</strong><small>Your choices below are saved for when you turn them on.</small></span>
                 </div>
                 <button id="notificationPermissionButton" class="primary-button" type="button">Turn on notifications</button>
@@ -790,7 +790,7 @@
         <div class="poll-summary-content">
             <div class="modal-heading">
                 <h2>Poll</h2>
-                <button class="icon-button" aria-label="Close poll" type="button" data-close-top-poll>×</button>
+                <button class="icon-button" aria-label="Close poll" type="button" data-close-top-poll><svg data-icon="close" class="ui-icon"></svg></button>
             </div>
             <div id="pollSummaryBody"></div>
         </div>
@@ -834,10 +834,10 @@
             <img src="../assets/app/crown.webp" alt="" width="64" height="64" loading="lazy" decoding="async">
             <h2 id="godModeEarnChooserTitle">Earn God Mode</h2>
             <p id="godModeEarnChooserSubtitle" class="god-mode-earn-chooser-subtitle">Choose how you want to unlock reveals.</p>
-            <button class="god-mode-earn-option" type="button" data-earn-option="invite"><strong><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.6" fill="currentColor"/><path fill="currentColor" d="M2 19.2c.5-4 3.2-6.3 7-6.3s6.5 2.3 7 6.3a1 1 0 0 1-1 1.1H3a1 1 0 0 1-1-1.1Z"/><circle cx="17" cy="8.3" r="2.9" fill="currentColor"/><path fill="currentColor" d="M17.5 13.2c2.6.3 4.2 2.2 4.5 5.4a1 1 0 0 1-1 1.1h-3.4a7.7 7.7 0 0 0-2.3-5.9 5 5 0 0 1 2.2-.6Z"/></svg><span id="godModeEarnInviteTitle">Invite 5 friends</span></strong><small id="godModeEarnInviteSubtitle">Earn God Mode when 5 qualifying friends join.</small></button>
+            <button class="god-mode-earn-option" type="button" data-earn-option="invite"><strong><svg data-icon="person-2-fill" class="ui-icon"></svg><span id="godModeEarnInviteTitle">Invite 5 friends</span></strong><small id="godModeEarnInviteSubtitle">Earn God Mode when 5 qualifying friends join.</small></button>
             <div id="godModeEarnCreator" class="god-mode-earn-creator hidden">
                 <span class="god-mode-earn-or">OR</span>
-                <button class="god-mode-earn-option" type="button" data-earn-option="creator"><strong><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8.4 4h7.2l1.6 2.4H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.4a2 2 0 0 1 2-2h2.8ZM12 9.2a3.9 3.9 0 1 0 0 7.8 3.9 3.9 0 0 0 0-7.8Z"/></svg><span>Join our Creator program</span></strong><small>Post a reel, hit 10k views</small></button>
+                <button class="god-mode-earn-option" type="button" data-earn-option="creator"><strong><svg data-icon="camera-filled" class="ui-icon"></svg><span>Join our Creator program</span></strong><small>Post a reel, hit 10k views</small></button>
                 <p class="god-mode-earn-chooser-note">Post a reel about Valid and submit the link. Every reel that hits 10k views adds a week of God Mode.</p>
             </div>
         </div>
@@ -846,7 +846,7 @@
     <!-- GodModePlanSheet.swift: the plan, then Unsubscribe or Done. -->
     <dialog id="godModePlanDialog" class="modal god-mode-plan-sheet" aria-labelledby="godModePlanTitle">
         <div class="god-mode-plan-content">
-            <svg class="god-mode-plan-crown" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.2 7.6a1.3 1.3 0 0 1 2-1.3l3.7 3 2.1-4.6a1.1 1.1 0 0 1 2 0l2.1 4.6 3.7-3a1.3 1.3 0 0 1 2 1.3l-1.7 9.2H4.9ZM5.2 18.3h13.6v1.2a1.2 1.2 0 0 1-1.2 1.2H6.4a1.2 1.2 0 0 1-1.2-1.2Z"/></svg>
+            <svg data-icon="crown-filled" class="ui-icon god-mode-plan-crown"></svg>
             <h2 id="godModePlanTitle">God Mode</h2>
             <p id="godModePlanStatus">Active · on the web</p>
             <button id="godModePlanUnsubscribe" class="secondary-button god-mode-plan-unsubscribe" type="button">Unsubscribe</button>
@@ -862,7 +862,7 @@
                     <img src="../assets/app/crown.webp" alt="" width="1024" height="1024" loading="lazy" decoding="async">
                     <h2 id="earnGodModeTitle">Invite Friends</h2>
                 </div>
-                <button class="icon-button" aria-label="Close" type="button" data-close-dialog>×</button>
+                <button class="icon-button" aria-label="Close" type="button" data-close-dialog><svg data-icon="close" class="ui-icon"></svg></button>
             </div>
             <p class="earn-god-mode-subtitle">A friend counts after 3 days on Valid</p>
             <div id="earnGodModeProgress"></div>
@@ -878,7 +878,7 @@
                         <path d="M13.25 23.1c0-6.15 4.72-10.35 10.75-10.35s10.75 4.2 10.75 10.35S30.03 33.45 24 33.45c-1.45 0-2.82-.24-4.06-.7-1.95 1.18-4.32 1.8-7.1 1.84 1.23-1.25 2.14-2.68 2.73-4.27-1.47-1.82-2.32-4.3-2.32-7.22Z" fill="#00e02d"/>
                     </svg>
                     <span><strong>Share invite link</strong><small>Send your personal invite link</small></span>
-                    <span aria-hidden="true">›</span>
+                    <span aria-hidden="true"><svg data-icon="next" class="ui-icon"></svg></span>
                 </button>
                 <button class="secondary-button" type="button" data-share-god-mode-invite="web">Copy link</button>
             </div>
@@ -944,10 +944,10 @@
 
     <section id="feedDetailDialog" class="detail-screen hidden" role="dialog" aria-modal="true" aria-label="Poll details">
         <div class="detail-screen-header">
-            <button class="detail-back-button feed-detail-back" aria-label="Back" type="button" data-close-feed-detail data-focus-on-open><svg class="ui-icon" data-ui-icon="back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 19.5L7.5 12l7.5-7.5"/></svg></button>
+            <button class="detail-back-button feed-detail-back" aria-label="Back" type="button" data-close-feed-detail data-focus-on-open><svg data-icon="back" class="ui-icon"></svg></button>
             <strong></strong>
             <div class="detail-overflow">
-                <button class="detail-overflow-button feed-detail-menu-button" type="button" data-toggle-feed-menu aria-label="More poll actions" aria-expanded="false"><svg class="ui-icon" data-ui-icon="ellipsis-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><circle cx="7.69" cy="12" r="1.22" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.22" fill="currentColor" stroke="none"/><circle cx="16.31" cy="12" r="1.22" fill="currentColor" stroke="none"/></svg></button>
+                <button class="detail-overflow-button feed-detail-menu-button" type="button" data-toggle-feed-menu aria-label="More poll actions" aria-expanded="false"><svg data-icon="ellipsis-circle" class="ui-icon"></svg></button>
                 <div class="detail-overflow-menu hidden" role="menu" aria-label="Poll actions">
                     <button type="button" role="menuitem" data-dismiss-feed-item>Delete This Question</button>
                     <button class="danger-menu-item" type="button" role="menuitem" data-report-feed-item>Report a Safety Issue</button>
@@ -1004,7 +1004,7 @@
                 <span aria-hidden="true"></span>
             </div>
             <p id="targetedBoostNote" class="classmate-picker-note"></p>
-            <label class="feed-search classmate-picker-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span><input id="targetedBoostSearch" type="search" placeholder="Search classmates" autocomplete="off"></label>
+            <label class="feed-search classmate-picker-search"><span class="search-icon" aria-hidden="true"><svg data-icon="search" class="ui-icon"></svg></span><input id="targetedBoostSearch" type="search" placeholder="Search classmates" autocomplete="off"></label>
             <p id="targetedBoostStatus" class="status-message" role="status"></p>
             <div id="targetedBoostList" class="classmate-picker-list"></div>
         </div>
@@ -1017,7 +1017,7 @@
                 <h2 id="classmateDirectoryTitle">Classmates</h2>
                 <span aria-hidden="true"></span>
             </div>
-            <label class="feed-search classmate-picker-search classmate-directory-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="M15.8 15.8L21 21"/></svg></span><input id="classmateDirectorySearch" type="search" placeholder="Search classmates..." autocomplete="off"></label>
+            <label class="feed-search classmate-picker-search classmate-directory-search"><span class="search-icon" aria-hidden="true"><svg data-icon="search" class="ui-icon"></svg></span><input id="classmateDirectorySearch" type="search" placeholder="Search classmates..." autocomplete="off"></label>
             <p id="classmateDirectoryStatus" class="status-message" role="status"></p>
             <div id="classmateDirectoryList" class="classmate-picker-list classmate-directory-list"></div>
         </div>
@@ -1025,9 +1025,9 @@
 
     <section id="classmateProfileDialog" class="detail-screen hidden" role="dialog" aria-modal="true" aria-label="Profile">
         <div class="detail-screen-header classmate-profile-header">
-            <button id="backToClassmatesButton" class="detail-back-button" aria-label="Back to classmates" type="button">‹ <span>Back</span></button>
+            <button id="backToClassmatesButton" class="detail-back-button" aria-label="Back to classmates" type="button"><svg data-icon="back" class="ui-icon"></svg><span>Back</span></button>
             <strong>Profile</strong>
-            <div class="detail-overflow"><button class="detail-overflow-button" type="button" data-classmate-menu aria-label="More profile actions" aria-haspopup="dialog">•••</button></div>
+            <div class="detail-overflow"><button class="detail-overflow-button" type="button" data-classmate-menu aria-label="More profile actions" aria-haspopup="dialog"><svg data-icon="ellipsis-circle" class="ui-icon"></svg></button></div>
         </div>
         <div class="classmate-profile-page-content">
             <div id="classmateProfileStatus" class="status-message" role="status"></div>
@@ -1039,7 +1039,7 @@
             <section class="profile-polls-section classmate-profile-polls" aria-labelledby="classmateAllTimePollsHeading">
                 <h3 id="classmateAllTimePollsHeading">Top Polls All Time</h3>
                 <div id="classmateAllTimePolls" class="profile-poll-list"></div>
-                <button id="classmateKnownAll" class="profile-link-row" type="button" hidden><span>See all</span><svg class="profile-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <button id="classmateKnownAll" class="profile-link-row" type="button" hidden><span>See all</span><svg data-icon="next" class="ui-icon profile-chevron"></svg></button>
             </section>
         </div>
     </section>
@@ -1051,7 +1051,7 @@
 
     <dialog id="askSafetyNoticeDialog" class="modal ask-safety-notice-dialog" aria-labelledby="askSafetyNoticeTitle">
         <div class="ask-safety-notice-content">
-            <span class="ask-safety-shield" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.8 20 6v5.4c0 4.8-3.1 8.1-8 9.8-4.9-1.7-8-5-8-9.8V6l8-3.2Z"/><path d="M8.3 8.2h7.4v7.2H8.3zM8.3 11.8h7.4M12 8.2v7.2"/></svg></span>
+            <span class="ask-safety-shield" aria-hidden="true"><svg data-icon="shield-grid" class="ui-icon"></svg></span>
             <h2 id="askSafetyNoticeTitle">Important safety notice</h2>
             <p id="askSafetyNoticeMessage"></p>
             <p id="askSafetyNoticeDate" class="fine-print"></p>
@@ -1064,7 +1064,7 @@
         <div class="ask-safety-history-content">
             <div class="modal-heading">
                 <h2 id="askSafetyHistoryTitle">Ask Me safety</h2>
-                <button class="icon-button" aria-label="Close" type="button" data-close-dialog>×</button>
+                <button class="icon-button" aria-label="Close" type="button" data-close-dialog><svg data-icon="close" class="ui-icon"></svg></button>
             </div>
             <div id="askSafetyHistoryList" class="ask-safety-history-list"></div>
             <p id="askSafetyHistoryStatus" class="status-message" role="status"></p>
@@ -1125,7 +1125,7 @@
                 <button class="active" type="button" role="tab" data-nomination-tab="classmates" aria-selected="true">Classmates (0)</button>
                 <button type="button" role="tab" data-nomination-tab="contacts" aria-selected="false">Not on Valid (0)</button>
             </div>
-            <label class="feed-search nomination-search"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="M15.8 15.8L21 21"/></svg></span><input id="nominationSearch" type="search" placeholder="Search classmates" autocomplete="off" aria-label="Search"></label>
+            <label class="feed-search nomination-search"><span class="search-icon" aria-hidden="true"><svg data-icon="search" class="ui-icon"></svg></span><input id="nominationSearch" type="search" placeholder="Search classmates" autocomplete="off" aria-label="Search"></label>
             <div id="nominationList" class="nomination-list"></div>
             <p id="nominationStatus" class="status-message" role="status"></p>
         </div>
@@ -1133,7 +1133,7 @@
 
     <div id="streakCelebration" class="streak-celebration hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="streakCelebrationTitle">
         <div class="streak-celebration-card">
-            <span id="streakCelebrationFire" class="streak-celebration-fire" aria-hidden="true"><svg class="ui-icon" data-ui-icon="fire" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6.6 1.9C9.5 1.2 13.6 2.2 16.2 4.4C18.9 6.7 20 10.3 20 13.6C20 18.7 16.6 22.5 12 22.5C7.5 22.5 4 19.2 4 14.7C4 12.2 4.9 10.2 5.6 8.3C5.8 7.6 6.1 7.1 6.6 7.1C7.6 7.1 8.3 8.1 8.7 9.1C8.9 6.8 7.8 4.5 6.2 2.9C5.8 2.5 6 1.9 6.6 1.9ZM11.9 11.3C13.2 12.6 14 14.4 14 16.2C14 18.3 12.9 19.8 11.4 19.8C9.9 19.8 8.9 18.5 8.9 17C8.9 15.6 9.4 14.4 10.3 13.6C10.5 14.2 10.8 14.7 11.2 15C11.1 13.6 11.3 12.3 11.9 11.3Z"/></svg></span>
+            <span id="streakCelebrationFire" class="streak-celebration-fire" aria-hidden="true"><svg data-icon="fire" class="ui-icon"></svg></span>
             <strong id="streakCelebrationTitle">1 Day Streak!</strong>
             <span id="streakCelebrationMultiplier" class="hidden"></span>
         </div>

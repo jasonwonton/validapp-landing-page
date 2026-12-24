@@ -11,6 +11,7 @@
 // (ForYouCommentsLayout: 62% of the window, at least 240 px; typing leaves
 // the post a band of a fifth of the window, 150 to 180 px).
 
+import { uiIcon } from "../ui-icons-more.js";
 import { readVideoReplies, readVideoReplyEntry, videoRepliesEnabled, videoReplyError } from "./video-replies.js";
 import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { alertSheet } from "../ui-dialogs.js";
@@ -37,29 +38,28 @@ const LONG_PRESS_MS = 500;
 /** ForYouProfileBlockModel.confirmMessage (mode .profile). */
 const BLOCK_MESSAGE = "This hides this account's For You profiles from you and yours from them and removes your For You follows. It doesn't block their main account or change main-profile friendships or chats. You can undo this in For You profiles.";
 
-const SVG = (body, viewBox = "0 0 24 24") => `<svg class="fy-icon" viewBox="${viewBox}" aria-hidden="true" focusable="false">${body}</svg>`;
 const GLYPHS = {
     // SF Symbols, drawn to match: bubble.left.and.bubble.right, eye.slash, arrow.up.circle.fill, heart, ellipsis, text.bubble, wifi.exclamationmark.
-    bubbles: SVG('<path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h8A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H8l-3.5 3v-3.2A2.5 2.5 0 0 1 3 10.5v-5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M18 8h.5A2.5 2.5 0 0 1 21 10.5v5a2.5 2.5 0 0 1-1.5 2.3V21L16 18h-5.5A2.5 2.5 0 0 1 8 15.5V15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>'),
-    eyeSlash: SVG('<path d="M3 3l18 18M10.6 5.6A9.7 9.7 0 0 1 12 5.5c4.6 0 8.3 3.3 9.5 6.5a11 11 0 0 1-2.6 3.8M6.2 7.4A11 11 0 0 0 2.5 12c1.2 3.2 4.9 6.5 9.5 6.5 1.5 0 2.9-.3 4.1-.9M9.9 10a3 3 0 0 0 4.1 4.1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'),
-    eye: SVG('<path d="M12 5.5c4.6 0 8.3 3.3 9.5 6.5-1.2 3.2-4.9 6.5-9.5 6.5S3.7 15.2 2.5 12C3.7 8.8 7.4 5.5 12 5.5Z" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="3" fill="currentColor"/>'),
-    send: SVG('<circle cx="12" cy="12" r="11" fill="var(--fy-c-send, #2ec4b6)"/><path d="M12 17V7.5M7.8 11.5 12 7.3l4.2 4.2" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'),
-    heartLine: SVG('<path d="M12 20.3 10.8 19.2C6 14.9 3 12.2 3 8.8 3 6.1 5.1 4 7.7 4c1.6 0 3.2.8 4.3 2 1.1-1.2 2.7-2 4.3-2C18.9 4 21 6.1 21 8.8c0 3.4-3 6.1-7.8 10.4L12 20.3Z" fill="none" stroke="currentColor" stroke-width="2"/>'),
-    ellipsis: SVG('<circle cx="5.5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor"/>'),
-    textBubble: SVG('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5v-8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 8h8M8 11.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
-    wifiWarn: SVG('<path d="M2.5 9a14 14 0 0 1 15-2.8M5.5 12.3a9.5 9.5 0 0 1 9.5-2.2M8.7 15.6a5 5 0 0 1 4.3-1.3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="11" cy="19" r="1.4" fill="currentColor"/><path d="M20 10v6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="20" cy="19.2" r="1.3" fill="currentColor"/>'),
+    bubbles: uiIcon("chat-pair", "fy-icon"),
+    eyeSlash: uiIcon("eye-slash", "fy-icon"),
+    eye: uiIcon("eye", "fy-icon"),
+    send: uiIcon("arrow-up-circle-filled", "fy-icon"),
+    heartLine: uiIcon("heart", "fy-icon"),
+    ellipsis: uiIcon("more", "fy-icon"),
+    textBubble: uiIcon("chat", "fy-icon"),
+    wifiWarn: uiIcon("wifi-alert", "fy-icon"),
     // arrowtriangle.right.fill: "@a \u25B8 @b" in a reply to a reply.
-    triangle: SVG('<path d="M7 4.5v15L19.5 12 7 4.5Z" fill="currentColor"/>'),
-    check: SVG('<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="m7.5 12.3 3 3 6-6.3" fill="none" stroke="var(--fy-c-surface, #fff)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'),
-    alert: SVG('<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 7v6" stroke="var(--fy-c-surface, #fff)" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.4" fill="var(--fy-c-surface, #fff)"/>'),
-    hand: SVG('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v5c0 4.4-3.1 8-7.5 8-3 0-4.8-1.4-6.3-3.6L3.4 13a1.6 1.6 0 0 1 2.6-1.8L8 14" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>'),
-    trash: SVG('<path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
-    photo: SVG('<rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.5" cy="10" r="1.7" fill="currentColor"/><path d="m4 17 5-5 3.5 3.5L15 13l5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'),
-    smile: SVG('<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="15" cy="10" r="1.2" fill="currentColor"/><path d="M8.3 14.2a4.4 4.4 0 0 0 7.4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
-    smileFilled: SVG('<circle cx="12" cy="12" r="9.8" fill="currentColor"/><circle cx="9" cy="10" r="1.3" fill="var(--fy-c-surface, #fff)"/><circle cx="15" cy="10" r="1.3" fill="var(--fy-c-surface, #fff)"/><path d="M8.3 14.2a4.4 4.4 0 0 0 7.4 0" fill="none" stroke="var(--fy-c-surface, #fff)" stroke-width="1.8" stroke-linecap="round"/>'),
-    videoPlus: SVG('<rect x="2.5" y="6" width="13" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 10.5 5-3v9l-5-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 9.5v5M6.5 12h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
-    xmarkCircle: SVG('<circle cx="12" cy="12" r="10" fill="rgba(0,0,0,.6)"/><path d="m8.5 8.5 7 7m0-7-7 7" stroke="#fff" stroke-width="2" stroke-linecap="round"/>'),
-    search: SVG('<circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
+    triangle: uiIcon("play", "fy-icon"),
+    check: uiIcon("checkmark-circle-filled", "fy-icon"),
+    alert: uiIcon("alert-circle-filled", "fy-icon"),
+    hand: uiIcon("hand", "fy-icon"),
+    trash: uiIcon("trash", "fy-icon"),
+    photo: uiIcon("photo", "fy-icon"),
+    smile: uiIcon("smile-filled", "fy-icon"),
+    smileFilled: uiIcon("smile", "fy-icon"),
+    videoPlus: uiIcon("video-plus", "fy-icon"),
+    xmarkCircle: uiIcon("close-circle-filled", "fy-icon"),
+    search: uiIcon("search", "fy-icon"),
 };
 /** SchoolEmailBadgeMark (.verified): a book with mint pages and a check, in dark teal. */
 

@@ -1,6 +1,6 @@
 import { safeMediaURL } from "../chat/models.js";
 import { schoolChoice } from "../plans/model.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 
 let styles;

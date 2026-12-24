@@ -1,3 +1,4 @@
+import { uiIcon } from "../ui-icons-more.js";
 import { esc } from "../for-you/view.js";
 import { warningKind } from "./safety.js";
 
@@ -5,7 +6,7 @@ export function composer({ form, valid, remember, send, sentCount, room, onMessa
     form.innerHTML = `<div data-reply hidden></div><div role="status" hidden></div>
         <div class="dm-input"><textarea aria-label="Message" placeholder="Message" rows="1" maxlength="2000"></textarea>
         <button aria-label="Send" type="submit" disabled>
-            <svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            ${uiIcon("send", "fy-icon")}
         </button></div>`;
     const text = form.querySelector("textarea");
     const submit = form.querySelector("button");
@@ -49,7 +50,7 @@ export function composer({ form, valid, remember, send, sentCount, room, onMessa
         if (sending) return;
         target = message;
         reply.hidden = !message;
-        reply.innerHTML = message ? `<span>Replying to ${mine(message) ? "yourself" : "@" + esc(room().peer_username)} · ${esc(message.body)}</span><button type="button" aria-label="Cancel reply">×</button>` : "";
+        reply.innerHTML = message ? `<span>Replying to ${mine(message) ? "yourself" : "@" + esc(room().peer_username)} · ${esc(message.body)}</span><button type="button" aria-label="Cancel reply">${uiIcon("close", "fy-icon")}</button>` : "";
         if (message) reply.querySelector("button").onclick = () => replyTo(null);
         resetWarning();
         text.focus();

@@ -6,7 +6,7 @@
 // Server: GET /users/{id}/first-memento-friends (DAY1_MEMENTO_STEP_ENABLED)
 // and POST /onboarding-events.
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 const MAXIMUM_PICKS = 5;
 const CHIPS = ["hiii \u{1F44B}", "omg hi", "wyd rn"];

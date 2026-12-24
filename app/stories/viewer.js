@@ -2,7 +2,7 @@
 // a Story so it stays out of the startup shell. iOS reference:
 // Views/Feed/StoryViews.swift (StoryViewerView, StoryMediaPage,
 // StoryViewersSheet) and StoryInteractionViews.swift (StorySharePeopleView).
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { alertSheet } from "../ui-dialogs.js";
@@ -37,20 +37,8 @@ const MAX_PRELOADED = 4;
 // iOS StoryViewerModel.perform(.report): "Report this Story" sends this reason at once.
 const STORY_REPORT_REASON = "inappropriate_content";
 
-// Symbols the shared icon set does not carry, drawn on the same 24-point grid.
-const icons = {
-    eye: '<path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12Z"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/>',
-    "speaker-off": '<path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6M22 9l-6 6"/>',
-    "eye-off": '<path d="M9.9 5.1A9.7 9.7 0 0 1 12 4.5C18.5 4.5 22.5 12 22.5 12a17 17 0 0 1-3.4 4.2M6.3 6.5C3.2 8.5 1.5 12 1.5 12S5.5 19.5 12 19.5a10 10 0 0 0 4.6-1.2"/><path d="M9.7 9.9a3.2 3.2 0 0 0 4.5 4.5M3 3l18 18"/>',
-    "wifi-alert": '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.7a10 10 0 0 1 3.5-2.2M15 10.5a10 10 0 0 1 3.5 2.2M12 9.5v5.5M12 19v.5"/>',
-    screenshot: '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="3.5"/>',
-    recording: '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/>',
-    alert: '<circle cx="12" cy="12" r="9.5"/><path d="M12 7v6M12 16.5v.5"/>',
-};
-function icon(name) {
-    if (!icons[name]) return uiIcon(name);
-    return `<svg class="ui-icon" data-ui-icon="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icons[name]}</svg>`;
-}
+const icons = { "eye-off": "eye-slash", screenshot: "viewfinder", alert: "alert-circle" };
+const icon = (name) => uiIcon(icons[name] || name);
 
 function haptic(kind) {
     try { return window.ValidPreferences?.haptic(kind) ?? false; } catch (_) { return false; }

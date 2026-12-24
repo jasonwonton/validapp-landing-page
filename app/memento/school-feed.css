@@ -116,7 +116,7 @@
     border: 4px solid transparent;
     background-clip: padding-box;
 }
-.sm-photo [data-sm=expand] .ui-icon { width: 18px; height: 18px; stroke-width: 2.5; }
+.sm-photo [data-sm=expand] .ui-icon { width: 18.75px; height: 18.75px; --weight: 10.5; }
 .sm-full[open] {
     position: fixed;
     inset: 0;

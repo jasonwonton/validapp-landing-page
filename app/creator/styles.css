@@ -39,7 +39,7 @@
 .creator-note { color: var(--muted); font-size: .8125rem; }
 .creator-note.centered { margin: 0; text-align: center; }
 .creator-error { margin: 0; color: var(--danger-text); font-size: .875rem; }
-.creator-check svg { width: 56px; height: 56px; fill: #34c759; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.creator-check svg { width: 70px; height: 70px; color: #33b34d; }
 .creator-check circle { stroke: none; }
 .creator-submission { display: grid; gap: 10px; padding: 16px; border-radius: 20px; background: var(--white); }
 .creator-submission-head { display: flex; align-items: center; gap: 8px; color: var(--muted); }
@@ -47,4 +47,4 @@
 .creator-submission-link { min-height: 32px; display: flex; align-items: center; gap: 6px; overflow: hidden; color: var(--muted); font-size: .875rem; text-decoration: underline; }
 .creator-submission-link span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creator-empty { margin: 0; color: var(--muted); text-align: center; }
-.creator-arrow { width: 12px; height: 12px; flex: 0 0 auto; }
+.creator-arrow { width: 13.75px; height: 13.75px; flex: 0 0 auto; }

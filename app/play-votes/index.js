@@ -13,7 +13,7 @@
 // A vote read back after a reload changes nothing here but the server's totals.
 
 import { isPollsOffRefusal, recordPollParticipation } from "../safety/privacy-model.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 import { VOTE_LIFETIME_MS, canRetryLater } from "./rules.js";
 import { createVoteSender } from "./sender.js";

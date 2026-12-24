@@ -1,5 +1,5 @@
 import { releaseStreamRequest, startCameraPreview } from './camera/stream-request.js';
-import { uiIcon } from './ui-icons.js';
+import { uiIcon } from './ui-icons-more.js';
 import { setRuntimeStyles } from './runtime-style.js';
 import { centerCrop, drawScaled } from './camera/photo-pipeline.js';
 import { MICROPHONE_COPY, clearRecordWithoutSound, microphonePermission, microphonePrompt, recordsWithoutSound, rememberRecordWithoutSound } from './camera/microphone.js';
@@ -40,12 +40,12 @@ const SCREEN_FLASH_MS = 1000;
 const VIDEO_TYPES = ['video/mp4;codecs=avc1,mp4a', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
 
 const icons = {
-    flash: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M20.05 11.76l-10.5 11.25a.75.75 0 0 1-1.29-.65l1.38-6.88L4.24 13.45a.75.75 0 0 1-.28-1.22l10.5-11.25a.75.75 0 0 1 1.28.66L14.36 8.52l5.4 2.03a.75.75 0 0 1 .28 1.21Z"/></svg>',
+    flash: uiIcon("bolt"),
     // SF Symbols arrow.down.right.and.arrow.up.left (framed) and arrow.up.left.and.arrow.down.right (wide).
-    wideOff: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10.5H13.5V6M19.5 4.5l-6 6M6 13.5h4.5v4.5M4.5 19.5l6-6"/></svg>',
-    wideOn: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4.5h4.5V9M13.5 10.5l6-6M9 19.5H4.5V15M10.5 13.5l-6 6"/></svg>',
+    wideOff: uiIcon("contract"),
+    wideOn: uiIcon("expand"),
     micOff: uiIcon("mic-off"),
-    flashOff: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M9.91 6.36a.38.38 0 0 1 0-.51l4.54-4.86a.75.75 0 0 1 1.28.65L14.36 8.52l5.38 2.02a.77.77 0 0 1 .4.32 .75.75 0 0 1-.09.9l-2.37 2.54a.38.38 0 0 1-.55 0Zm2.6 5.09L5.05 3.25A.75.75 0 1 0 3.94 4.25L7.63 8.3l-3.66 3.92A.76.76 0 0 0 3.75 12.69a.75.75 0 0 0 .48.76l5.41 2.03L8.27 22.35a.75.75 0 0 0 1.28.66l5.8-6.21 3.6 3.95a.75.75 0 1 0 1.11-1.01Z"/></svg>',
+    flashOff: uiIcon("bolt-slash"),
 };
 
 let stylesPromise = null;

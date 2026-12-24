@@ -1,6 +1,6 @@
 // Only an open people picker needs the whole school. Contacts remain useful
 // when the school can't load, but neither list can bypass a failed block read.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { schoolPeople } from "../classmate-directory.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { chatPersonSubtitle, mergeChatPeople } from "./people.js";

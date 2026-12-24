@@ -2,6 +2,7 @@
 // a question, cropping its square artwork, spending the aura, and "My questions"
 // with their review states and results. Loaded on demand (app.js questionScreen).
 
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { showToast } from "../toast.js";
@@ -74,7 +75,7 @@ export function createQuestionScreen({
         state.questionArtworkFile = null;
         state.questionArtworkSourceFile = null;
         state.questionArtworkProcessing = false;
-        $("#questionImagePreview").innerHTML = `<span class="question-image-placeholder"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="9" cy="10" r="2"></circle><path d="m5.5 17 4.5-4 3 2.5 2.5-2 3 3.5"></path></svg><strong>Tap to add an image</strong><small>Square artwork works best.</small></span>`;
+        $("#questionImagePreview").innerHTML = `<span class="question-image-placeholder">${uiIcon("photo")}<strong>Tap to add an image</strong><small>Square artwork works best.</small></span>`;
         $("#adjustQuestionCrop").classList.add("hidden");
         $(".question-image-change").textContent = "Choose image";
     }

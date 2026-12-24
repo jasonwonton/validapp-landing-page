@@ -4,7 +4,7 @@
 // this module keeps only the open page's state, which is dropped on close, so
 // nothing here outlives a room, a sign-out or an account switch.
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 // The device calendar's day (camera/memento-day.js localLedgerDate), kept
 // here so this lazy page does not split that startup module into a chunk.

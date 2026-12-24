@@ -1,7 +1,7 @@
 // What the Memento camera says at the top while a chat can still take
 // today's (MementoCameraPrompt, MementoCameraPromptHeader): who posted, the
 // chats still waiting, the streak it keeps, or how many classmates posted.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 const MAX_NAME = 12, MAX_PAIR = 20, MAX_FACES = 3, MIN_CLASSMATES = 5;
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0];

@@ -2,7 +2,7 @@ import { createSchoolPhoto } from "./school-photo.js";
 import { safeMediaURL } from "../chat/models.js";
 import { createMediaKeys } from "../for-you/contract.js";
 import { confirmSheet } from "../ui-dialogs.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { movedHangouts, schoolFeedPage, showSchoolPosts } from "./school-feed-model.js";
 
 let styles;

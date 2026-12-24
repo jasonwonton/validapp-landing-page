@@ -39,7 +39,7 @@
 .comment-composer-row { align-items: flex-end; display: flex; gap: 8px; margin: 0 auto; max-width: 688px; }
 .comment-composer textarea { background: var(--comments-raised); border: 1px solid var(--comments-border); border-radius: 18px; color: var(--comments-text); flex: 1; font: inherit; line-height: 1.35; max-height: 112px; min-height: 44px; padding: 11px 14px; resize: none; field-sizing: content; }
 .comment-send-button { flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center; margin: 0 0 2px; padding: 0; border: 2px solid var(--outline); border-radius: 50%; background: var(--peach); color: #000; cursor: pointer; }
-.comment-send-button svg { width: 20px; height: 20px; stroke-width: 3; }
+.comment-send-button svg { width: 22.5px; height: 22.5px; --weight: 12; }
 /* The iPhone Send is a 46pt target; the 40px circle keeps its size and its target grows
    (the inset counts from inside the 2px border). */
 .comment-send-button { position: relative; }

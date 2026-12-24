@@ -2,7 +2,7 @@
 // for it after a boost, a school question or God Mode (BoostSentimentModal.swift,
 // FeedbackPromptManager.swift). Loaded on demand.
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 import { markRepliesSeen } from "./seen.js";
 
@@ -13,7 +13,7 @@ const HISTORY_REPLIES = 5;
 const BAD_PHOTO = "We couldn't use that photo. Please choose another one.";
 
 export const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
-const chevron = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>';
+const chevron = uiIcon("next");
 const spinner = '<span class="play-spinner" aria-hidden="true"></span>';
 
 let stylesheet = null;

@@ -5,7 +5,7 @@
 
 /* SessionRecoveryView */
 .session-recovery-card { justify-self: center; }
-.session-recovery-icon svg { width: 64px; height: 64px; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.session-recovery-icon svg { width: 80px; height: 80px; color: var(--ink); }
 .session-recovery-icon .session-recovery-badge { fill: var(--ink); stroke: none; }
 .session-recovery-icon .session-recovery-hands { stroke: var(--aqua); stroke-width: 1.6; }
 .session-recovery-card .passkey-copy h1 { font-size: clamp(2rem, 9vw, 2.6rem); line-height: 1.05; }
@@ -54,7 +54,7 @@
 .signup-contacts-privacy a { color: var(--dark-teal); white-space: nowrap; }
 .signup-contacts-panel .primary-button { max-width: 340px; }
 .signup-contacts-continue { min-height: 44px; color: var(--muted); }
-.onboarding-check-icon svg { width: 54px; height: 54px; display: block; }
+.onboarding-check-icon svg { width: 80px; height: 80px; display: block; color: #33b34d; }
 .onboarding-check-icon circle { fill: var(--onboarding-success); stroke: none; }
 .onboarding-check-icon path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -67,7 +67,7 @@
 .signup-school-step > #signupSchoolContinue { grid-row: 5; align-self: end; }
 .signup-school-search { position: relative; display: block; }
 .signup-school-search-icon { position: absolute; top: 50%; left: 16px; width: 20px; height: 20px; color: var(--muted); transform: translateY(-50%); pointer-events: none; }
-.signup-school-search-icon svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.signup-school-search-icon svg { width: 20px; height: 20px; --weight: 6.4; }
 .signup-flow .signup-school-search input[type="search"] { min-height: 52px; padding: 10px 16px 10px 46px; border-radius: 26px; }
 .signup-school-spinner { position: absolute; top: calc(50% - 10px); right: 16px; width: 20px; height: 20px; border: 2.5px solid var(--onboarding-gray-medium); border-top-color: var(--ink); border-radius: 50%; animation: play-gear-spin .8s linear infinite; pointer-events: none; }
 .signup-flow .signup-school-search:has(.signup-school-spinner:not(.hidden)) input[type="search"] { padding-right: 44px; }
@@ -76,7 +76,7 @@
 .signup-school-body > #signupZipCard, .signup-school-body > #signupSchoolPicker { grid-row: 1; }
 .signup-school-picker:not(.hidden) { grid-template-rows: minmax(0, 1fr) auto; }
 .signup-zip-card { align-self: start; display: grid; justify-items: center; gap: 12px; margin-top: 10px; padding: 22px 20px; border: 3px solid var(--outline); border-radius: 28px; background: var(--white); text-align: center; }
-.signup-zip-icon svg { width: 40px; height: 40px; display: block; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.signup-zip-icon svg { width: 47.5px; height: 47.5px; display: block; color: var(--peach); --weight: 6.4; }
 .signup-zip-card strong { font-size: 1.35rem; }
 .signup-zip-card p { margin: 0; color: var(--muted); line-height: 1.35; }
 .signup-flow .signup-zip-card input { max-width: 220px; border-radius: 30px; text-align: center; font-size: 1.2rem; }
@@ -92,12 +92,12 @@
 .signup-school-more > span:nth-child(2) { display: grid; gap: 2px; }
 .signup-school-more small { color: var(--muted); font-size: .78rem; }
 .signup-school-more-icon { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: rgba(255, 177, 94, .18); font-size: 1.4rem; }
-.signup-school-more-icon svg { width: 22px; height: 22px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.signup-school-more-icon svg { width: 25px; height: 25px; color: var(--peach); }
 .signup-school-results > .signup-school-empty { display: grid; justify-items: center; gap: 10px; border: 0; }
 .signup-school-empty strong { color: var(--ink); font-size: 1.1rem; }
 .signup-school-empty p { margin: 0; }
 .signup-school-empty .primary-button { max-width: 260px; min-height: 52px; font-size: 1.1rem; }
-.signup-school-empty-icon svg { width: 38px; height: 38px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
+.signup-school-empty-icon svg { width: 50px; height: 50px; color: #8e8e93; --weight: 6.4; }
 
 /* SchoolRequestView */
 .add-school-sheet { max-height: calc(var(--visual-viewport-height, 100dvh) - 24px); }
@@ -108,7 +108,7 @@
 .add-school-grades { display: grid; gap: 8px; margin: 4px 0 0; padding: 0; border: 0; }
 .add-school-grades legend { padding: 0; font-size: 1.05rem; }
 .add-school-done { justify-items: center; text-align: center; padding-top: 34px; }
-.add-school-done .onboarding-check-icon svg { width: 80px; height: 80px; }
+.add-school-done .onboarding-check-icon svg { width: 100px; height: 100px; color: var(--peach); }
 .add-school-done .onboarding-check-icon circle { fill: var(--peach); }
 .add-school-done .onboarding-check-icon path { stroke: var(--on-peach); }
 .add-school-done p { margin: 0; color: var(--muted); font-size: 1.05rem; line-height: 1.35; }
@@ -155,16 +155,16 @@
 .signup-passkey-panel { width: min(100%, 440px); display: grid; justify-items: center; gap: 14px; }
 .signup-passkey-logo { width: 112px; height: auto; }
 .signup-passkey-key { width: 96px; height: 96px; display: grid; place-items: center; margin-top: 12px; border: 3px solid var(--outline); border-radius: 50%; background: var(--white); }
-.signup-passkey-key svg { width: 44px; height: 44px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.signup-passkey-key svg { width: 50px; height: 50px; color: var(--ink); --weight: 10.5; }
 .signup-passkey-step h2 { font-size: clamp(2rem, 9vw, 2.4rem); }
 .signup-passkey-copy { margin: 0; padding-inline: 16px; font-size: 1.12rem; line-height: 1.32; }
 .onboarding-privacy-card { width: 100%; display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 14px; padding: 16px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); text-align: left; }
-.onboarding-privacy-card > span:first-child svg { width: 30px; height: 30px; display: block; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.onboarding-privacy-card > span:first-child svg { width: 35px; height: 35px; display: block; color: var(--muted); }
 .onboarding-privacy-card > span:last-child { display: grid; gap: 3px; }
 .onboarding-privacy-card small { color: var(--muted); font-size: .88rem; line-height: 1.3; }
 .signup-passkey-panel .primary-button { max-width: 360px; margin-top: 14px; }
 .signup-passkey-fine, .passkey-enrollment-fine { margin: 0; color: var(--muted); font-size: .86rem; }
-.signup-passkey-panel .onboarding-check-icon svg { width: 88px; height: 88px; }
+.signup-passkey-panel .onboarding-check-icon svg { width: 110px; height: 110px; }
 
 /* OnboardingCompletionView */
 .signup-welcome-step { justify-items: center; align-content: center; gap: 22px; text-align: center; }
@@ -204,7 +204,7 @@
 .feed-gate-notification { width: min(100%, 390px); display: grid; grid-template-columns: 44px minmax(0, 1fr) 14px; align-items: center; gap: 12px; margin-top: 10px; padding: 14px 16px; border: 3px solid var(--outline); border-radius: 22px; background: var(--peach); box-shadow: 0 3px 6px rgba(0, 0, 0, .1); color: var(--on-peach); cursor: pointer; font: inherit; text-align: left; }
 .feed-gate-notification:disabled { opacity: var(--button-disabled-opacity); cursor: default; }
 .feed-gate-notification-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, .92); color: var(--on-peach); }
-.feed-gate-notification-icon .ui-icon { width: 22px; height: 22px; }
+.feed-gate-notification-icon .ui-icon { width: 25px; height: 25px; }
 .feed-gate-notification-copy { min-width: 0; display: grid; gap: 3px; }
 .feed-gate-notification-copy strong { color: var(--on-peach); font-size: 1.1rem; }
 .feed-gate-notification-copy small { color: rgba(0, 0, 0, .75); font-size: .88rem; line-height: 1.3; }

@@ -1,6 +1,6 @@
 import { compactTime } from "../for-you/model.js";
 import { avatarMarkup, esc, ICONS } from "../for-you/view.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 // The inbox response is viewer-specific. Never infer a badge from another
 // surface or fetch a profile for a private conversation.

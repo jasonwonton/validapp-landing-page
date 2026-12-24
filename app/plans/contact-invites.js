@@ -9,11 +9,11 @@
 
 import { openMessages } from "../contacts/invite.js";
 import { COPY } from "../contacts/model.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
 
-const warning = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 6.5v6.5M12 16.8v.2" stroke="var(--aqua)" stroke-width="2.4" stroke-linecap="round"/></svg>';
+const warning = uiIcon("alert-circle-filled");
 
 /** LivePlanContactsSource.notOnValid: on Valid under no account, one row per number, by name. */
 export function notOnValid(rows,numberOf) {

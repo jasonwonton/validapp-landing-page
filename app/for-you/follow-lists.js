@@ -10,6 +10,7 @@
 // server leaves out anyone you couldn't otherwise see, and tells us when
 // Message can replace Following (or appear beside a mutual follower).
 
+import { uiIcon } from "../ui-icons-more.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { currentForYouSelection, forYouScreens, forYouUserId, PROFILES_CHANGED } from "./profile-gate.js";
 import { COPY, canFollow } from "./model.js";
@@ -272,7 +273,7 @@ export async function openFollowLists({
         // The search box stays as typed: only what's under it is redrawn.
         if (!content.querySelector("[data-follows-search]")) {
             content.innerHTML = `<div class="fy-follows-controls">
-                    <label class="fy-follows-search"><svg class="fy-setup-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+                    <label class="fy-follows-search">${uiIcon("search", "fy-setup-icon")}
                         <input data-follows-search type="search" placeholder="${esc(LIST_COPY.search)}" aria-label="${esc(LIST_COPY.search)}" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search">
                         <button class="fy-follows-clear" type="button" data-follows="clear" aria-label="${esc(LIST_COPY.clearSearch)}" hidden>${ICONS.close}</button>
                     </label>
@@ -286,7 +287,7 @@ export async function openFollowLists({
         const options = sortOptions(model.name, own);
         const sort = content.querySelector("[data-follows=sort]");
         sort.hidden = Boolean(activeQuery(model)) || options.length < 2;
-        sort.innerHTML = `<span><span class="fy-follows-muted">${esc(LIST_COPY.sortBy)} </span>${esc(LIST_COPY.sorts[model.sort])}</span><svg class="fy-setup-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v15m0 0-3.5-3.5M8 19l3.5-3.5M16 20V5m0 0-3.5 3.5M16 5l3.5 3.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+        sort.innerHTML = `<span><span class="fy-follows-muted">${esc(LIST_COPY.sortBy)} </span>${esc(LIST_COPY.sorts[model.sort])}</span>${uiIcon("sort", "fy-setup-icon")}`;
         const rows = model.rows.map((row, index) => {
             const header = own ? null : sectionHeader(model.rows, index);
             return `${header ? `<li class="fy-follows-section" role="presentation"><h3>${esc(header)}</h3></li>` : ""}${rowMarkup(row, model)}`;

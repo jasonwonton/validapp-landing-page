@@ -1,3 +1,4 @@
+import { uiIcon } from "../ui-icons-more.js";
 export const CHAT_REACTIONS = [
     ["love", "❤️"], ["funny", "😂"], ["eyes", "👀"],
     ["fire", "🔥"], ["surprised", "😮"], ["thumbs_down", "👎"],
@@ -464,7 +465,7 @@ export const PHONE_HELD_REASON = "Held for review: it has a phone number";
 export const PHONE_NOTICE_LINE = "Phone number shared. Only reply if you know this person.";
 
 // SF Symbol exclamationmark.shield, drawn small.
-const NOTICE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 3.5 5.5v6c0 5 3.8 9 8.5 10.5 4.7-1.5 8.5-5.5 8.5-10.5v-6Z"/><path d="M12 7.5v6M12 16.5v.5"/></svg>';
+const NOTICE_ICON = uiIcon("shield-alert");
 
 function errorCode(error) {
     return error?.detail && typeof error.detail === "object" ? error.detail.code : error?.code;

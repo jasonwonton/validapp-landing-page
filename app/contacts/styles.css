@@ -6,7 +6,7 @@
 .ui-sheet.contacts-sheet { width: min(480px, calc(100% - 32px)); }
 .contacts-ask { display: grid; justify-items: center; gap: 14px; padding: 28px 20px 12px; text-align: center; }
 .contacts-ask-icon { width: 96px; height: 96px; display: grid; place-items: center; border: 2px solid var(--outline); border-radius: 50%; background: var(--mint); color: var(--dark-teal); }
-.contacts-ask-icon .ui-icon { width: 46px; height: 46px; fill: currentColor; stroke: none; }
+.contacts-ask-icon .ui-icon { width: 55px; height: 55px; }
 .contacts-ask h2 { font-size: 32px; line-height: 1.05; }
 .contacts-ask h2:focus, .contacts-picks h2:focus { outline: none; }
 .contacts-ask > p { margin: 0; font-size: 18px; line-height: 1.3; }
@@ -54,7 +54,7 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 .contacts-invite:active { background: var(--peach-pressed); }
 .contacts-invite:disabled { opacity: var(--button-disabled-opacity); }
 .contacts-invited { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; color: var(--muted); font-size: 15px; }
-.contacts-invited .ui-icon { width: 14px; height: 14px; stroke-width: 3; }
+.contacts-invited .ui-icon { width: 14px; height: 14px; --weight: 10.5; }
 
 @media (max-width: 359px) {
     .contacts-picks-header { grid-template-columns: minmax(0, 1fr) auto; padding-left: 20px; }
@@ -74,8 +74,8 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 /* MARK: The Friends page's row */
 .contacts-find { width: 100%; min-height: 68px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 8px 14px 8px 12px; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .contacts-find .contacts-face { background: var(--peach); color: var(--on-peach); }
-.contacts-find .contacts-face .ui-icon { width: 26px; height: 26px; fill: currentColor; stroke: none; }
-.contacts-find > .ui-icon { width: 14px; height: 14px; color: var(--muted); stroke-width: 3; }
+.contacts-find .contacts-face .ui-icon { width: 26px; height: 26px; }
+.contacts-find > .ui-icon { width: 17.5px; height: 17.5px; color: var(--muted); --weight: 10.5; }
 
 /* MARK: Settings > Contacts */
 .contacts-screen { display: flex; flex-direction: column; }

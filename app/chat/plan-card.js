@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { whenText } from "../plans/when.js";
 import { escapeChatHTML as esc, safeMediaURL } from "./models.js";
 

@@ -1,6 +1,6 @@
 import { CHAT_REACTIONS, escapeChatHTML, messageDateTime } from './models.js';
 import { canSaveMessage } from './history.js';
-import { uiIcon } from '../ui-icons.js';
+import { uiIcon } from '../ui-icons-more.js';
 import { reactionMark } from './reaction-marks.js';
 import { currentChoice } from './sticker-reactions.js';
 import { HOLD_MS, ensureLiftStyles, openLifted, pressMessage } from './message-lift.js';

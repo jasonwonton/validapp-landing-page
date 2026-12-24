@@ -6,6 +6,7 @@
 // profile and Delete), Create while fewer than five exist, and Blocked For
 // You profiles.
 
+import { uiIcon } from "../ui-icons-more.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { COPY, formatShort } from "./model.js";
 import { ICONS, esc } from "./view.js";
@@ -132,8 +133,8 @@ function menuSheet(title, choices) {
     });
 }
 
-const PENCIL = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 1-4.2L15.6 5.2a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19 4 20Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
-const TRASH = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+const PENCIL = uiIcon("edit", "fy-icon");
+const TRASH = uiIcon("trash", "fy-icon");
 
 /** Your For You profiles (PostingIdentitiesScreen). */
 export async function openManageProfiles({ startsCreating = false, onImport = null } = {}) {

@@ -4,7 +4,7 @@ import { isContentRefusal, userMessage } from "../user-message.js";
 
 // Someone else's content refused (not visible to this account, or gone): the screen's own line, never the server's sentence.
 const readMessage = (error, fallback) => (isContentRefusal(error) ? fallback : userMessage(error, fallback));
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 
 const ROOT_PAGE_SIZE = 30;
@@ -224,7 +224,7 @@ export function createCommentsView(context) {
         const selected = REACTION_BY_TYPE.get(comment.current_user_reaction);
         // CommentMoreButton: every comment opens iOS's one menu (CommentAction.available).
         const ownAction = commentActions(comment).length
-            ? `<button type="button" class="comment-more" data-comment-actions="${escapeHTML(comment.id)}" aria-label="More actions for ${escapeHTML(displayName(comment))}’s comment" aria-haspopup="dialog">•••</button>`
+            ? `<button type="button" class="comment-more" data-comment-actions="${escapeHTML(comment.id)}" aria-label="More actions for ${escapeHTML(displayName(comment))}’s comment" aria-haspopup="dialog">${uiIcon("more")}</button>`
             : "";
         return `<article class="comment-row ${reply ? "comment-reply" : ""} ${String(highlightedCommentId) === String(comment.id) ? "highlighted" : ""}" data-comment-id="${escapeHTML(comment.id)}">
             ${avatarMarkup(comment, "row-avatar comment-avatar")}
@@ -275,7 +275,7 @@ export function createCommentsView(context) {
         $("#loadMoreComments").classList.toggle("hidden", !hasMoreRoots || roots.length >= MAX_ROOTS);
         const replyContext = $("#commentReplyContext");
         replyContext.classList.toggle("hidden", !replyingTo);
-        replyContext.innerHTML = replyingTo ? `<span>Replying to <strong>${escapeHTML(displayName(replyingTo))}</strong></span><button type="button" data-cancel-comment-reply aria-label="Cancel reply">×</button>` : "";
+        replyContext.innerHTML = replyingTo ? `<span>Replying to <strong>${escapeHTML(displayName(replyingTo))}</strong></span><button type="button" data-cancel-comment-reply aria-label="Cancel reply">${uiIcon("close-circle-filled")}</button>` : "";
         const restriction = restrictionText();
         $("#commentRestriction").textContent = restriction;
         // Restricted: the composer is replaced by that line (no field, no Reply).

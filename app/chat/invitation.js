@@ -4,7 +4,7 @@
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { mediaImageMarkup } from "../media-url.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 import { displayMember, escapeChatHTML, friendInvitationOpener, invitedByDisplayName, isGroupChatSummary, safeMediaURL, SAY_HI_WAVE } from "./models.js";
 

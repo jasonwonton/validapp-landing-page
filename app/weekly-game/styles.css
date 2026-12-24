@@ -40,7 +40,7 @@
 .web-game-dialog .weekly-game-content{display:flex;flex-direction:column;min-height:0}.web-game-player{width:100%;height:min(66dvh,640px);min-height:260px}.web-game-player iframe{display:block;width:100%;height:100%;border:0;border-radius:18px;background:#ccf7f4}.web-game-dialog [data-poster]{width:min(100%,240px);height:auto;border-radius:14px}.web-game-dialog [data-score]{margin:8px 0}.web-game-dialog .weekly-game-actions{margin-top:12px}
 
 /* iOS header icons: ✕ on the left, ⏸ (web game) on the right. */
-.weekly-game-header button .ui-icon {width:22px;height:22px;}
+.weekly-game-header button .ui-icon { width: 22.5px; height: 22.5px; }
 .weekly-game-header button {display:grid;place-items:center;min-width:44px;}
 .weekly-game-header-spacer {width:44px;}
 .weekly-game-header [data-pause] .ui-icon {width:20px;height:20px;}

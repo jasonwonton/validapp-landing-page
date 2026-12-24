@@ -4,7 +4,7 @@ import { changeFollow } from "../activity/follow.js";
 import { createPeople } from "../activity/people.js";
 import { activityRowMarkup } from "../activity/view.js";
 import { createLiveRefresh } from "../activity/model.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { ICONS, esc } from "../for-you/view.js";
 import { showToast } from "../toast.js";
 import { badge } from "./unread.js";

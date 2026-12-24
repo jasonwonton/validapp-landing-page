@@ -1,6 +1,6 @@
 // Room interactions that are not needed to paint a chat, loaded when a room
 // opens: the swipe-to-reveal time lane, voice players and the report flow.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { setRuntimeStyles, clearRuntimeStyles } from "../runtime-style.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";

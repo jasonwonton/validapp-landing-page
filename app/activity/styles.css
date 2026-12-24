@@ -120,7 +120,7 @@
     border-radius: 50%;
     box-shadow: 0 0 0 2px var(--aqua);
 }
-.activity-action-badge .ui-icon { width: 11px; height: 11px; }
+.activity-action-badge .ui-icon { width: 11.25px; height: 11.25px; --weight: 10.5; }
 .activity-action-badge.tone-pink { background: var(--heart-pink); color: var(--white); }
 .activity-action-badge.tone-teal { background: var(--dark-teal); color: var(--white); }
 .activity-action-badge.tone-accent { background: var(--peach); color: var(--on-peach); }
@@ -186,7 +186,7 @@
     text-align: start;
 }
 .activity-person .activity-face { flex: 0 0 44px; }
-.activity-person .ui-icon { width: 13px; height: 13px; margin-left: auto; color: var(--muted); }
+.activity-person .ui-icon { width: 16.25px; height: 16.25px; margin-left: auto; color: var(--muted); }
 .activity-others { margin: 16px; color: var(--muted); font-size: 14px; }
 
 .activity-row [data-activity-thumbnail] {

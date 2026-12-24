@@ -60,7 +60,7 @@
 }
 .poke-round-button:active:not([aria-disabled="true"]) { box-shadow: 1px 1px 0 var(--ink); transform: translate(3px, 4px); }
 .poke-round-button.is-waiting { color: var(--muted); cursor: default; }
-.poke-round-button .ui-icon { width: 22px; height: 22px; stroke-width: 3; }
+.poke-round-button .ui-icon { width: 22px; height: 22px; --weight: 12; }
 .poke-round-button .poke-hand { width: 24px; height: 24px; }
 
 .poke-profile-slot { justify-self: stretch; width: 100%; min-width: 0; display: grid; gap: 12px; }

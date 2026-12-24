@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { confirmBlock, PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { COPY as FRIENDS_COPY } from "../friends/model.js";

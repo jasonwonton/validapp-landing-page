@@ -4,7 +4,7 @@
 // once loaded, or "Story unavailable" when there are none. iOS:
 // Views/Feed/StorySequenceViewer.swift, ViewModels/Stories/StorySequence.swift,
 // ChatMessage.sharedStoryAuthor.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { storyFeedAuthors } from "./index.js";
 
 const KNOWN_TYPES = new Set(["photo", "video"]);

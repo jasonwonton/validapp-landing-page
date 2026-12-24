@@ -1,5 +1,5 @@
 import { avatarMarkup, esc, ICONS } from "../for-you/view.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 const limit = 20;
 

@@ -1,15 +1,15 @@
 // The redesigned own profile's cards (six7 ios Views/Profile/Redesign): New,
 // "Finish your profile", Known for with its See all screen, and More. Loaded
 // on demand by app.js, which owns the state and every screen these rows open.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { feedVoterLine, senderEmoji, senderGradeIsSafe } from "../feed-sender.js";
 
 const NOTE_LIMIT = 20;
-const CHEVRON = '<svg class="profile-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CHEVRON = uiIcon("next", "profile-chevron");
 const LOCK = uiIcon("lock-filled");
 // SF Symbols questionmark.bubble.fill and questionmark.square.fill.
-const BUBBLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M19.88 3.75H4.12A2.62 2.62 0 0 0 1.5 6.38V15.75a2.62 2.62 0 0 0 2.62 2.62H5.62v2.63a.75.75 0 0 0 1.25.56L10.5 18.38H19.88a2.62 2.62 0 0 0 2.62-2.63V6.38A2.62 2.62 0 0 0 19.88 3.75ZM12 16.12a1.22 1.22 0 1 1 1.22-1.21A1.22 1.22 0 0 1 12 16.12Zm.94-4.17V12.19a.94.94 0 0 1-1.88 0V11.16a.94.94 0 0 1 .94-.94c.88 0 1.5-.49 1.5-1.13s-.62-1.12-1.5-1.12c-.75 0-1.29.34-1.45.83a.94.94 0 0 1-1.78-.58C9.14 7.03 10.45 6.09 12 6.09c1.94 0 3.38 1.32 3.38 3C15.38 10.45 14.39 11.58 12.94 11.95Z"/></svg>';
-const QUESTION = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M18 3H6A3 3 0 0 0 3 6V18a3 3 0 0 0 3 3H18a3 3 0 0 0 3-3V6A3 3 0 0 0 18 3ZM12 18a1.22 1.22 0 1 1 1.22-1.22A1.22 1.22 0 0 1 12 18Zm.94-4.45V13.88a.94.94 0 0 1-1.88-.01V12.84a.94.94 0 0 1 .94-.93c.94 0 1.59-.52 1.59-1.22s-.65-1.22-1.59-1.22c-.8 0-1.36.36-1.55.9a.94.94 0 0 1-1.78-.59C9.09 8.53 10.41 7.59 12 7.59c1.97 0 3.47 1.36 3.47 3.1C15.47 12.09 14.44 13.22 12.94 13.55Z"/></svg>';
+const BUBBLE = uiIcon("bubble-question");
+const QUESTION = uiIcon("square-question");
 
 // ProfileNewSummary.freshFor and retryDelays.
 const FRESH_MS = 60_000;

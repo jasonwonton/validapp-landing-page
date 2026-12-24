@@ -6,7 +6,7 @@ import { timeZone } from "../friends/model.js";
 import { confirmBlock, PERSON_SAFETY_COPY } from "../safety/person-safety.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { isPlanToken } from "../routes/plan-link.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
 import { acceptedRoom, safetyPeople, activities, actions, appendUnique, canShowHangout, createPayload, mergePage, ownPhoto, reviewTitle, schoolChoice, selectionLimit, sentNotice, storyTitle, whenPayload } from "./model.js";

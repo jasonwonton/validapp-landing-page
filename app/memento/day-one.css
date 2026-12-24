@@ -15,13 +15,13 @@
 .day1-pick + .day1-pick, .day1-more { border-top: 1px solid rgba(0,63,66,.14); }
 .day1-avatar { flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--peach); color: var(--on-peach); font-size: 16px; }
 .day1-avatar.invite { background: var(--aqua); color: var(--dark-teal); }
-.day1-avatar .ui-icon { width: 22px; height: 22px; }
+.day1-avatar .ui-icon { width: 27.5px; height: 27.5px; }
 .day1-pick-name { min-width: 0; flex: 1 1 auto; overflow: hidden; font-size: 17px; white-space: nowrap; text-overflow: ellipsis; }
 .day1-tick { flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: var(--white); }
-.day1-tick .ui-icon { width: 15px; height: 15px; stroke-width: 3.4; }
+.day1-tick .ui-icon { width: 16.25px; height: 16.25px; --weight: 12; }
 .day1-more { margin: 0; padding: 10px 0; color: var(--muted); font-size: 15px; }
 .day1-streak { display: inline-flex; align-items: center; gap: 1px; color: var(--streak); font-size: 17px; }
-.day1-streak .ui-icon { width: 17px; height: 17px; fill: currentColor; }
+.day1-streak .ui-icon { width: 17px; height: 17px; }
 .day1-streak b { color: var(--ink); font-weight: 400; }
 .day1-how { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .day1-how li { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 15px; }
@@ -35,7 +35,7 @@
 
 .day1-say-scroll { flex: 1 1 auto; min-height: 0; display: grid; align-content: start; justify-items: center; gap: 8px; padding: 48px 16px 16px; overflow-y: auto; text-align: center; }
 .day1-say-check { width: 84px; height: 84px; display: grid; place-items: center; margin-bottom: 10px; border-radius: 50%; background: var(--dark-teal); color: #fff; }
-.day1-say-check .ui-icon { width: 40px; height: 40px; stroke-width: 3.4; }
+.day1-say-check .ui-icon { width: 50px; height: 50px; --weight: 12; }
 .day1-say h2 { margin: 0; padding: 0 8px; font-size: 32px; font-weight: 400; }
 .day1-say-scroll > p { margin: 0 8px 12px; color: var(--muted); font-size: 16px; }
 .day1-say-card { width: 100%; max-width: 520px; display: grid; gap: 14px; margin-top: 6px; padding: 16px; border: 1px solid rgba(0,63,66,.2); border-radius: 24px; background: var(--white); text-align: left; }

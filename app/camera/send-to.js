@@ -6,7 +6,7 @@
 //   const choice = await openSendTo({ api, userId, config, mode: "capture", startsWithStory: true });
 //   if (choice) queue(choice.story, choice.tags, choice.chatIds);
 import { schoolPeople } from "../classmate-directory.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { escapeChatHTML as escapeHTML, isGroupChatSummary, normalizeChat, safeMediaURL, streakAtRisk, streakBroken, streakTimeLeft } from "../chat/models.js";
 import { streakLabelMarkup } from "../chat/inbox-status.js";

@@ -1,5 +1,5 @@
 import { CHAT_REACTIONS } from "../chat/models.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { avatarMarkup, esc, onAvatarError } from "../for-you/view.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { chatActions } from "./actions.js";

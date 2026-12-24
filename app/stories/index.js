@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { userMessage } from "../user-message.js";
 // The Story queue (StoryPostQueue) is shared with the camera's Send to.

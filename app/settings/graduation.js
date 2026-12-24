@@ -6,7 +6,7 @@ import { gradeOptionsMarkup, majorListMarkup } from "../signup/view.js";
 import { sendRequest } from "../friends/api.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
 import { userMessage } from "../user-message.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 const action = (key,text,style = "primary-button") => `<button type="button" class="${style}" data-grad="${key}">${esc(text)}</button>`;
 const candidate = p => p?.school_id && !p.past_school_id && (p.is_graduated === true || p.grade?.startsWith("Senior"));

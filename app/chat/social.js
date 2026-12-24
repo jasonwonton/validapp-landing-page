@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { safeMediaURL } from "./models.js";
 import { rememberedChatAccount, rememberChatAccount } from "./active-account.js";
 
@@ -14,9 +14,7 @@ const planCircle = {
 const startCircle = {
     key: "plans:start",
     html: `<button type="button" class="chat-recent-link" data-down="start" aria-label="Who's down?" aria-description="Show your friends what you're up to">
-        <span class="chat-recent-avatar"><span><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path fill="currentColor" transform="rotate(-25 12 12)" d="M7.4 14V5.4a1.2 1.2 0 0 1 2.4 0v5.1a.35.35 0 0 0 .7 0V3.7a1.2 1.2 0 0 1 2.4 0v6.8a.35.35 0 0 0 .7 0V4.8a1.2 1.2 0 0 1 2.4 0v6.5a.35.35 0 0 0 .7 0V7.6a1.15 1.15 0 0 1 2.3 0v7.8a6.4 6.4 0 0 1-6.5 6.5c-2.7 0-4.4-1.2-5.9-3.4l-3.2-5.1a1.35 1.35 0 0 1 2.2-1.5l1.8 2.1Z"/>
-            <path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M16 2a9 9 0 0 1 5 5M3 17a9 9 0 0 0 5 5"/></svg></span></span>
+        <span class="chat-recent-avatar"><span>${uiIcon("wave")}</span></span>
         <span class="chat-recent-name">Who's down?</span></button>`,
 };
 

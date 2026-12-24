@@ -12,7 +12,7 @@
 // Save video needs the server to put the creator's badge on the copy, so its
 // row waits for /config's for_you_web_save_video_enabled (save-video.js).
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { COPY } from "./model.js";
 import { ICONS, esc } from "./view.js";
