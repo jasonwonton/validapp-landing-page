@@ -523,6 +523,12 @@ export class DemoAPI {
                 { membership_id: "m-noah", role: "owner", status: "accepted", ...this.classmates[1], last_read_sequence: 3 },
             ],
         };
+        // ?calls=1&callpending=n: n people haven't accepted Weekend Crew yet (chat/pending-call.js).
+        const callPending = Math.min(3, Number(demoParams.get("callpending")) || 0);
+        if (this.demoCallsEnabled && callPending > 0) {
+            this.chats.find((chat) => chat.id === "chat-friends").pending_count = callPending;
+            this.chatMembers["chat-friends"].push(...this.classmates.slice(3, 3 + callPending).map((person) => ({ membership_id: `m-pending-${person.user_id}`, role: "member", status: "invited", ...person })));
+        }
         this.chatMessages = {
             "chat-wave": [
                 { id: "msg-w1", chat_id: "chat-wave", room_sequence: 1, sender_user_id: "classmate-3", sender_first_name: "Ava", kind: "text", body: "👋", status: "active", viewer_is_sender: false, reaction_count: 0, reaction_summary: {}, created_at: ago(2), updated_at: ago(2) },

@@ -371,6 +371,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <div class="chat-timeline" role="list" aria-live="polite" aria-label="Messages"></div>
                 <button class="chat-jump-latest hidden" type="button" data-jump-latest aria-label="Jump to the latest message"><span></span>${uiIcon('down')}</button>
                 <div class="chat-typing hidden" aria-live="polite"><span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="chat-typing-text"></span></div>
+                <div class="chat-notification-nudge-slot" data-pending-call-slot hidden></div>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="conversation" hidden></div>
                 <div class="chat-memento-capture hidden"><button type="button" class="chat-memento-capture-button" data-open-memento aria-describedby="chatMementoCaptureHint"><img src="${MEMENTO_CAMERA_ART}" alt="" width="28" height="28" decoding="async"><span>Take a Memento</span></button><span class="visually-hidden" id="chatMementoCaptureHint">Opens the camera to share a photo with this chat</span></div>
                 <div class="chat-reply-draft hidden"><div><strong></strong><span></span></div><button type="button" data-cancel-reply aria-label="Cancel reply">${uiIcon('close')}</button></div>
@@ -1656,7 +1657,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
 
     function showScreen(name) {
-        if (name !== "room") { photoPaste.clear(); photoGroups?.clear(); roomCall?.clear(); }
+        if (name !== "room") { photoPaste.clear(); photoGroups?.clear(); roomCall?.clear(); pendingCall?.clear(); }
         if (name !== 'create') closeCreation();
         if (name !== 'room' && voiceMode) resetChatMediaComposer();
         // Leaving a friend request (Back) takes its open "…" sheet with it, unanswered.
@@ -2550,6 +2551,27 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     }
     window.addEventListener("valid:config-refreshed", () => void showRoomCall());
 
+    // ChatRoomView+Calls.requestOutgoingCall: people still invited are not
+    // called, so the room says so first (pending-call.js).
+    let pendingCall;
+    const invitedNames = () => (store.state.detail?.members || [])
+        .filter(item => item.status === 'invited' && String(item.user_id) !== String(userId())).map(displayMember);
+    function startRoomCall(mediaType) {
+        if (voiceMode) resetChatMediaComposer();
+        document.activeElement?.blur();
+        return calls.start(mediaType, store.state.detail?.chat);
+    }
+    async function requestRoomCall(mediaType) {
+        const chat = store.state.detail?.chat;
+        const generation = roomGeneration;
+        if (!(Number(chat?.pending_count) > 0) || calls.isActive() || !$("[data-active-chat-call]").hidden) return startRoomCall(mediaType);
+        const module = await import("./pending-call.js").catch(() => null);
+        if (generation !== roomGeneration || store.state.detail?.chat?.id !== chat.id) return;
+        if (!module) return startRoomCall(mediaType);
+        pendingCall ||= module.pendingCallCard({ host: $("[data-pending-call-slot]"), call: startRoomCall });
+        pendingCall.ask(mediaType, store.state.detail.chat, invitedNames());
+    }
+
     const schoolEmailBadges = () => getConfig()?.school_email_badge_enabled === true;
 
     function renderRoomHeader(chat) {
@@ -2570,6 +2592,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             && chat?.has_viewer_blocked_member !== true;
         $(".chat-call-actions").classList.toggle("hidden", !callsAvailable);
         if (callsAvailable) calls.preload();
+        pendingCall?.sync(callsAvailable ? chat : null, invitedNames());
     }
 
     // ChatRoomView+Chrome.pendingHeaderText: "Waiting on Maya" / "N invited".
@@ -7483,7 +7506,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         }
         if (target.matches("[data-history-direction]")) return advanceHistory(target.dataset.historyDirection, { retry: true });
         if (target.matches("[data-jump-latest]")) return jumpToLatest();
-        if (target.dataset.startCall) { if (voiceMode) resetChatMediaComposer(); document.activeElement?.blur(); return calls.start(target.dataset.startCall, store.state.detail?.chat); }
+        if (target.dataset.startCall) return requestRoomCall(target.dataset.startCall);
         if (target.matches('[data-open-memento-gallery]')) return openMementoGallery();
         if (target.matches('[data-open-stickers]')) return openStickerLibrary();
         if (target.matches('[data-close-stickers]')) return $('[data-sticker-library-dialog]').close();
