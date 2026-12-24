@@ -361,12 +361,18 @@ test("focus stays on the poke control as it changes", async ({ page }) => {
     await openProfile(page, "Maya Chen");
     await profile(page).getByRole("button", { name: "Poke Maya Chen" }).focus();
     await page.keyboard.press("Enter");
-    await expect(profile(page).locator("[data-poke-waiting]")).toBeFocused();
+    const waiting = profile(page).locator("[data-poke-waiting]");
+    // Drawn on the tap, and again when the server answers (120 ms here).
+    await expect(waiting).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(waiting).toBeFocused();
     await page.locator("#backToClassmatesButton").click();
     await openProfile(page, "Noah Williams");
     await profile(page).getByRole("button", { name: "Poke back Noah Williams" }).focus();
     await page.keyboard.press("Enter");
-    await expect(profile(page).locator("[data-poke-waiting]")).toBeFocused();
+    await expect(waiting).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(waiting).toBeFocused();
 });
 
 for (const redesigned of [false, true]) {
