@@ -1,28 +1,29 @@
 // Privacy settings and audience sheets load with the online safety flows.
-import { escapeHTML, lockedRowMarkup, PRIVACY_ICONS, svg } from "./privacy-shared.js";
+import { uiIcon } from "../ui-icons-more.js";
+import { escapeHTML, lockedRowMarkup, PRIVACY_ICONS } from "./privacy-shared.js";
 
 export const ROW_ICONS = {
-    username: svg('<circle cx="12" cy="12" r="4"/><path d="M16 8v6a2.5 2.5 0 0 0 5 0v-2a9 9 0 1 0-4 7.5"/>'),
-    add: svg('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/><path d="M19 8v6M16 11h6"/>'),
-    message: svg('<path d="M3 5h11a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8l-4 3V7a2 2 0 0 1 2-2Z"/><path d="M19 9h1a2 2 0 0 1 2 2v9l-4-3h-6a2 2 0 0 1-2-2v-1"/>'),
-    posts: svg('<rect x="3" y="6" width="14" height="14" rx="2.5"/><path d="M7 3h11.5A2.5 2.5 0 0 1 21 5.5V17"/><path d="m9 10.5 4 2.5-4 2.5Z" fill="currentColor"/>'),
-    comments: svg('<path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4V5a1 1 0 0 1 1-1Z"/><path d="M8 9h8M8 12.5h5"/>'),
-    polls: svg('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M14 10.5V6a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L3 15a1.5 1.5 0 0 1 2.4-1.8L8 16"/>'),
-    activity: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/>'),
-    hand: svg('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v5c0 4.4-3.1 8-7.5 8-3 0-4.8-1.4-6.3-3.6L3.4 13a1.6 1.6 0 0 1 2.6-1.8L8 14"/>'),
-    blocked: svg('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 9.6-5.7"/><circle cx="18" cy="17" r="4"/><path d="m15.2 19.8 5.6-5.6"/>'),
-    devices: svg('<path d="M12.5 14.5H5A1.5 1.5 0 0 1 3.5 13V6.5A1.5 1.5 0 0 1 5 5h11a1.5 1.5 0 0 1 1.5 1.5V8M1.5 18h11"/><rect x="15.5" y="10.5" width="6.5" height="10.5" rx="1.6"/>'),
-    picks: svg('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8"/><path d="M8 12h5"/>'),
-    reminders: svg('<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
-    info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01" stroke-width="2.6"/>'),
-    chevron: svg('<path d="m9 6 6 6-6 6"/>'),
-    back: svg('<path d="m15 5-7 7 7 7"/>'),
-    check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+    username: uiIcon("at", "privacy-glyph"),
+    add: uiIcon("person-circle-plus", "privacy-glyph"),
+    message: uiIcon("chat-pair", "privacy-glyph"),
+    posts: uiIcon("play-box-stack", "privacy-glyph"),
+    comments: uiIcon("chat", "privacy-glyph"),
+    polls: uiIcon("tap", "privacy-glyph"),
+    activity: uiIcon("radio-on", "privacy-glyph"),
+    hand: uiIcon("hand-filled", "privacy-glyph"),
+    blocked: uiIcon("person-circle-x", "privacy-glyph"),
+    devices: uiIcon("devices", "privacy-glyph"),
+    picks: uiIcon("chat", "privacy-glyph"),
+    reminders: uiIcon("bell-badge-line", "privacy-glyph"),
+    info: uiIcon("info-circle", "privacy-glyph"),
+    chevron: uiIcon("next", "privacy-glyph"),
+    back: uiIcon("back", "privacy-glyph"),
+    check: uiIcon("check", "privacy-glyph"),
 };
 export const TIER_ICONS = {
-    friends: svg('<circle cx="9" cy="8" r="3" fill="currentColor"/><circle cx="17" cy="9" r="2.4" fill="currentColor"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/><path d="M14.5 15.2A4.5 4.5 0 0 1 21 19h-6" fill="currentColor"/>'),
-    school_contacts: svg('<path d="M3 9.5 12 4l9 5.5Z" fill="currentColor"/><path d="M5 10.5v7M9.7 10.5v7M14.3 10.5v7M19 10.5v7"/><path d="M3 20h18"/>'),
-    everyone: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
+    friends: uiIcon("person-2-fill", "privacy-glyph"),
+    school_contacts: uiIcon("bank-filled", "privacy-glyph"),
+    everyone: uiIcon("globe", "privacy-glyph"),
 };
 const TIER_TITLES = { friends: "Friends", school_contacts: "School & contacts", everyone: "Everyone" };
 

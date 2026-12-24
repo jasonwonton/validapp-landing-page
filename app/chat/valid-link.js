@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { linkUsername, targetFromSearch } from "../add-link/model.js";
 import { linkFromSearch } from "../routes/deep-links.js";
 

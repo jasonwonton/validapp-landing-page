@@ -1,5 +1,5 @@
 import { releaseStreamRequest, startCameraPreview } from './camera/stream-request.js';
-import { uiIcon } from './ui-icons.js';
+import { uiIcon } from './ui-icons-more.js';
 import { setRuntimeStyles } from './runtime-style.js';
 import { centerCrop, drawScaled } from './camera/photo-pipeline.js';
 import { MICROPHONE_COPY, clearRecordWithoutSound, microphonePermission, microphonePrompt, recordsWithoutSound, rememberRecordWithoutSound } from './camera/microphone.js';
@@ -40,12 +40,13 @@ const SCREEN_FLASH_MS = 1000;
 const VIDEO_TYPES = ['video/mp4;codecs=avc1,mp4a', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
 
 const icons = {
-    flash: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12Z" fill="currentColor" stroke="none"/></svg>',
+    flash: uiIcon("bolt"),
+    flashAuto: uiIcon("bolt-auto"),
     // SF Symbols arrow.down.right.and.arrow.up.left (framed) and arrow.up.left.and.arrow.down.right (wide).
-    wideOff: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l6-6M10 19v-5H5M20 4l-6 6M14 5v5h5"/></svg>',
-    wideOn: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l6-6M4 15v5h5M20 4l-6 6M20 9V4h-5"/></svg>',
-    micOff: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9v2a3 3 0 0 0 5 2.2M15 10V5a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11.5 5.3M19 11a7 7 0 0 1-.5 2.6M12 18v3M3 3l18 18"/></svg>',
-    flashOff: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m4 3 16 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    wideOff: uiIcon("contract"),
+    wideOn: uiIcon("expand"),
+    micOff: uiIcon("mic-off"),
+    flashOff: uiIcon("bolt-line-slash"),
 };
 
 let stylesPromise = null;
@@ -101,7 +102,7 @@ function stillRegion(width, height, videoWidth, videoHeight, aspect) {
 // shows the Memento as it will be: a 3:4 frame with the small photo's place in
 // its corner (MementoFrameGeometry), the second camera live in that corner.
 export function createLiveCamera({ container, onCapture, onFallback, singlePhoto = false, initialFacing = 'environment', maxDimension = 2560, aspect = 3 / 4, haptic = null, recording = null, memento = false, mementoHint = "Back camera first, then you", signal }) {
-    container.innerHTML = `<div class="live-camera-stage"><video autoplay muted playsinline aria-label="Live camera preview"></video><canvas class="live-camera-overlay" aria-hidden="true" hidden></canvas><img class="live-camera-inset" alt="Memento preview" hidden><span class="live-camera-focus" aria-hidden="true" hidden></span><button type="button" class="live-camera-flash" data-camera-flash hidden></button><button type="button" class="live-camera-flip" data-camera-flip aria-label="Switch front and rear camera" disabled>${uiIcon('flip')}</button><button type="button" class="live-camera-zoom" data-camera-zoom hidden>1×</button><div class="live-camera-zoom-stops" role="group" aria-description="Pinch the preview to zoom between them" hidden></div><button type="button" class="live-camera-wide" data-camera-wide aria-label="Wide selfie" aria-description="Shows more of the scene around you" hidden></button><span class="live-camera-timer" role="timer" aria-live="off" hidden></span><div class="live-camera-message" role="status"></div></div><div class="live-camera-controls"><button type="button" data-camera-library aria-label="Choose a photo instead">${uiIcon('photo')}</button><div class="live-camera-shutter-wrap"><span class="live-camera-lock" aria-hidden="true" hidden>${uiIcon('lock')}</span><span class="live-camera-mic-off" aria-hidden="true" hidden>${icons.micOff}</span><button type="button" class="camera-shutter" data-haptic="manual" data-camera-shutter aria-label="Take photo" disabled><span></span></button></div><span aria-hidden="true"></span></div><p class="live-camera-hint">Tap to capture</p><div class="live-camera-alternatives"><button type="button" data-camera-retry hidden>Try camera again</button><button type="button" data-camera-single hidden>Use one photo</button></div><div class="live-camera-screen-flash" hidden></div>${memento ? `<strong class="live-camera-title">Memento</strong><span class="live-camera-next" role="img">${uiIcon('person')}${uiIcon('camera')}<small></small></span><span class="live-camera-step" aria-live="polite"></span><button type="button" class="live-camera-retake-back" data-camera-retake-back aria-label="Retake the back photo" hidden>${uiIcon('retake')}<span>Retake back</span></button>` : ''}`;
+    container.innerHTML = `<div class="live-camera-stage"><video autoplay muted playsinline aria-label="Live camera preview"></video><canvas class="live-camera-overlay" aria-hidden="true" hidden></canvas><img class="live-camera-inset" alt="Memento preview" hidden><span class="live-camera-focus" aria-hidden="true" hidden></span><button type="button" class="live-camera-flash" data-camera-flash hidden></button><button type="button" class="live-camera-flip" data-camera-flip aria-label="Switch front and rear camera" disabled>${uiIcon('flip')}</button><button type="button" class="live-camera-zoom" data-camera-zoom hidden>1×</button><div class="live-camera-zoom-stops" role="group" aria-description="Pinch the preview to zoom between them" hidden></div><button type="button" class="live-camera-wide" data-camera-wide aria-label="Wide selfie" aria-description="Shows more of the scene around you" hidden></button><span class="live-camera-timer" role="timer" aria-live="off" hidden></span><div class="live-camera-message" role="status"></div></div><div class="live-camera-controls"><button type="button" data-camera-library aria-label="Choose a photo instead">${uiIcon('memento')}</button><div class="live-camera-shutter-wrap"><span class="live-camera-lock" aria-hidden="true" hidden>${uiIcon('lock-open-filled')}${uiIcon('lock-filled')}<i>${uiIcon('back')}</i></span><span class="live-camera-mic-off" aria-hidden="true" hidden>${icons.micOff}</span><button type="button" class="camera-shutter" data-haptic="manual" data-camera-shutter aria-label="Take photo" disabled><span></span></button></div><span aria-hidden="true"></span></div><p class="live-camera-hint">Tap to capture</p><div class="live-camera-alternatives"><button type="button" data-camera-retry hidden>Try camera again</button><button type="button" data-camera-single hidden>Use one photo</button></div><div class="live-camera-screen-flash" hidden></div>${memento ? `<strong class="live-camera-title">Memento</strong><span class="live-camera-next" role="img">${uiIcon('person-circle')}${uiIcon('camera')}<small></small></span><span class="live-camera-step" aria-live="polite"></span><button type="button" class="live-camera-retake-back" data-camera-retake-back aria-label="Retake the back photo" hidden>${uiIcon('retake')}<span>Retake back</span></button>` : ''}`;
     const $ = selector => container.querySelector(selector);
     const video = $('video'), message = $('.live-camera-message'), stage = $('.live-camera-stage');
     // Only the picture is in the frame: 9:16, or a Memento's 3:4. The controls
@@ -362,7 +363,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     function renderFlash() {
         flashButton.hidden = !stream || !flashAvailable() || Boolean(rec);
         const lit = flashWanted();
-        flashButton.innerHTML = `${lit || flashMode !== 'off' ? icons.flash : icons.flashOff}${flashMode === 'auto' ? '<small>A</small>' : ''}`;
+        flashButton.innerHTML = flashMode === 'on' ? icons.flash : flashMode === 'auto' ? icons.flashAuto : icons.flashOff;
         flashButton.classList.toggle('lit', flashMode === 'on' || (flashMode === 'auto' && lowLight));
         flashButton.setAttribute('aria-label', `Flash: ${flashMode === 'auto' ? 'Auto' : flashMode === 'on' ? 'On' : 'Off'}`);
     }

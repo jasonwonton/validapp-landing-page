@@ -1,7 +1,7 @@
 import { currentForYouSelection } from "../for-you/profile-gate.js";
 import { PROFILE_MORE_COPY } from "../for-you/profile-more.js";
-import { avatarMarkup, esc, ICONS } from "../for-you/view.js";
-import { uiIcon } from "../ui-icons.js";
+import { avatarMarkup, esc } from "../for-you/view.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { showToast } from "../toast.js";
 
 // A room names an alternate identity, never a main account. Only make the
@@ -26,7 +26,7 @@ export function peerTitle({ host, screen, actor, valid, back, push = false }) {
         peer = { user_id: id, identity_kind: "alt", username: room.peer_username, avatar_url: room.peer_avatar_url };
         const verified = room.peer_school_email_verified === true;
         const next = `${avatarMarkup(peer, { size: "row" })}<strong>
-            <span><span data-title>@${esc(peer.username)}</span>${verified ? uiIcon("shield-check") : ""}${room.muted ? ICONS.muted : ""}</span>
+            <span><span data-title>@${esc(peer.username)}</span>${verified ? uiIcon("shield-check") : ""}${room.muted ? uiIcon("bell-slash-filled", "dm-muted") : ""}</span>
             <small>${esc(acting)}</small></strong>`;
         if (next !== markup) {
             markup = next;

@@ -6,7 +6,7 @@ import { timeZone } from "../friends/model.js";
 import { confirmBlock, PERSON_SAFETY_COPY } from "../safety/person-safety.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { isPlanToken } from "../routes/plan-link.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
 import { acceptedRoom, safetyPeople, activities, actions, appendUnique, canShowHangout, createPayload, mergePage, ownPhoto, reviewTitle, schoolChoice, selectionLimit, sentNotice, storyTitle, whenPayload } from "./model.js";
@@ -1099,8 +1099,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (canMute) rows.push({value:"mute",label:(muted ? "Unmute" : "Mute")+" plans from "+names[inviterIndex]});
         for (const [i,name] of names.entries()) {
             const suffix = people.length === 1 ? "" : " "+name;
-            rows.push({value:i ? "report-inviter" : "report",label:PERSON_SAFETY_COPY.report+suffix,icon:"flag"},
-                {value:i ? "block-inviter" : "block",label:PERSON_SAFETY_COPY.block+suffix,icon:"block",destructive:true});
+            rows.push({value:i ? "report-inviter" : "report",label:PERSON_SAFETY_COPY.report+suffix,icon:"flag-line"},
+                {value:i ? "block-inviter" : "block",label:PERSON_SAFETY_COPY.block+suffix,icon:"block-line",destructive:true});
         }
         const choice = await safety.actionSheet({signal,title:names.length === 1 ? names[0] : "More",actions:rows});
         if (!valid(s) || !choice) return;

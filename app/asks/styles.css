@@ -85,7 +85,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
     background: color-mix(in srgb, var(--ink) 10%, var(--white));
     color: var(--muted);
 }
-.hidden-asker-icon .ui-icon { width: 18px; height: 18px; }
+.hidden-asker-icon .ui-icon { width: 22.5px; height: 22.5px; }
 .hidden-asker-copy { min-width: 0; flex: 1; display: grid; gap: 6px; }
 .hidden-asker-title { overflow-wrap: anywhere; }
 .hidden-asker-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
@@ -109,7 +109,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
     font-size: 15px;
     cursor: pointer;
 }
-.ask-classmates-pill .ui-icon { width: 15px; height: 15px; }
+.ask-classmates-pill .ui-icon { width: 20px; height: 20px; }
 .ask-classmates-pill:active { opacity: var(--button-pressed-opacity); }
 
 /* Ask Me's card (AskMePictureCard.swift): the profile's, and the Inbox's on
@@ -166,7 +166,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 :is(.profile-ask, .ask-picture-actions) button:disabled { opacity: .42; cursor: default; }
 :is(.profile-ask, .ask-picture-actions) button[aria-busy="true"] { opacity: 1; }
 .profile-ask header button { flex: none; width: 45px; min-height: 45px; color: var(--dark-teal); }
-.profile-ask header svg { width: 23px; height: 23px; }
+.profile-ask header svg { width: 22.5px; height: 22.5px; }
 .profile-ask header [role="switch"] { width: 54px; justify-content: flex-end; }
 .profile-ask .settings-switch { --switch-on: var(--dark-teal); --on-switch: var(--white); }
 .profile-ask-story { display: grid; grid-template-columns: min(40%, 120px) minmax(0, 1fr); gap: 12px; align-items: start; }
@@ -197,7 +197,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 .profile-ask-actions button[data-profile-prompt] { grid-column: 1 / -1; justify-self: center; padding: 0 14px; }
 .profile-ask-actions button[data-share-link] { min-height: 46px; border: var(--action-edge); box-shadow: var(--action-drop); }
 .profile-ask-actions button:active:not(:disabled) { transform: translate(1px, 2px); box-shadow: none; }
-.ask-card-dice { width: 17px; height: 17px; flex: none; color: var(--peach); }
+.ask-card-dice { width: 17.5px; height: 17.5px; flex: none; color: var(--peach); }
 .ask-card-platform, .ask-card-platform .share-platform-art, .ask-card-spinner { width: 22px; height: 22px; display: grid; flex: none; place-items: center; overflow: hidden; border-radius: 6px; }
 .ask-card-platform.snapchat { background: #fffc00; }
 .ask-card-platform :is(img, svg) { width: 100%; height: 100%; }
@@ -239,7 +239,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 .ask-picture-art { width: 100%; height: 100%; display: grid; place-items: center; overflow: hidden; border-radius: 22px; background: #ccf7f4; color: #000; font-size: 28px; text-align: center; }
 .ask-picture-close { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; isolation: isolate; }
 .ask-picture-close::before { content: ""; position: absolute; z-index: -1; inset: 4px; border: 2px solid var(--outline); border-radius: 50%; background: var(--white); }
-.ask-picture-close .ui-icon { width: 16px; height: 16px; }
+.ask-picture-close .ui-icon { width: 18.75px; height: 18.75px; --weight: 10.5; }
 .ask-picture-actions { width: min(100%, 440px); height: 78px; display: flex; align-items: center; gap: 10px; padding: 0 16px; }
 .ask-picture-actions button[data-profile-prompt] { padding: 0 14px; }
 .ask-picture-actions button[data-share-link] { min-height: 46px; flex: 1; }
@@ -277,6 +277,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
     font-size: 16px;
     cursor: pointer;
 }
-.anonymous-copy-link .ui-icon, #anonymousShareNotice .ui-icon { flex: none; width: 20px; height: 20px; }
+.anonymous-copy-link .ui-icon, #anonymousShareNotice .ui-icon { flex: none; width: 20px; height: 20px; --weight: 6.4; }
 .anonymous-copy-link .ui-icon { color: var(--peach); }
-.anonymous-copy-link.copied .ui-icon, #anonymousShareNotice .ui-icon { color: light-dark(#33b34d, #61d98f); }
+.anonymous-copy-link.copied .ui-icon, #anonymousShareNotice .ui-icon { color: #33b34d; }
+:root[data-theme="dark"] :is(.anonymous-copy-link.copied, #anonymousShareNotice) .ui-icon { color: #61d98f; }

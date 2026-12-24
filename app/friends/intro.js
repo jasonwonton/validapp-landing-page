@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { getFriends } from "./api.js";
 import { firstName, listFailureMessage, rowPill, sameId } from "./model.js";
 import { faceMarkup, quickAddCard } from "./view.js";
@@ -118,7 +118,10 @@ export function scheduleIntro({ requests, request, store, flows, wave, storage, 
                 const restored = [...rail.querySelectorAll("button:enabled")].find(b => b.dataset.personId === activeId);
                 (restored || see).focus({ preventScroll: true });
             }
-            status.textContent = store.addLimitMessage() || (!cards.length && sent.size ? "Requests sent" : "");
+            const limit = store.addLimitMessage(), all = !limit && !cards.length && sent.size;
+            status.textContent = limit || (all ? "Requests sent" : "");
+            status.classList.toggle("is-sent", Boolean(all));
+            if (all) status.insertAdjacentHTML("afterbegin", uiIcon("checkmark-circle-filled"));
         }
         store.events.addEventListener("change", ({ detail }) => {
             if (!live() || detail.kind === "reset" || people.some(p => !allowed(p.user_id))) return stop();

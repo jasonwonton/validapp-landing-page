@@ -50,7 +50,7 @@ import {
 } from "./outbox.js";
 import { createDrafts, latestSequence, pendingMediaId, refusedSendsStay, unsentPlace, withUnsent } from "./unsent.js";
 import { answeredOnNotification, callService } from "../calls/service.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { createMementoSide, mementoLineMarkup, mementoSideMarkup, SIDE_LOAD_LIMIT_MS } from "./memento-side.js";
 import { setRuntimeStyles } from "../runtime-style.js";
@@ -426,13 +426,13 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                     <div class="chat-memento-draft hidden">
                         <img alt="" decoding="async">
                         <span><strong></strong><small>Add an optional message</small></span>
-                        <button type="button" data-remove-memento-draft aria-label="Remove Memento">×</button>
+                        <button type="button" data-remove-memento-draft aria-label="Remove Memento">${uiIcon("close-circle-filled")}</button>
                     </div>
                     <button class="chat-camera-button" type="button" data-open-chat-media aria-label="Open camera"><img src="${MEMENTO_CAMERA_ART}" alt="" width="30" height="30" decoding="async"></button>
                     <button class="chat-attachment-button" type="button" data-open-stickers aria-label="Send a sticker"><span class="native-sticker-icon" aria-hidden="true"></span></button>
                     <div class="chat-input-wrap"><textarea rows="1" maxlength="2000" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea><button type="button" class="chat-mic-button" data-record-voice aria-label="Record voice message" aria-description="Hold to record, slide left to cancel, or slide up to lock">${VOICE_GLYPH}</button></div>
                     <button class="chat-send-button" type="submit" aria-label="Send message">${uiIcon('send')}</button>
-                    <section class="chat-voice-inline hidden" aria-label="Voice message"><button type="button" data-cancel-voice aria-label="Discard voice message">${uiIcon('trash')}</button><div class="chat-voice-body"><p class="chat-voice-status" role="status"></p><canvas class="chat-voice-waveform" width="476" height="72" aria-hidden="true"></canvas><p class="chat-voice-hint"></p><audio class="chat-inline-audio" aria-label="Voice message preview" hidden></audio><div class="chat-voice-player" hidden><button type="button" data-voice-play aria-label="Play voice preview">${uiIcon('play')}</button>${voiceWaveMarkup([], '<input type="range" min="0" max="100" value="0" step="0.1" aria-label="Voice preview position">')}<small class="chat-voice-clock" aria-hidden="true">0:00</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button></div><div class="chat-voice-preview-actions" hidden><button type="button" class="chat-voice-delete" data-delete-voice>${uiIcon('trash')}<span>Delete</span></button><button type="button" data-record-again>${uiIcon('retake')}<span>Record again</span></button><button type="button" class="chat-voice-send" data-send-voice aria-label="Send voice message">${uiIcon('send')}<span>Send</span></button></div></div><button type="button" data-stop-voice aria-label="Stop recording and preview">${uiIcon('stop')}${uiIcon('mic')}</button></section>
+                    <section class="chat-voice-inline hidden" aria-label="Voice message"><button type="button" data-cancel-voice aria-label="Discard voice message">${uiIcon('trash-filled')}</button><div class="chat-voice-body"><p class="chat-voice-status" role="status"></p><canvas class="chat-voice-waveform" width="476" height="72" aria-hidden="true"></canvas><p class="chat-voice-hint"></p><audio class="chat-inline-audio" aria-label="Voice message preview" hidden></audio><div class="chat-voice-player" hidden><button type="button" data-voice-play aria-label="Play voice preview">${uiIcon('play')}</button>${voiceWaveMarkup([], '<input type="range" min="0" max="100" value="0" step="0.1" aria-label="Voice preview position">')}<small class="chat-voice-clock" aria-hidden="true">0:00</small><button type="button" class="chat-voice-speed" data-voice-speed aria-label="Playback speed 1×">1×</button></div><div class="chat-voice-preview-actions" hidden><button type="button" class="chat-voice-delete" data-delete-voice>${uiIcon('trash')}<span>Delete</span></button><button type="button" data-record-again>${uiIcon('retake')}<span>Record again</span></button><button type="button" class="chat-voice-send" data-send-voice aria-label="Send voice message">${uiIcon('arrow-up-circle-filled')}<span>Send</span></button></div></div><button type="button" data-stop-voice aria-label="Stop recording and preview">${uiIcon('stop')}${uiIcon('mic')}</button></section>
                 </form>
             </section>
         </div>
@@ -464,7 +464,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                 <section class="chat-media-editor">
                 <div class="chat-photo-tools"><button type="button" data-retake-chat-photo>${uiIcon('retake')} Retake</button><span></span><button type="button" data-close-chat-media aria-label="Close camera">${uiIcon('close')}</button></div>
                 <div class="chat-media-preview"><span aria-hidden="true">${uiIcon("plus")}</span><p>Choose a photo or video.</p></div>
-                <div class="chat-review-tools" data-review-tools hidden><button type="button" data-photo-cutout aria-label="Make a sticker from this photo">${uiIcon('scissors')}</button><button type="button" data-photo-stickers aria-label="Open My Stickers"><span class="native-sticker-icon" aria-hidden="true"></span></button><button type="button" data-photo-text aria-label="Add or edit caption">Aa</button><button type="button" data-photo-draw aria-label="Draw on this" aria-pressed="false"></button><button type="button" data-photo-sound hidden></button><button type="button" class="review-view-once" data-chat-view-once role="switch" aria-checked="true" aria-label="View once"><span class="view-once-glyph" aria-hidden="true"></span></button><div class="review-draw-tools" hidden></div><button type="button" data-undo-zoom aria-label="Undo zoom" hidden>${uiIcon('back')}</button></div>
+                <div class="chat-review-tools" data-review-tools hidden><button type="button" data-photo-cutout aria-label="Make a sticker from this photo">${uiIcon('cutout')}</button><button type="button" data-photo-stickers aria-label="Open My Stickers"><span class="native-sticker-icon" aria-hidden="true"></span></button><button type="button" data-photo-text aria-label="Add or edit caption">${uiIcon('text')}</button><button type="button" data-photo-draw aria-label="Draw on this" aria-pressed="false"></button><button type="button" data-photo-sound hidden></button><button type="button" class="review-view-once" data-chat-view-once role="switch" aria-checked="true" aria-label="View once"><span class="view-once-glyph" aria-hidden="true"></span></button><div class="review-draw-tools" hidden></div><button type="button" data-undo-zoom aria-label="Undo zoom" hidden>${uiIcon('undo')}</button></div>
                 <div class="view-once-hint" role="status" hidden></div>
                 <p class="chat-media-send-count" hidden></p>
                 <div class="chat-media-progress hidden"><span></span></div>
@@ -494,7 +494,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         <dialog class="chat-sheet" data-chat-settings-dialog aria-label="Chat settings"><div class="chat-settings-content"></div></dialog>
         <dialog class="chat-sheet" data-chat-reactors-dialog aria-label="Message reactions"></dialog>
         <dialog class="chat-sheet" data-chat-readers-dialog aria-label="Read receipts"></dialog>
-        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><button type="button" data-viewer-save hidden>${uiIcon("bookmark")}<span></span></button><button type="button" data-viewer-phone hidden></button><small data-viewer-save-error role="alert" hidden></small><div class="chat-viewer-stage"><div class="chat-photo-track"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video>${mementoSideMarkup}<div class="chat-viewer-overlay" hidden></div></div></div>${mementoLineMarkup}</div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
+        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><button type="button" data-viewer-save hidden>${uiIcon("bookmark")}<span></span></button><button type="button" data-viewer-phone hidden></button><small data-viewer-save-error role="alert" hidden></small><div class="chat-viewer-stage"><div class="chat-photo-track"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video>${mementoSideMarkup}<div class="chat-viewer-overlay" hidden></div></div></div>${mementoLineMarkup}</div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>${uiIcon("swap")}<span>Swap views</span></button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
 
     // The camera, Memento and viewer sheets open over any tab (the Camera tab,
     // the Story rail's +), so they live outside the hidden Chats panel.
@@ -1258,7 +1258,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             : mode.kind === "endedRequested" ? `Waiting for ${mode.name} to follow you back`
             : mode.kind === "normal" ? messagesLeftLine(mode.messagesLeft, mode.name) : null;
         const lineNode = $(".chat-friendship-line");
-        const lineMarkup = line ? `${uiIcon("person-badge-plus")}<span>${escapeChatHTML(line)}</span>` : "";
+        const lineMarkup = line ? `${uiIcon("person-badge-clock")}<span>${escapeChatHTML(line)}</span>` : "";
         if (lineNode.innerHTML !== lineMarkup) lineNode.innerHTML = lineMarkup;
         lineNode.classList.toggle("hidden", !line);
         const alt = $(".chat-room-alt-composer");
@@ -2436,7 +2436,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             : pending ? `<button type="button" class="chat-inbox-action" data-pending-media="${escapeChatHTML(chat.id)}" aria-label="View ${count} unopened ${count === 1 ? 'snap' : 'snaps'}"><i class="${chat.next_view_once_kind === 'video' ? 'video' : 'photo'}"></i>View ${count}</button>` : '';
         const unread = Math.max(0, Number(chat.regular_unread_count) || 0);
         const badge = trailing ? '' : unread ? `<b class="chat-unread" aria-label="${unread} unread messages">${unread > 99 ? '99+' : unread}</b>`
-            : invited && chat.has_viewer_blocked_member === true ? `<span class="chat-row-warning" role="img" aria-label="Invitation includes a blocked person">!</span>` : '';
+            : invited && chat.has_viewer_blocked_member === true ? `<span class="chat-row-warning" role="img" aria-label="Invitation includes a blocked person">${uiIcon("warning-filled")}</span>` : '';
         const attention = attentionPriority(chat) > 1;
         const presenceAttributes = eligibleForPresence(chat) ? `data-presence-watch="${escapeChatHTML(chat.id)}"` : "";
         return `<article class="chat-row ${attention ? "attention" : ""} ${invited ? "invitation" : ""} ${trailing ? 'has-inbox-action' : ''}" data-list-key="${escapeChatHTML(chat.id)}"><button class="chat-row-main" type="button" data-open-chat="${escapeChatHTML(chat.id)}"><span class="chat-avatar-wrap" ${presenceAttributes}><span class="chat-avatar">${avatar}</span>${eligibleForPresence(chat) ? `<i class="chat-presence-dot" role="img" data-presence-dot="${escapeChatHTML(chat.id)}" aria-label="Active now" hidden></i>` : ""}</span><span class="chat-row-copy"><span class="chat-row-title"><strong>${escapeChatHTML(chat.display_name)}</strong>${streakLabelMarkup(chat)}</span>${rowTyping(chat, status) || inboxStatusLineMarkup(status, chat)}</span><span class="chat-row-trailing">${badge}</span></button>${trailing}${chat.membership_status !== "accepted" ? "" : `<button class="chat-row-more" type="button" data-row-more="${escapeChatHTML(chat.id)}">More actions</button>`}</article>`;
@@ -2773,7 +2773,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         node.classList.toggle('hidden', !show);
         if (!show) { node.innerHTML = ''; return; }
         const first = member.first_name || displayMember(member).split(/\s+/)[0];
-        node.innerHTML = `<span>Waiting for ${escapeChatHTML(first)} to accept</span><button type="button" data-remind-invite>${uiIcon('chat')}<span>Text ${escapeChatHTML(first)}</span></button>`;
+        node.innerHTML = `<span>Waiting for ${escapeChatHTML(first)} to accept</span><button type="button" data-remind-invite>${uiIcon('message-fill')}<span>Text ${escapeChatHTML(first)}</span></button>`;
     }
 
     async function remindInvite() {
@@ -3272,7 +3272,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const audioMedia = message.kind === "audio" ? voiceMessageMarkup(message) : "";
         const once = viewOncePresentation(message, { canReplay: viewOnceSessionByMessage.has(message.id), ...viewOnceStates.get(message.id) });
         const marker = once.mine ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 19 9-19 9 4-9Z"/></svg>`
-            : once.expired ? uiIcon('clock') : `<span>${once.kind === 'video' ? uiIcon('play') : ''}</span>`;
+            : once.expired ? uiIcon('clock-x') : `<span>${once.kind === 'video' ? uiIcon('play') : ''}</span>`;
         const viewOnceMedia = message.view_once ? `<button class="chat-view-once-card ${once.kind} ${once.hollow ? 'opened' : ''} ${once.mine ? 'outgoing' : ''} ${once.label.length > 16 ? 'compact-label' : ''} ${viewOnceStates.get(message.id)?.armed ? 'armed' : ''}" type="button" data-open-view-once="${escapeChatHTML(message.id)}" ${once.replay ? 'data-replay="true"' : ''} ${once.disabled ? 'disabled' : ''} aria-label="${escapeChatHTML(`${once.kind === 'video' ? 'Video' : 'Photo'} · ${once.label}`)}"><i class="chat-media-marker" aria-hidden="true">${marker}</i><strong>${escapeChatHTML(once.label)}</strong></button>` : '';
         const media = audioMedia || (message.view_once ? viewOnceMedia : persistentMedia);
         const body = !hiddenMemento && message.body && message.body !== "Sent a Memento" ? bodyMarkup(message) : "";
@@ -3285,7 +3285,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             : (message.view_once && openedStatusMarkup(message, person => person.user_id && !person.is_blocked_by_viewer && !isBlocked(userId(), person.user_id), api))
             || (message.id === latestOutgoingId ? readStatusMarkup(message, readers, api) : "");
         const mediaOnly = persistentMedia && !body && !message.saved_in_chat && ["photo", "video", "sticker"].includes(message.kind) && (message.delivery_state === "sent" || Boolean(message.group_photos));
-        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${hasCard ? "has-card" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div>${replyMarkup}${mine || !endsSequence ? "" : senderAvatarMarkup(message, api)}<div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" && !storyCard ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.group_photos || message.delivery_state === "sending" || (message.delivery_state === "failed" && (message.retry_media || message.photo_group_id || (["text", "memento"].includes(message.kind) && message.client_request_id && !message.follows_group))) ? "" : `<time>${escapeChatHTML(message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.group_photos || (message.photo_group_id && message.delivery_state === "failed") ? groupStatusMarkup(message) : message.delivery_state === "failed" && !message.follows_group ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure">${message.retry_media ? `<button class="chat-retry" type="button" data-retry-media="${escapeChatHTML(message.id)}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button>` : `<span class="chat-retry" role="status">${escapeChatHTML(message.error_message || "Not sent")}</span>`}<button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions" aria-description="${stickerReactions.pillLabel(message, reactionCount)}">${reactions}</button>` : ""}${status}</article>`;
+        return `<article class="chat-message ${mine ? "mine" : "theirs"} ${mediaOnly ? "media-only" : ""} ${hasCard ? "has-card" : ""} ${startsSequence ? "starts-sequence" : ""} ${endsSequence ? "ends-sequence" : ""} ${message.delivery_state || ""} ${message.view_once ? "ephemeral" : ""}" ${position} data-list-key="${escapeChatHTML(message.id)}" data-message-id="${escapeChatHTML(message.id)}"><div class="chat-message-meta">${!mine && startsSequence ? `<strong>${escapeChatHTML(message.sender_first_name || "Student")}</strong>` : ""}</div>${replyMarkup}${mine || !endsSequence ? "" : senderAvatarMarkup(message, api)}<div class="chat-bubble" data-message-bubble="${escapeChatHTML(message.id)}">${media}${message.saved_in_chat ? `<small class="chat-saved-label">Saved by ${escapeChatHTML(message.saved_by?.first_name || "a member")}</small>` : ""}${message.kind === "memento" ? `<small class="memento-label">Memento</small>` : message.kind === "story" && !storyCard ? `<small class="memento-label">${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small>` : ""}${body}${phoneNumberNoticeMarkup(message, mine)}${message.group_photos || message.delivery_state === "sending" || (message.delivery_state === "failed" && (message.retry_media || message.photo_group_id || (["text", "memento"].includes(message.kind) && message.client_request_id && !message.follows_group))) ? "" : `<time>${escapeChatHTML(message.delivery_state === "failed" ? "Not sent" : messageTime(message.created_at))}</time>`}<button class="chat-message-menu-button" type="button" data-message-menu="${escapeChatHTML(message.id)}" aria-label="Message actions" aria-expanded="false">${uiIcon("more")}</button></div>${message.delivery_state === 'sent' ? `<time class="chat-reveal-time" datetime="${escapeChatHTML(message.created_at || '')}">${escapeChatHTML(messageTime(message.created_at))}</time>` : ''}${message.group_photos || (message.photo_group_id && message.delivery_state === "failed") ? groupStatusMarkup(message) : message.delivery_state === "failed" && !message.follows_group ? (message.refused_reason && message.client_request_id ? `<div class="chat-send-failure refused"><span class="chat-retry" role="status">${uiIcon("alert-circle-filled")}${escapeChatHTML(`Can't send · ${message.refused_reason}`)}</span></div>` : ["text", "memento"].includes(message.kind) && message.client_request_id ? `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-message="${escapeChatHTML(message.client_request_id)}" aria-label="Not sent. Tap to retry">${uiIcon("alert-circle-filled")}Not sent · Tap to retry</button></div>` : `<div class="chat-send-failure">${message.retry_media ? `<button class="chat-retry" type="button" data-retry-media="${escapeChatHTML(message.id)}" aria-label="Not sent. Tap to retry">${uiIcon("alert-circle-filled")}Not sent · Tap to retry</button>` : `<span class="chat-retry" role="status">${uiIcon("alert-circle-filled")}${escapeChatHTML(message.error_message || "Not sent")}</span>`}<button class="chat-discard" type="button" data-discard-pending="${escapeChatHTML(message.id)}" aria-label="Remove unsent media">Delete</button></div>`) : ""}${messageActionsMarkup(message, { mine, hasLink: body.includes("<a "), olderReaders: readers.length && message.id !== latestOutgoingId && !message.view_once })}${reactions ? `<button type="button" class="chat-reaction-summary ${message.current_user_reaction ? 'has-own-reaction' : ''}" data-view-reactions="${escapeChatHTML(message.id)}" aria-label="View reactions" aria-description="${stickerReactions.pillLabel(message, reactionCount)}">${reactions}</button>` : ""}${status}</article>`;
     }
 
     function readReceiptMembers(message) {
@@ -3918,7 +3918,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         renderCreationPeople();
     });
 
-    const retryPeopleButton = () => `<button type="button" class="secondary-button" data-create-reload>${uiIcon('flip')}<span>Check again</span></button>`;
+    const retryPeopleButton = () => `<button type="button" class="secondary-button" data-create-reload>${uiIcon('refresh')}<span>Check again</span></button>`;
 
     function creationGroups() {
         return store.state.chats.filter(chat => isGroupChatSummary(chat) && chat.membership_status === 'accepted' && !chat.read_only && !chat.has_viewer_blocked_member);
@@ -4010,7 +4010,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const message = creation.friendActions?.quotaNotice(store.state.chats);
         const notice = $('.chat-create-quota');
         if (!message) return notice?.remove();
-        if (!notice) field.insertAdjacentHTML('beforebegin', `<div class="chat-create-quota" role="status">${uiIcon('clock')}<span></span></div>`);
+        if (!notice) field.insertAdjacentHTML('beforebegin', `<div class="chat-create-quota" role="status">${uiIcon('person-badge-clock-filled')}<span></span></div>`);
         const label = $('.chat-create-quota span');
         if (label.textContent !== message) label.textContent = message;
     }
@@ -4132,6 +4132,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             feedback('warning');
             const names = new Intl.ListFormat(undefined, { type: 'conjunction' }).format(blocked.map(person => person.name));
             const ok = await confirmSheet({
+                mark: "hand-filled",
                 title: blocked.length === 1 ? "You blocked this person" : "You blocked some people",
                 message: creation.mode === 'direct' && creationSendsSeparately() ? `You blocked ${names}. Unblock them before sending these invites?` : `You blocked ${names}. Unblock them before inviting them to chat?`,
                 confirmLabel: current.mode === "add" ? "Unblock & Invite" : "Unblock & Start",
@@ -4158,6 +4159,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         feedback('warning');
         const unavailable = !creation.contactsKnown;
         const confirmed = await confirmSheet({
+            mark: "person-question",
             title: unavailable || unknown.length !== 1 ? "Do you know everyone here?" : `Do you know ${unknown[0]}?`,
             message: unavailable ? "Valid couldn't verify these people against your contacts. Only continue if you know everyone."
                 : unknown.length === 1 ? `${unknown[0]} isn't in your contacts. Only continue if you know them.`
@@ -4531,7 +4533,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             || (first.chat && (isGroupChatSummary(first.chat) ? first.chat.chat_photo_url : first.chat.pair_profile_picture_url)), api);
         const subtitle = entries.length ? requestsRowSubtitle(entries.length, friendsEnabled()) : newFollowersLine(fans.fan_count, fans.fans_while_public);
         const count = entries.length > 99 ? "99+" : String(entries.length);
-        const inner = `<span class="chat-requests-avatar">${photo ? mediaImageMarkup(photo, { initials: "R" }) : uiIcon("person-badge-plus")}</span><span class="chat-requests-text"><strong>Requests</strong><small>${escapeChatHTML(subtitle)}</small></span>${entries.length ? `<b class="chat-requests-count" aria-hidden="true">${count}</b>` : ""}<span class="chat-requests-chevron" aria-hidden="true">${uiIcon("next")}</span>`;
+        const inner = `<span class="chat-requests-avatar">${photo ? mediaImageMarkup(photo, { initials: "R" }) : uiIcon("person-circle-plus")}</span><span class="chat-requests-text"><strong>Requests</strong><small>${escapeChatHTML(subtitle)}</small></span>${entries.length ? `<b class="chat-requests-count" aria-hidden="true">${count}</b>` : ""}<span class="chat-requests-chevron" aria-hidden="true">${uiIcon("next")}</span>`;
         // One element for the row's life: a count change updates it in place.
         let button = slot.querySelector("[data-open-requests]");
         if (!button) {
@@ -5760,7 +5762,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
 
     function updateVoiceRecordingButton() {
         const elapsedSeconds = Math.floor(voiceRecordingElapsed() / 1000);
-        $("[data-record-voice]").textContent = '■';
+        $("[data-record-voice]").innerHTML = uiIcon("stop");
         $("[data-record-voice]").setAttribute('aria-label', 'Stop recording and preview');
         $('.chat-voice-status').textContent = `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, "0")}`;
         syncVoiceComposer();
@@ -6333,7 +6335,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             const wanted = () => turn === attempt && current();
             swapButton.disabled = renewing = refresh;
             mementoSide.begin(swapped ? "swapped" : "primary", viewerImage());
-            swapButton.textContent = swapped ? "⇄ Primary view" : "⇄ Alternate view";
+            swapButton.innerHTML = `${uiIcon("swap")}<span>${swapped ? "Primary view" : "Alternate view"}</span>`;
             swapButton.setAttribute("aria-label", swapped ? "Show primary Memento view" : "Show alternate Memento view");
             tray.hidden = true;
             let message = liveMessage();
@@ -6534,13 +6536,13 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         button.disabled = Boolean(pending);
         button.setAttribute("aria-pressed", String(saved));
         button.setAttribute("aria-description", saved ? "Unsave this for everyone in the chat" : "Keep this in the chat for everyone");
-        button.querySelector("span").textContent = saved ? "Saved in chat" : "Save in chat";
+        button.innerHTML = `${uiIcon(saved ? "bookmark-filled" : "bookmark")}<span>${saved ? "Saved in chat" : "Save in chat"}</span>`;
         // Save to Photos, under it (ChatViewerCapsuleLabel). Only an iPhone or
         // iPad has Photos: elsewhere it says Save, as in Memories.
         const phone = $("[data-viewer-phone]"), copy = viewerSave.copy;
         phone.hidden = !ready;
         phone.disabled = Boolean(copy);
-        phone.innerHTML = `${copy === "saving" ? '<span class="group-friends-spinner" aria-hidden="true"></span>' : uiIcon(copy ? "check" : "save-down")}<span>${copy === "saved" ? "Saved" : contactsHost?.apple ? "Save to Photos" : "Save"}</span>`;
+        phone.innerHTML = `${copy === "saving" ? '<span class="group-friends-spinner" aria-hidden="true"></span>' : uiIcon(copy ? "check" : "download")}<span>${copy === "saved" ? "Saved" : contactsHost?.apple ? "Save to Photos" : "Save"}</span>`;
     }
 
     async function saveViewedToPhone() {
@@ -6872,7 +6874,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         if (!options) return;
         const chat = store.state.detail?.chat;
         const disabled = !chat?.history_loaded || !!sharedHistoryError || sharedHistoryLoading || sharedHistorySaving || chat.membership_status !== 'accepted';
-        options.innerHTML = HISTORY_MODES.map(mode => `<button type="button" class="chat-history-choice ${chat?.history_mode === mode.value ? 'selected' : ''}" data-history-mode="${mode.value}" aria-pressed="${chat?.history_mode === mode.value}" ${disabled ? 'disabled' : ''}><i>${uiIcon(mode.icon)}</i><span><strong>${mode.title}</strong><small>${mode.subtitle}</small></span><span class="chat-choice-check" aria-hidden="true">${chat?.history_mode === mode.value ? uiIcon('check') : ''}</span></button>`).join('');
+        options.innerHTML = HISTORY_MODES.map(mode => `<button type="button" class="chat-history-choice ${chat?.history_mode === mode.value ? 'selected' : ''}" data-history-mode="${mode.value}" aria-pressed="${chat?.history_mode === mode.value}" ${disabled ? 'disabled' : ''}><i>${uiIcon(mode.icon)}</i><span><strong>${mode.title}</strong><small>${mode.subtitle}</small></span><span class="chat-choice-check" aria-hidden="true">${uiIcon(chat?.history_mode === mode.value ? 'checkmark-circle-filled' : 'circle-outline')}</span></button>`).join('');
         $('[data-history-status]').textContent = sharedHistorySaving ? 'Saving…' : sharedHistoryLoading ? 'Loading…' : sharedHistoryError;
         $('[data-retry-history]').hidden = !sharedHistoryError;
     }

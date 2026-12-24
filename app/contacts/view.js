@@ -8,7 +8,7 @@
 //   a friend's row   [data-add-slot] Add (friends/rows.js), [data-contacts-profile]
 //   anyone else's    [data-contacts-invite]
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { COPY, countsLine, initials } from "./model.js";
 
@@ -96,7 +96,7 @@ export function friendRowMarkup(friend, { avatar, opens = false }) {
 
 export function invitePillMarkup({ id, name, invited }) {
     return invited
-        ? `<span class="contacts-invited">${uiIcon("check")}${escapeHTML(COPY.invited)}</span>`
+        ? `<span class="contacts-invited">${escapeHTML(COPY.invited)}</span>`
         : `<button class="contacts-invite" type="button" data-contacts-invite="${escapeHTML(id)}" aria-label="${escapeHTML(`${COPY.invite} ${name}`)}">${escapeHTML(COPY.invite)}</button>`;
 }
 

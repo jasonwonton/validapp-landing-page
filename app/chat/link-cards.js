@@ -5,7 +5,7 @@
 // never moves or rebuilds when the data arrives.
 import { isCovered, needsAccess, onReplyAccess } from "../for-you/reply-access.js";
 import { mediaImageMarkup } from "../media-url.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { escapeChatHTML as esc, safeMediaURL } from "./models.js";
 
 // ChatSharedLinkPreviews: one read per link, kept 4 minutes (its media links expire).
@@ -17,11 +17,6 @@ const FACES = {
     ask: { eyebrow: "Ask Me", title: "Send an anonymous message on Valid", emoji: "💬" },
     add: { eyebrow: "Main profile", title: "Add me on my main", emoji: "👋" },
 };
-const glyph = (body) => `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
-const LINK = glyph('<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6L11.8 5.8M14 10a4.5 4.5 0 0 0-6.4 0l-3 3A4.5 4.5 0 0 0 11 19.4l1.2-1.2"/>');
-const STACK = glyph('<rect x="4" y="8" width="12" height="12" rx="2.5"/><path d="M8.5 4H17a3 3 0 0 1 3 3v8.5"/>');
-const ARROW = glyph('<path d="M7 17 17 7M8.5 7H17v8.5"/>');
-const EXPIRED = glyph('<path d="M20.5 10.5a8.5 8.5 0 1 0-8 10M12 7.5V12l2.5 1.5M17 17l4 4M21 17l-4 4"/>');
 
 let stylesheet;
 export function ensureCardStyles() {
@@ -44,14 +39,14 @@ const picture = (url, className = "") => `<img class="${className}" src="${esc(u
 
 function postFace(data) {
     if (data === null) return { off: true, html: `<span class="chat-post-note">${uiIcon("eye-slash")}This post isn't available</span>` };
-    if (!data?.post) return { html: `<span class="chat-post-note">${data?.failed ? `${uiIcon("play")}Watch on Valid` : `<i class="chat-card-spinner"></i>`}</span>` };
+    if (!data?.post) return { html: `<span class="chat-post-note">${data?.failed ? `${uiIcon("play-box")}Watch on Valid` : `<i class="chat-card-spinner"></i>`}</span>` };
     const { post } = data;
     const media = post.media?.[0] || {};
     const image = data.shows && (post.kind === "video" ? media.thumbnail_url : media.thumbnail_url || media.url);
     const by = post.owner?.username ? `@${post.owner.username}` : "";
     return {
         label: `For You post${by ? ` by ${by}` : ""}. ${post.caption || ""}`.trim(),
-        html: `${image ? picture(image) : ""}${post.kind === "carousel" && post.media.length > 1 ? `<span class="chat-post-stack">${STACK}</span>` : ""}
+        html: `${image ? picture(image) : ""}${post.kind === "carousel" && post.media.length > 1 ? `<span class="chat-post-stack">${uiIcon("stack")}</span>` : ""}
             ${post.kind === "video" ? `<span class="chat-post-play">${uiIcon("play")}</span>` : ""}
             <span class="chat-post-words"><b>${esc(by)}</b>${post.caption ? `<span>${esc(post.caption)}</span>` : ""}</span>`,
     };
@@ -68,7 +63,7 @@ const pill = (text) => `<span class="chat-card-pill">${esc(text)}</span>`;
 function personFace({ off, photo, action, ...copy }) {
     return {
         off,
-        html: `<span class="chat-person-words"><span class="chat-person-photo" aria-hidden="true">${off ? LINK : photo}</span>${words(copy)}</span>${pill(off ? "Not available" : action)}`,
+        html: `<span class="chat-person-words"><span class="chat-person-photo" aria-hidden="true">${off ? uiIcon("link") : photo}</span>${words(copy)}</span>${pill(off ? "Not available" : action)}`,
     };
 }
 
@@ -83,7 +78,7 @@ function profileFace(data) {
         label: handle ? `For You profile ${handle}${detail ? `. ${detail}` : ""}` : waiting ? "For You profile" : `For You profile. ${title}`,
         ...personFace({
             off, waiting, eyebrow: "For You profile", title, detail, action: "View profile",
-            photo: profile?.avatar_url && data.shows ? picture(profile.avatar_url) : uiIcon("person"),
+            photo: profile?.avatar_url && data.shows ? picture(profile.avatar_url) : uiIcon("person-filled"),
         }),
     };
 }
@@ -101,7 +96,7 @@ function linkFace(kind, data, api) {
     const copy = { eyebrow: face.eyebrow, title, detail, waiting: data === undefined };
     const label = [face.eyebrow, title, detail].filter(Boolean).join(". ");
     if (kind === "add") return { label, ...personFace({ ...copy, off, action, photo: image ? picture(image) : esc(loaded && data.initial || emoji) }) };
-    const art = off ? LINK
+    const art = off ? uiIcon("link")
         : style === "avatar" ? `<span class="chat-card-avatar">${image ? picture(image) : esc(data.initial || emoji)}</span>`
         : image ? picture(image) : esc(emoji);
     return {
@@ -216,7 +211,7 @@ const storyIsOpen = (message) => message.story_is_available === true && Date.par
 
 /** ChatMessageBubble's Story: whose it is, what it is and View Story, or that it is gone. */
 export function storyCardMarkup(message, mediaURL, { api, image }) {
-    if (!storyIsOpen(message)) return `<div class="chat-story-gone">${EXPIRED}<span><b>Story unavailable</b><small>It expired or was removed</small></span></div>`;
+    if (!storyIsOpen(message)) return `<div class="chat-story-gone">${uiIcon("clock-x")}<span><b>Story unavailable</b><small>It expired or was removed</small></span></div>`;
     const name = message.story_owner_first_name || "Story";
     const photo = safeMediaURL(message.story_owner_profile_picture_url, api);
     const initial = (Array.from(name)[0] || "V").toUpperCase();
@@ -224,5 +219,5 @@ export function storyCardMarkup(message, mediaURL, { api, image }) {
         <span class="chat-story-shade"></span>
         <span class="chat-story-head"><span class="chat-avatar" aria-hidden="true">${photo ? mediaImageMarkup(photo, { initials: initial }) : esc(initial)}</span><span><b>${esc(name)}</b><small>${message.story_share_context === "reply" ? "Story reply" : "Shared Story"}</small></span>${message.story_media_type === "video" ? `<i>${uiIcon("play")}</i>` : ""}</span>
         ${message.story_text_overlay ? `<span class="chat-story-text">${esc(message.story_text_overlay)}</span>` : ""}
-        <span class="chat-story-foot"><b>View Story</b>${ARROW}</span></button>`;
+        <span class="chat-story-foot"><b>View Story</b>${uiIcon("arrow-up-right")}</span></button>`;
 }

@@ -39,6 +39,7 @@ const APP_SHELL = [
     "./realtime-list.js",
     "./runtime-style.js",
     "./ui-icons.js",
+    "./ui-icons-more.js",
     "./media-url.js",
     "./ui-dialogs.js",
     "./toast.js",

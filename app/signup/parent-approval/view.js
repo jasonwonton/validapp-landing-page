@@ -9,7 +9,7 @@
 // start-over, back-to-age) and input on #parentApprovalPhone /
 // #parentApprovalCode. No inline styles (the CSP allows none).
 
-import { uiIcon } from "../../ui-icons.js";
+import { uiIcon } from "../../ui-icons-more.js";
 
 function escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -157,7 +157,7 @@ export function stepMarkup(state) {
 /** The dialog's frame: the back circle, the scrolling body and the docked actions. */
 export function frameMarkup(copy) {
     return `<div class="pa-screen">
-        <div class="signup-flow-controls"><button class="signup-back-button" type="button" data-pa-action="back" aria-label="${escapeHTML(copy.backToAge)}">‹</button></div>
+        <div class="signup-flow-controls"><button class="signup-back-button" type="button" data-pa-action="back" aria-label="${escapeHTML(copy.backToAge)}">${uiIcon("back")}</button></div>
         <div class="pa-body" data-pa-body></div>
         <div class="signup-turnstile" data-pa-check aria-label="Security verification"></div>
         <div class="pa-actions" data-pa-actions></div>

@@ -17,6 +17,7 @@ import { EDITOR_ICONS, editorStyles } from "./post-editor-style.js";
 import { POST_ICONS } from "./post-icons.js";
 import { openPostSheet } from "./post-sheets.js";
 import { esc } from "./view.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 
 export const SOUND_COPY = Object.freeze({
@@ -215,7 +216,7 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
                     return `<div class="fy-discover-row fy-snd-row">
                         <button type="button" class="fy-discover-row-main" data-fy-snd-play="${esc(item.id)}" aria-label="${on ? "Pause" : "Play"} ${esc(name)}">
                             <span class="fy-sound-art">${art ? `<img src="${esc(art)}" alt="" decoding="async">` : POST_ICONS.music}<i>${loading === item.id ? `<span class="fy-spinner is-small"></span>` : on ? EDITOR_ICONS.pause : POST_ICONS.play}</i></span>
-                            <span class="fy-discover-row-text"><strong class="${on ? "is-playing" : ""}">${esc(name)}${trend === "up" || trend === "new" ? ` <span class="fy-trend">${trend === "new" ? "new" : "▲"}</span>` : ""}</strong><small>${esc(line)}</small>${item.tags?.length ? `<small class="fy-snd-tags">${esc(tagLine(item))}</small>` : ""}</span>
+                            <span class="fy-discover-row-text"><strong class="${on ? "is-playing" : ""}">${esc(name)}${trend === "up" || trend === "new" ? ` <span class="fy-trend">${uiIcon("triangle-up", "fy-icon")}${trend === "new" ? "new" : ""}</span>` : ""}</strong><small>${esc(line)}</small>${item.tags?.length ? `<small class="fy-snd-tags">${esc(tagLine(item))}</small>` : ""}</span>
                         </button>
                         <button type="button" class="fy-snd-use" data-fy-snd-use="${esc(item.id)}" aria-label="Use ${esc(name)}" ${preparing ? "disabled" : ""}>${preparing === item.id ? `<span class="fy-spinner is-small" aria-hidden="true"></span>` : "Use"}</button></div>`;
                 };

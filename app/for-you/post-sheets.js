@@ -43,7 +43,7 @@ export function openPostSheet({ className = "", label, html, onReady = () => {} 
  * and Cancel. Resolves the chosen action's `value`, or null. "save" is felt once the draft is kept (saveDraft).
  */
 export function actionSheet({ title, message = "", actions, cancelLabel = "Cancel", className = "" }) {
-    const rows = actions.map((action, index) => `<button type="button" class="fy-post-action${action.role ? ` is-${action.role}` : ""}" data-fy-post-choice="${index}"${action.value === "save" ? ' data-haptic="manual"' : ""}>${esc(action.label)}</button>`).join("");
+    const rows = actions.map((action, index) => `<button type="button" class="fy-post-action${action.role ? ` is-${action.role}` : ""}" data-fy-post-choice="${index}"${action.value === "save" ? ' data-haptic="manual"' : ""}>${action.icon || ""}${esc(action.label)}</button>`).join("");
     return openPostSheet({
         className: `ui-sheet-fitted fy-post-action-sheet ${className}`,
         label: title,

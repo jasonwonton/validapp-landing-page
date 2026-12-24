@@ -57,8 +57,8 @@
 }
 .poke-round-button:active:not([aria-disabled="true"]) { box-shadow: 1px 1px 0 #000; transform: translate(2px, 3px); }
 .poke-round-button.is-waiting { color: var(--muted); cursor: default; }
-.poke-round-button .ui-icon { width: 22px; height: 22px; stroke-width: 3; }
-.poke-round-button .poke-hand { width: 24px; height: 24px; }
+.poke-round-button .ui-icon { width: 21.25px; height: 21.25px; --weight: 10.5; }
+.poke-round-button .poke-hand { width: 21.25px; height: 21.25px; }
 
 .poke-profile-slot { justify-self: stretch; width: 100%; min-width: 0; display: grid; gap: 12px; }
 .poke-profile-slot[hidden] { display: none; }
@@ -72,7 +72,7 @@
     border-radius: 23px;
     font-size: 18px;
 }
-.poke-back-button .poke-hand { width: 22px; height: 22px; flex: 0 0 22px; }
+.poke-back-button .poke-hand { width: 21.25px; height: 21.25px; flex: none; --weight: 10.5; }
 
 /* FriendsErrorBanner */
 .pokes-error {
@@ -92,8 +92,8 @@
     cursor: pointer;
 }
 .pokes-error span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.pokes-error .ui-icon { flex: 0 0 12px; width: 12px; height: 12px; }
-.pokes-error-mark { flex: 0 0 18px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--pokes-warning); color: var(--on-peach); font-size: 12px; }
+.pokes-error .ui-icon { flex: none; width: 15px; height: 15px; --weight: 10.5; }
+.pokes-error .pokes-error-mark { width: 21.25px; height: 21.25px; --weight: 6.4; color: var(--pokes-warning); }
 
 .pokes-spinner { width: 18px; height: 18px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: pokes-spin .8s linear infinite; }
 @keyframes pokes-spin { to { transform: rotate(360deg); } }

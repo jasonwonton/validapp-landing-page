@@ -5,7 +5,7 @@ import { isPlanToken } from "./routes/plan-link.js";
 import { authAttempt, endWebSession, onOtherSignOut, signOutPending, withSessionLock, withSignOutLock } from "./auth-guard.js";
 import { BLOCK_CHANGE_EVENT, ValidAPI } from "./api.js";
 import { deviceInstallationId } from "./installation-id.js";
-import { uiIcon } from "./ui-icons.js";
+import { fillIcons, uiIcon } from "./ui-icons.js";
 import { feedVoterLine, rowTime, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
 import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, clearEarlyChallenge, createAdditionalPasskey, createSignupPasskey, passkeysSupported, prefetchSignInChallenge, signInWithPasskey } from "./passkeys.js";
 import { authBrowserURL, signupInviteURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
@@ -24,6 +24,12 @@ import { isSchoolSearch, isZip, matchingSchools, memberCountText, schoolInitials
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices } from "./play-choices.js";
 import { ANONYMOUS_SUBMITTER_NAME, AUTHOR_ANONYMITY_HINT, feedQuestionAttribution, playQuestionAttribution } from "./question-attribution.js";
 import { cameraTabHint, createMementoDay } from "./camera/memento-day.js";
+
+// index.html names its icons; the ones no first screen shows arrive with the rest.
+fillIcons();
+const loadAllIcons = () => void import("./ui-icons-more.js").catch(() => {});
+if (typeof requestIdleCallback === "function") requestIdleCallback(loadAllIcons, { timeout: 4_000 });
+else setTimeout(loadAllIcons, 1_500);
 
 // A private invite travels in the fragment so it never reaches the web
 // server. Remove it before starting diagnostics or constructing a return URL.
@@ -842,6 +848,7 @@ function mountUIRoot(root) {
     const fragment = parkedUIRoots.get(root);
     if (!fragment) return root;
     root.append(fragment);
+    fillIcons(root); // the rest of the library may have come while it was parked
     parkedUIRoots.delete(root);
     delete root.dataset.uiParked;
     return root;
@@ -1464,17 +1471,6 @@ const SHARE_PLATFORM_ARTWORK = {
 function shareIconMarkup(platform) {
     const file = SHARE_PLATFORM_ARTWORK[platform] || SHARE_PLATFORM_ARTWORK.snapchat;
     return `<img class="share-platform-art" loading="lazy" decoding="async" src="../assets/app/${file}" alt="" width="58" height="58">`;
-}
-
-function appSymbolMarkup(symbol, className = "app-symbol") {
-    const icons = {
-        ask: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.2 3h13.6A3.2 3.2 0 0 1 22 6.2v8.1a3.2 3.2 0 0 1-3.2 3.2h-7.2L6 21.3v-3.8h-.8A3.2 3.2 0 0 1 2 14.3V6.2A3.2 3.2 0 0 1 5.2 3Z"/><g transform="translate(0 -1.5)"><path d="M9.3 8.6A2.9 2.9 0 0 1 12 7.1c1.7 0 3 1 3 2.5 0 1.3-.7 2-1.8 2.6-.9.5-1.2.9-1.2 1.8" fill="none" stroke="white" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="15.8" r="1" fill="white"/></g></svg>`,
-        tbh: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.2 3h13.6A3.2 3.2 0 0 1 22 6.2v8.1a3.2 3.2 0 0 1-3.2 3.2h-7.2L6 21.3v-3.8h-.8A3.2 3.2 0 0 1 2 14.3V6.2A3.2 3.2 0 0 1 5.2 3Z"/><g transform="translate(0 -1.5)"><path fill="white" d="M6.8 8h4.4v3.4c0 2.4-1.2 4-3.6 4.8l-.9-1.7c1.2-.4 1.8-1.1 1.9-2H6.8V8Zm6 0h4.4v3.4c0 2.4-1.2 4-3.6 4.8l-.9-1.7c1.2-.4 1.8-1.1 1.9-2h-1.8V8Z"/></g></svg>`,
-        link: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 14.5 14.5 9M8 17H6.5a4.5 4.5 0 0 1 0-9H10M16 7h1.5a4.5 4.5 0 0 1 0 9H14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-        reset: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 8.2A8 8 0 1 1 12 4M16 4h4v4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-        shield: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 20 6v5.4c0 4.8-3.1 8.1-8 9.8-4.9-1.7-8-5-8-9.8V6l8-3.2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.3 8.2h7.4v7.2H8.3zM8.3 11.8h7.4M12 8.2v7.2" fill="none" stroke="currentColor" stroke-width="1.25"/></svg>`,
-    };
-    return icons[symbol] || "";
 }
 
 function openDetailScreen(screen, { historyMode = "push" } = {}) {
@@ -2305,8 +2301,8 @@ function renderProfilePolls(container, questions, emptyMessage) {
         const pollKey = `${question.question_id || question.id || index}`;
         return `<button class="profile-poll-row" type="button" data-top-poll="${escapeHTML(pollKey)}" aria-label="Open poll: ${escapeHTML(question.question_text)}">
             <div class="profile-poll-art">${tiles ? `<b class="known-rank" aria-hidden="true">#${index + 1}</b>` : ""}${publicImageMarkup(question.image_url) || `<span>${tiles ? escapeHTML(Array.from(question.question_text?.trim() || "?")[0].toUpperCase()) : index + 1}</span>`}</div>
-            <div class="profile-poll-copy"><strong>${escapeHTML(question.question_text)}</strong><span>${uiIcon("heart")} ${Number(question.vote_count || 0).toLocaleString()}${tiles ? "" : " votes"}</span></div>
-            <span class="profile-poll-chevron" aria-hidden="true">›</span>
+            <div class="profile-poll-copy"><strong>${escapeHTML(question.question_text)}</strong><span>${uiIcon("heart-filled")} ${Number(question.vote_count || 0).toLocaleString()}${tiles ? "" : " votes"}</span></div>
+            <span class="profile-poll-chevron" aria-hidden="true">${uiIcon("next")}</span>
         </button>`;
     }).join("");
 }
@@ -2324,9 +2320,7 @@ function currentProfileSchoolName() {
 }
 
 function profileInformationIcon(isAvailable) {
-    return isAvailable
-        ? `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2.5"></rect><circle cx="8" cy="10" r="2"></circle><path d="M5 16c.6-1.8 1.6-2.7 3-2.7s2.4.9 3 2.7M14 9h4M14 13h4"></path></svg>`
-        : `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10"></path></svg>`;
+    return uiIcon(isAvailable ? "id-card" : "lock-filled");
 }
 
 // Privacy → School and grade, read once per account for the own profile.
@@ -2396,7 +2390,7 @@ function arrangeSettings(redesigned, editable) {
         row.className = "settings-row";
         row.dataset.editProfile = "";
         row.setAttribute("aria-label", "Account");
-        row.innerHTML = '<span class="settings-icon"></span><span><strong>Account</strong><small></small></span><span aria-hidden="true">›</span>';
+        row.innerHTML = '<span class="settings-icon"></span><span><strong>Account</strong><small></small></span><span aria-hidden="true">' + uiIcon("next") + '</span>';
         $("#notificationButton").before(row, $("#privacyButton"));
         content.append($("#devicePreferencesHeading").parentElement, $("#privacySettings"), $("#forYouSettings"), $("#forYouActivity"),
             $("#installAppButton"), $("#feedbackButton"), $("#addPasskeyButton"), $("#profileSignOutButton"));
@@ -2463,24 +2457,24 @@ function renderProfilePanel() {
         <button class="profile-photo-button ${pendingPhoto ? `photo-${pendingPhoto.status}` : ""}" type="button" data-edit-photo aria-label="${pendingPhoto?.status === "failed" ? "Photo upload failed. Try again" : pendingPhoto ? "Uploading profile picture" : "Change profile picture"}" ${pendingPhoto?.status === "uploading" ? 'aria-busy="true"' : ""}>
             <span class="full-profile-avatar">${pendingPhoto ? `<img decoding="async" src="${escapeHTML(pendingPhoto.url)}" alt="">` : imageURL ? profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url]) : `<span>${escapeHTML(initials(profile))}</span>`}</span>
             ${pendingPhoto?.status === "uploading" ? '<span class="photo-upload-spinner" aria-hidden="true"></span>' : ""}
-            <span class="photo-edit-badge" aria-hidden="true">${pendingPhoto?.status === "failed" ? "!" : uiIcon("edit")}</span>
+            <span class="photo-edit-badge" aria-hidden="true">${uiIcon(pendingPhoto?.status === "uploading" ? "hourglass" : pendingPhoto?.status === "failed" || !hasProfilePhoto ? "exclamation" : "edit")}</span>
         </button>
         ${pendingPhoto?.status === "failed" ? '<p class="profile-photo-warning" role="status">Upload failed. Tap your photo to try again.</p>' : ""}
         ${hasProfilePhoto || redesigned ? "" : '<p class="profile-photo-warning">\u26a0\ufe0f Users without profile pictures receive less votes.</p>'}
         <h3>${escapeHTML(displayName(profile))}</h3>
         <div class="profile-identity-line"><span class="profile-handle">@${escapeHTML(profile.username || "valid")}</span>${redesigned ? "" : streakMarkup}</div>
-        <button class="profile-bio-button ${profile.bio ? "" : "empty"}" type="button" data-edit-bio>${profile.bio ? escapeHTML(profile.bio) : '<span>Add bio</span><span class="profile-add-bio-icon" aria-hidden="true">+</span>'}</button>
-        ${redesigned ? schoolLinesMarkup(schoolName, grade, streakMarkup) : (schoolName || grade) ? `<div class="profile-school-meta">${schoolName ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolName)}</span></span>` : ""}${grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(grade)}</span></span>` : ""}</div>` : ""}
+        <button class="profile-bio-button ${profile.bio ? "" : "empty"}" type="button" data-edit-bio>${profile.bio ? escapeHTML(profile.bio) : `<span>Add bio</span>${uiIcon("plus-circle-filled", "profile-add-bio-icon")}`}</button>
+        ${redesigned ? schoolLinesMarkup(schoolName, grade, streakMarkup) : (schoolName || grade) ? `<div class="profile-school-meta">${schoolName ? `<span class="profile-school-meta-item"><span aria-hidden="true">\u{1F3EB}</span><span>${escapeHTML(schoolName)}</span></span>` : ""}${grade ? `<span class="profile-school-meta-item"><span aria-hidden="true">\u{1F393}</span><span>${escapeHTML(grade)}</span></span>` : ""}</div>` : ""}
         ${redesigned ? `<button type="button" data-edit-profile aria-label="Profile information">${uiIcon("edit")}</button>
         <button type="button" data-profile-settings aria-label="Settings">${uiIcon("gear")}</button>
         <div class="profile-type" hidden><span>Main</span><button type="button" data-profile-fy>For You</button></div>` : `<button class="profile-information-inline" type="button" data-edit-profile>
             <span class="profile-information-icon">${profileInformationIcon(canChangeInformation)}</span>
             <span class="profile-information-copy"><strong>Profile information</strong></span>
-            <span class="profile-information-chevron" aria-hidden="true">›</span>
+            <span class="profile-information-chevron" aria-hidden="true">${uiIcon("next")}</span>
         </button>`}
         <div class="profile-stats-grid">
             <div class="profile-stat-card" data-profile-stat="aura"><strong><img loading="lazy" decoding="async" class="profile-aura-icon" src="../assets/app/aura.webp" alt="">${Number(profile.aura_points || 0).toLocaleString()}</strong><span>Aura</span></div>
-            <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>${redesigned ? "Picks" : "Votes Received"}</span></div>
+            <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart-filled")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>${redesigned ? "Picks" : "Votes Received"}</span></div>
             ${redesigned && friendsMayShow() ? `<button type="button" class="profile-stat-card" data-profile-friends><strong>${uiIcon("person-2-fill")}<span>–</span></strong><span>Friends</span></button>` : ""}
         </div>
     </article>`;
@@ -2612,7 +2606,7 @@ function renderSchoolCard() {
     const joinLocked = Boolean(unlock?.lock_reasons?.includes("joined_users") && Number(unlock.joined_users || 0) < Number(unlock.required_joined_users || 0));
     const inviteStep = !voteLocked && joinLocked;
     const lockOverlay = locked
-        ? `<button class="school-lock-button ${inviteStep ? "invite" : ""}" type="button" data-school-unlock="${inviteStep ? "invite" : "vote"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10h.5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm2.2 0h4.6V7.5a2.3 2.3 0 0 0-4.6 0Z"/></svg><span>${inviteStep ? "More classmates needed" : "Vote to unlock"}</span></button>`
+        ? `<button class="school-lock-button ${inviteStep ? "invite" : ""}" type="button" data-school-unlock="${inviteStep ? "invite" : "vote"}">${uiIcon("lock-filled")}<span>${inviteStep ? "More classmates needed" : "Vote to unlock"}</span></button>`
         : "";
     if (state.profile && !classmates.some((classmate) => String(classmate.user_id) === String(state.profile.user_id))) {
         classmates.push(state.profile);
@@ -2643,7 +2637,7 @@ function renderSchoolCard() {
                 ${avatarMarkup(classmate, "school-rank-avatar")}
                 <strong>${escapeHTML(compact ? (isCurrentUser ? "You" : classmate.first_name || displayName(classmate))
                     : isCurrentUser ? `${displayName(classmate)} (You)` : displayName(classmate))}</strong>
-                <small><span aria-hidden="true">${uiIcon("heart")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString()} <em>this week</em></small>
+                <small><span aria-hidden="true">${uiIcon("heart-filled")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString()} <em>this week</em></small>
             </button>`;
         }).join("")}</div>${lockOverlay}</div>` : locked
             ? `<div class="school-leaderboard-wrap locked"><div class="school-placeholder-strip" aria-hidden="true">${"<span><i></i><b></b><em></em></span>".repeat(3)}</div>${lockOverlay}</div>`
@@ -2658,10 +2652,10 @@ function profileInviteTracker({ goal, progress, reached }, people) {
     const left = Math.max(0, goal - progress);
     const pending = profileInvitesPending();
     const slots = Array.from({ length: Math.min(6, goal) }, (_, index) => index < progress
-        ? `<span class="invite-counted"><i>${uiIcon("person-2-fill")}<b>${uiIcon("check")}</b></i>\u2713</span>`
-        : index < progress + pending ? `<span class="invite-waiting"><i>${uiIcon("person-2-fill")}<b>${uiIcon("clock")}</b></i></span>`
+        ? `<span class="invite-counted"><i><b>${uiIcon("check")}</b></i>\u2713</span>`
+        : index < progress + pending ? `<span class="invite-waiting"><i><b>${uiIcon("clock-filled")}</b></i></span>`
             : people[index - progress - pending] ? inviteSlots.slotMarkup(people[index - progress - pending], escapeHTML)
-                : '<button type="button" data-profile-invite-list><span aria-hidden="true">+</span>Invite</button>');
+                : `<button type="button" data-profile-invite-list><span aria-hidden="true">${uiIcon("plus")}</span>Invite</button>`);
     return `<div class="invite-counts"><strong>${progress} of ${goal} friends</strong>
         ${reached ? "" : `<small>${left} more for a week of God Mode</small>`}</div>
         <div class="invite-slots" role="group" aria-label="${progress} counted, ${Math.min(pending, left)} waiting, ${Math.max(0, slots.length - progress - pending)} empty">${slots.join("")}</div>
@@ -2741,10 +2735,10 @@ function renderProfileInviteCard() {
         ${compact ? `<div class="invite-share">${pick}
             <button type="button" class="messages" data-profile-invite="imessage">${uiIcon("message-fill")}${shareLabel}</button>
             <button type="button" class="snapchat" aria-label="Invite via Snapchat" data-profile-invite="snapchat">${shareIconMarkup("snapchat")}Snapchat</button>
-            <button type="button" data-profile-invite="web">${appSymbolMarkup("link")}Copy link</button>
+            <button type="button" data-profile-invite="web">${uiIcon("link", "ui-icon app-symbol")}Copy link</button>
         </div>` : `<div class="profile-invite-actions"><button class="profile-share-button snapchat" type="button" data-profile-invite="snapchat"><img loading="lazy" decoding="async" src="../assets/app/snapchat-logo.webp" alt=""><span>Invite via Snapchat</span></button><button class="profile-share-button messages" type="button" data-profile-invite="imessage"><svg class="profile-imessage-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#fff"/><path d="M13.25 23.1c0-6.15 4.72-10.35 10.75-10.35s10.75 4.2 10.75 10.35S30.03 33.45 24 33.45c-1.45 0-2.82-.24-4.06-.7-1.95 1.18-4.32 1.8-7.1 1.84 1.23-1.25 2.14-2.68 2.73-4.27-1.47-1.82-2.32-4.3-2.32-7.22Z" fill="#00e02d"/></svg><span>${shareLabel}</span></button></div>`}
         ${!compact && profileEarns(invites) ? `<button type="button" class="secondary-button" data-profile-invite="web">Copy link</button>` : ""}
-        ${creator ? `<button class="profile-creator-link" type="button" data-open-creator-program><span>Or earn God Mode through our Creator program</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>` : ""}
+        ${creator ? `<button class="profile-creator-link" type="button" data-open-creator-program><span>Or earn God Mode through our Creator program</span>${uiIcon("arrow-right")}</button>` : ""}
         <p id="profileInviteStatus" class="status-message" role="status"></p>
     </article>`;
     container.firstElementChild.inviteSignature = signature;
@@ -3128,10 +3122,10 @@ function renderProfileActionsVisibility() {}
 // says so at the bottom of the sheet. Browser permission is separate: while
 // push isn't on here, a banner offers to turn it on and the switches dim.
 const NOTIFICATION_CATEGORIES = [
-    { key: "votes", title: "Votes", subtitle: "When someone picks you or reveals you", icon: '<path fill="currentColor" d="M9.6 2.5a2 2 0 0 1 2 2v5.6l.6-.1c.4-.6 1-.9 1.7-.9.6 0 1.1.3 1.5.7.4-.4 1-.6 1.5-.6.7 0 1.3.3 1.7.9l.3-.1c1.2 0 2.1 1 2.1 2.2v3.1c0 3.6-2.4 6.3-6.2 6.3h-1.2c-2 0-3.4-.7-4.6-2.3l-3.3-4.5a1.8 1.8 0 0 1 2.7-2.3l1.2 1.2V4.5a2 2 0 0 1 2-2Z"/>' },
-    { key: "chats", title: "Chats", subtitle: "Messages, Mementos and chat invites", icon: '<path fill="currentColor" d="M3.5 3.5h9.5A3.5 3.5 0 0 1 16.5 7v4.2a3.5 3.5 0 0 1-3.5 3.5H8.2L4.6 17.4v-2.8A3.4 3.4 0 0 1 0 11.2V7a3.5 3.5 0 0 1 3.5-3.5Z" transform="translate(1.5 .5)"/><path fill="currentColor" d="M19.2 9.2h.3a3 3 0 0 1 3 3v3.6a3 3 0 0 1-2.4 3v2.6l-3.3-2.6h-4.2a3 3 0 0 1-2.6-1.5h3.8a5.4 5.4 0 0 0 5.4-5.4Z"/>' },
-    { key: "activity", title: "Activity", subtitle: "Reactions, comments, Story tags, TBHs and news from Valid", icon: '<path fill="currentColor" d="M10 3.5c.5 3.7 2.3 5.6 6 6-3.7.5-5.5 2.3-6 6-.5-3.7-2.3-5.5-6-6 3.7-.4 5.5-2.3 6-6ZM18 13c.3 2 1.2 3 3.2 3.3-2 .3-2.9 1.2-3.2 3.2-.3-2-1.2-2.9-3.2-3.2 2-.3 2.9-1.3 3.2-3.3ZM18.5 2c.2 1.2.8 1.8 2 2-1.2.2-1.8.8-2 2-.2-1.2-.8-1.8-2-2 1.2-.2 1.8-.8 2-2Z"/>' },
-    { key: "reminders", title: "Reminders", subtitle: "Vote again, streaks and daily nudges", icon: '<path fill="currentColor" fill-rule="evenodd" d="M12 4.5a8.3 8.3 0 1 1 0 16.6 8.3 8.3 0 0 1 0-16.6Zm-.9 3.6v5.6l4 2.4.9-1.5-3.1-1.9V8.1ZM2.6 6.6 6.4 3.4l1.3 1.5-3.8 3.2ZM21.4 6.6l-3.8-3.2-1.3 1.5 3.8 3.2Z"/>' },
+    { key: "votes", title: "Votes", subtitle: "When someone picks you or reveals you", icon: "tab-play-filled" },
+    { key: "chats", title: "Chats", subtitle: "Messages, Mementos and chat invites", icon: "tab-chats-filled" },
+    { key: "activity", title: "Activity", subtitle: "Reactions, comments, Story tags, TBHs and news from Valid", icon: "heart-filled" },
+    { key: "reminders", title: "Reminders", subtitle: "Vote again, streaks and daily nudges", icon: "alarm" },
 ];
 const NOTIFICATION_CATEGORY_REFRESH_MS = 5 * 60_000;
 // The server's fine controls (settings/notification-controls.js, loaded on
@@ -3270,7 +3264,7 @@ function showNotificationSaveFailure(key, message) {
     const line = $("#notificationSaveFailure");
     clearTimeout(notificationCategoryStore.failureTimer);
     line.dataset.category = key;
-    line.textContent = message;
+    line.innerHTML = uiIcon("alert-circle-filled") + `<span>${escapeHTML(message)}</span>`;
     line.classList.remove("hidden");
     haptic("error");
     notificationCategoryStore.failureTimer = setTimeout(hideNotificationSaveFailure, 3000);
@@ -3311,7 +3305,7 @@ function renderNotificationSettings() {
     card.classList.toggle("dimmed", off);
     if (!card.childElementCount) {
         card.innerHTML = NOTIFICATION_CATEGORIES.map(({ key, title, subtitle, icon }) => `<button class="notification-category-row" type="button" role="switch" aria-checked="true" data-notification-category="${key}" aria-label="${title}" aria-describedby="notificationCategory-${key}">
-            <span class="notification-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${icon}</svg></span>
+            <span class="notification-category-icon" aria-hidden="true">${uiIcon(icon)}</span>
             <span><strong>${title}</strong><small id="notificationCategory-${key}">${subtitle}</small></span>
             <span class="settings-switch" aria-hidden="true"><span></span></span>
         </button>`).join("");
@@ -3338,7 +3332,7 @@ function openNotificationSettings() {
 // "God Mode Active", "Your benefits are active" and "\u2728 Active". With no
 // server price both apps show $6.99 (ServerConfig.swift:161); a server 0 also
 // shows the fallback here, never a $0 price.
-const GOD_MODE_CROWN_ICON = '<svg class="god-mode-crown-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.2 7.6a1.3 1.3 0 0 1 2-1.3l3.7 3 2.1-4.6a1.1 1.1 0 0 1 2 0l2.1 4.6 3.7-3a1.3 1.3 0 0 1 2 1.3l-1.7 9.2H4.9ZM5.2 18.3h13.6v1.2a1.2 1.2 0 0 1-1.2 1.2H6.4a1.2 1.2 0 0 1-1.2-1.2Z"/></svg>';
+const GOD_MODE_CROWN_ICON = uiIcon("crown-filled", "ui-icon god-mode-crown-icon");
 
 function godModeConfigPrice() {
     return Math.max(0, Number(state.config?.god_mode_price || 6.99));
@@ -4023,7 +4017,7 @@ function openTopPoll(pollKey, polls) {
     $("#pollSummaryBody").innerHTML = `<article class="poll-summary-card">
         ${artwork ? `<div class="profile-poll-art">${artwork}</div>` : ""}
         <h3>${escapeHTML(question.question_text)}</h3>
-        <span class="poll-summary-votes"><span aria-hidden="true">${uiIcon("heart")}</span><strong>${Number(question.vote_count || 0).toLocaleString()} votes</strong></span>
+        <span class="poll-summary-votes"><span aria-hidden="true">${uiIcon("heart-filled")}</span><strong>${Number(question.vote_count || 0).toLocaleString()} votes</strong></span>
         <button class="primary-button" type="button" data-share-top-poll>Share poll</button>
     </article>`;
     $("#pollSummaryDialog").showModal();
@@ -4113,7 +4107,7 @@ async function confirmAuraSpend() {
         if (!["reveal", "tbh", "nominate"].includes(purchase.kind)) await refreshProfile();
         if (purchase.kind === "tbh") {
             $("#tbhRequestTitle").textContent = "Request sent";
-            $("#tbhRequestBody").innerHTML = `<div class="tbh-success"><span class="tbh-detail-quote" aria-hidden="true">❞</span><h2>Request sent to ${escapeHTML(purchase.target.first_name)}</h2><p>If they answer, your name and their TBH will be posted in School for classmates to see and react to. Their name stays private.</p><button class="primary-button" type="button" data-close-tbh-request>Done</button></div>`;
+            $("#tbhRequestBody").innerHTML = `<div class="tbh-success"><span class="tbh-sent-icon">${uiIcon("bubble-quote")}</span><h2>Request sent to ${escapeHTML(purchase.target.first_name)}</h2><p>If they answer, your name and their TBH will be posted in School for classmates to see and react to. Their name stays private.</p><button class="primary-button" type="button" data-close-tbh-request>Done</button></div>`;
         } else if (purchase.kind !== "nominate") showToast(purchase.kind === "reveal"
             ? `Revealed: ${purchase.target.voter_name}`
             : purchase.kind === "global"
@@ -4186,7 +4180,7 @@ async function openSchoolRoster({ targeted = false, targetBack = false, restore 
         await mountRoster({
             api, current, signal, list, title, search, status, targeted, loadBlockedPeople,
             blocked: () => state.blockedPeopleRead?.ready ? state.playBlockedUserIds : null,
-            sortClassmatesLikeIOS, classmatePickerRowMarkup, displayName, escapeHTML, appSymbolMarkup, uiIcon,
+            sortClassmatesLikeIOS, classmatePickerRowMarkup, displayName, escapeHTML, uiIcon,
             avatarMarkup, formatGrade, offerAdds, isContact: id => state.contactClassmateIds?.has(id) === true, activeBoost, cost: () => auraCost("targeted"), normalizedProfileGender, gender: state.profile?.gender,
             onAccess(access) {
                 state.classmatesStatus = access;
@@ -4386,13 +4380,13 @@ function renderClassmateProfile() {
         ${profile.past_school_name && schoolLine ? `<div class="visitor-alum">${escapeHTML(profile.past_school_name)} alum</div>` : ""}
         <div class="school-email-slot" data-school-email-badge hidden></div>` : ""}
         ${profile.bio ? `<p class="profile-bio">${escapeHTML(profile.bio)}</p>` : ""}
-        ${!redesigned && (schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(schoolLine ? academicLine(profile) : formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
+        ${!redesigned && (schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><span aria-hidden="true">\u{1F3EB}</span><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><span aria-hidden="true">\u{1F393}</span><span>${escapeHTML(schoolLine ? academicLine(profile) : formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
         ${redesigned ? "" : `<div class="friend-profile-slot" data-friend-profile-slot hidden></div>
-            ${token ? `<a class="primary-button classmate-ask-button" href="${askURL}">${appSymbolMarkup("ask", "ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
+            ${token ? `<a class="primary-button classmate-ask-button" href="${askURL}">${uiIcon("bubble-question", "ui-icon ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
             <div class="poke-profile-slot" data-poke-profile-slot hidden></div>`}
         <div class="profile-stats-grid ${tbhRequestsEnabled() ? "" : "single"}">
-            <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart")}</span>${stat(profile.vote_count)}</strong><span>${redesigned ? "Picks" : "Votes Received"}</span></div>
-            ${redesigned ? `<div class="profile-stat-card"><strong><img decoding="async" class="profile-aura-icon" src="../assets/app/aura.webp" alt="">${stat(profile.aura_points)}</strong><span>Aura</span></div>` : tbhRequestsEnabled() ? `<div class="profile-stat-card"><strong>${appSymbolMarkup("tbh", "profile-stat-symbol tbh-stat-symbol")}${stat(profile.tbh_unique_requester_count)}</strong><span>TBH Requests</span></div>` : ""}
+            <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart-filled")}</span>${stat(profile.vote_count)}</strong><span>${redesigned ? "Picks" : "Votes Received"}</span></div>
+            ${redesigned ? `<div class="profile-stat-card"><strong><img decoding="async" class="profile-aura-icon" src="../assets/app/aura.webp" alt="">${stat(profile.aura_points)}</strong><span>Aura</span></div>` : tbhRequestsEnabled() ? `<div class="profile-stat-card"><strong>${uiIcon("bubble-quote", "ui-icon profile-stat-symbol tbh-stat-symbol")}${stat(profile.tbh_unique_requester_count)}</strong><span>TBH Requests</span></div>` : ""}
         </div>
         </article>${redesigned ? `<div class="visitor-actions">
             <div class="friend-profile-slot" data-friend-profile-slot hidden></div>
@@ -5613,11 +5607,11 @@ function renderSignupSchoolResults(schools) {
     state.signupShownSchools = schools;
     container.setAttribute("role", schools.length ? "listbox" : "status");
     $("#signupSchoolFooter").innerHTML = !schools.length ? "" : `<button class="signup-school-more" type="button" ${canAdd ? "data-signup-add-school" : "data-signup-zip-again"}>
-        <span class="signup-school-more-icon" aria-hidden="true">${canAdd ? "+" : '<svg viewBox="0 0 24 24"><path d="M12 18s-5.5-4.6-5.5-9a5.5 5.5 0 0 1 11 0c0 4.4-5.5 9-5.5 9Z"/><circle cx="12" cy="9" r="2"/></svg>'}</span>
-        <span><strong>Can't find your school?</strong><small>${canAdd ? "Add it. It takes a minute." : "Search by ZIP before adding a new school."}</small></span><span aria-hidden="true">›</span></button>`;
+        <span class="signup-school-more-icon" aria-hidden="true">${uiIcon(canAdd ? "plus" : "place")}</span>
+        <span><strong>Can't find your school?</strong><small>${canAdd ? "Add it. It takes a minute." : "Search by ZIP before adding a new school."}</small></span><span aria-hidden="true">${uiIcon("next")}</span></button>`;
     if (signupSearch.error && !schools.length) {
         container.innerHTML = `<div class="signup-school-empty">
-            <span class="play-load-failure-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.9 18.2A2 2 0 0 0 3.6 21h16.8a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path class="play-load-failure-mark" d="M12 9v4.5M12 17h.01"/></svg></span>
+            <span class="play-load-failure-icon" aria-hidden="true">${uiIcon("warning-filled")}</span>
             <p>${escapeHTML(signupSearch.error)}</p>
             <button class="primary-button" type="button" data-signup-search-again>Try Again</button>
         </div>`;
@@ -5625,7 +5619,7 @@ function renderSignupSchoolResults(schools) {
     }
     if (!schools.length) {
         container.innerHTML = `<div class="signup-school-empty">
-            <span class="signup-school-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg></span>
+            <span class="signup-school-empty-icon" aria-hidden="true">${uiIcon("search")}</span>
             <strong>No results for "${escapeHTML($("#signupSchoolSearch").value.trim())}"</strong>
             <p>${canAdd ? "Check the spelling, or add your school. It takes a minute." : "Your school may be listed under a different name. Try your ZIP code before adding a new school."}</p>
             <button class="primary-button" type="button" ${canAdd ? "data-signup-add-school" : "data-signup-zip-again"}>${canAdd ? "Add your school" : "Search by ZIP code"}</button>
@@ -6705,7 +6699,7 @@ function commentsEnabled() {
 }
 
 function commentBubbleMarkup() {
-    return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h12a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H9l-4.5 3 .8-3.7A3 3 0 0 1 4 13.5v-8Z"/></svg>`;
+    return uiIcon("bubble");
 }
 
 function commentControlMarkup(item, targetType, targetId) {
@@ -7739,7 +7733,7 @@ function selectedAnonymousQuestion() {
 function renderAnonymousQuestionDialog() {
     const question = selectedAnonymousQuestion();
     if (!question) return;
-    $("#anonymousQuestionBody").innerHTML = `<blockquote>${escapeHTML(question.body)}</blockquote><div>${uiIcon(question.sender_type === "valid_member" ? "shield-check" : question.sender_type === "snap_viewer" ? "camera-filled" : "person-question")}<strong>${escapeHTML(question.provenance_label)}</strong></div>`;
+    $("#anonymousQuestionBody").innerHTML = `<blockquote>${escapeHTML(question.body)}</blockquote><div>${uiIcon(question.sender_type === "valid_member" ? "shield-check-filled" : question.sender_type === "snap_viewer" ? "camera-filled" : "person-question")}<strong>${escapeHTML(question.provenance_label)}</strong></div>`;
     const answered = question.status === "answered";
     const restricted = Boolean(state.askAccess && state.askAccess.status !== "allowed");
     $("#anonymousBlockButton").classList.toggle("hidden", question.sender_type !== "valid_member");
@@ -7853,7 +7847,7 @@ async function saveAnonymousAnswer() {
         renderAnonymousQuestionDialog();
         successHaptic();
         const confirmationButton = $("#anonymousAnswerButton");
-        confirmationButton.textContent = "✓ Reply sent";
+        confirmationButton.innerHTML = `${uiIcon("checkmark-circle-filled")}Reply sent`;
         clearTimeout(saveAnonymousAnswer.confirmationTimer);
         saveAnonymousAnswer.confirmationTimer = setTimeout(() => {
             if (String(state.selectedAnonymousQuestionId) !== String(question.id)) return;
@@ -8801,7 +8795,7 @@ function playInviteRowMarkup(contact) {
     const votes = Math.max(0, Number(contact.vote_count || 0));
     return `<li class="play-invite-row" data-play-invite-row="${escapeHTML(playContactKey(contact))}">
         <span class="play-invite-avatar" aria-hidden="true">${escapeHTML(letters)}</span>
-        <span class="play-invite-copy"><strong>${escapeHTML(name)}</strong>${contact.votes_label ? `<span class="play-invite-waiting">${escapeHTML(contact.votes_label)}</span>` : ""}<small>${mutuals ? `<span class="play-invite-mutuals">${uiIcon("person-2-fill")}${mutuals} mutual${mutuals === 1 ? "" : "s"}</span>` : ""}${contact.votes_label ? "" : `<span class="play-invite-votes ${votes ? "has-votes" : ""}">${uiIcon("heart")}${votes} vote${votes === 1 ? "" : "s"}</span>`}</small></span>
+        <span class="play-invite-copy"><strong>${escapeHTML(name)}</strong>${contact.votes_label ? `<span class="play-invite-waiting">${escapeHTML(contact.votes_label)}</span>` : ""}<small>${mutuals ? `<span class="play-invite-mutuals">${uiIcon("person-2-fill")}${mutuals} mutual${mutuals === 1 ? "" : "s"}</span>` : ""}${contact.votes_label ? "" : `<span class="play-invite-votes ${votes ? "has-votes" : ""}">${uiIcon("heart-filled")}${votes} vote${votes === 1 ? "" : "s"}</span>`}</small></span>
         <button class="play-invite-row-button" type="button" data-play-invite-contact="${escapeHTML(playContactKey(contact))}" aria-label="Invite ${escapeHTML(name)}">Invite</button>
     </li>`;
 }
@@ -8968,8 +8962,8 @@ function renderPlay() {
     // Preserve reporting for a global submission without suggesting a local author.
     const named = submitter.kind === "named" && !question.is_anonymous;
     const actions = submitter.kind !== "none" || question.is_user_submitted === true
-        ? `<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">•••</button>
-            <div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${!named ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${!named ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${PERSON_SAFETY_COPY.block}</button>`}</div></div>` : "";
+        ? `<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">${uiIcon("more")}</button>
+            <div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${uiIcon("flag-filled")}${!named ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${!named ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${uiIcon("hand-filled")}${PERSON_SAFETY_COPY.block}</button>`}</div></div>` : "";
     const attribution = submitter.kind === "none" ? actions
         : `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url, question.submitted_by_user_id)}${reveal}${actions}</div>`;
     const remainingSkips = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
@@ -9149,7 +9143,7 @@ async function loadPlaySet(roster) {
 function renderPlayLoadFailure(message) {
     setPlayHeaderVisible(false);
     $("#playStatus").textContent = "";
-    $("#playCard").innerHTML = `<div class="play-load-failure" role="alert"><span class="play-load-failure-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.9 18.2A2 2 0 0 0 3.6 21h16.8a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path class="play-load-failure-mark" d="M12 9v4.5M12 17h.01"/></svg></span><h2>Unable to Load Questions</h2><p>${escapeHTML(message)}</p><button class="primary-button" type="button" data-retry-play-load>Try Again</button></div>`;
+    $("#playCard").innerHTML = `<div class="play-load-failure" role="alert"><span class="play-load-failure-icon" aria-hidden="true">${uiIcon("warning-filled")}</span><h2>Unable to Load Questions</h2><p>${escapeHTML(message)}</p><button class="primary-button" type="button" data-retry-play-load>Try Again</button></div>`;
 }
 
 function shufflePlayChoices() {
@@ -9621,7 +9615,8 @@ async function acknowledgeAskSafetyNotice() {
 function renderAskSafetyHistory() {
     const list = $("#askSafetyHistoryList");
     if (!state.askSafetyNoticeHistory.length) {
-        list.innerHTML = `<div class="empty-card"><strong>No safety notices</strong><p>You do not have any Ask Me warnings or restrictions.</p></div>`;
+        list.innerHTML = `<div class="empty-card"><svg data-icon="shield-check"></svg><strong>No safety notices</strong><p>You do not have any Ask Me warnings or restrictions.</p></div>`;
+        fillIcons(list);
         return;
     }
     list.innerHTML = state.askSafetyNoticeHistory.map((notice) => `<article class="ask-safety-history-card">
@@ -9704,11 +9699,11 @@ function renderAskSettings(link, restricted) {
             <span><strong>${link.is_active && !restricted ? "Ask Me is on" : "Ask Me is off"}</strong><small>${escapeHTML(activeDescription)}</small></span>
             <span class="settings-switch" aria-hidden="true"><span></span></span>
         </button>
-        ${link.is_active && !restricted && !unknown ? `<button class="ask-url" type="button" data-copy-link aria-label="Copy ask link"><span class="ask-url-icon">${appSymbolMarkup("link")}</span><span>${escapeHTML(link.share_url.replace(/^https:\/\//, ""))}</span><strong>Copy</strong></button>` : ""}
+        ${link.is_active && !restricted && !unknown ? `<button class="ask-url" type="button" data-copy-link aria-label="Copy ask link"><span class="ask-url-icon">${uiIcon("link", "ui-icon app-symbol")}</span><span>${escapeHTML(link.share_url.replace(/^https:\/\//, ""))}</span><strong>Copy</strong></button>` : ""}
         ${link.is_active && !restricted && !unknown ? `<div class="share-platform-row"><span class="share-platform-label">Open On:</span><button class="share-platform-button snapchat" type="button" data-share-link="snapchat" aria-label="Share ask link to Snapchat">${shareIconMarkup("snapchat")}</button><button class="share-platform-button instagram" type="button" data-share-link="instagram" aria-label="Share ask link to Instagram">${shareIconMarkup("instagram")}</button></div>` : ""}
         ${(!link.is_active && !unknown) || restricted ? `<p class="ask-link-paused">${escapeHTML(inactiveCopy)}</p>` : ""}
-        <div class="ask-link-controls"><button class="text-button icon-text-button" type="button" data-rotate-link>${appSymbolMarkup("reset")}<span>Reset ask link</span></button></div>
-        ${state.askSafetyNoticeHistory.length ? `<button class="text-button ask-safety-history-button icon-text-button" type="button" data-ask-safety-history>${appSymbolMarkup("shield")}<span>Ask Me safety notices</span></button>` : ""}
+        <div class="ask-link-controls"><button class="text-button icon-text-button" type="button" data-rotate-link>${uiIcon("refresh", "ui-icon app-symbol")}<span>Reset ask link</span></button></div>
+        ${state.askSafetyNoticeHistory.length ? `<button class="text-button ask-safety-history-button icon-text-button" type="button" data-ask-safety-history>${uiIcon("shield-grid", "ui-icon app-symbol")}<span>Ask Me safety notices</span></button>` : ""}
     </article>`;
 }
 
@@ -9963,7 +9958,7 @@ async function toggleAskLink() {
 
 async function rotateAskLink() {
     const current = accountScope();
-    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", destructive: true })) return;
+    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", confirmIcon: "refresh", destructive: true })) return;
     if (!current()) return;
     return updateAskLink(id => api.rotateAskLink(id), "Could not replace your link.", "New ask me link created");
 }
@@ -10572,6 +10567,8 @@ async function beginAccountDeletion() {
         message: "Your username, name, school, grade, and gender edits will not be saved.",
         confirmLabel: "Discard",
         cancelLabel: "Keep editing",
+        confirmIcon: "trash",
+        cancelIcon: "edit",
         destructive: true,
     })) return;
     state.profileDraft = null;

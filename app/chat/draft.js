@@ -6,6 +6,7 @@
 // initial_message). When the server would hold the viewer's messages, the
 // only action is "Send friend request". Loaded when a draft opens; it needs
 // the network.
+import { uiIcon } from "../ui-icons-more.js";
 import { escapeChatHTML, safeMediaURL } from "./models.js";
 import { userMessage } from "../user-message.js";
 
@@ -87,10 +88,10 @@ export function createChatDraft({ screen, api, getUserId, onOpened, onBack, onOp
         const school = String(person.school_name || "").trim();
         const detail = [person.username ? `@${person.username}` : null, school || null].filter(Boolean).join(" · ");
         const headline = mode === "message" ? DRAFT_COPY.sayHi(first) : mode === "requestOnly" ? DRAFT_COPY.requestOnlyTitle(first) : draft.message;
-        const error = draft.error ? `<div class="chat-draft-error" role="alert"><span>${escapeChatHTML(draft.error)}</span><button type="button" data-draft-dismiss-error aria-label="Dismiss">×</button></div>` : "";
+        const error = draft.error ? `<div class="chat-draft-error" role="alert">${uiIcon("alert-circle-filled")}<span>${escapeChatHTML(draft.error)}</span><button type="button" data-draft-dismiss-error aria-label="Dismiss">${uiIcon("close")}</button></div>` : "";
         const bottom = mode === "message"
             ? `<p class="chat-draft-note">${escapeChatHTML(DRAFT_COPY.seesOnAccept(first))}</p>
-               <form class="chat-draft-composer" data-draft-form><textarea data-draft-text rows="1" maxlength="2000" placeholder="Send a chat" aria-label="Send a chat">${escapeChatHTML(draft.text)}</textarea><button type="submit" data-haptic="medium" class="chat-draft-send" aria-label="Send" ${!draft.text.trim() || draft.sending ? "disabled" : ""}>${draft.sending ? '<span class="friends-spinner" aria-hidden="true"></span>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>'}</button></form>`
+               <form class="chat-draft-composer" data-draft-form><textarea data-draft-text rows="1" maxlength="2000" placeholder="Send a chat" aria-label="Send a chat">${escapeChatHTML(draft.text)}</textarea><button type="submit" data-haptic="medium" class="chat-draft-send" aria-label="Send" ${!draft.text.trim() || draft.sending ? "disabled" : ""}>${draft.sending ? '<span class="friends-spinner" aria-hidden="true"></span>' : uiIcon("send")}</button></form>`
             : mode === "requestOnly"
             ? `<p class="chat-draft-detail">${escapeChatHTML(DRAFT_COPY.requestOnlyDetail(first))}</p>
                <button type="button" class="primary-button chat-draft-request" data-haptic="medium" data-draft-request ${draft.sending ? 'disabled aria-busy="true"' : ""}>${draft.sending ? '<span class="friends-spinner" aria-hidden="true"></span>' : escapeChatHTML(DRAFT_COPY.sendFriendRequest)}</button>`

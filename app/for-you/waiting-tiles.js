@@ -7,14 +7,13 @@
 
 import { bannerTitle } from "./post-model.js";
 import { offerRetry, postTappedAt, postsListed, sendingPosts, tilesOnScreen, watchPosts } from "./post-queue.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { ICONS, esc } from "./view.js";
 
 /** Seconds between reads while a post that went out isn't listed yet, then every READS_EVERY. */
 const READ_AGAIN_AFTER = [1, 2, 4, 8, 15];
 const READS_EVERY = 30;
 const FADE_MS = 250;
-// arrow.clockwise
-const RETRY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.8 4.6A7.8 7.8 0 1 0 19.8 12.4" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round"/><path d="m11.6 1 4.4 3.7-4.4 3.7" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const statusOf = (post) => ({ kind: { failed: "failed", limit: "dailyLimit" }[post.state] || "posting", count: 1, resetsAt: post.resetsAt ? new Date(post.resetsAt) : null });
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -53,7 +52,7 @@ export function waitingTiles({ screen, grid, draw, read, arrived }) {
         tile.disabled = post.state === "sending";
         tile.setAttribute("aria-label", bannerTitle(statusOf(post)));
         tile.querySelector(".fy-tile-waiting").innerHTML = `${post.stack ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}
-            ${post.state === "sending" ? '<span class="fy-spinner" aria-hidden="true"></span>' : RETRY}`;
+            ${post.state === "sending" ? '<span class="fy-spinner" aria-hidden="true"></span>' : uiIcon("refresh")}`;
     }
 
     function make(post) {

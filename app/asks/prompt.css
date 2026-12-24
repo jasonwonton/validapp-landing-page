@@ -17,7 +17,7 @@
     opacity: .7;
     cursor: pointer;
 }
-.ask-prompt-close .ui-icon { width: 24px; height: 24px; }
+.ask-prompt-close .ui-icon { width: 18.75px; height: 18.75px; --weight: 10.5; }
 .ask-prompt-content {
     width: min(440px, 100%);
     margin: 0 auto;
@@ -87,7 +87,7 @@
     color: var(--ink);
     font-size: 14px;
 }
-.ask-prompt-dice { width: 16px; height: 16px; color: var(--peach); }
+.ask-prompt-dice { width: 17.5px; height: 17.5px; color: var(--peach); }
 .ask-prompt-preview:disabled { opacity: 1; cursor: default; }
 .ask-prompt-preview:disabled .ask-prompt-switch { opacity: var(--button-disabled-opacity); }
 .ask-prompt-preview:active:not(:disabled) .ask-prompt-switch { opacity: var(--button-pressed-opacity); }

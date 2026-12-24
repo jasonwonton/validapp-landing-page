@@ -628,7 +628,7 @@ export async function offerRetry(status, only = null) {
         title: status.kind === "dailyLimit" ? POST_COPY.dailyLimitTitle : POST_COPY.didntGoThrough,
         // The pill already says when; a tile has only its sign.
         message: only ? bannerDetail(status) || "" : "",
-        actions: [{ label: POST_COPY.tryAgain, value: "retry", role: "primary" }, { label: POST_COPY.discard, value: "discard", role: "destructive" }],
+        actions: [{ label: POST_COPY.tryAgain, value: "retry", role: "primary", icon: ICONS.retry }, { label: POST_COPY.discard, value: "discard", role: "destructive", icon: ICONS.trash }],
     });
     if (choice === "retry") retryFailed(only);
     if (choice === "discard") discardFailed(only);

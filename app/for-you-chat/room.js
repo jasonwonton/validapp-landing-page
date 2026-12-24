@@ -1,5 +1,5 @@
 import { CHAT_REACTIONS } from "../chat/models.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { avatarMarkup, esc, onAvatarError } from "../for-you/view.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { chatActions } from "./actions.js";
@@ -11,6 +11,9 @@ import { receipts, timeBreak } from "./rows.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { composer } from "./composer.js";
 import { ensureLiftStyles, openLifted } from "../chat/message-lift.js";
+
+// ForYouChatCantSendFooter: why there is no message box.
+const cantSend = (icon, text) => `<span class="dm-cant-send">${uiIcon(icon)}<span>${esc(text)}</span></span>`;
 
 const notices = {
     unsafe: "This message may not be safe. You don't have to answer. You can block or report them.",
@@ -33,7 +36,7 @@ function requestPanel(room, actor, reason) {
         `class="fy-follow-button${name === "accept" ? " is-primary" : ""}" aria-description="${esc(handle)}’s request"`);
     return `<fieldset aria-label="Message request">
         <div class="dm-request-peer">${profile}<div>${esc(handle)} wants to message you.<small>Not a mutual · From For You</small></div></div>
-        <div class="dm-request-note">${uiIcon("eye-slash")}<span>They won’t know you’ve seen it unless you accept.</span></div>
+        <div class="dm-request-note">${uiIcon("eye-slash-filled")}<span>They won’t know you’ve seen it unless you accept.</span></div>
         ${reason ? `<p>${esc(reason)}</p>` : ""}
         <div class="dm-request-actions">${reason ? "" : decision("accept", "Accept")}${decision("decline", "Decline")}</div>
         <div class="dm-request-safety">${action("block", "Block")}${action("report", "Report")}</div>
@@ -245,10 +248,10 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
             if (!controls.firstElementChild) controls.replaceChildren();
             reconcileKeyedElements(controls, [{ key: "request", html: requestPanel(room, actor, reason) }]);
             controls.firstElementChild.disabled = Boolean(busy);
-        } else if (refusalLine) controls.textContent = refusalLine;
+        } else if (refusalLine) controls.innerHTML = cantSend(refusalLine === readOnly ? "lock-filled" : refusalLine === requestLimit ? "paperplane" : "pause-circle-filled", refusalLine);
         else if (room.state === "request_sent" && room.requests_left === 0) {
-            controls.textContent = `Request sent. You can send more once @${room.peer_username} replies.`;
-        } else if (room.can_send !== true) controls.textContent = readOnly;
+            controls.innerHTML = cantSend("paperplane", `Request sent. You can send more once @${room.peer_username} replies.`);
+        } else if (room.can_send !== true) controls.innerHTML = cantSend("lock-filled", readOnly);
         else if (room.state === "request_sent") {
             controls.textContent = Number.isSafeInteger(room.requests_left) && room.requests_left > 0
                 ? `Message request · ${room.requests_left} left until @${room.peer_username} replies` : "Message request";

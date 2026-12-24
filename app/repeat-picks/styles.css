@@ -38,7 +38,7 @@
 .play-repeat-pick small { display: block; margin-top: 3px; font-size: 13px; color: var(--muted); }
 .play-repeat-pick button { min-height: 44px; cursor: pointer; }
 .play-repeat-close { display: grid; place-items: center; color: var(--muted); border: none; background: none; }
-.play-repeat-close svg { width: 16px; height: 16px; }
+.play-repeat-close svg { width: 15px; height: 15px; --weight: 10.5; }
 .play-repeat-action {
     position: relative; grid-column: 2; justify-self: start; min-width: 104px; padding: 0 12px;
     border: 2px solid #000; border-radius: 22px; background: var(--peach);

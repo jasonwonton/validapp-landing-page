@@ -17,7 +17,7 @@
 
 import { createFeatureRequest } from "../feature-request.js";
 import { alertSheet } from "../ui-dialogs.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 import { diceMarkup } from "./picture-card.js";
 import {

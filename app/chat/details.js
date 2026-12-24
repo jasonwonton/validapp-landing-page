@@ -10,20 +10,19 @@ import { ensureSafetyStylesheet } from "../safety/stylesheet.js";
 import { COPY as FRIENDS_COPY } from "../friends/model.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { mediaImageMarkup } from "../media-url.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 import { CHAT_COLOR_STYLES, CHAT_FONT_STYLES } from "./appearance.js";
 import { prepareChatMedia } from "./media.js";
 import { displayMember, escapeChatHTML as esc, safeMediaURL } from "./models.js";
 
-const glyph = (body) => `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 // SF Symbols eraser, bell.slash.fill, exclamationmark.bubble.fill, chevron.up.
 const ICONS = {
     ...ACTION_ICONS,
-    eraser: glyph('<path d="m8 20-4.6-4.6a2 2 0 0 1 0-2.8l9.2-9.2a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8L12 20Z"/><path d="m8 8 8 8M8 20h12"/>'),
-    "bell-slash": glyph('<path d="m3 3 18 18"/><path d="M8.4 4.6A6 6 0 0 1 18 9.2V14l.9 1.3M16 18H5.05a.9.9 0 0 1-.75-1.4L6 14V9.2c0-.6.1-1.2.3-1.8M9.7 20.5a2.4 2.4 0 0 0 4.6 0"/>'),
-    "report-chat": glyph('<path fill="currentColor" d="M5.5 4h13A2.5 2.5 0 0 1 21 6.5v8a2.5 2.5 0 0 1-2.5 2.5H12l-4.5 4v-4h-2A2.5 2.5 0 0 1 3 14.5v-8A2.5 2.5 0 0 1 5.5 4Z"/><path stroke="var(--white)" d="M12 7.5v3.5M12 13.900v.1"/>'),
-    up: glyph('<path d="m6 15 6-6 6 6"/>'),
+    eraser: uiIcon("eraser"),
+    "bell-slash": uiIcon("bell-slash-filled"),
+    "report-chat": uiIcon("bubble-alert"),
+    up: uiIcon("chevron-up"),
 };
 const PEOPLE_SHOWN = 4;
 
@@ -142,7 +141,7 @@ export function createChatDetails(room) {
         const rows = members ? members.slice(0, view.allPeople ? members.length : PEOPLE_SHOWN).map(memberMarkup).join("")
             : `<p class="chat-details-loading" role="status">Loading people…</p>`;
         return `<section><h3>People</h3><div class="chat-details-card chat-details-people">${rows}
-            ${members?.length > PEOPLE_SHOWN ? `<button type="button" class="chat-details-all" data-details-all><span>${view.allPeople ? "Show fewer people" : `See all ${members.length} people`}</span>${view.allPeople ? ICONS.up : uiIcon("down")}</button>` : ""}
+            ${members?.length > PEOPLE_SHOWN ? `<button type="button" class="chat-details-all" data-details-all><span>${view.allPeople ? "Show fewer people" : `See all ${members.length} people`}</span>${view.allPeople ? ICONS.up : uiIcon("chevron-down")}</button>` : ""}
             ${canInvite ? `<button class="chat-details-add" type="button" data-add-current-chat>${uiIcon("person-badge-plus")}Add people</button>` : ""}
             ${room.canPlan(chat) ? `<button class="chat-details-add" type="button" data-chat-plan>${uiIcon("calendar-plus")}Make a plan</button>` : ""}</div></section>`;
     }
@@ -161,7 +160,7 @@ export function createChatDetails(room) {
 
     function notificationsMarkup(chat) {
         const level = chat.notification_level || "all";
-        return `<section class="chat-notification-setting"><h3>Notifications</h3><div class="chat-details-card chat-notification-options" role="radiogroup" aria-label="Notifications">${NOTIFICATION_CHOICES.map(({ value, label, subtitle, icon, accent }) => `<button type="button" role="radio" class="chat-history-choice chat-notification-choice ${accent} ${level === value ? "selected" : ""}" data-notification-level="${value}" aria-checked="${level === value}" ${room.notificationSaving() ? "disabled" : ""}><i>${icon}</i><span><strong>${label}</strong><small>${subtitle}</small></span><span class="chat-choice-check" aria-hidden="true">${level === value ? uiIcon("check") : ""}</span></button>`).join("")}</div><small>This setting applies to your account, not the other people in this chat.</small></section>`;
+        return `<section class="chat-notification-setting"><h3>Notifications</h3><div class="chat-details-card chat-notification-options" role="radiogroup" aria-label="Notifications">${NOTIFICATION_CHOICES.map(({ value, label, subtitle, icon, accent }) => `<button type="button" role="radio" class="chat-history-choice chat-notification-choice ${accent} ${level === value ? "selected" : ""}" data-notification-level="${value}" aria-checked="${level === value}" ${room.notificationSaving() ? "disabled" : ""}><i>${icon}</i><span><strong>${label}</strong><small>${subtitle}</small></span><span class="chat-choice-check" aria-hidden="true">${uiIcon(level === value ? "checkmark-circle-filled" : "circle-outline")}</span></button>`).join("")}</div><small>This setting applies to your account, not the other people in this chat.</small></section>`;
     }
 
     // ChatDetailsView+Safety.pairRows / chatRows.

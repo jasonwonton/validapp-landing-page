@@ -4,7 +4,7 @@ import { createCameraGame, CameraEvidence } from './scoring.js';
 import { WristTracker } from './tracker.js';
 import { cameraGameSupport } from './support.js';
 import { GameRecording, recordingType } from './recording.js';
-import { uiIcon } from '../ui-icons.js';
+import { uiIcon } from '../ui-icons-more.js';
 import { shareResultFile, snapchatGlyph } from './share.js';
 
 const cssURL=new URL('./styles.css',import.meta.url).href;

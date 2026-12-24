@@ -8,7 +8,7 @@
 // The web has no Settings deep link, so a blocked browser gets "How to turn
 // on" (../notification-help.js) instead of iOS's "Open Settings", and its
 // "Not now" lasts a week.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 export const NUDGE_SNOOZE_MS = 24 * 60 * 60 * 1000;
 export const BLOCKED_NUDGE_SNOOZE_MS = 7 * NUDGE_SNOOZE_MS;

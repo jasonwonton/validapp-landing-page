@@ -174,7 +174,7 @@ body.play-active .play-progress { font-size: clamp(.875rem, 4.62vw, 1.125rem); w
 }
 [data-school-invite] strong { display: block; font-size: 16px; font-weight: 400; }
 [data-school-invite] small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 13px; }
-[data-school-invite] .ui-icon { width: 14px; height: 14px; color: var(--muted); }
+[data-school-invite] .ui-icon { width: 17.5px; height: 17.5px; color: var(--muted); }
 
 /* PlayGameView: the action row leaves while the answer shows; its space stays. */
 .play-actions.answered { visibility: hidden; }

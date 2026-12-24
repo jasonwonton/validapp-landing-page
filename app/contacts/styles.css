@@ -6,7 +6,7 @@
 .ui-sheet.contacts-sheet { width: min(480px, calc(100% - 32px)); }
 .contacts-ask { display: grid; justify-items: center; gap: 14px; padding: 28px 20px 12px; text-align: center; }
 .contacts-ask-icon { width: 96px; height: 96px; display: grid; place-items: center; border: 2px solid var(--outline); border-radius: 50%; background: var(--mint); color: var(--dark-teal); }
-.contacts-ask-icon .ui-icon { width: 46px; height: 46px; fill: currentColor; stroke: none; }
+.contacts-ask-icon .ui-icon { width: 55px; height: 55px; }
 .contacts-ask h2 { font-size: 32px; }
 .contacts-ask h2:focus, .contacts-picks h2:focus { outline: none; }
 .contacts-ask > p { margin: 0; font-size: 18px; }
@@ -52,8 +52,7 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 .contacts-invite { flex: none; min-width: 84px; min-height: 44px; padding: 0 12px; border: 2px solid #000; border-radius: 22px; background: var(--peach); color: var(--on-peach); font-size: 16px; cursor: pointer; }
 .contacts-invite:active { background: var(--peach-pressed); }
 .contacts-invite:disabled { opacity: var(--button-disabled-opacity); }
-.contacts-invited { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; color: var(--muted); font-size: 15px; }
-.contacts-invited .ui-icon { width: 14px; height: 14px; stroke-width: 3; }
+.contacts-invited { flex: none; padding: 0 8px; color: var(--muted); font-size: 15px; }
 
 @media (max-width: 359px) {
     .contacts-picks-header { grid-template-columns: minmax(0, 1fr) auto; padding-left: 20px; }
@@ -73,8 +72,8 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 /* MARK: The Friends page's row */
 .contacts-find { width: 100%; min-height: 68px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 8px 14px 8px 12px; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .contacts-find .contacts-face { background: var(--peach); color: var(--on-peach); }
-.contacts-find .contacts-face .ui-icon { width: 26px; height: 26px; fill: currentColor; stroke: none; }
-.contacts-find > .ui-icon { width: 14px; height: 14px; color: var(--muted); stroke-width: 3; }
+.contacts-find .contacts-face .ui-icon { width: 25px; height: 25px; --weight: 10.5; }
+.contacts-find > .ui-icon { width: 17.5px; height: 17.5px; color: var(--muted); --weight: 10.5; }
 
 /* MARK: Settings > Contacts */
 .contacts-screen { display: flex; flex-direction: column; }
@@ -96,7 +95,7 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 .contacts-more { width: 100%; min-height: 48px; }
 .contacts-empty { display: grid; justify-items: center; gap: 12px; margin: 0; padding: 40px 12px; text-align: center; }
 p.contacts-empty { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); }
-.contacts-empty > .ui-icon { width: 52px; height: 52px; color: var(--dark-teal); }
+.contacts-empty > .ui-icon { width: 50px; height: 50px; color: var(--dark-teal); --weight: 6.4; }
 .contacts-empty strong { font-size: 22px; font-weight: 400; }
 .contacts-empty p { max-width: 340px; margin: 0; font-size: 17px; }
 .contacts-empty .primary-button, .contacts-empty .invite-reward-card { width: min(100%, 340px); text-align: center; }

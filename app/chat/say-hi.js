@@ -1,5 +1,5 @@
 import { mediaImageMarkup } from "../media-url.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { escapeChatHTML, isGroupChatSummary, safeMediaURL, SAY_HI_WAVE } from "./models.js";
 
 const WEEK = 7 * 24 * 60 * 60_000;

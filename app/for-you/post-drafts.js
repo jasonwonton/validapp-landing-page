@@ -179,7 +179,7 @@ export function draftsSheet(userId) {
                         const cover = url(draft);
                         return `<button type="button" class="fy-draft${on ? " is-selected" : ""}" data-fy-draft="${draft.id}" aria-label="${esc(spoken(draft))}"${selecting ? ` aria-pressed="${on}"` : ""}>
                             ${cover ? `<img src="${esc(cover)}" alt="">` : `<span class="fy-draft-empty">${draft.kind === "carousel" ? POST_ICONS.stack : POST_ICONS.videoIcon}</span>`}
-                            <span class="fy-draft-kind">${draft.kind === "carousel" ? POST_ICONS.stack : POST_ICONS.play}</span>
+                            <span class="fy-draft-kind">${draft.kind === "carousel" ? POST_ICONS.photos : POST_ICONS.play}</span>
                             <span class="fy-draft-words"><b>${esc(detail(draft))}</b><small>${esc(dateLine(draft.updatedAt))}</small></span>
                             ${selecting ? `<span class="fy-draft-mark">${on ? POST_ICONS.checkOn : POST_ICONS.radioOff}</span>` : ""}
                         </button>`;

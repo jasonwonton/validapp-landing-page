@@ -15,7 +15,7 @@
 // - With Chrome's own notifications off, every site is blocked, the installed
 //   Valid included. That is the line for someone who comes back and it is
 //   still off.
-import { uiIcon } from "./ui-icons.js";
+import { uiIcon } from "./ui-icons-more.js";
 
 export const HELP_AT_KEY = "valid:notification-help:at";
 const TRIED_MS = 24 * 60 * 60_000;
@@ -47,13 +47,13 @@ export function helpPlace({ ua = "", platform = "", touchPoints = 0, standalone 
 }
 
 // The drawings: our own, plain versions of what is on the screen. `spot` rings what to tap.
-const svg = (paths, fill = false) => `<svg viewBox="0 0 24 24"${fill ? ' class="is-filled"' : ""}>${paths}</svg>`;
-const DOTS = svg('<circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>', true);
-const SLIDERS = svg('<circle cx="7" cy="7" r="2.6"/><path d="M12.5 7H21"/><circle cx="17" cy="17" r="2.6"/><path d="M3 17h8.5"/>');
-const GEAR = svg('<path stroke-width="1.95" d="M9.25 4.82Q9.99 4.51 10.09 3.72L10.24 2.48Q10.34 1.68 11.14 1.68L12.86 1.68Q13.66 1.68 13.76 2.48L13.91 3.72Q14.01 4.51 14.75 4.82L15.13 4.98Q15.87 5.29 16.50 4.79L17.49 4.02Q18.12 3.53 18.68 4.09L19.91 5.32Q20.47 5.88 19.98 6.51L19.21 7.50Q18.71 8.13 19.02 8.87L19.18 9.25Q19.49 9.99 20.28 10.09L21.52 10.24Q22.32 10.34 22.32 11.14L22.32 12.86Q22.32 13.66 21.52 13.76L20.28 13.91Q19.49 14.01 19.18 14.75L19.02 15.13Q18.71 15.87 19.21 16.50L19.98 17.49Q20.47 18.12 19.91 18.68L18.68 19.91Q18.12 20.47 17.49 19.98L16.50 19.21Q15.87 18.71 15.13 19.02L14.75 19.18Q14.01 19.49 13.91 20.28L13.76 21.52Q13.66 22.32 12.86 22.32L11.14 22.32Q10.34 22.32 10.24 21.52L10.09 20.28Q9.99 19.49 9.25 19.18L8.87 19.02Q8.13 18.71 7.50 19.21L6.51 19.98Q5.88 20.47 5.32 19.91L4.09 18.68Q3.53 18.12 4.02 17.49L4.79 16.50Q5.29 15.87 4.98 15.13L4.82 14.75Q4.51 14.01 3.72 13.91L2.48 13.76Q1.68 13.66 1.68 12.86L1.68 11.14Q1.68 10.34 2.48 10.24L3.72 10.09Q4.51 9.99 4.82 9.25L4.98 8.87Q5.29 8.13 4.79 7.50L4.02 6.51Q3.53 5.88 4.09 5.32L5.32 4.09Q5.88 3.53 6.51 4.02L7.50 4.79Q8.13 5.29 8.87 4.98Z"/><circle cx="12" cy="12" r="3.05" stroke-width="1.95"/>');
-const BARS = svg('<path d="M4 6.5h16M4 12h16M4 17.5h16"/>');
-const INFO = svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.4v.2"/>');
-const BELL = svg('<path d="M6 17V10.5a6 6 0 0 1 12 0V17l1.5 1.5h-15ZM10 21h4"/>');
+const menu = (path, width) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" focusable="false"><path d="${path}"/></svg>`;
+const DOTS = menu("M12 5v0M12 12v0M12 19v0", 4);
+const SLIDERS = uiIcon("sliders");
+const GEAR = uiIcon("gear");
+const INFO = uiIcon("info-circle");
+const BELL = uiIcon("bell");
+const BARS = menu("M4 6.5h16M4 12h16M4 17.5h16", 2);
 const VALID = '<img src="../assets/pwa/icon-192.png" alt="" width="24" height="24" decoding="async">';
 const SWITCH = '<i class="notification-help-switch"></i>';
 const tile = (icon, label, { spot = false } = {}) => `<span class="notification-help-tile${spot ? " is-spot" : ""}">${icon}<b>${label}</b></span>`;
