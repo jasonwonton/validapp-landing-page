@@ -16,6 +16,7 @@ export const DEVICES_COPY = Object.freeze({
     logOutAll: "Log out all other devices",
     footer: "Don’t know a device? Log it out.",
     onlyHere: "You’re only logged in here.",
+    scan: "Sign in on a computer",
     loadFailed: "Couldn’t load your devices.",
     logOutFailed: "Couldn’t log it out. Try again.",
     codeFailed: "Couldn’t text you a code. Try again.",

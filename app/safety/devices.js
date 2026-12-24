@@ -2,6 +2,7 @@
 // in, this device first, and logging a device out. This device has no Log out
 // here; it keeps the one in Settings. The code screen opens over the list.
 
+import { canScan } from "../computer-sign-in/shared.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import {
     ALL_OTHERS, DEVICES_COPY as COPY, codeMessage, confirmMessage, confirmTitle, createDevices, lastUsed, resendLabel,
@@ -37,7 +38,7 @@ function deviceMarkup(device, model) {
     </li>`;
 }
 
-function listMarkup(model) {
+function listMarkup(model, scans) {
     if (!model.page) {
         return model.loadFailed
             ? `<div class="privacy-card"><p class="privacy-error" role="alert">${escapeHTML(COPY.loadFailed)}</p><button class="secondary-button" type="button" data-devices-retry>${escapeHTML(COPY.tryAgain)}</button></div>`
@@ -45,7 +46,8 @@ function listMarkup(model) {
     }
     return `<ul class="privacy-card devices-list" role="list"${model.working ? ' aria-busy="true"' : ""}>${[model.thisDevice, ...model.others].map((device) => deviceMarkup(device, model)).join("")}</ul>
         ${model.offersAllOthers ? `<button class="secondary-button" type="button" data-devices-all${model.working ? " disabled" : ""}>${escapeHTML(COPY.logOutAll)}</button>` : ""}
-        <p class="privacy-footer">${escapeHTML(model.others.length ? COPY.footer : COPY.onlyHere)}</p>`;
+        <p class="privacy-footer">${escapeHTML(model.others.length ? COPY.footer : COPY.onlyHere)}</p>
+        ${scans ? `<button class="primary-button" type="button" data-devices-scan>${escapeHTML(COPY.scan)}</button>` : ""}`;
 }
 
 /** @param {{ api: object, userId: string, returnFocus?: () => void }} options */
@@ -69,7 +71,7 @@ export function openDevices({ api, userId, returnFocus = () => {} }) {
 
     function draw() {
         const focused = body.contains(document.activeElement);
-        body.innerHTML = listMarkup(model);
+        body.innerHTML = listMarkup(model, canScan(api));
         // The tapped Log out is a spinner now, or its device is gone.
         if (focused) dialog.querySelector("#devicesTitle").focus({ preventScroll: true });
     }
@@ -101,8 +103,17 @@ export function openDevices({ api, userId, returnFocus = () => {} }) {
         }) && dialog.open) await model.logOut(target);
     }
 
+    /** The computer that just signed in is in the list when the scanner closes. */
+    async function scan() {
+        try {
+            const { openScanner } = await import("../computer-sign-in/scanner.js");
+            if (dialog.open) await openScanner({ api, returnFocus: () => { if (dialog.open) void model.load(); } });
+        } catch (_) { /* Offline: the next tap tries again. */ }
+    }
+
     dialog.addEventListener("click", (event) => {
         const { target } = event;
+        if (target.closest("[data-devices-scan]")) return void scan();
         if (target.closest("[data-devices-back]")) return void dialog.close();
         if (target.closest("[data-devices-retry]")) return void model.load();
         if (target.closest("[data-devices-all]")) return void confirm(ALL_OTHERS);

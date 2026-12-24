@@ -1,0 +1,15 @@
+@font-face { font-family: Jua; src: url(/assets/Jua-Latin.woff2) format("woff2"); font-display: swap; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #ccf7f4; color: #000; font-family: Jua, system-ui, sans-serif; font-weight: 400; color-scheme: light; }
+main { display: grid; align-content: center; justify-items: center; gap: 18px; width: min(100%, 420px); min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom)); text-align: center; }
+main[hidden] { display: none; }
+.round { display: grid; place-items: center; width: 108px; height: 108px; border-radius: 50%; background: rgba(0, 0, 0, .1); }
+.round svg { width: 54px; height: 54px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+h1 { margin: 6px 0 0; font-size: 2.3rem; font-weight: 400; line-height: 1.08; text-wrap: balance; }
+p { max-width: 320px; margin: 0; color: rgba(0, 63, 66, .86); font-size: 1.15rem; line-height: 1.35; text-wrap: balance; }
+a { display: grid; place-items: center; width: 100%; max-width: 340px; border-radius: 30px; color: #000; text-decoration: none; }
+.primary { min-height: 60px; margin-top: 6px; background: #ffb15e; font-size: 1.375rem; }
+.secondary { min-height: 54px; border: 2px solid #000; background: #fff; font-size: 1.15rem; }
+a:active { opacity: .85; }
+a:focus-visible { outline: 3px solid #003f42; outline-offset: 3px; }
+.or { margin-top: 4px; font-size: 1rem; }
