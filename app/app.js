@@ -556,6 +556,8 @@ const state = {
     choicesByQuestion: new Map(),
     // PlayViewModel's combined pool: uploaded contacts plus classmates.
     playContacts: [],
+    // The God Mode card's invite slots: the contacts last ranked, and who was invited from the card.
+    profileInvites: { contacts: null, ranked: [], invited: new Set() },
     playPool: [],
     playChoiceHistory: [],
     // Whom this account blocked: Play's pool and, until the server hides
@@ -686,7 +688,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedUnread", "feedCla
     "tbhSending", "tbhRemoving", "tbhResponseIdempotencyKey", "selectedTbhStarter",
     "selectedFeedItemId", "tbhPendingRequests", "tbhInboxItems", "tbhSentItems", "schoolTbhItems", "selectedTbhRequestId",
     "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
-    "activeClassmatesThisWeek", "classmatesStatus", "questionIndex", "choicesByQuestion", "playContacts", "playPool",
+    "activeClassmatesThisWeek", "classmatesStatus", "questionIndex", "choicesByQuestion", "playContacts", "profileInvites", "playPool",
     "playChoiceHistory", "playBlockedUserIds", "playNeedsFriends", "playLocked", "playComplete", "playAuraEarned",
     "skipsUsedInSet", "inviteStatus", "questionSubmissions", "highlightedQuestionSubmissionId", "askLink", "askAccess", "askSafetyRefresh", "askSafetyRefreshedAt",
     "askSafetyNotices", "askSafetyNoticeHistory", "topQuestionsWeekly", "topQuestionsAllTime", "classmateDirectory",
@@ -2589,18 +2591,53 @@ function renderSchoolCard() {
     </article>`;
 }
 
-// ProfileInviteTrackerView: counted friends, those still waiting, then open slots.
-function profileInviteTracker({ goal, progress, reached }) {
+// ProfileInviteTrackerView: counted friends, those still waiting, people you know, then open slots.
+function profileInviteTracker({ goal, progress, reached }, people) {
     const left = Math.max(0, goal - progress);
-    const pending = Number(state.inviteStatus?.god_mode_invite_pending) || 0;
+    const pending = profileInvitesPending();
     const slots = Array.from({ length: Math.min(6, goal) }, (_, index) => index < progress
         ? `<span class="invite-counted"><i>${uiIcon("person-2-fill")}<b>${uiIcon("check")}</b></i>\u2713</span>`
         : index < progress + pending ? `<span class="invite-waiting"><i>${uiIcon("person-2-fill")}<b>${uiIcon("clock")}</b></i></span>`
-            : '<button type="button" data-profile-invite="imessage"><span aria-hidden="true">+</span>Invite</button>');
+            : people[index - progress - pending] ? inviteSlots.slotMarkup(people[index - progress - pending], escapeHTML)
+                : '<button type="button" data-profile-invite-list><span aria-hidden="true">+</span>Invite</button>');
     return `<div class="invite-counts"><strong>${progress} of ${goal} friends</strong>
         ${reached ? "" : `<small>${left} more for a week of God Mode</small>`}</div>
         <div class="invite-slots" role="group" aria-label="${progress} counted, ${Math.min(pending, left)} waiting, ${Math.max(0, slots.length - progress - pending)} empty">${slots.join("")}</div>
         <small class="invite-rule">A friend counts after 3 days on Valid</small>`;
+}
+
+const profileInvitesPending = () => Number(state.inviteStatus?.god_mode_invite_pending) || 0;
+
+// Who the card's empty slots name: the invite list's own order, ranked once per list of contacts.
+function profileInvitePeople(invites) {
+    const empty = invites ? Math.min(6, invites.goal) - invites.progress - profileInvitesPending() : 0;
+    if (!inviteSlots || empty <= 0) return [];
+    const card = state.profileInvites;
+    if (card.contacts !== state.playContacts) Object.assign(card, { contacts: state.playContacts, ranked: invitablePlayContacts() });
+    return inviteSlots.suggestions(card.ranked, { keyOf: playContactKey, invitedBefore: readPlayInvited(), invitedHere: card.invited, limit: empty })
+        .map((contact) => ({ key: playContactKey(contact), name: cleanDisplayName(contact.name), invited: card.invited.has(playContactKey(contact)) }));
+}
+
+// ProfileGodModeModel.loadSuggestions: this account's contacts, read once (after
+// a failure, again on the next visit), for someone who hasn't opened Play yet.
+let inviteSlots = null; // app/profile/invite-suggestions.js
+let inviteSlotsRead = null;
+function loadInviteSuggestions() {
+    const last = inviteSlotsRead;
+    if (last?.current() && (last.done || last.visit === profileInviteVisit)) return;
+    const read = inviteSlotsRead = { current: accountScope(), visit: profileInviteVisit, done: false };
+    read.finished = Promise.all([
+        import("./profile/invite-suggestions.js"), state.playContacts.length ? null : api.getAllContacts(api.user.id),
+    ]).then(([module, rows]) => {
+        if (!read.current()) return;
+        read.done = true;
+        inviteSlots = module;
+        if (rows?.length && !state.playContacts.length) {
+            state.playContacts = rows;
+            rememberContactAccounts(rows);
+        }
+        if (state.activePanel === "profile") renderProfileInviteCard();
+    }).catch(() => null);
 }
 
 function godModeInviteGoal() {
@@ -2628,15 +2665,18 @@ function renderProfileInviteCard() {
     const creator = state.config?.enable_god_mode_ugc_program === true;
     const compact = profileRedesign() && !hasActiveGodMode();
     const shareLabel = isAndroidDevice() ? "Share invite link" : "Invite via iMessage";
-    const signature = profileCardKey(invites, state.inviteStatus?.god_mode_invite_pending, profileEarns(invites), creator, compact, shareLabel);
+    if (compact && state.activePanel === "profile") loadInviteSuggestions();
+    const people = compact ? profileInvitePeople(invites) : [];
+    const pick = compact && inviteSlots && state.playContacts.length ? inviteSlots.pickLinkMarkup(people.length > 0) : "";
+    const signature = profileCardKey(invites, state.inviteStatus?.god_mode_invite_pending, profileEarns(invites), creator, compact, shareLabel, people, pick);
     if (container.firstElementChild?.inviteSignature === signature) return;
-    const reward = compact && invites ? profileInviteTracker(invites) : invites
+    const reward = compact && invites ? profileInviteTracker(invites, people) : invites
         ? `<p class="profile-invite-reward">${invites.reached ? "God Mode invite goal reached " : `Get ${invites.goal} verified friends to join for `}<strong>\u{1F451} GOD MODE</strong></p>
         <div class="profile-invite-progress"><progress max="${invites.goal}" value="${invites.progress}" aria-label="${invites.progress} of ${invites.goal} qualifying invites"></progress><small>Qualifying invites: ${invites.progress} / ${invites.goal}</small></div>`
         : `<p class="profile-invite-reward">Bring your friends in to unlock more polls and see more classmates</p>`;
     container.innerHTML = `<article class="profile-invite-card">
         ${reward}
-        ${compact ? `<div class="invite-share">
+        ${compact ? `<div class="invite-share">${pick}
             <button type="button" class="messages" data-profile-invite="imessage">${uiIcon("message-fill")}${shareLabel}</button>
             <button type="button" class="snapchat" aria-label="Invite via Snapchat" data-profile-invite="snapchat">${shareIconMarkup("snapchat")}Snapchat</button>
             <button type="button" data-profile-invite="web">${appSymbolMarkup("link")}Copy link</button>
@@ -2784,6 +2824,35 @@ async function shareProfileInvite(button, channel) {
             if (state.inviteStatus) void refreshProfileInvites();
         }
     }
+}
+
+// ProfileGodModeCard.invite: a suggested friend's slot, with a link that counts.
+async function inviteProfileFriend(button) {
+    const key = button.dataset.profileInviteContact;
+    const contact = invitablePlayContacts().find((item) => playContactKey(item) === key);
+    if (!contact) return;
+    const visit = profileInviteVisit, current = accountScope();
+    button.disabled = true;
+    const invited = await sharePlayInvite({ surface: "profile_invite", contact, godMode: true, available: () => current() && visit === profileInviteVisit });
+    button.disabled = false;
+    if (!invited || !current()) return;
+    recordPlayInvited(contact);
+    state.profileInvites.invited.add(key);
+    refreshProfileInviteCard();
+}
+
+// An open slot or "pick someone else": the invite list, every link counting.
+async function openProfileInviteList() {
+    const visit = profileInviteVisit, current = accountScope();
+    await inviteSlotsRead?.finished;
+    if (!current() || visit !== profileInviteVisit) return;
+    await openPlayInviteDialog({ mode: "profile", available: current });
+    if (current()) refreshProfileInviteCard();
+}
+
+function refreshProfileInviteCard() {
+    if (state.activePanel === "profile") renderProfileInviteCard();
+    void refreshProfileInvites();
 }
 
 // FeedViewModel+InboxVisit.swift: "seen" is a screen-level event. Opening the
@@ -8631,8 +8700,10 @@ function schoolInvite(active) {
 
 // One invite, shared the web way: the system share sheet, or a copied link
 // (iOS SnapchatInviteModal's fallback copies the link, then opens Snapchat).
-async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null, available = () => true, contact = null } = {}) {
+async function sharePlayInvite({ channel = "web", surface = "play_lock", button = null, available = () => true, contact = null, godMode = false } = {}) {
     if (!available()) return false;
+    // The God Mode card's links carry the origin that counts toward its goal.
+    const create = godMode ? (to, options) => createTrackedInvite(to, { ...options, godMode }) : createTrackedInvite;
     if (button) setButtonLoading(button, true, "Opening…");
     try {
         // Picked in this tab: Messages to that person, with the link filled in.
@@ -8640,12 +8711,13 @@ async function sharePlayInvite({ channel = "web", surface = "play_lock", button 
         if (phone) {
             const { inviteByText } = await import("./contacts/invite.js");
             if (!available()) return false;
-            return await (await inviteByText(contactsHost, { phone, surface, current: available })).opened;
+            return await (await inviteByText({ ...contactsHost, createTrackedInvite: create }, { phone, surface, current: available })).opened;
         }
-        const invite = await createTrackedInvite(channel, { surface });
+        const invite = await create(channel, { surface });
         if (!available()) return false;
         if (navigator.share) {
-            const text = surface === "feed" || surface === "contact_row" || surface === null || surface.startsWith("play_midround") ? "Join my school on Valid so we can play" : "Join Valid and unlock my next polls";
+            const text = godMode ? "Join me on Valid — it’s more fun with classmates."
+                : surface === "feed" || surface === "contact_row" || surface === null || surface.startsWith("play_midround") ? "Join my school on Valid so we can play" : "Join Valid and unlock my next polls";
             await navigator.share({ title: "Join me on Valid", text, url: invite.share_url });
             void invite.sent();
             return true;
@@ -8683,9 +8755,9 @@ function playInviteRowMarkup(contact) {
 function openPlayInviteDialog({ mode = "unlock", available = () => true, contacts = invitablePlayContacts() } = {}) {
     document.querySelector("#playInviteDialog")?.close();
     const unlock = mode === "unlock";
-    const surface = unlock ? "play_lock" : { feed: "feed", midround: "play_midround" }[mode] || "play_congrats";
+    const surface = unlock ? "play_lock" : { feed: "feed", midround: "play_midround", profile: "profile_invite" }[mode] || "play_congrats";
     const dialog = document.createElement("dialog");
-    const share = (channel, button, from = surface, contact = null) => sharePlayInvite({ channel, surface: from, button, contact,
+    const share = (channel, button, from = surface, contact = null) => sharePlayInvite({ channel, surface: from, button, contact, godMode: mode === "profile",
         available: mode === "feed" ? () => dialog.open && available() : available });
     dialog.id = "playInviteDialog";
     dialog.className = "ui-sheet play-invite-dialog";
@@ -11201,6 +11273,7 @@ const contactsHost = {
         const asked = state.questions[state.questionIndex]?.id;
         for (const id of [...state.choicesByQuestion.keys()]) if (id !== asked) state.choicesByQuestion.delete(id);
         window.dispatchEvent(new Event("valid:contacts-changed"));
+        if (state.activePanel === "profile") renderProfileInviteCard();
     },
     closed() {
         if (state.activePanel !== "play" || !state.playNeedsFriends || !canStartPlay(state.playPool)) return;
@@ -13356,6 +13429,9 @@ function bindEvents() {
         if (event.target.closest("#profileSignOutButton")) void confirmSignOut();
         const invite = event.target.closest("[data-profile-invite]");
         if (invite) shareProfileInvite(invite, invite.dataset.profileInvite);
+        const friend = event.target.closest("[data-profile-invite-contact]");
+        if (friend) void inviteProfileFriend(friend);
+        if (event.target.closest("[data-profile-invite-list]")) void openProfileInviteList();
         if (event.target.closest("[data-open-creator-program]")) openCreatorProgram();
         const schoolUnlock = event.target.closest("[data-school-unlock]");
         if (schoolUnlock?.dataset.schoolUnlock === "vote") switchPanel("play");

@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["profile/page.js", "Profile's New, Known for and checklist cards need live Inbox, poll and TBH reads"],
     ["profile/photo.js", "a classmate's enlarged photo comes with their live profile"],
+    ["profile/invite-suggestions.js", "the God Mode card's suggested friends come from the live contacts list; offline the slots stay open"],
     ["settings/school-email-badge.js", "the badge draws only what a live profile or chat answer says"],
     ["memento/school-feed.js", "School Memento cards need a fresh audience-filtered feed response"],
     ["memento/school-offer.js", "Sharing a daily Memento to School requires a live eligibility check"],
