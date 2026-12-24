@@ -162,7 +162,7 @@ test("without our camera, a photo just taken in the phone's own menu opens once 
         navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("denied", "NotAllowedError"); };
     });
     await room(page);
-    const library = camera(page).getByRole("button", { name: "Photo library", exact: true });
+    const library = camera(page).locator("[data-camera-library]");
     const choose = async (age) => {
         await expect(camera(page).getByRole("button", { name: /try camera again/i })).toBeVisible();
         const chooser = page.waitForEvent("filechooser");

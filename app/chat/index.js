@@ -107,7 +107,7 @@ function localLedgerDate(date = new Date()) {
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 
-export function createChatsView({ chatDestinations, demoMode, contactsHost, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, offerAdds = null, openProfile = null, safety = null }) {
+export function createChatsView({ chatDestinations, demoMode, contactsHost, memories, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, offerAdds = null, openProfile = null, safety = null }) {
     const feedback = (kind) => (haptic || globalThis.ValidPreferences?.haptic)?.(kind);
     const attentionPriority = chat => chatAttentionPriority(chat, {
         dailyLedgerEnabled: dailyLedgerEnabled(),
@@ -995,7 +995,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                     onCapture: async ([bitmap]) => { showChatMediaReview(); await prepareSelectedChatMedia(bitmap); },
                     onFallback: ({ failed }) => {
                         phoneCameraSince = failed ? Date.now() : 0;
-                        $('.chat-media-file-input').click();
+                        void openLibrary();
                     },
                     recording: {
                         // Without the ingest only a small MP4 (Safari) can go straight up.
@@ -1017,6 +1017,19 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (token !== chatCameraToken || !$('[data-chat-media-dialog]').open) return releaseStreamRequest(streamRequest);
         phoneCameraSince = 0;
         chatCamera.open({ stream: streamRequest });
+        memoriesPage = await memories?.() || null;
+        void memoriesPage?.paintCameraButton($('[data-chat-camera] [data-camera-library]')).catch(() => null);
+    }
+    // The Library button (VaultCameraButton): the phone's own picker, over
+    // Memories and the Vault where the account has them.
+    let memoriesPage = null;
+    async function openLibrary() {
+        const pick = () => $('.chat-media-file-input').click();
+        if (memoriesPage) {
+            chatCamera.cover(true);
+            await memoriesPage.open({ camera: { pick, closed: () => chatCamera.cover(false) } });
+        }
+        pick();
     }
     $('[data-retake-chat-photo]').addEventListener('click', startChatCamera);
     async function startMementoCamera() {
@@ -5697,6 +5710,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
 
     async function selectChatMedia(event) {
         const files = [...event.target.files || []], file = files[0];
+        if (file) memoriesPage?.close();
         // Several photos, or more for the ones already picked, wait above the
         // keyboard. A single one opens in the editor.
         if (event.target.multiple && !shootFirst && (files.length > 1 || (file && photoGroups?.active()))) {

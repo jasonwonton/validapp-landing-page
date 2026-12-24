@@ -2503,17 +2503,21 @@ function renderProfilePanel() {
 
 // Memories + Vault live in a lazily loaded module (app/vault/).
 let vaultPromise = null;
+function memories() {
+    if (state.config?.enable_vault !== true || !api.user?.id) return null;
+    return vaultPromise ||= import("./vault/index.js").then(({ createVault }) => createVault({
+        api, getUser: () => api.user, getConfig: () => state.config, openDetailScreen, closeDetailScreen, haptic, mount: $("#commentsRoot").parentElement,
+    })).catch(() => (vaultPromise = null));
+}
 function renderMemoriesEntry() {
     let entry = $("#memoriesEntry");
-    if (state.config?.enable_vault !== true || !api.user?.id) return entry?.classList.add("hidden");
+    const vault = memories();
+    if (!vault) return entry?.classList.add("hidden");
     if (!entry) {
         entry = Object.assign(document.createElement("div"), { id: "memoriesEntry", className: "hidden" });
         $("#schoolCard").after(entry);
     }
-    vaultPromise ||= import("./vault/index.js").then(({ createVault }) => createVault({
-        api, getUser: () => api.user, getConfig: () => state.config, openDetailScreen, closeDetailScreen, haptic, mount: $("#commentsRoot").parentElement,
-    }));
-    vaultPromise.then((vault) => vault.renderEntry(entry)).catch(() => { vaultPromise = null; });
+    void vault.then((page) => page?.renderEntry(entry)).catch(() => null);
 }
 
 // The redesigned profile's New, checklist, Known for and More (app/profile/page.js).
@@ -10781,7 +10785,7 @@ function chatsRouteContext() {
         notifications: chatNotificationBridge,
         demoMode, contactsHost, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
         chatDestinations: { state, asks, addLinks, showSchoolQuiz, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow },
-        getForYou: () => forYouPromise,
+        getForYou: () => forYouPromise, memories,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
         isBlocked: repeatPartnerBlocked, ensureBlocks: loadBlockedPeople,
         // Chats → Requests: the Friends store's add requests beside the invitations.

@@ -118,7 +118,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     }
     const shutter = $('[data-camera-shutter]'), flashButton = $('[data-camera-flash]'), zoomButton = $('[data-camera-zoom]');
     if (singlePhoto) $('[data-camera-library]').setAttribute('aria-label', 'Photo library');
-    let stream = null, previewStart = null, generation = 0, pending = null, busy = false, opened = false, picking = false;
+    let stream = null, previewStart = null, generation = 0, pending = null, busy = false, opened = false, picking = false, covered = false;
     let facing = initialFacing, firstFacing = initialFacing, photos = [], insetURL = null, permissionTimer = null;
     // The camera each photo came from, as the browser reports it (null: it doesn't say).
     let side = null, sides = [];
@@ -932,7 +932,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     });
     $('[data-camera-library]').addEventListener('click', fallback);
     document.addEventListener('visibilitychange', () => {
-        if (!opened) return;
+        if (!opened || covered) return;
         // Android's picker hides the page: the camera comes back with it.
         if (!document.hidden) { if (picking) void start(); return; }
         stop();
@@ -941,8 +941,14 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     window.addEventListener('pagehide', () => { if (opened) { stop(); failure('Camera paused. Tap Try camera again to resume.'); } }, { signal });
     signal?.addEventListener('abort', close, { once: true });
     return {
-        open({ stream = null } = {}) { close(); facing = firstFacing = initialFacing; lensDeviceId = null; frontWide = false; opened = true; container.hidden = false; refreshHint(); renderMementoStep(); void renderMicrophone(); void start(stream); if (!memento) attachLenses(); },
+        open({ stream = null } = {}) { close(); covered = false; facing = firstFacing = initialFacing; lensDeviceId = null; frontWide = false; opened = true; container.hidden = false; refreshHint(); renderMementoStep(); void renderMicrophone(); void start(stream); if (!memento) attachLenses(); },
         close,
+        // Memories opened over the camera: it rests until they close.
+        cover(on) {
+            covered = on;
+            if (on) stop();
+            else if (opened) void start();
+        },
         setFrameHook(hook) { frameHook = typeof hook === 'function' ? hook : null; if (frameHook) startOverlay(); else stopOverlay(); },
         get mirrored() { return mirrored; },
         get video() { return video; },

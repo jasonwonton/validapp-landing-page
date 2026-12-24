@@ -28,6 +28,7 @@ const PIN_LENGTH = 4;
 const MAX_ATTEMPTS = 5;
 const UNLOCK_MS = 15 * 60_000;
 const ENTRY_REFRESH_MS = 60_000;
+const CAMERA_REFRESH_MS = 5 * 60_000;
 const URL_RENEW_COOLDOWN_MS = 15_000;
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "delete"];
 
@@ -171,7 +172,7 @@ export function createVault(context) {
     const ui = {
         userId: null, screen: null, open: false, tab: "memories", entry: null, gatePad: null,
         viewer: null, pinFlow: null, gateMessage: "", gateError: false, saving: false, savedId: null,
-        moving: false, muted: false, observer: null, returnFocus: null,
+        moving: false, muted: false, observer: null, returnFocus: null, camera: null,
     };
 
     // MARK: Adding from this device (VaultCameraRollTab)
@@ -459,7 +460,25 @@ export function createVault(context) {
 
     const $ = (selector) => ui.screen?.querySelector(selector);
 
-    async function open({ tab = "memories" } = {}) {
+    // Over a camera (VaultCameraButton's sheet): in a dialog, as the camera is.
+    // Camera Roll picks for the camera, and closing goes back to it.
+    let sheet = null;
+    function buildSheet() {
+        sheet = Object.assign(document.createElement("dialog"), { className: "ui-sheet vault-sheet" });
+        sheet.setAttribute("aria-labelledby", "vaultTitle");
+        document.body.append(sheet);
+        sheet.addEventListener("cancel", (event) => { if (closeInner()) event.preventDefault(); });
+        sheet.addEventListener("close", () => {
+            const camera = ui.camera;
+            ui.camera = null;
+            ui.screen.classList.add("hidden");
+            (mount || document.body).append(ui.screen);
+            camera?.closed();
+        });
+        return sheet;
+    }
+
+    async function open({ tab = "memories", camera = null } = {}) {
         if (!userId()) return;
         await ensureStyles();
         const screen = ui.screen || buildScreen();
@@ -468,7 +487,12 @@ export function createVault(context) {
         ui.open = true;
         ui.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         render();
-        openDetailScreen(screen);
+        ui.camera = camera;
+        if (camera) {
+            (sheet || buildSheet()).append(screen);
+            screen.classList.remove("hidden");
+            sheet.showModal();
+        } else openDetailScreen(screen);
         void refreshStatus().then(() => {
             if (!ui.open) return;
             render();
@@ -479,6 +503,7 @@ export function createVault(context) {
 
     function close() {
         if (!ui.screen || ui.screen.classList.contains("hidden")) return;
+        if (ui.camera) return sheet.close();
         closeDetailScreen(ui.screen);
     }
 
@@ -1326,6 +1351,7 @@ export function createVault(context) {
         if (target.matches("[data-pin-key]")) return pressKey(padFor(target), target.dataset.pinKey);
         if (target.matches("[data-vault-close]")) return close();
         if (target.matches("[data-vault-add]")) {
+            if (ui.camera) return ui.camera.pick();
             const input = $("[data-vault-file]");
             input.accept = context.getConfig?.()?.enable_web_media_ingest === true ? "image/*,video/*" : "image/*,video/mp4";
             return input.click();
@@ -1364,16 +1390,22 @@ export function createVault(context) {
         }
     }
 
+    /** Closes the menu, PIN page or viewer on top; false when only the screen is up. */
+    function closeInner() {
+        if (!$("[data-vault-menu]").classList.contains("hidden")) toggleMenu(false);
+        else if (!$("[data-vault-layer]").classList.contains("hidden")) closeLayer();
+        else if (ui.viewer) closeViewer();
+        else return false;
+        return true;
+    }
+
     function handleKeydown(event) {
         const layerOpen = !$("[data-vault-layer]").classList.contains("hidden");
         const viewerOpen = Boolean(ui.viewer);
         if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
-            if (!$("[data-vault-menu]").classList.contains("hidden")) return toggleMenu(false);
-            if (layerOpen) return closeLayer();
-            if (viewerOpen) return closeViewer();
-            return close();
+            return closeInner() || close();
         }
         if (event.target.matches?.("input, textarea")) return;
         const gateVisible = ui.tab === "vault" && ui.gatePad?.element.isConnected;
@@ -1403,6 +1435,20 @@ export function createVault(context) {
         open,
         close,
         lock: lockNow,
+        /** VaultCameraButton: the newest Memory on the camera's Library button, or the stack. */
+        async paintCameraButton(button) {
+            if (!userId()) return;
+            button.setAttribute("aria-label", "Camera roll and Memories");
+            button.setAttribute("aria-description", "Pick from your camera roll, or open your saved photos, videos and Vault");
+            button.innerHTML = ICONS.stack;
+            const store = stores.memories;
+            await Promise.all([ensureStyles(), Date.now() - store.fetchedAt > CAMERA_REFRESH_MS && loadPage(store, { reset: true })]);
+            const item = store.items[0];
+            const image = item && mediaImageMarkup(item.thumbnail_url || (item.media_type === "photo" ? item.media_url : null), { className: "vault-camera-thumb", loading: null });
+            if (!image) return;
+            button.innerHTML = image;
+            button.firstElementChild.addEventListener("error", () => { button.innerHTML = ICONS.stack; }, { once: true });
+        },
         hideEntry() {
             ui.entry?.classList.add("hidden");
         },
