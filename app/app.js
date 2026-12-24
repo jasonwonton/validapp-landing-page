@@ -3049,6 +3049,7 @@ function activityInbox() {
         notifications: {
             permission: () => ((demoMode && new URLSearchParams(location.search).has("reprompt") && demoNotificationBridge()) || chatNotificationBridge).permission(),
             enable: () => ((demoMode && demoNotificationBridge()) || chatNotificationBridge).enable(),
+            help: openNotificationHelp,
             categories: async () => { await loadNotificationCategories(); return notificationCategoryStoreFor(api.user.id).values; },
             canShow: () => state.activePanel === "feed" && !state.postAuthSheetsRunning && !$(".detail-screen:not(.hidden)"),
             openSettings: () => openNotificationSettings(),
@@ -7426,12 +7427,11 @@ function renderFeedNotificationPrompt() {
     const cardState = feedNotificationCardState();
     const copy = {
         install: ["Vote alerts", "Add Valid to your Home Screen to know when someone picks you.", "Add to Home Screen"],
-        blocked: ["Notifications are blocked", "Allow notifications for Valid in your browser settings to know when someone picks you.", "How to turn on"],
+        blocked: ["Notifications are off", "Turn them on to know when someone picks you.", "How to turn on"],
         error: ["Vote alerts", "Know right away when someone picks you.", "Retry notifications"],
         syncing: ["Vote alerts", "Know right away when someone picks you.", "Finishing setup…"],
         ask: ["Vote alerts", "Know right away when someone picks you.", "Turn on"],
     }[cardState] || null;
-    if (cardState === "ask") void preloadNotificationSoftPrompt();
     // iOS has no card on the unlocked Feed; only the vote lock carries one.
     const banner = $("#feedNotificationPrompt");
     if (banner) banner.classList.toggle("hidden", !copy);
@@ -7454,27 +7454,16 @@ function renderFeedNotificationPrompt() {
     }
 }
 
-// The card is a tap: the soft prompt (or the browser, as a fallback) is
-// asked from inside it.
+// The card is a tap on "Turn on": the browser is asked from inside it.
 function handleFeedNotificationCard() {
     const cardState = feedNotificationCardState();
     if (cardState === "install") return openIOSInstall();
-    if (cardState === "blocked") {
-        void import("./chat/notification-nudge.js")
-            .then(({ openNotificationHelpSheet }) => openNotificationHelpSheet())
-            .catch(() => showToast("Allow notifications for Valid in your browser settings."));
-        return;
-    }
+    if (cardState === "blocked") return void openNotificationHelp();
     if (cardState === "error" || state.webPushBusy) return toggleWebPush();
-    if (notificationSoftPrompt) {
-        void Promise.resolve(notificationSoftPrompt.askForNotifications({ reason: "feed" }))
-            .catch(() => enableWebPushFromPrompt())
-            .finally(renderWebPushStatus);
-        return;
-    }
     void enableWebPushFromPrompt().then((result) => {
-        if (result?.subscribed) showToast("Notifications are on");
-        else if (result?.permission === "denied") showToast("Notifications were not enabled.");
+        if (result.prompted && result.permission !== "default") void api.recordNotificationPreferencesAction(result.permission === "granted" ? "official_accepted" : "official_declined").catch(() => null);
+        if (result.subscribed) showToast("Notifications are on");
+        else if (result.permission === "denied" && !state.notificationHelp) showToast("Notifications were not enabled.");
     });
 }
 
@@ -11930,8 +11919,7 @@ async function toggleWebPush() {
     const button = $("#notificationButton");
     if (state.webPushBusy || !webPushSupported()) return;
     if (Notification.permission === "denied") {
-        showToast("Allow notifications for Valid in your browser settings.");
-        return;
+        return openNotificationHelp();
     }
 
     state.webPushBusy = true;
@@ -11941,7 +11929,7 @@ async function toggleWebPush() {
         // Permission requests must begin in the original tap task. Awaiting the
         // service worker first can consume transient user activation on mobile.
         const permissionPromise = Notification.permission === "default"
-            ? Notification.requestPermission()
+            ? askNotificationPermission()
             : Promise.resolve(Notification.permission);
         const registration = await readyServiceWorker();
         if (!registration) throw new Error("Notification setup is not ready. Try again in a moment.");
@@ -11968,7 +11956,7 @@ async function toggleWebPush() {
         const [permission, config] = await Promise.all([permissionPromise, configPromise]);
         if (permission !== "granted") {
             renderWebPushStatus();
-            showToast("Notifications were not enabled.");
+            if (!state.notificationHelp) showToast("Notifications were not enabled.");
             return;
         }
         setWebPushTurnedOff(api.user?.id, false);
@@ -12066,6 +12054,7 @@ function resubscribeWebPushQuietly(source = null) {
                 return false;
             }
             await subscribeWebPush(registration, config);
+            if (!state.notificationHelp && followedNotificationHelp()) showToast("Notifications are on");
             void api.recordNotificationPreferencesAction("web_resubscribed", source).catch(() => null);
             return true;
         } catch (_) {
@@ -12080,13 +12069,53 @@ function resubscribeWebPushQuietly(source = null) {
     return attempt.running;
 }
 
+// "Turn on notifications", the steps for this phone. Resolves "granted" once
+// they are on. Tapping for the steps undoes an earlier "off" chosen here; after
+// a poll set (`message`) they show by themselves and undo nothing.
+function openNotificationHelp(options = {}) {
+    if (!options.message) setWebPushTurnedOff(api?.user?.id, false);
+    return state.notificationHelp ||= import("./notification-help.js")
+        .then(({ openNotificationHelpSheet }) => openNotificationHelpSheet({
+            notifications: (demoMode && demoNotificationBridge()) || chatNotificationBridge,
+            otherAndroid: otherAndroidBrowser(), ...options,
+        }))
+        .catch(() => { showToast("Notifications are off"); return "denied"; })
+        .finally(() => { state.notificationHelp = null; });
+}
+
+// They read the steps a few minutes ago, then closed Valid and opened it again.
+function followedNotificationHelp() {
+    try { return Date.now() - Number(localStorage.getItem("valid:notification-help:at")) < 10 * 60_000; }
+    catch (_) { return false; }
+}
+
+// The browser's own question. Chrome sometimes keeps it to itself: for a week
+// after it was closed three times, or as a small bell by the address. An answer
+// faster than any tap, or none at all, means nobody was really asked, so the
+// steps open. A real "Block" or a closed question opens nothing.
+function askNotificationPermission() {
+    const askedAt = Date.now();
+    const tab = isAndroidDevice() && !isStandaloneApp();
+    // A question on screen takes the page's focus; a quiet one doesn't.
+    const unanswered = new Promise((resolve) => {
+        if (tab) setTimeout(() => { if (document.hasFocus()) resolve(Notification.permission); }, 12_000);
+    });
+    return Promise.race([Notification.requestPermission(), unanswered]).then((permission) => {
+        const took = Date.now() - askedAt;
+        // Chrome takes its question away after 10 seconds.
+        const missed = took < 400 || (tab && permission === "default" && took > 9_500);
+        if (permission !== "granted" && missed) void openNotificationHelp({ quiet: permission === "default" });
+        return permission;
+    });
+}
+
 // The chat card's "Notify me". The browser is asked first, synchronously
 // inside the tap: mobile Chrome needs the user gesture, and awaiting the
 // service worker first can consume it.
 function enableWebPushFromPrompt() {
     if (!webPushSupported()) return Promise.resolve({ permission: "unsupported", prompted: false, subscribed: false });
     const prompted = Notification.permission === "default";
-    const permissionPromise = prompted ? Notification.requestPermission() : Promise.resolve(Notification.permission);
+    const permissionPromise = prompted ? askNotificationPermission() : Promise.resolve(Notification.permission);
     return finishWebPushFromPrompt(prompted, permissionPromise);
 }
 
@@ -12140,6 +12169,7 @@ const chatNotificationBridge = {
     },
     install: () => openIOSInstall(),
     enable: enableWebPushFromPrompt,
+    help: openNotificationHelp,
     ensureSubscribed: (source) => resubscribeWebPushQuietly(source),
     subscribed: () => Boolean(state.webPushSubscription) && !webPushTurnedOff(api.user?.id),
     record: (action, source) => api.recordNotificationPreferencesAction(action, source),
@@ -12159,6 +12189,7 @@ function demoNotificationBridge() {
             if (prompted) permission = ["granted", "denied", "default"].includes(params.get("pushanswer")) ? params.get("pushanswer") : "granted";
             return new Promise((resolve) => setTimeout(() => resolve({ permission, prompted, subscribed: permission === "granted" }), 150));
         },
+        help: openNotificationHelp,
         ensureSubscribed: () => Promise.resolve(false),
         subscribed: () => permission === "granted",
         record: () => Promise.resolve(null),
@@ -12871,6 +12902,9 @@ function bindEvents() {
     $("#retrySessionButton").addEventListener("click", restoreOrStartAuthFlow);
     addEventListener("focus", checkStripeCheckout);
     addEventListener("focus", () => refreshWebPushStatus({ sync: webPushResyncDue() }));
+    // Turned on or off in Chrome's Site controls, which open over the page.
+    void navigator.permissions?.query({ name: "notifications" })
+        .then((status) => status.addEventListener("change", () => refreshWebPushStatus()), () => null);
     document.addEventListener("visibilitychange", () => {
         clearInterval(state.playLockTimer);
         state.playLockTimer = null;

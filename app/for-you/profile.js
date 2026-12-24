@@ -321,7 +321,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         };
         screen.querySelector("[data-fy-bell-slot]").innerHTML = visit.isMine ? "" : bellMarkup(profile);
         const share = `<button class="fy-share-profile-button" type="button" data-fy-share-profile>${PROFILE_MORE_COPY.shareProfile}</button>`;
-        const notice = visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}</p>` : "";
+        const notice = visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}${visit.bellNotice === PROFILE_MORE_COPY.bellBlocked ? ` <button class="fy-note-button" type="button" data-fy-bell-help>${PROFILE_MORE_COPY.bellHelp}</button>` : ""}</p>` : "";
         let actions, message = "";
         if (visit.isMine) actions = `<div class="fy-own-actions"><button class="fy-follow-button" type="button" data-fy-edit-profile>Edit profile</button>${share}</div>
             ${canImport(visit) && visit.own.emptyPosts === false ? '<button type="button" class="fy-follow-button fy-import-button" data-fy-import><img alt="" decoding="async" src="../assets/app/tiktok-icon-black-square.webp">Import from TikTok</button>' : ""}`;
@@ -804,6 +804,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (event.target.closest("[data-fy-share-profile]")) return void shareSheet({ profile: { identityId: visit.identityId, handle: visit.profile?.username || "" }, api, chatsEnabled: api.chatsEnabled() });
             if (event.target.closest("[data-fy-school-email]")) return void import("../settings/school-email-badge.js").then(m => m.showSchoolEmailExplanation()).catch(() => null);
             if (event.target.closest("[data-fy-bell]")) return void toggleBell(visit);
+            if (event.target.closest("[data-fy-bell-help]")) return void bellHelp(visit);
             const mention = event.target.closest("[data-fy-mention]");
             if (mention) {
                 mention.dataset.haptic = "selection";
@@ -906,6 +907,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (!alert || !open.has(visit) || visit.profile !== profile || profile.post_notifications !== true) return;
         if (alert === "on") bellLine(visit, PROFILE_MORE_COPY.bellOn(profile.username));
         else bellLine(visit, alert === "blocked" ? PROFILE_MORE_COPY.bellBlocked : PROFILE_MORE_COPY.bellNotEnabled, true);
+    }
+
+    /** The steps for this phone; the bell is already on, so once they are allowed it says so. */
+    async function bellHelp(visit) {
+        const { profile } = visit;
+        const answer = await hooks.notifications()?.help?.();
+        if (answer === "granted" && open.has(visit) && visit.profile === profile) bellLine(visit, PROFILE_MORE_COPY.bellOn(profile.username));
     }
 
     async function followAction(visit, button) {

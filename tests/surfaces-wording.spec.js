@@ -192,7 +192,7 @@ test("the vote-lock alerts card is titled Vote alerts", async ({ page }) => {
     await page.goto("/app/?demo=1&locked=1");
     await page.getByRole("button", { name: /^sign in$/i }).click();
     const card = page.locator(".feed-gate-notification").first();
-    if (await card.isVisible()) await expect(card.locator("strong")).toHaveText(/^(Vote alerts|Notifications are blocked)$/);
+    if (await card.isVisible()) await expect(card.locator("strong")).toHaveText(/^(Vote alerts|Notifications are off)$/);
     await expect(page.getByText("Turn on vote alerts")).toHaveCount(0);
 });
 
