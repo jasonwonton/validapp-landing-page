@@ -917,6 +917,23 @@ test.describe("healing a subscription the server dropped", () => {
         expect(server.registered.length).toBe(registered + 1);
     });
 
+    test("blocked, Settings' own button opens the steps over it, and the banner goes once allowed", async ({ page }) => {
+        const { server } = await healSetup(page);
+        server.pushRows.clear();
+        await page.evaluate(() => localStorage.setItem("__sub", ""));
+        await page.goto("/app/?perm=denied");
+        await expect(page.getByText(`${ALPHA.question} 0`)).toBeAttached();
+        await page.evaluate(() => document.querySelector("#notificationButton").click());
+        const settings = page.locator("#notificationSettingsDialog");
+        await expect(settings).toContainText("Notifications are off for Valid");
+        await settings.getByRole("button", { name: "Turn on notifications" }).click();
+        await expect(page.getByRole("dialog", { name: "Turn on notifications" })).toBeVisible();
+        await page.evaluate(() => { window.Notification.permission = "granted"; document.dispatchEvent(new Event("visibilitychange")); });
+        await expect(page.locator(".notification-help")).toHaveCount(0, { timeout: 7_000 });
+        await expect(page.locator("#notificationPermissionBanner")).toBeHidden();
+        await expect(settings).toBeVisible();
+    });
+
     test("allowed in the phone's settings and opened again: it signs up by itself and says so", async ({ page }) => {
         const { notes } = await healSetup(page);
         await page.evaluate(() => { localStorage.setItem("__sub", ""); localStorage.setItem("valid:notification-help:at", String(Date.now() - 60_000)); });
