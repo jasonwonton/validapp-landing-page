@@ -2380,8 +2380,8 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .profile-passkey-key svg { width: 20px; height: 20px; display: block; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .profile-passkey-cta > span:last-child { font-size: 1.3rem; }
 .blocked-users-dialog { position: fixed; inset: 0; margin: 0 auto; width: min(650px,100%); max-width: none; height: 100dvh; max-height: none; padding: max(16px, env(safe-area-inset-top)) 16px 24px; border: 0; background: var(--aqua); color: var(--ink); }
-.blocked-users-dialog > header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
-.blocked-users-dialog h2 { font-size: 20px; margin: 0; }
+.blocked-users-dialog > header { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; margin-bottom: 20px; }
+.blocked-users-dialog h2 { font-size: 20px; margin: 0; text-align: center; }
 .blocked-users-dialog [data-close] { width: 44px; height: 44px; border: 0; background: transparent; color: var(--ink); font-size: 32px; }
 .blocked-users-list { display: grid; gap: 12px; }
 .blocked-user-row { display: flex; align-items: center; gap: 12px; padding: 14px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); }
