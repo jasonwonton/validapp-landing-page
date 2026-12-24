@@ -1,8 +1,0 @@
-var l=a=>String(a??"").replace(/[&<>"']/g,t=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[t]),e=a=>`<svg class="privacy-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${a}</svg>`,s={handOff:e('<path d="M3 3l18 18"/><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V9"/><path d="M14 10V4.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 8.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-1 3.6"/><path d="M16.2 19.6A7 7 0 0 1 10 20h-.5a6 6 0 0 1-5-2.7L3 15a1.5 1.5 0 0 1 2.4-1.8L8 16v-4"/>'),lock:e('<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'),parent:e('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M14.5 15.2A4.5 4.5 0 0 1 21 19"/>')};function n(a,t="",o=!1){return`<p class="privacy-locked-row"${t?` data-locked="${l(t)}"`:""}>${o?s.lock:s.parent}<span>${l(a)}</span></p>`}function c({copy:a,lockedText:t,locked:o,saving:r,error:p}){return`<section class="polls-off" aria-labelledby="pollsOffTitle">
-        <span class="polls-off-icon">${s.handOff}</span>
-        <h2 id="pollsOffTitle">${l(a.playTitle)}</h2>
-        <p class="polls-off-message">${l(a.playMessage)}</p>
-        ${o?n(t,"polls"):`<button class="primary-button polls-off-action" type="button" data-turn-polls-on${r?' disabled aria-busy="true"':""}>${l(a.playAction)}</button>`}
-        ${p?`<p class="privacy-error" role="alert">${l(p)}</p>`:""}
-    </section>`}export{l as a,e as b,s as c,n as d,c as e};
-//# sourceMappingURL=chunk-NHAQ6LFU.js.map

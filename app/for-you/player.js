@@ -77,7 +77,7 @@ const isLoading = (video) => !video.error && video.networkState >= HTMLMediaElem
 
 export function createPager({
     root, onActive = () => {}, onSettled = () => {}, onVideoEvent = () => {}, onFilled = () => {}, onUnfilled = () => {}, pageOptions = () => ({}),
-    soundOn = () => false, isShown = () => true, feedCards = null,
+    soundOn = () => false, isShown = () => true, mayPlay = () => true, feedCards = null,
 }) {
     const pages = new Map();
     // Cards are sibling snap targets, never fake posts. Keep the index of
@@ -616,7 +616,8 @@ export function createPager({
     }
 
     function playVideo(video) {
-        if (!live()) return;
+        // Not known to be up any more: it keeps its still picture until the controller plays it.
+        if (!live() || !mayPlay(activePost())) return;
         video.__priming = null;
         startQuietly(video);
         const page = pages.get(video.dataset.postId);
