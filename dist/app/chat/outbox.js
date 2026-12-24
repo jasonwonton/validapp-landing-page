@@ -12,14 +12,8 @@ export const MAX_MEDIA_AUTOMATIC_ATTEMPTS = 4;
 // Saved media uploads this tab is delivering right now (chat room, Camera tab
 // and Story queue alike), so no retry loop starts the same record twice.
 export const deliveringMediaRecords = new Set();
-// A Story and eleven chats from one Send To wait for a connection. A photo
-// is about 1 MB with its preview and a short video at most 8 MB, so twelve
-// stay near 100 MB. Longer videos (up to 50 MB) stop at the byte limit, since
-// every sweep reads the saved files into memory; the newest three always stay.
-const MAX_MEDIA_RECORDS_PER_USER = 12;
-const MAX_MEDIA_RECORDS_GLOBAL = 20;
-const MAX_MEDIA_BYTES_PER_USER = 120 * 1024 * 1024;
-const MIN_MEDIA_RECORDS_PER_USER = 3;
+const MAX_MEDIA_RECORDS_PER_USER = 3;
+const MAX_MEDIA_RECORDS_GLOBAL = 10;
 const MAX_MEDIA_AGE_MS = 24 * 60 * 60 * 1000;
 let latestCreatedAt = 0;
 let latestMediaCreatedAt = 0;
@@ -159,10 +153,8 @@ function hydrateMediaRecord(record) {
     };
 }
 
-const savedBytes = (record) => [record.file_bytes, record.thumbnail_bytes, record.secondary_bytes].reduce((total, bytes) => total + Number(bytes?.byteLength || 0), 0);
-
-/** The saved uploads to let go of: expired ones, then the oldest over a limit. */
-export function mediaToPrune(records, now = Date.now()) {
+async function pruneMedia(now = Date.now()) {
+    const records = await allMediaRecords();
     const expired = records.filter((record) => now - Number(record.created_at || 0) > MAX_MEDIA_AGE_MS);
     const retained = records.filter((record) => !expired.includes(record));
     const overflow = [];
@@ -174,19 +166,11 @@ export function mediaToPrune(records, now = Date.now()) {
     }
     for (const items of byUser.values()) {
         items.sort((left, right) => Number(right.created_at) - Number(left.created_at));
-        let bytes = 0;
-        overflow.push(...items.filter((record, index) => {
-            bytes += savedBytes(record);
-            return index >= MAX_MEDIA_RECORDS_PER_USER || (index >= MIN_MEDIA_RECORDS_PER_USER && bytes > MAX_MEDIA_BYTES_PER_USER);
-        }));
+        overflow.push(...items.slice(MAX_MEDIA_RECORDS_PER_USER));
     }
     const globallyRetained = retained.filter((record) => !overflow.includes(record)).sort((left, right) => Number(right.created_at) - Number(left.created_at));
     overflow.push(...globallyRetained.slice(MAX_MEDIA_RECORDS_GLOBAL));
-    return new Set([...expired, ...overflow].map((record) => record.id));
-}
-
-async function pruneMedia(now = Date.now()) {
-    const ids = mediaToPrune(await allMediaRecords(), now);
+    const ids = new Set([...expired, ...overflow].map((record) => record.id));
     if (ids.size) await withNamedStore(MEDIA_STORE_NAME, "readwrite", (store) => Promise.all([...ids].map((id) => requestResult(store.delete(id)))));
 }
 
@@ -344,23 +328,12 @@ export async function listChatMediaOutbox(userId) {
         .map(hydrateMediaRecord);
 }
 
-// One transaction, so a record removed meanwhile is never written back.
-function updateMediaRecord(id, change) {
-    return withNamedStore(MEDIA_STORE_NAME, "readwrite", async (store) => {
-        const record = await requestResult(store.get(String(id)));
-        if (!record) return null;
-        const updated = change(record);
-        await requestResult(store.put(updated));
-        return updated;
-    });
-}
-
 export async function markChatMediaOutboxAttempt(id, now = Date.now()) {
-    const updated = await updateMediaRecord(id, (record) => {
-        const attempts = Number(record.attempts || 0) + 1;
-        return { ...record, attempts, next_attempt_at: now + Math.min(5 * 60_000, 2_000 * (2 ** Math.min(attempts, 7))) };
-    });
-    if (!updated) return null;
+    const record = await withNamedStore(MEDIA_STORE_NAME, "readonly", (store) => requestResult(store.get(String(id))));
+    if (!record) return null;
+    const attempts = Number(record.attempts || 0) + 1;
+    const updated = { ...record, attempts, next_attempt_at: now + Math.min(5 * 60_000, 2_000 * (2 ** Math.min(attempts, 7))) };
+    await withNamedStore(MEDIA_STORE_NAME, "readwrite", (store) => requestResult(store.put(updated)));
     requestMediaOutboxSync();
     return hydrateMediaRecord(updated);
 }
@@ -369,8 +342,12 @@ export async function markChatMediaOutboxAttempt(id, now = Date.now()) {
 // sent) so a retry resumes instead of uploading everything again.
 export async function patchChatMediaOutbox(id, patch) {
     if (!id || !patch) return null;
+    const record = await withNamedStore(MEDIA_STORE_NAME, "readonly", (store) => requestResult(store.get(String(id))));
+    if (!record) return null;
     const { file, thumbnail, secondary, id: _id, user_id: _user, ...metadata } = patch;
-    return updateMediaRecord(id, (record) => ({ ...record, ...metadata }));
+    const updated = { ...record, ...metadata };
+    await withNamedStore(MEDIA_STORE_NAME, "readwrite", (store) => requestResult(store.put(updated)));
+    return updated;
 }
 
 // Background Sync (Android Chrome): the service worker asks open pages to
@@ -400,11 +377,4 @@ export async function clearChatOutboxes(userId) {
 export function chatTextSendIsRetryable(error) {
     const status = Number(error?.status || 0);
     return !status || status === 408 || status === 425 || status === 429 || status >= 500;
-}
-
-// The same text gets the same answer, so there is nothing to retry. Signing in
-// again (401), a friendship that comes back (409) or today's Memento (423) can
-// still let it through.
-export function chatTextSendIsRefused(error) {
-    return !chatTextSendIsRetryable(error) && ![401, 409, 423].includes(Number(error.status));
 }

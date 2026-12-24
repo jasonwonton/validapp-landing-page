@@ -1,22 +1,3 @@
-// Ask who is signed in while the app's scripts still download: api.js
-// (restoreSession) uses this answer once, and asks again itself if it failed.
-// Never while a sign-out waits to finish (auth-guard.js), in demo mode or in a
-// parent's view.
-(() => {
-    try {
-        if (location.pathname !== '/app/' || new URLSearchParams(location.search).has('demo') || typeof AbortSignal.timeout !== 'function') return;
-        if (localStorage.getItem('valid:signing-out') || document.cookie.split(/; */).includes('valid_signing_out=1') || sessionStorage['valid:parent']) return;
-        const version = document.querySelector('meta[name="valid-app-version"]')?.content;
-        const answer = fetch('/api/v1/auth/session', {
-            credentials: 'include', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(7000),
-            headers: { Accept: 'application/json', ...(version ? { 'X-Client-Version': version } : {}) },
-        });
-        answer.catch(() => null);
-        window.ValidEarlySession = { answer, at: performance.now() };
-        // Another tab signs out meanwhile: this answer may name the account that just left.
-        addEventListener('storage', event => { if (event.key === 'valid:signing-out') window.ValidEarlySession = null; });
-    } catch { /* The app asks for itself. */ }
-})();
 // Run before styles paint. These two bounded device preferences contain no account data.
 (() => {
     const themeKey = 'valid:appearance', hapticsKey = 'valid:haptics';

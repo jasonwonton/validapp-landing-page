@@ -40,7 +40,7 @@ export function kindStateMarkup(list, copy) {
 /** MajorSelectionView: the frame (search stays put while the list redraws). */
 export function majorFrameMarkup(copy) {
     return `<header class="signup-major-header">
-            <img class="signup-step-logo signup-major-logo" src="../assets/valid_logo.webp" alt="Valid" width="964" height="372" decoding="async">
+            <img class="signup-step-logo signup-major-logo" src="../assets/valid_logo.png" alt="Valid" width="964" height="372" decoding="async">
             <h2 id="signupMajorTitle">${escapeHTML(copy.majorTitle)}</h2>
             <p class="form-hint signup-major-hint">${escapeHTML(copy.majorHint)}</p>
         </header>
