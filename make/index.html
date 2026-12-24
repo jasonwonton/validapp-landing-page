@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Valid effect studio</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self' blob: data:; font-src data:; img-src 'self' blob: data:; media-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src blob:">
+  <link rel="stylesheet" href="/make/studio-601f3fea75.css">
+</head>
+<body>
+  <main class="studio">
+    <section class="preview" aria-label="Effect preview">
+      <div class="camera">
+        <div id="stage">
+          <canvas id="screen" width="720" height="1280" aria-label="Live effect preview"></canvas>
+          <p id="rival" aria-live="polite" hidden></p>
+          <div id="drop" aria-hidden="true">Drop it here</div>
+          <div id="cover" hidden>
+            <p id="coverText">Preview the effect on yourself.</p>
+            <button id="openCamera" type="button">Use my camera</button>
+          </div>
+        </div>
+        <div class="camera-controls">
+          <div id="who" role="group" aria-label="Preview subject">
+            <button type="button" data-who="camera" aria-pressed="false">Me</button>
+            <button type="button" data-who="photo" aria-pressed="true">Sample person</button>
+            <button type="button" data-who="clip" aria-pressed="false">My video</button>
+          </div>
+          <button id="record" type="button" aria-label="Record"><span id="recordTime"></span></button>
+        </div>
+      </div>
+    </section>
+    <div class="editor">
+      <div class="column">
+        <header>
+          <h1 id="title">Untitled effect</h1>
+          <p id="how"></p>
+          <p id="rank"></p>
+          <button type="button" id="versus" hidden></button>
+        </header>
+        <div class="composer">
+          <textarea id="idea" rows="3" aria-label="Describe your effect" placeholder="Butterflies land on me when I smile"></textarea>
+          <div class="ask" id="free" hidden>
+            <button type="button" id="make" class="go">Make it</button>
+          </div>
+          <div class="ask" id="own">
+            <button type="button" id="copy" class="go">Copy for your AI</button>
+            <button type="button" id="paste">Paste the answer</button>
+          </div>
+          <p id="copyNote" role="status"></p>
+          <div id="like" hidden>
+            <img id="likePicture" alt="Twelve moments from your video">
+            <div><b>Like this one</b><p id="likeNote"></p><button type="button" id="likeCopy">Copy the picture</button></div>
+            <button type="button" id="likeOff" aria-label="Take the video away">×</button>
+          </div>
+          <div id="ways">
+            <button type="button" id="way" hidden></button>
+            <button type="button" id="likeAdd">Copy a filter from a video</button>
+          </div>
+          <input type="file" id="clipFile" accept="video/*" hidden>
+          <div class="status-row">
+            <p id="status" data-state="away" role="status"><span id="statusText">Waiting for your effect</span></p>
+            <button id="folder" type="button">Open the folder</button>
+          </div>
+          <pre id="problem" hidden></pre>
+          <button id="copyProblem" type="button" hidden>Copy this for your AI</button>
+        </div>
+        <section id="shelfBox" hidden>
+          <h2>Start from one of these</h2>
+          <div id="shelf"></div>
+        </section>
+        <section id="picturesBox">
+          <h2>Your pictures</h2>
+          <div id="pictures"></div>
+          <input type="file" id="pictureFile" accept="image/png,image/jpeg,image/webp,image/svg+xml" multiple hidden>
+        </section>
+        <section id="tuneBox" hidden>
+          <h2>Tune it</h2>
+          <div id="tune"></div>
+        </section>
+        <section id="versionsBox" hidden>
+          <h2>Versions</h2>
+          <div id="versions"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <div id="toast" role="status" hidden></div>
+  <script src="/make/studio-1a968c640e.js"></script>
+</body>
+</html>
