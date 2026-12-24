@@ -17,7 +17,7 @@
 
 /* Over a camera, and the newest Memory on its Library button. */
 .vault-sheet { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; overflow: hidden; border: 0; border-radius: 0; background: var(--aqua); }
-.vault-camera-thumb { width: 100%; height: 100%; border-radius: 13px; object-fit: cover; }
+.vault-camera-thumb { width: 50px; height: 50px; border-radius: 14px; object-fit: cover; }
 
 /* Full-screen Memories / Vault. */
 .vault-screen:not(.hidden) { display: flex; flex-direction: column; overflow: hidden; }
