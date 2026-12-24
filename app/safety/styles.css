@@ -25,7 +25,6 @@
 .report-flow h2,
 .safety-action-sheet h2 {
     font-size: 20px;
-    line-height: 1.2;
 }
 
 .report-flow p,
@@ -45,7 +44,6 @@
 .safety-action-sheet .safety-action-message {
     color: var(--muted);
     font-size: 15px;
-    line-height: 1.35;
 }
 
 .report-flow .report-flow-message { font-size: 14px; }
@@ -100,7 +98,6 @@
     background: var(--white);
     color: var(--ink);
     font-size: 18px;
-    line-height: 1.2;
     text-align: start;
     cursor: pointer;
 }
@@ -145,7 +142,6 @@
     border-radius: 16px;
     background: var(--mint);
     font-size: 14px;
-    line-height: 1.35;
 }
 
 .report-flow .report-flow-crisis { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -176,7 +172,6 @@
     border-radius: 16px;
     background: var(--white);
     color: var(--ink);
-    line-height: 1.35;
 }
 
 .report-flow textarea::placeholder { color: var(--muted); opacity: 1; }
@@ -192,7 +187,7 @@
 .report-flow .report-flow-photo-added { display: flex; align-items: center; gap: 10px; }
 .report-flow .report-flow-photo-added button { margin-inline-start: auto; }
 .report-flow .report-flow-photo-added img { width: 56px; height: 56px; object-fit: cover; border-radius: 12px; }
-.report-flow .report-flow-fineprint { color: var(--muted); font-size: 13px; line-height: 1.3; }
+.report-flow .report-flow-fineprint { color: var(--muted); font-size: 13px; }
 .report-flow .report-flow-error { color: var(--danger-text); font-size: 13px; }
 
 .report-flow .report-flow-spinner {
@@ -218,7 +213,6 @@
     border: var(--line);
     border-radius: 26px;
     font-size: 18px;
-    line-height: 1.2;
     cursor: pointer;
 }
 
@@ -280,7 +274,7 @@
 .sign-out-sheet .sign-out-close svg { width: 36px; height: 36px; padding: 8px; border: 1px solid var(--outline); border-radius: 50%; background: var(--mint); }
 
 .sign-out-sheet .sign-out-items { display: grid; gap: 10px; min-height: 0; margin: 0; padding: 14px 16px; overflow-y: auto; border-radius: 18px; background: var(--mint); list-style: none; }
-.sign-out-sheet .sign-out-items li { display: flex; gap: 10px; font-size: 16px; line-height: 1.3; }
+.sign-out-sheet .sign-out-items li { display: flex; gap: 10px; font-size: 16px; }
 .sign-out-sheet .sign-out-mark { display: flex; flex: 0 0 18px; align-items: center; height: 1.3em; color: var(--muted); }
 .sign-out-sheet .sign-out-mark svg { width: 17px; height: 17px; }
 .sign-out-sheet .is-not-sent .sign-out-mark { color: var(--danger-text); }
@@ -319,12 +313,12 @@
     padding: calc(4px + env(safe-area-inset-top)) 12px 4px;
 }
 
+.privacy-screen-header h2 { font-size: 20px; }
+.polls-off h2 { font-size: 24px; }
 .privacy-screen-header h2,
 .polls-off h2 {
     margin: 0;
-    font-size: 24px;
     font-weight: 400;
-    line-height: 1.15;
     text-align: center;
 }
 
@@ -371,7 +365,6 @@
     color: var(--muted);
     font-size: 14px;
     font-weight: 400;
-    line-height: 1.4;
 }
 
 .privacy-section-title,
@@ -406,8 +399,8 @@
 }
 
 .privacy-row-text { display: grid; gap: 2px; }
-.privacy-row-text strong { font-size: 17px; font-weight: 400; line-height: 1.2; }
-.privacy-row-text small { color: var(--muted); font-size: 14px; line-height: 1.3; }
+.privacy-row-text strong { font-size: 17px; font-weight: 400; }
+.privacy-row-text small { color: var(--muted); font-size: 14px; }
 .privacy-glyph { display: block; width: 21px; height: 21px; }
 .privacy-row-icon, .privacy-choice-icon { color: var(--dark-teal); }
 .privacy-row-chevron, .privacy-info-button { color: var(--muted); }
@@ -425,10 +418,6 @@
 .privacy-toggle .privacy-row-text { padding-inline-end: 44px; }
 .privacy-info-button { position: absolute; inset-inline-end: 61px; top: calc(50% - 22px); }
 .privacy-info-button .privacy-glyph { width: 18px; height: 18px; }
-.privacy-toggle .settings-switch { background: var(--mint); }
-.privacy-toggle .settings-switch > span { background: var(--ink); }
-.privacy-toggle[aria-checked="true"] .settings-switch { background: var(--peach); color: var(--on-peach); }
-.privacy-toggle[aria-checked="true"] .settings-switch > span { background: var(--on-peach); transform: translateX(18px); }
 .privacy-toggle:disabled, .privacy-choice:disabled { cursor: default; }
 .privacy-toggle:disabled .settings-switch, .privacy-choice:disabled { opacity: .72; }
 
@@ -468,7 +457,7 @@
 .devices-confirm .ui-sheet-message { white-space: pre-line; }
 .devices-code { display: grid; gap: 16px; padding: 14px 4px; }
 .devices-code p { margin: 0; }
-.devices-code-message { color: var(--muted); font-size: 16px; line-height: 1.4; }
+.devices-code-message { color: var(--muted); font-size: 16px; }
 .devices-code input {
     width: 100%;
     min-height: 56px;
@@ -615,7 +604,6 @@
     margin: 0;
     color: var(--muted);
     font-size: 16px;
-    line-height: 1.4;
 }
 .polls-off-action, .polls-off .privacy-locked-row { margin-top: 4px; }
 

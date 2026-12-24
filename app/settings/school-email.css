@@ -37,9 +37,9 @@
 .modal.school-email-sheet form, .school-email-page { display: grid; gap: 14px; padding: 4px 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
 .school-email-sheet :is(h2, h3, p) { margin: 0; font-weight: 400; overflow-wrap: anywhere; }
 .school-email-sheet :is(h2, p):focus { outline: none; }
-.school-email-sheet h2 { font-size: 26px; line-height: 1.15; }
+.school-email-sheet h2 { font-size: 26px; }
 .school-email-sheet h2 + p { margin-top: -8px; }
-.school-email-sheet p { color: var(--muted); font-size: 16px; line-height: 1.35; }
+.school-email-sheet p { color: var(--muted); font-size: 16px; }
 .school-email-sheet .form-hint { font-size: 13px; }
 .modal.school-email-sheet form input { min-height: 52px; padding: 12px 14px; border-radius: 14px; font-size: 18px; }
 .school-email-sheet [data-spam-hint] { font-size: 14px; }
