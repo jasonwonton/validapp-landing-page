@@ -15,7 +15,7 @@
 
 import { COPY, formatShort } from "./model.js";
 import { createSearchAccounts } from "./discover-accounts.js";
-import { ICONS, esc, onAvatarError } from "./view.js";
+import { ICONS, esc } from "./view.js";
 import { createPostPlayer } from "./controller.js";
 import { isWebOff, linkExpiry, setVideoSource } from "./contract.js";
 import { screenElement, whenHidden } from "./profile.js";
@@ -619,7 +619,6 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             <div class="fy-discover-body" data-fy-discover-body></div>`;
         const body = screen.querySelector("[data-fy-discover-body]");
         const input = screen.querySelector("[data-fy-discover-query]");
-        body.addEventListener("error", onAvatarError, true);
 
         function section(title, inner, extra = "") {
             return `<section class="fy-discover-section"><div class="fy-section-title"><h2>${esc(title)}</h2>${extra}</div>${inner}</section>`;
