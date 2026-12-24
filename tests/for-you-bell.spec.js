@@ -9,7 +9,7 @@ import { modulePath } from "./fixtures/app-modules.js";
 const LEO = "a1000000-0000-4000-8000-000000000002";
 const ON = "You’ll get a notification when @leo_on_keys posts.";
 const OFF = "You won’t get notifications for @leo_on_keys’s posts.";
-const BLOCKED = "Allow notifications for Valid in your browser settings.";
+const BLOCKED = "Notifications are off.";
 const NOT_ENABLED = "Notifications were not enabled.";
 const FAILED = "Couldn’t update notifications. Please try again.";
 
@@ -67,6 +67,13 @@ for (const [name, query, line] of [
         await page.emulateMedia({ colorScheme });
         await page.setViewportSize({ width, height });
         await page.screenshot({ path: info.outputPath(`bell-blocked-${width}-${colorScheme}.png`), animations: "disabled", scale: "css" });
+    }
+    if (line === BLOCKED) {
+        await profile(page).getByRole("button", { name: "How to turn on" }).click();
+        const steps = page.getByRole("dialog", { name: "Turn on notifications" });
+        await expect(steps).toBeVisible();
+        await steps.getByRole("button", { name: "Got it" }).click();
+        await expect(steps).toHaveCount(0);
     }
     // It stays: there is something to do about it.
     await page.waitForTimeout(3_500);

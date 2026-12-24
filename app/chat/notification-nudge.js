@@ -6,7 +6,8 @@
 //     in every room for a day, per account, with no cap on returns;
 //   - at the top of the chats list with no "Not now" (no snooze).
 // The web has no Settings deep link, so a blocked browser gets "How to turn
-// on" steps instead of iOS's "Open Settings", and its "Not now" lasts a week.
+// on" (../notification-help.js) instead of iOS's "Open Settings", and its
+// "Not now" lasts a week.
 import { uiIcon } from "../ui-icons.js";
 
 export const NUDGE_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -16,7 +17,7 @@ export const NUDGE_SOURCES = Object.freeze({
     inbox: "web_chat_inbox",
 });
 const BODY = "Get notified about new messages and view-once photos. You can mute any chat.";
-const BLOCKED_BODY = "Allow notifications for Valid in your browser settings to get new messages and view-once photos.";
+const BLOCKED_BODY = "Turn them on to get new messages and view-once photos.";
 const INSTALL_BODY = "Add Valid to your Home Screen to get notified about new messages and view-once photos.";
 
 const declinedKey = (userId) => `valid:chat-notification-nudge:declined:${userId}`;
@@ -59,7 +60,7 @@ export function recordNudgeDecline(userId, { blocked = false, now = Date.now(), 
 export function nudgeCardMarkup({ placement, kind }) {
     const blocked = kind === "blocked";
     const title = blocked
-        ? "Notifications are blocked"
+        ? "Notifications are off"
         : placement === "inbox" ? "Don’t miss new messages" : "Don’t miss their reply";
     const install = kind === "install";
     const primary = blocked ? "How to turn on" : install ? "Add to Home Screen" : "Notify me";
@@ -78,47 +79,11 @@ export function nudgeCardMarkup({ placement, kind }) {
     </section>`;
 }
 
-const HELP_STEPS = [
-    ["Chrome on Android", "Tap the lock icon next to the address, then <strong>Permissions</strong> → <strong>Notifications</strong> → <strong>Allow</strong>."],
-    ["Installed Valid app", "Long-press the Valid icon, tap <strong>App info</strong> → <strong>Notifications</strong>, and turn them on."],
-    ["On a computer", "Click the icon left of the address bar, then set <strong>Notifications</strong> to <strong>Allow</strong>."],
-];
-
-export function openNotificationHelpSheet({ onClose } = {}) {
-    document.querySelector(".chat-notification-help-sheet")?.remove();
-    const dialog = document.createElement("dialog");
-    dialog.className = "ui-sheet chat-notification-help-sheet";
-    dialog.setAttribute("aria-labelledby", "chatNotificationHelpTitle");
-    dialog.dataset.testid = "chat.notificationNudge.help";
-    dialog.innerHTML = `<form method="dialog" class="ui-sheet-content">
-        <span class="ui-sheet-grabber" aria-hidden="true"></span>
-        <h2 id="chatNotificationHelpTitle">Turn on notifications</h2>
-        <p class="ui-sheet-message">Your browser is blocking notifications from Valid. Allow them to hear about new messages.</p>
-        <ol class="chat-notification-help-steps">
-            ${HELP_STEPS.map(([label, text]) => `<li><strong>${label}</strong><span>${text}</span></li>`).join("")}
-        </ol>
-        <p class="ui-sheet-fineprint">Then come back to Valid. Notifications turn on by themselves.</p>
-        <div class="ui-sheet-actions"><button class="primary-button" type="submit">Got it</button></div>
-    </form>`;
-    dialog.addEventListener("click", (event) => {
-        if (event.target !== dialog) return;
-        const box = dialog.getBoundingClientRect();
-        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
-    });
-    dialog.addEventListener("close", () => {
-        dialog.remove();
-        onClose?.();
-    }, { once: true });
-    document.body.append(dialog);
-    dialog.showModal();
-    dialog.querySelector("button[type=submit]").focus({ preventScroll: true });
-    return dialog;
-}
-
 /**
  * Owns the two card slots. `notifications` comes from app.js:
  *   permission() -> "default" | "denied" | "granted" | "unsupported" | "install"
  *   install() -> opens the Add to Home Screen steps (iPhone Safari).
+ *   help() -> opens the steps for this phone (blocked).
  *   enable() -> Promise<{ permission, prompted, subscribed, error }>; must be
  *     called synchronously from the tap (it asks the browser first).
  *   ensureSubscribed(source) -> quiet re-subscribe when already granted.
@@ -164,7 +129,7 @@ export function createNotificationNudge({ notifications, getUserId, slots, showT
     function accept(placement) {
         record("soft_accepted", placement);
         if (visible[placement] === "blocked") {
-            openNotificationHelpSheet();
+            void notifications.help?.();
             return;
         }
         if (visible[placement] === "install") {

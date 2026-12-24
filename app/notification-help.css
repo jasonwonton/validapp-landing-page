@@ -1,0 +1,43 @@
+/* notification-help.js: "Turn on notifications", the steps for this phone. */
+.ui-sheet.notification-help { width: min(400px, calc(100% - 32px)); }
+.notification-help .ui-sheet-content { gap: 14px; padding: 22px 14px 14px; }
+.notification-help h2 { outline: none; }
+.notification-help .ui-sheet-message { margin-top: -6px; }
+.notification-help-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; text-align: left; counter-reset: step; }
+.notification-help-steps li { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: center; gap: 10px; padding: 12px 10px; border-radius: 18px; background: rgba(0,63,66,.07); counter-increment: step; }
+.notification-help-steps li::before { content: counter(step); width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--dark-teal); color: var(--white); font-size: 15px; line-height: 1; }
+.notification-help-line { font-size: 17px; line-height: 1.25; text-wrap: balance; }
+.notification-help-line strong, .notification-help-last strong { font-weight: 700; }
+.notification-help-steps small { grid-column: 2; color: var(--muted); font-size: 14px; line-height: 1.3; }
+.notification-help-last { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.35; text-wrap: balance; }
+
+/* The drawings: pieces of the phone's own screens, so they use a plain system font. */
+.notification-help-drawing { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 3px; color: var(--ink); font-family: system-ui, sans-serif; font-size: 14px; line-height: 1.1; }
+.notification-help-drawing b { font-weight: 500; }
+.notification-help-drawing i { font-style: normal; }
+.notification-help-drawing svg { flex: 0 0 auto; width: 18px; height: 18px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.notification-help-drawing svg.is-filled { fill: currentColor; stroke: none; }
+.notification-help-drawing img { width: 24px; height: 24px; flex: 0 0 auto; border-radius: 6px; }
+.notification-help-tile, .notification-help-address, .notification-help-row { min-height: 40px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border-radius: 12px; background: var(--white); box-shadow: 0 0 0 1px rgba(0,0,0,.1); }
+.notification-help-address { gap: 4px; padding: 0 6px 0 11px; border-radius: 20px; }
+.notification-help-address > i { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; }
+.notification-help-address > i:first-child { margin-left: -6px; }
+.notification-help-row { width: 100%; gap: 8px; padding: 0 11px; }
+.notification-help-row > b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notification-help-row > b small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.notification-help-then { flex: 0 0 14px; color: var(--muted); }
+.notification-help-then svg { width: 14px; height: 14px; }
+@media (max-width: 380px) { .notification-help-tile, .notification-help-address { font-size: 13px; } .notification-help-tile svg { width: 16px; height: 16px; } }
+.notification-help-switch { position: relative; flex: 0 0 44px; width: 44px; height: 26px; border-radius: 13px; background: #28b97b; }
+.notification-help-switch::after { content: ""; position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+.notification-help-hold { margin: 2px auto; display: grid; justify-items: center; gap: 8px; font-size: 13px; }
+.notification-help-hold img { width: 48px; height: 48px; border-radius: 13px; box-shadow: 0 0 0 4px var(--peach), 0 0 0 10px rgba(255,177,94,.3); }
+.notification-help-drawing .is-spot, .notification-help-switch { box-shadow: 0 0 0 3px var(--peach); }
+
+/* Allowed: the steps go, "Notifications are on" stays a moment. */
+.notification-help.is-on :is(.ui-sheet-message, .notification-help-steps, .notification-help-last, .ui-sheet-actions) { display: none; }
+.notification-help.is-on .ui-sheet-content { padding: 32px 20px; }
+
+:root[data-theme="dark"] .notification-help-steps li { background: rgba(145,227,221,.08); }
+:root[data-theme="dark"] :is(.notification-help-tile, .notification-help-address, .notification-help-row) { background: #0f2326; box-shadow: 0 0 0 1px rgba(255,255,255,.16); }
+:root[data-theme="dark"] .notification-help-drawing .is-spot { box-shadow: 0 0 0 3px var(--peach); }

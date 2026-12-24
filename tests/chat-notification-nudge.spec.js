@@ -14,7 +14,7 @@ async function mountNudge(page, { permission = "default", storage = true } = {})
         }
         const { createNotificationNudge } = await import("/app/chat/notification-nudge.js");
         document.body.insertAdjacentHTML("beforeend", '<div id="nudgeTest"><div data-slot="inbox"></div><div data-slot="conversation"></div></div>');
-        const calls = window.__nudge = { recorded: [], toasts: [], enables: 0, permission, answer: "granted" };
+        const calls = window.__nudge = { recorded: [], toasts: [], enables: 0, helps: 0, permission, answer: "granted" };
         const notifications = {
             permission: () => calls.permission,
             enable() {
@@ -25,6 +25,7 @@ async function mountNudge(page, { permission = "default", storage = true } = {})
                     resolve({ permission: calls.permission, prompted: asked, subscribed: calls.permission === "granted" });
                 }, 50));
             },
+            help: async () => { calls.helps++; return "denied"; },
             ensureSubscribed: () => Promise.resolve(false),
             record: (action, source) => { calls.recorded.push(`${action}:${source}`); return Promise.reject(new Error("422 from an older API")); },
         };
@@ -103,15 +104,10 @@ test("Notify me: allowed hides the card with a toast, a dismissed prompt keeps i
 
     await page.evaluate(() => { window.__nudge.answer = "denied"; });
     await room(page).getByTestId("chat.notificationNudge.primary").click();
-    await expect(room(page)).toContainText("Notifications are blocked");
+    await expect(room(page)).toContainText("Notifications are off");
     await expect(room(page).getByTestId("chat.notificationNudge.primary")).toHaveText("How to turn on");
     await room(page).getByTestId("chat.notificationNudge.primary").click();
-    const sheet = page.getByTestId("chat.notificationNudge.help");
-    await expect(sheet).toBeVisible();
-    await expect(sheet).toContainText("Permissions → Notifications → Allow");
-    await expect(sheet).toContainText("App info → Notifications");
-    await sheet.getByRole("button", { name: "Got it" }).click();
-    await expect(sheet).toHaveCount(0);
+    expect(await page.evaluate(() => window.__nudge.helps)).toBe(1);
     expect(await recorded(page)).toEqual([
         "soft_shown:web_chat_conversation",
         "soft_accepted:web_chat_conversation",
@@ -131,7 +127,7 @@ test("Notify me: allowed hides the card with a toast, a dismissed prompt keeps i
 test("storage failures never break the card (the decline just isn't remembered)", async ({ page }) => {
     await mountNudge(page, { permission: "denied", storage: false });
     await page.evaluate(() => window.__view.roomShown());
-    await expect(room(page)).toContainText("Notifications are blocked");
+    await expect(room(page)).toContainText("Notifications are off");
     await room(page).getByTestId("chat.notificationNudge.notNow").click();
     // Without storage the decline can't be remembered, so the card returns.
     await page.evaluate(() => window.__view.roomShown());

@@ -144,12 +144,13 @@ test("the soft prompt module resolves granted, dismissed, denied and unsupported
         const bridge = (permission, answer) => ({
             permission: () => permission,
             enable: () => Promise.resolve({ permission: answer, prompted: true, subscribed: answer === "granted" }),
+            help: async (options) => { out.helps.push(options.message); return "denied"; },
             ensureSubscribed: () => Promise.resolve(false),
             record: () => Promise.resolve(null),
         });
         const tap = (selector) => new Promise((resolve) => setTimeout(() => { document.querySelector(selector).click(); resolve(); }, 30));
         localStorage.removeItem("valid:notification-soft-prompt:declined-at");
-        const out = {};
+        const out = { helps: [] };
         configureNotificationSoftPrompt(bridge("unsupported"));
         out.unsupported = await askForNotifications({ reason: "test" });
         configureNotificationSoftPrompt(bridge("granted"));
@@ -167,20 +168,15 @@ test("the soft prompt module resolves granted, dismissed, denied and unsupported
         out.notNow = await pending;
         localStorage.removeItem("valid:notification-soft-prompt:declined-at");
         configureNotificationSoftPrompt(bridge("denied"));
-        pending = askForNotifications({ reason: "test" });
-        await new Promise((resolve) => setTimeout(resolve, 30));
-        out.blockedTitle = document.querySelector(".notification-soft-prompt h2")?.textContent;
-        out.blockedSteps = document.querySelectorAll(".notification-soft-prompt-steps li").length;
-        await tap("[data-soft-prompt-decline]");
-        out.blocked = await pending;
-        // A day passes before the blocked prompt asks again.
+        out.blocked = await askForNotifications({ reason: "test" });
+        // A day passes before the steps show by themselves again.
         out.blockedAgain = await askForNotifications({ reason: "test" });
         out.openSheets = document.querySelectorAll(".notification-soft-prompt").length;
         return out;
     });
     expect(results).toEqual({
         unsupported: "unsupported", alreadyOn: "granted", allowed: "granted", browserDenied: "denied", notNow: "dismissed",
-        blockedTitle: "Get notified when someone votes on you?", blockedSteps: 4, blocked: "denied", blockedAgain: "denied", openSheets: 0,
+        helps: ["Find out when your classmates pick you in polls!"], blocked: "denied", blockedAgain: "denied", openSheets: 0,
     });
 });
 
@@ -384,7 +380,7 @@ async function reachLock(page) {
     }
     await page.getByRole("button", { name: "w aura" }).click();
     await declineContacts(page);
-    const later = page.locator(".notification-soft-prompt[open] button").filter({ hasText: /^(Not now|Maybe later)$/ });
+    const later = page.locator(".notification-soft-prompt[open] button").filter({ hasText: "Not now" });
     const done = page.locator("[data-play-invite-done]");
     const lock = page.getByRole("heading", { name: "Next Poll Set Locked" });
     await expect(later.or(done).or(lock).first()).toBeVisible();

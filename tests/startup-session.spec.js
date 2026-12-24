@@ -585,7 +585,14 @@ const PUSH_STUB = () => {
     Object.defineProperty(window, "PushManager", { configurable: true, value: function PushManager() {} });
     // ?perm=denied|default: the browser's notification permission; ?subscribefails=1: a subscribe without a tap is refused.
     const params = new URLSearchParams(location.search);
-    Object.defineProperty(window, "Notification", { configurable: true, value: { permission: params.get("perm") || "granted", requestPermission: async () => { note("requestPermission"); return "granted"; } } });
+    Object.defineProperty(window, "Notification", { configurable: true, value: { permission: params.get("perm") || "granted", requestPermission: async () => {
+        note("requestPermission");
+        // ?answer=default|denied: what the question ends in; ?answerafter=<ms>: how long the person takes (0: the browser never showed it).
+        await new Promise((resolve) => setTimeout(resolve, Number(params.get("answerafter") || 0)));
+        const answer = params.get("answer") || "granted";
+        if (answer !== "default") window.Notification.permission = answer;
+        return answer;
+    } } });
     Object.defineProperty(Navigator.prototype, "serviceWorker", { configurable: true, get: () => serviceWorker });
     Object.defineProperty(Navigator.prototype, "clearAppBadge", { configurable: true, value: async () => note("clearAppBadge") });
     Object.defineProperty(Navigator.prototype, "setAppBadge", { configurable: true, value: async (count) => note(`setAppBadge:${count}`) });
@@ -887,11 +894,57 @@ test.describe("healing a subscription the server dropped", () => {
         server.feedLocked = true;
         server.pushRows.clear();
         server.pruned = { delete: () => true };
+        // Blocking them took this browser's subscription away.
+        await page.evaluate(() => localStorage.setItem("__sub", ""));
         await page.goto("/app/?perm=denied");
         const card = page.locator(".feed-gate-notification");
-        await expect(card).toContainText("Notifications are blocked");
+        await expect(card).toContainText("Notifications are off");
         await page.waitForTimeout(800);
         expect(notes.filter((entry) => entry === "requestPermission" || /^(un)?subscribe/.test(entry))).toEqual([]);
+        // Its tap opens the steps; once allowed, they finish the sign-up and close, and the card goes.
+        server.pruned = new Set();
+        const registered = server.registered.length;
+        await card.click();
+        const steps = page.getByRole("dialog", { name: "Turn on notifications" });
+        await expect(steps).toBeVisible();
+        await page.evaluate(() => { window.Notification.permission = "granted"; dispatchEvent(new Event("focus")); });
+        await expect(page.locator(".notification-help h2")).toHaveText("Notifications are on");
+        await expect(page.locator(".notification-help")).toHaveCount(0, { timeout: 5_000 });
+        await expect(card).toBeHidden();
+        expect(notes.filter((entry) => entry === "requestPermission")).toEqual([]);
+        // One sign-up, though coming back also wakes the app's own quiet one.
+        expect(subscribes(notes)).toEqual([expect.stringMatching(/^subscribe:/)]);
+        expect(server.registered.length).toBe(registered + 1);
+    });
+
+    test("allowed in the phone's settings and opened again: it signs up by itself and says so", async ({ page }) => {
+        const { notes } = await healSetup(page);
+        await page.evaluate(() => { localStorage.setItem("__sub", ""); localStorage.setItem("valid:notification-help:at", String(Date.now() - 60_000)); });
+        await page.reload();
+        await expect(page.locator("#toast")).toHaveText("Notifications are on");
+        expect(notes).not.toContain("requestPermission");
+    });
+
+    for (const [name, query, asked, stepsShown] of [
+        ["a question the browser never showed opens the steps", "answer=default", 1, true],
+        ["a refusal faster than any tap opens the steps", "answer=denied", 1, true],
+        ["Block, tapped by the person, opens nothing", "answer=denied&answerafter=900", 1, false],
+        ["a question closed by the person opens nothing", "answer=default&answerafter=900", 1, false],
+    ]) test(`Turn on asks the browser straight away: ${name}`, async ({ page }) => {
+        const { server, notes } = await healSetup(page);
+        server.feedLocked = true;
+        server.pushRows.clear();
+        server.pruned = { delete: () => true };
+        await page.evaluate(() => localStorage.setItem("__sub", ""));
+        await page.goto(`/app/?perm=default&${query}`);
+        const card = page.locator(".feed-gate-notification");
+        await expect(card).toContainText("Vote alerts");
+        await card.click();
+        await expect.poll(() => notes.filter((entry) => entry === "requestPermission").length).toBe(asked);
+        await expect(page.locator(".notification-soft-prompt")).toHaveCount(0);
+        const steps = page.getByRole("dialog", { name: "Turn on notifications" });
+        if (stepsShown) await expect(steps).toBeVisible();
+        else { await page.waitForTimeout(1_600); await expect(steps).toHaveCount(0); }
     });
 });
 
