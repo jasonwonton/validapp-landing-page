@@ -276,7 +276,8 @@ test("a take to a sound starts on the camera's picture of the sound's start, how
     await take(page, 900);
     const [first, second] = await page.evaluate(() => window.__takes);
     expect(first).toBeGreaterThan(0.11);
-    expect(first).toBeLessThan(0.35);
+    // The recorder waits half a second for the sound at most.
+    expect(first).toBeLessThan(0.7);
     // The next one goes on from where the first ended, the same way.
     expect(second).toBeGreaterThan(first + 0.9);
 });

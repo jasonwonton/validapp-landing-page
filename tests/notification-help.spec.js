@@ -116,7 +116,8 @@ for (const [name, device, expected, end] of [
     const button = sheet(page).getByRole("button", { name: "Got it" });
     await expect(button).toBeInViewport({ ratio: 1 });
     const [row, box] = await Promise.all([sheet(page).locator(".ui-sheet-actions").boundingBox(), button.boundingBox()]);
-    expect(Math.abs(row.width - box.width)).toBeLessThan(1);
+    // The main button's black drop takes the row's last 3 px.
+    expect(Math.abs(row.width - box.width - 3)).toBeLessThan(1);
     expect(await sheet(page).evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth)).toBe(0);
     await button.click();
     await expect(sheet(page)).toHaveCount(0);
