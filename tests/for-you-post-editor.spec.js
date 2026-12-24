@@ -250,6 +250,37 @@ test("Use this sound from its page: the take ends with it, the made video carrie
     expect(await created(page)).toMatchObject({ kind: "video", sound_id: "e2000000-0000-4000-8000-000000000001", sound_start_ms: 0, sound_pick: { source: "picker", section: "search" } });
 });
 
+test("a take to a sound starts on the camera's picture of the sound's start, however late that comes", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "fake camera and microphone are Chromium's");
+    await page.addInitScript(() => {
+        const heard = [];
+        const { play } = HTMLMediaElement.prototype;
+        HTMLMediaElement.prototype.play = function (...args) { if (this.tagName === "AUDIO") heard.push(this); return play.apply(this, args); };
+        const { resume } = MediaRecorder.prototype;
+        window.__takes = [];
+        MediaRecorder.prototype.resume = function (...args) { window.__takes.push(heard.find((audio) => !audio.paused)?.currentTime ?? null); return resume.apply(this, args); };
+        // A camera whose picture is 120 ms old when it shows.
+        const { requestVideoFrameCallback } = HTMLVideoElement.prototype;
+        HTMLVideoElement.prototype.requestVideoFrameCallback = function (run) {
+            return requestVideoFrameCallback.call(this, (now, frame) => run(now, { ...frame, mediaTime: frame.mediaTime, captureTime: performance.now() - 120 }));
+        };
+    });
+    await openRecorder(page);
+    await page.locator("[data-fy-rec-sound]").click();
+    const picker = page.getByRole("dialog", { name: "Choose a sound" });
+    await picker.getByRole("searchbox").fill("#hype");
+    await picker.getByRole("button", { name: "Use Hallway Hype", exact: true }).click();
+    await expect(page.locator("[data-fy-rec-sound]")).toHaveText("Hallway Hype");
+    await expect.poll(() => page.locator("[data-fy-rec-preview]").evaluate((video) => video.readyState >= 2)).toBe(true);
+    await take(page, 900);
+    await take(page, 900);
+    const [first, second] = await page.evaluate(() => window.__takes);
+    expect(first).toBeGreaterThan(0.11);
+    expect(first).toBeLessThan(0.35);
+    // The next one goes on from where the first ended, the same way.
+    expect(second).toBeGreaterThan(first + 0.9);
+});
+
 test("photos: a text on one, a random sound that × takes off, and a chosen one named on the post", async ({ page }) => {
     await openRecorder(page);
     await page.locator("[data-fy-rec-file]").setInputFiles([clip("photo1.jpg"), clip("photo2.jpg")]);
