@@ -6,7 +6,7 @@ import { BODY_MODEL, FACE_MODEL, HAND_MODEL, PROGRAM, READER } from './reader-fi
 import { TRACKER_URL } from './tracker-asset.js';
 import { watching } from './tracker.js';
 
-const SEEN_MS = 1500, JUDGE_MS = 3000, LEAST_BYTES = 1500000;
+const JUDGE_MS = 3000, LEAST_BYTES = 1500000;
 const loads = new Map();
 
 /** What a game's reader needs, the biggest first: it is what shows a slow line. */
@@ -55,20 +55,4 @@ export async function loadAhead(releases) {
         for (const url of new Set(releases.flatMap(release => readerFiles(watching(release))))) await get(url, true);
         for (const release of releases.slice(0, 4)) await downloadPackage(release);
     } catch (_) { /* The tap loads whatever is missing. */ }
-}
-
-const watched = new WeakSet();
-/** Loads ahead once `element` has stayed on screen a moment. `pick` says which games, then. */
-export function whenSeen(element, pick) {
-    if (!element || watched.has(element) || !window.IntersectionObserver) return;
-    watched.add(element);
-    let timer;
-    const observer = new IntersectionObserver(entries => {
-        clearTimeout(timer);
-        if (entries.at(-1).isIntersecting) timer = setTimeout(() => {
-            const releases = document.hidden ? [] : pick();
-            if (releases.length) { observer.disconnect(); void loadAhead(releases); }
-        }, SEEN_MS);
-    }, { threshold: .6 });
-    observer.observe(element);
 }
