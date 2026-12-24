@@ -104,7 +104,7 @@ export async function deliverChatMedia(api, userId, record, { onProgress, onStat
     const save = saver(record);
     if (!record.ingest) {
         const mediaAssetId = record.finalized_asset_id || await uploadSmallChatMedia(api, userId, record, save, { onProgress, signal });
-        if (record.plan_id) signal?.throwIfAborted();
+        signal?.throwIfAborted();
         return api.sendChatMessage(userId, record.chat_id, {
             ...(record.plan_id ? { plan_id: record.plan_id } : {}),
             media_asset_id: mediaAssetId,
@@ -131,6 +131,7 @@ export async function deliverChatMedia(api, userId, record, { onProgress, onStat
     onStatus?.(segments.length > 1 ? `Sending ${segments.length} videos…` : "Sending video…");
     const messages = [];
     for (let index = Number(record.sent_segments || 0); index < segments.length; index++) {
+        signal?.throwIfAborted();
         const payload = {
             media_asset_id: segments[index].media_asset_id,
             view_once: record.view_once,
@@ -147,6 +148,7 @@ export async function deliverChatMedia(api, userId, record, { onProgress, onStat
 
 export async function deliverMemento(api, userId, record, options) {
     const id = await uploadMemento(api, userId, record, options);
+    options?.signal?.throwIfAborted();
     return api.publishDailyHighlight(userId, id, record.chat_ids, record.caption, record.request_id);
 }
 
