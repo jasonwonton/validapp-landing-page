@@ -1682,7 +1682,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         $(".chat-list").innerHTML = "";
         $(".chat-recent-rail").innerHTML = "";
         $(".chat-recent").classList.add("hidden");
-        onUnreadChange?.(0);
     }
 
     async function activate(context) {

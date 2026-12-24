@@ -80,8 +80,9 @@ test("new users can complete passkey-only school onboarding", async ({ page }) =
     await expect(page.locator("#appView")).toBeVisible();
     const friends = page.locator("#friendsClassmatesDialog");
     await friends.getByRole("button", { name: "Continue" }).click();
+    // "Get Started!" is the last step, as on iOS.
     await friends.getByRole("button", { name: "Get Started!" }).click();
-    await friends.getByRole("button", { name: "Done" }).click();
+    await expect(friends).toBeHidden();
     await expect(page.getByRole("button", { name: "Profile", exact: true })).toBeVisible();
 });
 

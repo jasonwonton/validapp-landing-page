@@ -74,7 +74,8 @@ async function joinGroup(page, { host = true, theme = "light", friends = false }
             api.getProfile = async id => ({ user_id: id, username: usernames[id] });
             api.request = async (url, { method = "GET" } = {}) => {
                 if (method !== "GET") {
-                    log.push([method, url]);
+                    // Reads the people's photos; it changes nothing.
+                    if (url !== "/users/profiles/lookup") log.push([method, url]);
                     if (window.friendsFail) throw Object.assign(new Error("no"), { status: 422 });
                     return null;
                 }

@@ -33,7 +33,7 @@ test("an unnamed sound of yours can be named, then renamed", async ({ page }) =>
     await field.fill("  porch   light ");
     await sheet.getByRole("button", { name: "Save" }).click();
     await expect(screen.getByRole("heading", { name: "porch light", exact: true })).toBeVisible();
-    await expect(screen.getByRole("button", { name: "Name your sound" })).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: "Name your sound", exact: true })).toHaveCount(0);
 
     await screen.getByRole("button", { name: "Rename your sound" }).click();
     sheet = page.getByRole("dialog", { name: "Rename your sound" });

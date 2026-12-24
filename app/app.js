@@ -542,6 +542,7 @@ const state = {
     profile: null,
     activePanel: "feed",
     chatUnreadCount: 0,
+    chatsCountUnread: false,
     feedUnread: 0,
     feedType: "personal",
     personalInboxFilter: "all",
@@ -719,7 +720,7 @@ const state = {
 // when that account leaves the page (forgetSignedInAccount), so the next
 // account starts from nothing of it. Generation counters are bumped instead,
 // so a late answer for the old account is dropped.
-const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedUnread", "feedClassmateResults", "inboxSearch", "feedOffset", "feedCursor",
+const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "chatsCountUnread", "feedUnread", "feedClassmateResults", "inboxSearch", "feedOffset", "feedCursor",
     "tbhSending", "tbhRemoving", "tbhResponseIdempotencyKey", "selectedTbhStarter",
     "selectedFeedItemId", "tbhPendingRequests", "tbhInboxItems", "tbhSentItems", "schoolTbhItems", "selectedTbhRequestId",
     "selectedTbhItem", "tbhTargets", "selectedTbhTargetId", "reactorTarget", "selectedTopPoll", "questions", "classmates",
@@ -7711,6 +7712,12 @@ function anonymousDraft() {
 
 // AskInboxModel.shareStory: words not saved yet are saved first, and an empty
 // box shares the question alone, to answer on the Story.
+async function loadPlainAskLink() {
+    const current = accountScope();
+    const link = await api.getAskLink(api.user.id).catch(() => null);
+    if (link && current()) state.askLink ||= link;
+}
+
 async function shareAnonymousAnswer(platform) {
     const question = selectedAnonymousQuestion();
     const share = asksView?.messageShare;
@@ -7718,7 +7725,11 @@ async function shareAnonymousAnswer(platform) {
     const draft = anonymousDraft();
     const saving = Promise.resolve(!draft || draft === question.answer_text || saveAnonymousAnswer());
     const linkCopy = share.copyForShare(platform, saving);
-    if (!await saving || selectedAnonymousQuestion() !== question) return;
+    // The plain link, printed on the picture (AskInboxModel.loadAskLink).
+    const printed = platform === "tiktok" || state.askLink ? null : loadPlainAskLink();
+    if (!await saving) return;
+    await printed;
+    if (selectedAnonymousQuestion() !== question) return;
     const handedOff = share.record(question, platform);
     return shareDetailImage(platform, question, {
         answer: draft && question.answer_text,
@@ -9934,13 +9945,17 @@ function openProfileDialog() {
 }
 
 let graduation;
+// "Congrats, grad" asks for the move before the profile's editor is loaded, so the
+// editor's part is kept here and used from whenever it comes.
+let profileEditor = {};
 async function college(changed, renderProfileGradeOptions) {
+    if (changed) profileEditor = { changed, renderProfileGradeOptions };
     const current = accountScope();
     try {
         const { createGraduation } = await import("./settings/graduation.js");
         if (current()) return graduation ||= createGraduation({
-            api,state,$,current,profileRedesign,friendsMayShow,busy:votesAreInWouldCover,changed,
-            renderProfilePanel,renderProfileGradeOptions,writeAppCache,appCacheKey,
+            api,state,$,current,profileRedesign,friendsMayShow,busy:votesAreInWouldCover,changed:() => profileEditor.changed?.() || 0,
+            renderProfilePanel,renderProfileGradeOptions:() => profileEditor.renderProfileGradeOptions?.(),writeAppCache,appCacheKey,
             refreshFriends:() => friendsPromise?.then(({store}) => { if (current()) return store.loadRequests({force:true}); }),
             refreshChats:() => state.activePanel === "chats" && chatsRouteModule?.refresh(),
         });
@@ -10667,7 +10682,7 @@ async function confirmSignOut() {
     button.disabled = true;
     try {
         const userId = api.user?.id;
-        const chats = () => chatsOn() ? preloadCameraRoute().then((route) => route.ensureView(chatsRouteContext())) : Promise.resolve(null);
+        const chats = () => chatsOn() ? preloadCameraRoute().then((route) => route.ensureView(chatsRouteContext()).unsent) : Promise.resolve(null);
         if (userId && !await settleUnsent(userId, { openChats: chats, memories: await vaultPromise?.catch(() => null), forYou: Boolean(forYouPromise) })) return;
         if (userId) {
             try { localStorage.removeItem(notificationCategoryCacheKey(userId)); } catch { /* Nothing saved. */ }
@@ -10781,7 +10796,7 @@ function chatsRouteContext() {
         getConfig: () => state.config,
         softHaptic, successHaptic, haptic, showToast,
         installSwipeBack: edgeSwipeBackSupported() ? installEdgeSwipeBack : null,
-        onUnreadChange: renderChatUnreadBadge,
+        onUnreadChange: (count) => { state.chatsCountUnread = true; renderChatUnreadBadge(count); },
         notifications: chatNotificationBridge,
         demoMode, contactsHost, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
         chatDestinations: { state, asks, addLinks, showSchoolQuiz, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow },
@@ -10828,7 +10843,10 @@ async function refreshMementoDay({ force = false } = {}) {
     try {
         const response = await api.getChats(api.user.id, 50, 0);
         if (!current()) return;
-        mementoDay.setChats(response?.items || response || []);
+        const chats = response?.items || response || [];
+        mementoDay.setChats(chats);
+        // The Chats badge from the start; once Chats has opened, it counts its own.
+        if (!state.chatsCountUnread) renderChatUnreadBadge(chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0));
     } catch (_) {
         mementoDayLoadedAt = 0;
     }

@@ -40,7 +40,8 @@ async function finishDemoSignup(dialog, page) {
     const friends = page.getByRole("dialog", { name: /Friends & Classmates|Classmates/ });
     await friends.getByRole("button", { name: "Continue" }).click();
     await friends.getByRole("button", { name: "Get Started!" }).click();
-    await friends.getByRole("button", { name: "Done" }).click();
+    // Contacts were picked, so inviting them comes next, as on iOS.
+    await page.getByRole("dialog", { name: "Invite Friends" }).getByRole("button", { name: "Done" }).click();
 }
 
 test("the age wheel starts on Select your age and ends at 55+", async ({ page }) => {
