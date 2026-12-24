@@ -1533,7 +1533,7 @@ h2 + .ui-sheet-message { margin-top: -10px; }
 .signup-age-picker > strong { font-size: 3rem; line-height: 1; }
 .signup-age-step.is-elsewhere > :is(.signup-terms, .signup-age-picker, [data-signup-next]) { display: none; }
 .signup-elsewhere { width: min(100%, 420px); display: grid; gap: 18px; margin-bottom: 14px; }
-.signup-elsewhere strong { font-size: 1.6rem; font-weight: 400; line-height: 1.2; }
+.signup-elsewhere strong { font-size: 1.6rem; font-weight: 400; }
 .signup-elsewhere a { display: grid; place-items: center; text-decoration: none; }
 .signup-login-button { margin-top: -4px; color: var(--muted); font-size: 1rem; text-decoration: none; }
 .signup-login-button span { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
