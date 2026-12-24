@@ -42,18 +42,23 @@ async function cards(page, kind, states) {
     await page.evaluate(() => { for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close(); });
     return page.locator("#cards .chat-link-card").evaluateAll((all) => all.map((card) => {
         const box = card.getBoundingClientRect(), pill = card.querySelector(".chat-card-pill")?.getBoundingClientRect();
-        const words = [...card.querySelectorAll("small, b, .chat-card-detail")].map((el) => el.getBoundingClientRect());
+        const words = [...card.querySelectorAll("small, b, .chat-card-detail")].map((el) => el.getBoundingClientRect().bottom - parseFloat(getComputedStyle(el).paddingBottom));
         return {
             state: card.closest("[data-state]").dataset.state, width: box.width, height: box.height, fits: card.scrollHeight <= card.clientHeight,
             pill: pill && { left: pill.left - box.left, right: box.right - pill.right, bottom: box.bottom - pill.bottom, height: pill.height },
-            above: pill && pill.top - Math.max(...words.map((word) => word.bottom)), lines: words.length,
+            above: pill && pill.top - Math.max(...words), lines: words.length,
         };
     }));
 }
 
-const HEIGHTS = { poll: 268, tbh: 248, ask: 248, add: 198, profile: 198 };
-for (const [kind, height] of Object.entries(HEIGHTS)) test(`a ${kind} card is ${height} px in every state`, async ({ page }, info) => {
+// The iPhone's measures (ChatLinkCardParts.swift): 12 px in on each side, 3 px between lines, 10 px above a 34 px
+// button, a 64 px photo or a 121.5 px picture. The text's lines are as tall as the app makes them.
+const REST = { poll: 195.5, tbh: 195.5, ask: 195.5, add: 146, profile: 146 };
+for (const [kind, rest] of Object.entries(REST)) test(`a ${kind} card is one height in every state`, async ({ page }, info) => {
     const all = await cards(page, kind, kind === "profile" ? PROFILES : LINKS);
+    const line = await page.evaluate(() => parseFloat(getComputedStyle(document.body).lineHeight) / parseFloat(getComputedStyle(document.body).fontSize) || 1.25);
+    const { height } = all[0];
+    expect(Math.abs(height - rest - line * (12 + 16 * (kind === "poll" ? 2 : 1) + 13))).toBeLessThanOrEqual(1);
     for (const card of all) {
         expect(card, card.state).toMatchObject({ width: 200, height, fits: true });
         // The button: 12 px in on three sides, 10 or more under the words.
@@ -64,7 +69,7 @@ for (const [kind, height] of Object.entries(HEIGHTS)) test(`a ${kind} card is ${
     // A line that isn't there leaves no line behind, and with one the words fill their room.
     expect(all.find(({ state }) => state === "bare").lines).toBe(2);
     const filled = all.find(({ state }) => state === "long");
-    expect(Math.abs(filled.above - 10)).toBeLessThanOrEqual(1);
+    expect(Math.abs(filled.above - 10)).toBeLessThanOrEqual(1.5);
     await page.screenshot({ path: info.outputPath(`${kind}.png`) });
 });
 

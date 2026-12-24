@@ -137,7 +137,8 @@ const wordBoxes = (sheet, row) => sheet.locator(row).evaluate((el) => [...el.chi
     const range = document.createRange();
     range.selectNodeContents(cell.lastElementChild);
     const { left, right, height } = range.getBoundingClientRect(), box = cell.lastElementChild.getBoundingClientRect();
-    return { left: Math.max(left, box.left), right: Math.min(right, box.right), size: getComputedStyle(cell.lastElementChild).fontSize, lines: Math.round(height / parseFloat(getComputedStyle(cell.lastElementChild).lineHeight)) };
+    const { fontSize, lineHeight } = getComputedStyle(cell.lastElementChild);
+    return { left: Math.max(left, box.left), right: Math.min(right, box.right), size: fontSize, lines: Math.round(height / (parseFloat(lineHeight) || 1.25 * parseFloat(fontSize))) };
 }));
 const near = (a, b, by = 0.6) => expect(Math.abs(a - b)).toBeLessThanOrEqual(by);
 

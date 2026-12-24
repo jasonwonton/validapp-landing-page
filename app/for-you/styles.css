@@ -215,8 +215,6 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-repost-retry strong { margin-left: 4px; }
 .fy-like { position: relative; }
 .fy-like.is-liked { color: var(--heart-pink); }
-.fy-like .fy-rail-count { position: relative; height: 16px; clip-path: inset(0 -20px); }
-.fy-like .fy-rail-count > span { display: block; }
 .fy-rail-count { color: #fff; font-size: 13px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .fy-share .fy-icon { width: 32px; height: 32px; }
 .fy-page:has(.fy-progress) {
@@ -272,6 +270,8 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-heart-bit.is-heart { border-radius: 0; background: none; }
 .fy-heart-bit .fy-heart-shape { display: block; width: 100%; height: 100%; }
 .fy-heart-ring { position: absolute; opacity: 0; box-sizing: border-box; border: 3px solid var(--heart-pink); border-radius: 50%; pointer-events: none; }
+.fy-like .fy-rail-count { position: relative; clip-path: inset(-1px -20px); }
+.fy-like .fy-rail-count > span { display: block; }
 .fy-count-was { position: absolute; inset: 0 -20px; text-align: center; pointer-events: none; }
 
 .fy-state-host:empty { display: none; }
@@ -344,15 +344,15 @@ span.fy-owner { cursor: default; line-height: 44px; }
 }
 .fy-share-row::-webkit-scrollbar, .fy-share-chat-row::-webkit-scrollbar { display: none; }
 .fy-share-action, .fy-share-chat, .fy-share-chat-skeleton {
-    position: relative; display: grid; grid-template-columns: var(--fy-share-label); justify-content: center; justify-items: center; align-content: start; gap: 6px;
+    position: relative; display: grid; grid-template-columns: var(--fy-share-label); justify-content: center; justify-items: center; align-content: start; gap: 6px; grid-template-rows: var(--fy-share-circle) 1.25em;
     flex: none; width: var(--fy-share-circle); padding: 0; border: 0; background: none; color: var(--ink);
-    font-size: var(--fy-share-text); line-height: 1.25; text-align: center; cursor: pointer;
+    font-size: var(--fy-share-text); text-align: center; cursor: pointer;
 }
 .fy-share-circle { display: grid; place-items: center; width: var(--fy-share-circle); height: var(--fy-share-circle); border: 1px solid color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 50%; background: var(--white); }
 .fy-share-circle .fy-icon { width: 43%; height: 43%; }
 .fy-share-action > span:last-child { width: 100%; }
 /* Room from the start for a name that takes two lines, or joins later. */
-.fy-share-row.is-two-lines .fy-share-action > span:last-child { min-height: 2.5em; }
+.fy-share-row.is-two-lines .fy-share-action { grid-template-rows: var(--fy-share-circle) 2.5em; }
 .fy-share-action [data-fy-save-label] { white-space: nowrap; }
 .fy-share-action.is-destructive .fy-share-circle { color: var(--danger-text); }
 /* 34 px circles in 44 px targets: 10 px between them, the last one's edge on the margin. */
@@ -379,7 +379,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-share-chat-mark .fy-icon { width: 14px; height: 14px; }
 .fy-share-chat:is(.is-selected, .is-sent, .is-failed) .fy-share-chat-mark { display: grid; }
 .fy-share-chat.is-failed .fy-share-chat-mark { background: var(--danger-text); }
-.fy-share-chat-name { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-share-chat-name { width: 100%; overflow: hidden; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 .fy-share-chat:is(.is-sent, .is-sending) .fy-share-chat-name { color: var(--muted); }
 .fy-share-chat.is-failed .fy-share-chat-name { color: var(--danger-text); }
 .fy-share-chat-skeleton i { width: var(--fy-share-circle); height: var(--fy-share-circle); border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); }
@@ -393,7 +393,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-share-circle.is-more { border: 0; background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .fy-share-action:disabled { cursor: default; }
 /* "Downloading…" is wider than its room: it alone is smaller, on one line. */
-.fy-share-action[aria-busy=true] [data-fy-save-label] { font-size: min(12px, var(--fy-share-label) / 6.1); line-height: calc(1.25 * var(--fy-share-text)); }
+.fy-share-action[aria-busy=true] [data-fy-save-label] { font-size: min(12px, var(--fy-share-label) / 6.1); }
 .fy-share-sheet [data-fy-post-actions]:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .fy-share-keep-open { font-size: 12px; }
 /* HangoutStoryShareSection */
