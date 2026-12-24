@@ -108,7 +108,7 @@ async function appStorePayer(page, { answer = {}, offer } = {}) {
         const { DemoAPI } = await import(path);
         const read = DemoAPI.prototype.getGodModeBilling;
         DemoAPI.prototype.getGodModeBilling = async function () { return { ...await read.call(this), ...answer }; };
-        if (offer) DemoAPI.prototype.getGodModeRetentionOffer = async () => offer;
+        if (offer) DemoAPI.prototype.getGodModeRetentionOffer = () => offer === 'slow' ? new Promise(() => {}) : Promise.resolve(offer);
         window.stripeCalls = [];
         for (const name of ['unsubscribeFromGodMode', 'createGodModeBillingPortal', 'acceptGodModeRetentionOffer', 'declineGodModeRetentionOffer', 'createGodModeCheckout'])
             DemoAPI.prototype[name] = async () => { stripeCalls.push(name); return {}; };
@@ -147,6 +147,13 @@ test('an App Store free week is not lost without a warning', async ({ page }) =>
         await expect.poll(() => page.evaluate(() => opened)).toEqual(pages);
     }
     expect(await page.evaluate(() => stripeCalls)).toEqual([]);
+});
+
+test('a slow free-week check never holds up an App Store cancel for long', async ({ page }) => {
+    const row = await appStorePayer(page, { offer: 'slow' });
+    await row.click();
+    await page.locator('#godModePlanUnsubscribe').click();
+    await expect.poll(() => page.evaluate(() => opened), { timeout: 6000 }).toEqual([APPLE]);
 });
 
 test('only an App Store cancellation says when an App Store God Mode ends', async ({ page }) => {
