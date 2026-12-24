@@ -68,6 +68,17 @@ export function actions(plan) {
         invite:(member || organizer) && plan.spots_left !== 0 };
 }
 
+// HangoutStoryOffer.ownPhotoURL: a Story card is only ever made from the
+// viewer's own photo: marked theirs, taken by them, and not a video.
+export const ownPhoto = (pic,viewer) => pic?.mine === true && !!viewer && pic.user_id === viewer && (pic.kind || "photo") === "photo" && !!pic.image_url;
+// HangoutStoryOffer.title: the activity as Valid names it. Typed words and
+// people's names never leave the Hangout.
+export function storyTitle(activity,when) {
+    const [emoji,label] = Object.hasOwn(activities,activity?.key ?? "") ? activities[activity.key] : activities.other;
+    const what = activity && !activity.text?.trim() ? (activity.emoji || emoji)+" "+label : "📸 Hangout";
+    return what+(when?.trim() ? " · "+when.trim() : "");
+}
+
 export function selectionLimit(eligibility) {
     if (eligibility.pending_asks_left === 0 && eligibility.spots_left == null) return 0;
     return Math.max(0, Math.min(49, eligibility.max_recipients - 1, eligibility.daily_invites_left, eligibility.spots_left ?? 49));

@@ -95,7 +95,7 @@ export function activityEntry(item, id, index, api, at, isUnread, line, canOpen 
  * @param {(destination: object) => boolean} options.bannerAllowed
  */
 export function createActivityInbox({
-    getAPI, demoMode = false, getUserId, getConfig, openScreen, closeScreen, routeTo, openChat, openInboxFilter,
+    getAPI, demoMode = false, contactsHost, getUserId, getConfig, openScreen, closeScreen, routeTo, openChat, openInboxFilter,
     openPokes, openForYou, getForYou, showChats, notificationReach, notifications, bannerAllowed, storage = globalThis.localStorage, now = () => new Date(),
 }) {
     let people, forYou;
@@ -589,7 +589,7 @@ export function createActivityInbox({
         try {
             const { createPlans } = await import("../plans/index.js");
             if (!isCurrent()) return;
-            plans ||= createPlans({ getAPI, getUserId, getConfig, demoMode, openChat, closeScreen,
+            plans ||= createPlans({ getAPI, getUserId, getConfig, demoMode, contactsHost, openChat, closeScreen,
                 openScreen: next => { leave(); openScreen(next); } });
             await plans.open({ activityPlanId: planId, isCurrent });
             // A session change while loading discards the read. Retire its loading screen too.
