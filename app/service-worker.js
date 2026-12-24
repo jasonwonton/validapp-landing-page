@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "valid-web-";
-const CACHE_NAME = `${CACHE_PREFIX}v160`;
+const CACHE_NAME = `${CACHE_PREFIX}v161`;
 // Every module the startup graph imports statically must be listed here, or the
 // installed app cannot start offline; scripts/tests/service-worker-shell.test.mjs
 // walks the import graph and enforces it. Dynamic imports that need the network
@@ -337,6 +337,7 @@ async function storeLoadedMedia(value) {
 }
 
 self.addEventListener("message", (event) => {
+    forgetOldClips();
     if (event.data?.type === "VALID_MEDIA_LOADED") event.waitUntil(storeLoadedMedia(event.data.url));
     else if (event.data?.type === "VALID_MEDIA_KEY" && fromThisApp(event.source)) {
         event.waitUntil(storeMediaKey(event.data).then(() => event.ports?.[0]?.postMessage(true)));
@@ -344,7 +345,8 @@ self.addEventListener("message", (event) => {
     else if (event.data?.type === "VALID_CLEAR_MEDIA_KEYS") event.waitUntil(clearMediaKeys());
     // Also keeps the worker, and the clips in it, while For You is on screen (contract.js).
     else if (event.data?.type === "VALID_FORGET_CLIPS" && fromThisApp(event.source)) {
-        forgetClips(Array.isArray(event.data.urls) ? event.data.urls : []);
+        if (event.data.unused) forgetUnusedClips();
+        else forgetClips(Array.isArray(event.data.urls) ? event.data.urls : []);
         event.ports?.[0]?.postMessage(true);
     }
     else if (event.data?.type === "VALID_CLEAR_MEDIA_CACHE") {
@@ -432,7 +434,8 @@ function fetchKeyedMedia(url, keyHeaders, range, signal) {
 // player as it arrives, waits when the player does, goes on where it stopped,
 // and what came is kept for the way back. Oldest go first. Nothing is written
 // to the phone: it ends with this worker, a sign-out, another account's key,
-// or the post leaving the page (VALID_FORGET_CLIPS).
+// the post leaving the page, ten minutes unused, or a minute after For You
+// left the screen (VALID_FORGET_CLIPS).
 // Safari and Firefox ask for media in their own way and pass straight through.
 const KEEPS_CLIPS = Boolean(self.navigator?.userAgentData);
 const CLIP_MEMORY_BYTES = (self.navigator?.deviceMemory > 4 ? 60 : 30) * 1024 * 1024;
@@ -456,22 +459,24 @@ async function openClip(clip) {
     return null;
 }
 
-/** The next piece from the network, once for everyone waiting. A dropped connection is picked up once, then waits longer each time. */
+/** The next piece from the network, once for everyone waiting. A dropped connection is picked up once, then waits longer each time, until the page brings a new link. */
 function moreOfClip(clip) {
     return clip.reading ||= (async () => {
         for (let again = false; ; again = true) {
+            const { url } = clip;
             try {
                 if (!clip.reader && await openClip(clip)) throw new Error("refused");
                 const { done, value } = await clip.reader.read();
                 if (done) throw new Error("ended early");
                 clip.parts.push(value);
                 clip.have += value.length;
-                clip.failures = 0;
+                clip.failures = clip.retryAt = 0;
                 if (clip.have >= clip.size) clip.reader = null;
                 return trimClips();
             } catch (error) {
                 clip.reader = null;
-                if (!again && clip.players) continue;
+                // A new link that came meanwhile gets its own try.
+                if (clip.players && (!again || clip.url !== url)) continue;
                 clip.failures += 1;
                 clip.retryAt = Date.now() + Math.min(30_000, 500 * 2 ** clip.failures);
                 throw error;
@@ -501,27 +506,32 @@ function forgetClips(urls = null) {
     for (const clip of [...clips.values()]) if (!ids || ids.has(clip.id)) forgetClip(clip);
 }
 
+const forgetOldClips = () => { for (const clip of [...clips.values()]) if (!clip.players && Date.now() - clip.at > CLIP_KEPT_MS) forgetClip(clip); };
+const forgetUnusedClips = () => { for (const clip of [...clips.values()]) if (!clip.players) forgetClip(clip); };
+
 /** The answer to a player's request from the one download, or null to let it through as it is. */
 async function keptClip(url, key, header) {
     const id = new URL(url).pathname;
     const range = /^bytes=(\d+)-(\d*)$/.exec(header || "");
     if (!range) return null;
     const from = Number(range[1]);
+    forgetOldClips();
     let clip = clips.get(id);
-    if (clip && Date.now() - clip.at > CLIP_KEPT_MS && !clip.players) { forgetClip(clip); clip = null; }
     if (!clip) {
         if (from) return null;
         clip = { id, url, key, parts: [], have: 0, size: 0, players: 0, failures: 0, retryAt: 0, at: Date.now() };
         clips.set(id, clip);
         clip.opening = openClip(clip);
     } else if (from > clip.have + CLIP_SKIP_BYTES) return null;
-    else if (clip.retryAt > Date.now()) return Response.error();
+    // A new link: the page asked for it after a failure, so nothing that befell the old one counts. The same link is only the player trying again by itself.
+    if (clip.url !== url) Object.assign(clip, { url, key, failures: 0, retryAt: 0 });
+    if (clip.retryAt > Date.now()) return Response.error();
     let refused;
     try { refused = await clip.opening; } catch (error) { forgetClip(clip); throw error; }
     if (refused) { forgetClip(clip); return refused.bodyUsed ? null : refused; }
-    // Newest last, and with the newest link.
+    // Newest last.
     if (clips.get(id) === clip) { clips.delete(id); clips.set(id, clip); }
-    Object.assign(clip, { url, key, at: Date.now() });
+    clip.at = Date.now();
     const end = Math.min(range[2] ? Number(range[2]) : Infinity, clip.size - 1);
     if (from > end) return new Response(null, { status: 416, headers: { "content-range": `bytes */${clip.size}` } });
     return new Response(clipStream(clip, from, end), { status: 206, headers: {
