@@ -290,6 +290,8 @@
 .chat-message-menu-button { position: absolute; bottom: 1px; width: 30px; height: 24px; display: grid; place-items: center; padding: 0 0 5px; border: 0; border-radius: 999px; background: transparent; color: inherit; opacity: 0; transition: opacity .14s ease; }
 .chat-message.mine .chat-message-menu-button { left: 2px; }
 .chat-message.theirs .chat-message-menu-button { right: 2px; }
+/* No taller than its button, or it covers the bubble's last words. */
+.chat-message-menu-button .ui-icon { width: 13.75px; height: 13.75px; }
 /* Touch screens keep :hover after a tap; there the button would sit over the caption, so hover shows it only with a pointer. */
 @media (hover: hover) { .chat-message:hover .chat-message-menu-button { opacity: 1; } }
 .chat-message:focus-visible .chat-message-menu-button, .chat-message-menu-button:focus-visible, .chat-message.actions-open .chat-message-menu-button { opacity: 1; }
