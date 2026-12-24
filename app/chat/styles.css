@@ -101,6 +101,11 @@
 .chat-page-header p, .chat-page-header h1 { margin: 0; }
 .chat-page-header p { color: var(--muted); font-size: .76rem; letter-spacing: .08em; text-transform: uppercase; }
 .chat-page-header h1 { font-size: 28px; line-height: 1.2; text-align: center; }
+/* ConnectingSwap: "Connecting…" in place of the Chats title and a room's subtitle. */
+.connecting-label { display: none; }
+.is-connecting .chat-page-header h1, .is-connecting .chat-room-title small { display: none; }
+.is-connecting .connecting-label { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: 17px; }
+.chat-room-title > .connecting-label { grid-column: 1 / -1; font-size: 12px; }
 .chat-page-header { grid-template-columns: 94px minmax(0, 1fr) 94px; gap: 4px; padding: 0 0 8px; }
 .chat-header-side { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .chat-header-actions { justify-content: flex-end; }

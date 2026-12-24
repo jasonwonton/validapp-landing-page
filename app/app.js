@@ -11163,21 +11163,26 @@ function installEdgeSwipeBack(screen, onBack, { onTrack, onSettle } = {}) {
     screen.addEventListener("touchcancel", end, { passive: true });
 }
 
-// ConnectionIndicatorModel: "Connecting…" floats over the Feed once the
-// network has been gone 1.5 s (a blip never shows) and goes when it returns.
-const CONNECTING_SHOW_AFTER_MS = 1500;
-let connectingTimer = 0;
+// ConnectionIndicatorModel: "Connecting…" floats over the Feed, and stands in
+// for the Chats title and a room's subtitle (body.is-connecting). It shows once
+// the network has been gone 1.5 s (a blip never shows), or once the event
+// stream alone has been down 10 s while requests fail too, and goes when they
+// return. The iPhone's rooms ask over REST while the stream is down and the
+// web's don't, so here only a failed request counts, never silence.
+const outage = { kind: "", since: 0, timer: 0, streamDown: false };
 function updateNetworkStatus() {
-    const offline = !navigator.onLine;
-    const banner = $("#networkBanner");
-    clearTimeout(connectingTimer);
-    if (offline) {
-        connectingTimer = setTimeout(() => banner.classList.toggle("hidden", navigator.onLine), CONNECTING_SHOW_AFTER_MS);
-        return;
-    }
-    banner.classList.add("hidden");
+    const kind = state.config?.connecting_indicator_enabled === false ? ""
+        : !navigator.onLine ? "network" : outage.streamDown ? "stream" : "";
+    const now = performance.now();
+    if (kind !== outage.kind) Object.assign(outage, { kind, since: now });
+    clearTimeout(outage.timer);
+    const wait = outage.since + (kind === "network" ? 1500 : 10_000) - now;
+    if (kind) outage.timer = setTimeout(updateNetworkStatus, wait > 0 ? wait : 1000);
+    const connecting = Boolean(kind) && wait <= 0 && (kind === "network" || api?.failingSince?.(outage.since) === true);
+    document.body.classList.toggle("is-connecting", connecting);
+    $("#networkBanner").classList.toggle("hidden", !connecting);
     // Whatever the Feed couldn't load offline loads again now.
-    if (state.feedFailedOffline) {
+    if (navigator.onLine && state.feedFailedOffline) {
         state.feedFailedOffline = false;
         if (api.user?.id) void loadFeed(true);
     }
@@ -12800,6 +12805,7 @@ function bindEvents() {
     addEventListener("popstate", handleAppPopState);
     addEventListener("offline", updateNetworkStatus);
     addEventListener("online", updateNetworkStatus);
+    addEventListener("valid:chat-stream", ({ detail }) => { outage.streamDown = detail.down; updateNetworkStatus(); });
     addEventListener("online", retryFailedPanelRoute);
     addEventListener("online", retryPendingPlaySkips);
     addEventListener("online", resumePlayVotes);

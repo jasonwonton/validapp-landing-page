@@ -100,6 +100,11 @@ export class ValidAPI {
         globalThis.navigator?.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
     }
 
+    /** A request failed at or after `time` (performance.now()), and none has been answered since. */
+    failingSince(time) {
+        return this.lastFailureAt >= time && !(this.lastAnswerAt > this.lastFailureAt);
+    }
+
     async request(path, options = {}) {
         // Which device this account is used on: the hashed installation id, as
         // iOS sends it. Detection only. Without it the request goes as before;
@@ -162,6 +167,7 @@ export class ValidAPI {
             }, { fetcher, retry, signal: options.signal, timeoutMs: options.timeoutMs || 15000 }));
         } catch (error) {
             if (options.signal?.aborted) throw error;
+            this.lastFailureAt = performance.now();
             const failure = ['AbortError', 'TimeoutError'].includes(error.name)
                 ? new APIError('That request took too long. Check your connection and try again.', 408)
                 : new APIError(navigator.onLine === false ? 'You’re offline. Reconnect, then try again.' : 'Could not reach Valid. Check your connection and try again.', 0);
@@ -175,6 +181,8 @@ export class ValidAPI {
             throw failure;
         }
 
+        // Any status below 500 is an answer (ConnectionIndicatorSource).
+        this[response.status < 500 ? "lastAnswerAt" : "lastFailureAt"] = performance.now();
         const contentType = response.headers.get("content-type") || "";
         if (!response.ok) {
             let sessionInvalid = false;

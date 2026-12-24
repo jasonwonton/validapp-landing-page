@@ -73,6 +73,8 @@ const SEPARATE_MESSAGE_PLACEHOLDER = `Add a message, or we\u2019ll send ${SAY_HI
 const MAX_VOICE_RECORDING_MS = 300_000;
 const TIME_REVEAL_WIDTH = 86;
 
+const connectingWords = '<span class="network-banner-spinner" aria-hidden="true"></span><span aria-hidden="true">Connecting…</span>';
+
 export async function deliverMementoRecord(api, userId, record, { onProgress, signal } = {}) {
     const { deliverMemento } = await import("../media-delivery.js");
     return deliverMemento(api, userId, record, { onProgress, signal });
@@ -326,7 +328,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         <div class="chat-shell">
             <button class="chat-compose-float" type="button" data-new-chat aria-label="New chat">${uiIcon('compose')}</button>
             <section class="chat-list-screen" data-chat-screen="list">
-                <header class="chat-page-header"><div class="chat-header-side"><button class="chat-icon-button" type="button" data-focus-chat-search aria-label="Search chats" aria-expanded="false">${uiIcon('search')}</button></div><h1>Chats</h1><div class="chat-header-side chat-header-actions" data-chat-header-actions></div></header>
+                <header class="chat-page-header"><div class="chat-header-side"><button class="chat-icon-button" type="button" data-focus-chat-search aria-label="Search chats" aria-expanded="false">${uiIcon('search')}</button></div><h1>Chats</h1><div class="connecting-label" role="heading" aria-level="1" aria-label="Connecting">${connectingWords}</div><div class="chat-header-side chat-header-actions" data-chat-header-actions></div></header>
                 <form class="chat-search-form hidden" role="search"><label><span aria-hidden="true">${uiIcon('search')}</span><input type="search" maxlength="100" placeholder="Search chats &amp; messages" aria-label="Search chats &amp; messages" autocomplete="off" enterkeyhint="search"><button type="button" class="chat-search-clear" data-clear-chat-search aria-label="Clear search" hidden>${uiIcon('close')}</button></label><button type="button" data-cancel-chat-search>Cancel</button></form>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="inbox" hidden></div>
                 <div class="chat-list-status" role="status"></div>
@@ -362,7 +364,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                 <div class="chat-invite-body"></div>
             </section>
             <section class="chat-room-screen hidden" data-chat-screen="room">
-                <header class="chat-room-header"><button class="chat-back" type="button" data-chat-list aria-label="Back to chats">${uiIcon("back")}</button><button class="chat-room-title" type="button" data-room-title><strong>Chat</strong><small>Loading…</small></button><div class="chat-room-tools"><span class="chat-call-actions hidden"><button class="chat-icon-button" type="button" data-start-call="audio" aria-label="Start voice call">${uiIcon("phone")}</button></span><button class="chat-memento-toolbar hidden" type="button" data-open-memento-gallery aria-label="Mementos"></button><button class="chat-icon-button" type="button" data-chat-settings aria-label="Chat details">${uiIcon("ellipsis-circle")}</button></div></header>
+                <header class="chat-room-header"><button class="chat-back" type="button" data-chat-list aria-label="Back to chats">${uiIcon("back")}</button><button class="chat-room-title" type="button" data-room-title><strong>Chat</strong><small>Loading…</small><span class="connecting-label"><span class="visually-hidden">Connecting</span>${connectingWords}</span></button><div class="chat-room-tools"><span class="chat-call-actions hidden"><button class="chat-icon-button" type="button" data-start-call="audio" aria-label="Start voice call">${uiIcon("phone")}</button></span><button class="chat-memento-toolbar hidden" type="button" data-open-memento-gallery aria-label="Mementos"></button><button class="chat-icon-button" type="button" data-chat-settings aria-label="Chat details">${uiIcon("ellipsis-circle")}</button></div></header>
                 <div class="chat-active-call" data-active-chat-call hidden>
                     <i aria-hidden="true"></i><div><strong>Call in progress</strong><small hidden>Leave your other call to join</small></div>
                     <button type="button">Join call</button>
