@@ -401,10 +401,9 @@ export function createVault(context) {
             className: "vault-entry-thumb",
         }) || '<span class="vault-entry-thumb"></span>').join("");
         container.innerHTML = `<button class="vault-entry" type="button" data-vault-scope="memories" data-open-memories>
-            <span class="vault-entry-icon" aria-hidden="true">${ICONS.stack}</span>
             <span class="vault-entry-copy"><strong>Memories</strong><small>${escapeHTML(subtitle)}</small></span>
             <span class="vault-entry-thumbs" aria-hidden="true">${thumbs}</span>
-            <span class="vault-entry-chevron" aria-hidden="true">›</span>
+            <span class="vault-entry-chevron">${uiIcon("next")}</span>
         </button>`;
         container.querySelector("[data-open-memories]").addEventListener("click", () => {
             haptic("light");

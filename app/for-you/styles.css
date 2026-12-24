@@ -26,7 +26,7 @@
    aqua under its cards (FeedModeContainer's toolbarBackground). */
 body.fy-showing:not(:has(.fy-state-card)) .bottom-nav { background: #000; border-color: transparent; }
 body.fy-showing:not(:has(.fy-state-card)) .bottom-nav::before { background: #000; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-body.fy-showing:not(:has(.fy-state-card)) .bottom-nav .nav-item { --ink: #fff; --tab-icon-cutout: #000; }
+body.fy-showing:not(:has(.fy-state-card)) .bottom-nav .nav-item { --ink: #fff; }
 body.fy-showing:has(.fy-state-card) .bottom-nav.floating-tabs { background: var(--aqua); }
 
 .fy-layer {
@@ -199,7 +199,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-follow-badge::before { content: ""; width: 24px; height: 24px; margin-top: -5px; border-radius: 50%; background: var(--heart-pink); }
 .fy-follow-badge.is-requested::before { background: var(--white); }
 .fy-follow-badge.is-requested { color: var(--ink); }
-.fy-follow-badge .fy-icon { position: relative; width: 16px; height: 16px; margin-top: -1px; }
+.fy-follow-badge .fy-icon { position: relative; width: 14px; height: 14px; margin-top: 0; stroke-width: 3.6; }
 .fy-rail-avatar:has(.fy-follow-badge) { margin-bottom: -10px; }
 .fy-rail-button {
     display: grid; place-items: center; align-content: center; gap: 2px; width: 48px; min-height: 44px;

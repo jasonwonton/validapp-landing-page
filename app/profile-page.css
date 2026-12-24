@@ -273,10 +273,9 @@
 .play-to-earn { position: relative; flex: none; min-height: 40px; padding: 0 14px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); color: var(--ink); font-size: 15px; cursor: pointer; }
 .play-to-earn::after { content: ""; position: absolute; inset: -4px 0; }
 #profileMore h3 { margin-bottom: 8px !important; }
-#profileMore #memoriesEntry { margin-bottom: 8px; }
+#profileMore #memoriesEntry { margin: 0 0 8px; }
 @media (max-width: 360px) {
-    #profileMore .vault-entry { grid-template-columns: 30px minmax(0,1fr) auto auto; gap: 8px; padding-inline: 10px; }
-    #profileMore .vault-entry-icon { width: 30px; }
+    #profileMore .vault-entry { gap: 8px; padding-inline: 10px; }
     #profileMore .vault-entry-thumb { width: 32px; height: 32px; margin-left: -14px; }
     #profileMore .vault-entry-thumb:first-child { margin-left: 0; }
 }

@@ -26,7 +26,7 @@
 .memento-days-page { display: grid; gap: 12px; padding: 12px; border: 2px solid var(--outline); border-radius: 22px; background: rgba(var(--surface-rgb),.78); }
 .memento-days-count { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .75rem; letter-spacing: .05em; }
 .memento-days-lock { display: inline-flex; align-items: center; gap: 4px; font-size: .625rem; letter-spacing: normal; text-align: right; }
-.memento-days-lock .ui-icon { width: 12px; height: 12px; fill: currentColor; }
+.memento-days-lock .ui-icon { width: 12px; height: 12px; }
 .memento-days-capture { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 18px; border: 2px solid var(--outline); border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 1.25rem; box-shadow: 0 3px 0 var(--outline); cursor: pointer; }
 .memento-days-capture:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--outline); }
 

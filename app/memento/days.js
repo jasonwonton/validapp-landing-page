@@ -224,7 +224,7 @@ function createPage(dialog, room) {
         if (!row && state.loading.has(key)) return `<div class="memento-days-empty" role="status"><span class="memento-days-spinner" aria-hidden="true"></span><p>Opening this page…</p></div>`;
         if (!row) return `<div class="memento-days-empty">${uiIcon("photo")}<strong>Page unavailable</strong><p>Pull down to try loading this date again.</p></div>`;
         const entries = row.entries || [];
-        const lock = row.view_gate_locked === true ? `<span class="memento-days-lock">${uiIcon("lock")}${escapeHTML(lockedRevealText(pendingFor(key)))}</span>` : "";
+        const lock = row.view_gate_locked === true ? `<span class="memento-days-lock">${uiIcon("lock-filled")}${escapeHTML(lockedRevealText(pendingFor(key)))}</span>` : "";
         const take = canTake(row) ? `<button type="button" class="memento-days-capture" data-memento-take aria-describedby="mementoDaysCaptureHint"><img src="../assets/app/memento-camera.webp" alt="" width="24" height="24" decoding="async"><span>Take a Memento</span></button><span class="visually-hidden" id="mementoDaysCaptureHint">Opens the camera to share a photo with this chat</span>` : "";
         const body = entries.length
             ? `<div class="memento-days-grid">${entries.map((entry) => tileMarkup(entry, row, key)).join("")}</div>`

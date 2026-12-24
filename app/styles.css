@@ -1172,10 +1172,11 @@ body.play-active .play-actions { margin: 0; }
 .play-reveal-submitter + .play-overflow { margin-left: 0; }
 .play-overflow-button { border: 0; color: var(--muted); }
 /* MainTabView: icons only in one ink, the selected tab drawn filled (TabIcon). */
-.nav-item { display: grid; place-items: center; min-height: 49px; padding: 5px; border: 0; border-radius: 14px; background: transparent; color: var(--ink); cursor: pointer; --tab-icon-cutout: var(--aqua); }
-.nav-item svg { position: relative; width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.nav-item { display: grid; place-items: center; min-height: 49px; padding: 5px; border: 0; border-radius: 14px; background: transparent; color: var(--ink); cursor: pointer; }
+.nav-item svg { position: relative; width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .nav-icon-wrap { position: relative; width: 30px; height: 30px; display: grid; place-items: center; }
 .nav-icon-wrap > svg { grid-area: 1 / 1; }
+.nav-icon-wrap > [data-ui-icon^="tab-chats"] { width: 34px; height: 34px; }
 .nav-item [data-ui-icon$="-filled"], .nav-item.active [data-tab-icon] > svg:not([data-ui-icon$="-filled"]) { display: none; }
 .nav-item.active [data-tab-icon] > [data-ui-icon$="-filled"] { display: block; }
 /* The system badge: red, white Jua 13pt, no ring, "99" at most (TabBarBadgeStyle). */
@@ -2066,7 +2067,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 :root[data-theme="dark"] .nav-item { color: var(--ink); }
 :root[data-theme="dark"] .nav-item.active { color: var(--ink); }
 /* Six7Theme.six7BrandArtwork() in dark mode; share logos stay exact. */
-:root[data-theme="dark"] :is(img[src*="assets/app/"]:not([src$=".svg"], [src*="snapchat"], .share-platform-art), img[src*="valid_logo"], .aura-icon),
+:root[data-theme="dark"] :is(img[src*="assets/app/"]:not([src$=".svg"], [src*="snapchat"], .share-platform-art, .camera-tab-icon *), img[src*="valid_logo"], .aura-icon),
 :root[data-theme="dark"] .reveal-sender-button::before { filter: saturate(.86) brightness(.84) contrast(.94); }
 @media (prefers-contrast: more) {
     :root[data-theme="dark"] { --outline: #8aadb0; --control-border: #add1d1; }
