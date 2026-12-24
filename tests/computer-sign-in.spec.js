@@ -381,7 +381,6 @@ test.describe("on a phone", () => {
         await expect(scanner(page).getByRole("heading", { name: "Sign in on a computer" })).toBeVisible();
         await expect(page).toHaveURL(/\/app\/$/);
         await expect(scanner(page)).toContainText("Point at the code on your computer");
-        // Opening the link asked nothing: only the camera reads a code.
         expect(server.bodies("scan")).toEqual([]);
         await see(page);
         await expect(scanner(page).getByRole("heading", { name: "Sign in on this computer?" })).toBeVisible();
@@ -466,7 +465,6 @@ test.describe("on a phone", () => {
         await expect(scanner(page)).toContainText("Too many tries. Use a text code on your computer.");
         await button(scanner(page), "Done").click();
         await expect(scanner(page)).toHaveCount(0);
-        // The number ended it: nothing is left to say no to.
         expect(server.bodies("refuse")).toEqual([]);
     });
 
