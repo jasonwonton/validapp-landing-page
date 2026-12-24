@@ -67,6 +67,28 @@ test("this device first, each with when it was last used; one is logged out", as
     await expect(page.locator("[data-privacy-devices]")).toBeFocused();
 });
 
+test("a phone that let computers in: said before the tap, and they go with it", async ({ page }) => {
+    const screen = await openDevices(page, "let-in");
+    await button(screen, "Log out, iPhone").click();
+    const confirm = page.getByRole("dialog", { name: "Log out this device?" });
+    await expect(confirm).toContainText("iPhone. Last used today. This also logs out the computers it let in.");
+    await button(confirm, "Log out").click();
+    await expect(rows(screen)).toHaveCount(1);
+});
+
+test("a logout the server refuses in its own words says them, and keeps the list", async ({ page }) => {
+    const screen = await openDevices(page, "short");
+    const words = "Sign in here again with a text code to log out other devices, or use your phone.";
+    for (const [tap, title] of [["Log out, iPhone", "Log out this device?"], ["Log out all other devices", "Log out all other devices?"]]) {
+        await button(screen, tap).click();
+        await button(page.getByRole("dialog", { name: title }), "Log out").click();
+        const alert = page.getByRole("dialog", { name: "Couldn’t log out" });
+        await expect(alert).toContainText(words);
+        await alert.getByRole("button").click();
+    }
+    await expect(rows(screen)).toHaveCount(4);
+});
+
 test("one other device has only its own Log out", async ({ page }) => {
     const screen = await openDevices(page, "one");
     await expect(rows(screen)).toHaveCount(2);

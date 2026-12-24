@@ -5,6 +5,8 @@
 // ?devices=only   none
 // ?devices=fail   the first read fails
 // ?devices=refuse a logout is refused
+// ?devices=let-in the iPhone let two computers in, which are logged out with it
+// ?devices=short  a logout is refused with words from the server
 
 import { demoError } from "../feature-request.js";
 
@@ -19,6 +21,10 @@ export function createDemo() {
         { id: "d-laptop", name: "Web · Safari", kind: "web", last_used_at: daysAgo(1), this_device: false },
         { id: "older", name: "Older logins", kind: "older", last_used_at: null, this_device: false },
     ].slice(0, { only: 1, one: 2 }[mode] || 4);
+    if (mode === "let-in") {
+        devices.find((device) => device.id === "d-phone").computers = 2;
+        for (const id of ["d-laptop", "older"]) devices.find((device) => device.id === id).letInBy = "d-phone";
+    }
     let needsCode = mode === "code";
     let failing = mode === "fail";
     const page = () => structuredClone({ devices, needs_code: needsCode, phone_last4: "0100" });
@@ -36,10 +42,11 @@ export function createDemo() {
             if (path === "/auth/devices/code") return { phone_last4: "0100", resend_at: new Date(Date.now() + 30_000).toISOString() };
             if (path !== "/auth/devices/logout") throw demoError(404, "Not Found");
             if (mode === "refuse") throw demoError(500, "Internal Server Error");
+            if (mode === "short") throw refuse(403, "short_sign_in", "Sign in here again with a text code to log out other devices, or use your phone.");
             if (body.code && body.code !== "123456") throw refuse(400, "wrong_code", "That code didn't work. Check it, or get a new one.");
             if (needsCode && !body.code) throw refuse(403, "text_code_needed", "Enter the code we text you first.");
             needsCode = false;
-            devices = devices.filter((device) => device.this_device || (!body.all_others && device.id !== body.device_id));
+            devices = devices.filter((device) => device.this_device || (!body.all_others && ![device.id, device.letInBy].includes(body.device_id)));
             return page();
         },
     };

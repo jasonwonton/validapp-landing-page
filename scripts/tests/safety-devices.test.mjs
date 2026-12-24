@@ -49,6 +49,12 @@ test("each confirmation says what is logged out, and that a code comes first", (
     assert.equal(say(ALL_OTHERS, false), "Only this device stays logged in.");
     assert.equal(say(phone, true), "iPhone. Last used Dec 3.\n\nFirst, we’ll text a code to your number ending in 0100.");
     assert.equal(say(ALL_OTHERS, true, null), "Only this device stays logged in.\n\nFirst, we’ll text you a code.");
+    // The computers it let in go with it.
+    const letIn = (computers) => say({ ...phone, computers }, false);
+    assert.equal(letIn(0), "iPhone. Last used Dec 3.");
+    assert.equal(letIn(1), "iPhone. Last used Dec 3. This also logs out the computer it let in.");
+    assert.equal(letIn(3), "iPhone. Last used Dec 3. This also logs out the computers it let in.");
+    assert.equal(say({ ...phone, computers: 1 }, true), "iPhone. Last used Dec 3. This also logs out the computer it let in.\n\nFirst, we’ll text a code to your number ending in 0100.");
     assert.equal(codeMessage("0100"), "We texted it to your number ending in 0100.");
     assert.equal(codeMessage(null), "We texted it to your number.");
     assert.deepEqual([resendLabel(12), resendLabel(0)], ["Text me again in 12s", "Text me again"]);

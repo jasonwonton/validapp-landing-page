@@ -45,10 +45,13 @@ export function confirmTitle(target) {
     return target.kind === "older" ? "Log out older logins?" : "Log out this device?";
 }
 
+/** The computers this device signed in by scanning their code are logged out with it. */
+const takesAlong = (target) => (!target.computers ? "" : ` This also logs out the ${target.computers === 1 ? "computer" : "computers"} it let in.`);
+
 export function confirmMessage(target, { needsCode, last4, now = new Date(), locale = undefined }) {
     const what = target === ALL_OTHERS ? "Only this device stays logged in."
-        : target.kind === "older" ? "Phones and browsers you haven’t used lately."
-        : `${target.name}. ${lastUsed(target.last_used_at, now, locale)}.`;
+        : (target.kind === "older" ? "Phones and browsers you haven’t used lately."
+            : `${target.name}. ${lastUsed(target.last_used_at, now, locale)}.`) + takesAlong(target);
     if (!needsCode) return what;
     return `${what}\n\n${last4 ? `First, we’ll text a code to your number ending in ${last4}.` : "First, we’ll text you a code."}`;
 }
