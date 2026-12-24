@@ -109,7 +109,10 @@ async function pastePhoto(page) {
         const clipboardData = new DataTransfer();
         const blob = await (await fetch("/assets/AppIconV2.png")).blob();
         clipboardData.items.add(new File([blob], "photo.png", { type: "image/png" }));
-        field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, cancelable: true, bubbles: true }));
+        // Firefox gives a made-up paste an empty clipboard; a real one has the files.
+        const paste = new ClipboardEvent("paste", { clipboardData, cancelable: true, bubbles: true });
+        if (!paste.clipboardData?.files.length) Object.defineProperty(paste, "clipboardData", { value: clipboardData });
+        field.dispatchEvent(paste);
     });
     await expect(page.getByRole("button", { name: "Preview selected photo" })).toBeVisible();
     await page.getByRole("button", { name: "Send message", exact: true }).click();
