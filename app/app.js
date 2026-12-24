@@ -11807,7 +11807,7 @@ function installNativeSheetGestures() {
     }
     // Sheets drag down on every phone, iPhone included (styles.css: dialog.modal at <=470px).
     for (const dialog of $$("dialog.modal, #godModePitchDialog")) {
-        if (dialog.dataset.sheetGesture === "1" || dialog.classList.contains("reaction-picker-dialog")) continue;
+        if (dialog.dataset.sheetGesture === "1" || dialog.id === "auraSpendDialog" || dialog.classList.contains("reaction-picker-dialog")) continue;
         dialog.dataset.sheetGesture = "1";
         let startY = null;
         let dragDistance = 0;
@@ -13490,6 +13490,8 @@ function bindEvents() {
     $("#auraSpendDialog").addEventListener("close", () => {
         state.pendingAuraPurchase = null;
     });
+    // AuraSpendConfirmationModal: a tap on the dimmed screen around the card cancels.
+    $("#auraSpendDialog").addEventListener("click", ({ target, currentTarget }) => { if (target === currentTarget) currentTarget.close(); });
     $("#deleteAccountForm").addEventListener("submit", requestAccountDeletion);
     $("#deleteAccountButton").addEventListener("click", () => void beginAccountDeletion());
     $("#cancelDeletionButton").addEventListener("click", cancelAccountDeletion);
