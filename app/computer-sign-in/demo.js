@@ -52,6 +52,7 @@ export function createDemo(api) {
                 return { state: "approved" };
             }
             if (step === "refuse") return { state: mode === "lost" ? "approved" : "stopped" };
+            if (step === "undo") return { state: "stopped" };
             throw demoError(404, "Not Found");
         },
     };

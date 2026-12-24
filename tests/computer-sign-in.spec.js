@@ -7,12 +7,13 @@ import { syntheticCamera } from "./fixtures/synthetic-camera.js";
 test.use({ serviceWorkers: "block" });
 
 const CODE = "abcdefghijkmnopqrstuvwxyz-abcdefghijk_mnopq";
-const ON = { web_computer_code_enabled: true, computer_sign_in_enabled: true, web_shared_computer_hours: 12, enable_web_phone_login: true, turnstile_site_key: "public-site-key", devices_page_enabled: true };
+const ON = { web_computer_code_enabled: true, computer_sign_in_enabled: true, computer_sign_in_from_web: true, web_shared_computer_hours: 12, enable_web_phone_login: true, turnstile_site_key: "public-site-key", devices_page_enabled: true };
 const refusal = (status, code, message = "From the server.") => ({ status, body: { detail: { code, message } } });
 
 /**
  * A same-origin API. `server.answers[step]` is a list of answers, the last one
- * repeating: a body, or { status, body }. `server.account` is who the cookie signs in.
+ * repeating: a body, or { status, body }. `server.account` is who the cookie signs in;
+ * someone who starts out signed in has a passkey already.
  */
 async function serve(page, { config = ON, account = null, answers = {} } = {}) {
     const server = { account, answers, calls: [], urls: [], atOnce: 0, most: 0, made: 0 };
@@ -66,7 +67,7 @@ async function serve(page, { config = ON, account = null, answers = {} } = {}) {
         if (path === "/auth/passkey/authenticate/challenge") return json({ challenge: "AQID", rpId: "127.0.0.1", allowCredentials: null, timeout: 60_000 });
         if (path === "/auth/passkey/authenticate" || path === "/auth/login/confirm/web") { server.calls.push({ step: path, body }); return signIn(); }
         if (path === "/auth/login/request/web") { server.calls.push({ step: path, body }); return json({ resend_available_at: new Date(Date.now() + 30_000).toISOString() }); }
-        if (path === "/auth/passkey/status") return json({ registered: false, credentialCount: 0 });
+        if (path === "/auth/passkey/status") return json({ registered: Boolean(account), credentialCount: account ? 1 : 0 });
         if (path === "/auth/devices") return json({ needs_code: false, phone_last4: "0100", devices: [{ id: "this", name: "Web · Chrome", kind: "web", last_used_at: new Date().toISOString(), this_device: true }] });
         if (server.account && path === `/users/${server.account}`) return json({ id: server.account, first_name: "Jules" });
         if (server.account && path === `/users/${server.account}/profile`) return json({ user_id: server.account, first_name: "Jules", last_name: "Rivera", username: "jules", aura_points: 10 });
@@ -141,6 +142,39 @@ test.describe("on a computer", () => {
         expect(server.bodies("finish")).toEqual([{ id: "code-2", shared_computer: true }]);
     });
 
+    for (const [how, shared, offered] of [["passkey", true, false], ["text code", true, false], ["text code", false, true]]) {
+        test(`a ${shared ? "shared" : "person’s own"} computer is ${offered ? "" : "never "}offered a passkey (${how})`, async ({ page }) => {
+            const server = await serve(page, { config: { ...ON, web_computer_code_enabled: false } });
+            await openSheet(page);
+            if (shared) await sheet(page).getByRole("checkbox", { name: /^Shared computer/ }).check();
+            if (how === "passkey") await page.locator("#passkeyButton").click();
+            else {
+                await page.locator("#signInPhoneOption").click();
+                await page.locator("#signInPhone").fill("4155550100");
+                await page.locator("#signInSendCode").click();
+                await page.locator("#signInCode").fill("123456");
+                await page.locator("#signInVerify").click().catch(() => null); // six digits may send themselves
+            }
+            await expect(page.locator("#appView")).toBeVisible();
+            expect(server.calls.at(-1).body.shared_computer).toBe(shared ? true : undefined);
+            const prompt = page.locator("#passkeyEnrollmentDialog");
+            const everywhere = async () => {
+                if (offered) await expect(prompt).toBeVisible();
+                else {
+                    await page.waitForTimeout(1_200);
+                    await expect(prompt).toBeHidden();
+                }
+                // Nor in Settings.
+                expect(await page.locator("#addPasskeyButton").evaluate((node) => node.classList.contains("hidden"))).toBe(!offered);
+            };
+            await everywhere();
+            if (offered) return;
+            await page.reload();
+            await expect(page.locator("#appView")).toBeVisible();
+            await everywhere();
+        });
+    }
+
     test("Text me a code works from the same sheet, and Back keeps the code on screen", async ({ page }) => {
         const server = await serve(page);
         await openSheet(page);
@@ -161,8 +195,6 @@ test.describe("on a computer", () => {
         await expect(page.locator("#appView")).toBeVisible();
         expect(server.bodies("/auth/login/confirm/web")).toEqual([{ phone_number: "4155550123", code: "123456", shared_computer: true }]);
         expect(server.bodies("finish")).toEqual([]);
-        // A text code does get the passkey offer.
-        await expect(page.locator("#passkeyEnrollmentDialog")).toBeVisible();
     });
 
     test("Passkey on this computer starts at its tap, and a cancelled one leaves the code", async ({ page }) => {
@@ -337,6 +369,21 @@ test.describe("on a computer", () => {
         await secretKept(page, server);
     });
 
+    test("deleting the account there says what the server says, and never offers a passkey first", async ({ page }) => {
+        const words = "This sign-in ends after 12 hours, so you can't do this here. Use your phone.";
+        await serve(page, { account: "user-1" });
+        await page.addInitScript(() => localStorage.setItem("valid:signed-in-by-phone", "user-1"));
+        await page.route("**/api/v1/auth/passkey/status", (route) => route.fulfill({ json: { registered: false, credentialCount: 0 } }));
+        await page.route("**/api/v1/users/user-1/delete", (route) => route.fulfill({ status: 403, json: refusal(403, "short_sign_in", words).body }));
+        await page.goto("/app/?tab=profile");
+        await button(page, "Profile information").click();
+        await page.locator("#deleteAccountButton").click();
+        const dialog = page.locator("#deleteAccountDialog");
+        await expect(dialog.getByRole("heading", { name: "Delete Account?" })).toBeVisible();
+        await button(dialog, "Delete account").click();
+        await expect(dialog.getByRole("status")).toHaveText(words);
+    });
+
     test("linking a parent asks for a text code first, in the server's words, at both steps", async ({ page }) => {
         const words = "Sign in with a text code on this computer first.";
         await serve(page, { account: "user-1" });
@@ -409,12 +456,40 @@ test.describe("on a phone", () => {
     const see = (page, text = `https://validapp.lol/computer#${CODE}`) => page.evaluate((value) => { window.sees = value; }, text);
     const cameraOff = (page) => page.evaluate(() => window.cameraStreams.every((stream) => stream.getTracks().every((track) => track.readyState === "ended")));
 
-    test("/computer opens the scanner for someone signed in, and the number signs the computer in", async ({ page }) => {
+    const devices = (page) => page.getByRole("dialog", { name: "Devices", exact: true });
+    async function openScanner(page) {
+        await page.goto("/app/?tab=profile");
+        await page.locator("#privacyButton").click();
+        await page.locator("[data-privacy-devices]").click();
+        await button(devices(page), "Sign in on a computer").click();
+        await expect(scanner(page)).toBeVisible();
+    }
+
+    for (const [name, change, words] of [
+        ["says where to sign in on a computer", {}, "Open Settings, Privacy, Devices, then Sign in on a computer."],
+        ["says to use a text code where a browser can't do it", { computer_sign_in_from_web: false }, "Use “Text me a code” on your computer."],
+    ]) test(`/computer ${name}, and never opens the scanner`, async ({ page }) => {
         await camera(page);
-        const server = await serve(page, { account: "user-1" });
+        const server = await serve(page, { account: "user-1", config: { ...ON, ...change } });
         await page.goto(`/computer/#${CODE}`);
         await expect(scanner(page).getByRole("heading", { name: "Sign in on a computer" })).toBeVisible();
+        await expect(scanner(page)).toContainText(words);
         await expect(page).toHaveURL(/\/app\/$/);
+        await see(page);
+        await page.waitForTimeout(600);
+        expect(await page.evaluate(() => window.cameraStreams?.length || 0)).toBe(0);
+        await expect(button(scanner(page), "Log it out")).toBeHidden();
+        await button(scanner(page), "Done").click();
+        await expect(scanner(page)).toHaveCount(0);
+        expect(server.calls).toEqual([]);
+        await secretKept(page, server);
+    });
+
+    test("the number signs the computer in, and one tap logs it out again", async ({ page }) => {
+        await camera(page);
+        const server = await serve(page, { account: "user-1", answers: { undo: [{ status: 503, body: { detail: "busy" } }, {}] } });
+        await openScanner(page);
+        await expect(scanner(page).getByRole("heading", { name: "Sign in on a computer" })).toBeVisible();
         await expect(scanner(page)).toContainText("Point at the code on your computer");
         expect(server.bodies("scan")).toEqual([]);
         await see(page);
@@ -429,6 +504,12 @@ test.describe("on a phone", () => {
         await button(scanner(page), "Sign in").click();
         await expect(scanner(page).getByRole("heading", { name: "Your computer is signed in" })).toBeVisible();
         await expect(scanner(page)).toContainText("Log it out any time in Settings, Privacy, Devices.");
+        await button(scanner(page), "Log it out").click();
+        await expect(scanner(page)).toContainText("That didn’t work. Try again.");
+        await button(scanner(page), "Log it out").click();
+        await expect(scanner(page).getByRole("heading", { name: "Your computer is logged out" })).toBeVisible();
+        await expect(button(scanner(page), "Log it out")).toBeHidden();
+        expect(server.bodies("undo")).toEqual([{ id: "asked-1" }, { id: "asked-1" }]);
         await button(scanner(page), "Done").click();
         await expect(scanner(page)).toHaveCount(0);
         expect(server.bodies("scan")).toEqual([{ code: CODE }]);
@@ -437,7 +518,7 @@ test.describe("on a phone", () => {
         await secretKept(page, server);
     });
 
-    test("signed out, /computer signs in first and comes back to the scanner", async ({ page }) => {
+    test("signed out, /computer signs in first and then says where", async ({ page }) => {
         await camera(page);
         const server = await serve(page);
         await page.goto(`/computer/#${CODE}`);
@@ -445,6 +526,7 @@ test.describe("on a phone", () => {
         await expect(sheet(page).locator(".computer-qr")).toHaveCount(0);
         await page.locator("#passkeyButton").click();
         await expect(scanner(page).getByRole("heading", { name: "Sign in on a computer" })).toBeVisible();
+        await expect(scanner(page)).toContainText("Open Settings, Privacy, Devices");
         expect(server.bodies("start")).toEqual([]);
         await secretKept(page, server);
     });
@@ -452,7 +534,7 @@ test.describe("on a phone", () => {
     test("only a code Valid drew is sent", async ({ page }) => {
         await camera(page);
         const server = await serve(page, { account: "user-1" });
-        await page.goto("/app/?manage=computer");
+        await openScanner(page);
         await expect(scanner(page)).toBeVisible();
         for (const text of ["https://example.com", `http://validapp.lol/computer#${CODE}`, `https://validapp.lol.example.com/computer#${CODE}`, `https://validapp.lol/computer#${CODE}x`, `https://validapp.lol/computer?a=1#${CODE}`]) {
             await see(page, null);
@@ -468,7 +550,7 @@ test.describe("on a phone", () => {
     const isStopped = (page) => scanner(page).getByRole("heading", { name: "Sign-in stopped" });
     const line = (page) => scanner(page).locator("[data-ask-status]");
     async function openQuestion(page) {
-        await page.goto("/app/?manage=computer");
+        await openScanner(page);
         await expect(scanner(page)).toBeVisible();
         await see(page);
         await expect(asks(page)).toBeVisible();
@@ -573,7 +655,7 @@ test.describe("on a phone", () => {
     test("a wrong number, a late code and too many tries are each said plainly", async ({ page }) => {
         await camera(page);
         const server = await serve(page, { account: "user-1", answers: { scan: [{}, refusal(410, "code_expired"), refusal(503, "try_again", "That didn't work. Try again."), refusal(429, "too_many_tries", "Too many tries. Use a text code on your computer.")], approve: [refusal(409, "wrong_number")] } });
-        await page.goto("/app/?manage=computer");
+        await openScanner(page);
         await see(page);
         await scanner(page).getByRole("textbox").fill("12");
         await see(page, null);
@@ -598,11 +680,11 @@ test.describe("on a phone", () => {
         await camera(page);
         await serve(page, { account: "user-1" });
         await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("no", "NotAllowedError"); }; });
-        await page.goto("/app/?manage=computer");
+        await openScanner(page);
         await expect(scanner(page).getByRole("heading", { name: "Camera access is off" })).toBeVisible();
         await expect(button(scanner(page), "Try again")).toBeVisible();
-        await page.addInitScript(() => { delete window.BarcodeDetector; });
-        await page.goto("/app/?manage=computer");
+        await page.addInitScript(() => { window.BarcodeDetector.getSupportedFormats = async () => ["ean_13"]; });
+        await openScanner(page);
         await expect(scanner(page).getByRole("heading", { name: "This browser can’t scan" })).toBeVisible();
         await expect(scanner(page)).toContainText("Use “Text me a code” on your computer.");
     });
@@ -620,6 +702,10 @@ test.describe("on a phone", () => {
         };
         await openDevices();
         await expect(page.locator("[data-devices-scan]")).toHaveCount(0);
+        config = { ...ON, computer_sign_in_from_web: false };
+        await openDevices();
+        await expect(page.locator("[data-devices-scan]")).toHaveCount(0);
+        config = { ...ON, computer_sign_in_enabled: false };
         await page.goto("/app/?manage=computer");
         await expect(page.locator("#appView")).toBeVisible();
         await page.waitForTimeout(800);

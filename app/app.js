@@ -1854,8 +1854,8 @@ async function handleManageRoute() {
     url.searchParams.delete("manage");
     history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
     if (manage === "computer") {
-        // From /computer on a phone.
-        if (state.config?.computer_sign_in_enabled === true) void import("./computer-sign-in/scanner.js").then(({ openScanner }) => openScanner({ api })).catch(() => null);
+        // From /computer on a phone: where to find it, never the scanner itself.
+        if (state.config?.computer_sign_in_enabled === true) void import("./computer-sign-in/scanner.js").then(({ openScanner }) => openScanner({ api, directions: true })).catch(() => null);
         return;
     }
     switchPanel("profile");
@@ -3107,7 +3107,7 @@ function accountHasPasskey() {
 }
 
 function accountNeedsPasskey() {
-    return Boolean(state.passkeyStatus) && !accountHasPasskey();
+    return Boolean(state.passkeyStatus) && !accountHasPasskey() && !isGuestAccount();
 }
 
 function renderPasskeyStatus() {
@@ -4654,19 +4654,27 @@ async function refreshProfilePanelData() {
     }
 }
 
-// Signed in here with a phone's code: this browser isn't offered a passkey.
-const SCANNED_ACCOUNT_KEY = "valid:signed-in-by-phone";
-function rememberScannedAccount(scanned) {
+// Signed in here with a phone's code, or on a shared computer: this browser
+// isn't offered a passkey, in the prompt or anywhere else.
+const GUEST_ACCOUNT_KEY = "valid:signed-in-by-phone";
+function rememberGuestAccount(guest) {
     try {
-        if (scanned) localStorage.setItem(SCANNED_ACCOUNT_KEY, api.user.id);
-        else localStorage.removeItem(SCANNED_ACCOUNT_KEY);
+        if (guest) localStorage.setItem(GUEST_ACCOUNT_KEY, api.user.id);
+        else localStorage.removeItem(GUEST_ACCOUNT_KEY);
     } catch (_) { /* The server still answers for itself. */ }
+}
+function isGuestAccount() {
+    try { return Boolean(api.user?.id) && localStorage.getItem(GUEST_ACCOUNT_KEY) === api.user.id; }
+    catch (_) { return false; }
+}
+
+/** What the server says when this sign-in can't do that here, or "". */
+function guestRefusal(error) {
+    return ["text_code_needed", "short_sign_in"].includes(error?.detail?.code) ? userMessage(error) : "";
 }
 
 function maybePromptForPasskeyEnrollment() {
-    try { if (localStorage.getItem(SCANNED_ACCOUNT_KEY) === api.user?.id) return; } catch (_) { /* Storage is off. */ }
-    const count = Math.max(0, Number(state.passkeyStatus?.credentialCount || 0));
-    if (!state.passkeyStatus || state.passkeyStatus.registered === true || count > 0) return;
+    if (!accountNeedsPasskey()) return;
     const key = `valid:passkey-prompted:${api.user?.id || "user"}`;
     try {
         if (sessionStorage.getItem(key) === "1") return;
@@ -4698,6 +4706,7 @@ async function addBackupPasskey(trigger = null) {
         successHaptic();
         showToast("Backup passkey added");
     } catch (error) {
+        if (guestRefusal(error)) rememberGuestAccount(true);
         const message = userMessage(error, "Could not add that passkey.");
         $("#passkeyEnrollmentStatus").textContent = message;
         showToast(message);
@@ -5083,7 +5092,7 @@ function startResendCountdown(button, availableAt, timerKey) {
 // or chat link, and ?signin=1 links (which keep the Feed landing they always
 // had). ?postauth=1 asks for the iOS landing explicitly (also in the demo).
 async function finishSignIn({ scanned = false } = {}) {
-    rememberScannedAccount(scanned);
+    rememberGuestAccount(scanned || sharedComputer());
     const params = new URLSearchParams(location.search);
     const routed = ["tab", "notification", "chat", "manage", "story", "call"].some((key) => params.has(key));
     const explicit = params.get("postauth") === "1";
@@ -10671,9 +10680,9 @@ async function requestAccountDeletion(event) {
         result = await api.requestAccountDeletion(api.user.id, { hideFromPolls });
     } catch (error) {
         setButtonLoading(button, false);
-        $("#deleteAccountStatus").textContent = hideFromPolls
+        $("#deleteAccountStatus").textContent = guestRefusal(error) || (hideFromPolls
             ? "We couldn't delete your account or hide your number. Nothing changed. Please try again."
-            : "We couldn't schedule deletion. Please try again.";
+            : "We couldn't schedule deletion. Please try again.");
         return;
     }
     setButtonLoading(button, false);

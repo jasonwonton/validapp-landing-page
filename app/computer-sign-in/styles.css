@@ -28,7 +28,7 @@
 .computer-shared input:checked { background: var(--peach); }
 .computer-shared input:checked::after { content: ""; width: 6px; height: 11px; margin-top: -3px; border: solid var(--on-peach); border-width: 0 3px 3px 0; transform: rotate(45deg); }
 .computer-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 22px; }
-.computer-sign-in .text-button { min-height: 44px; color: var(--muted); text-decoration: none; }
+.computer-sign-in .text-button, .computer-scan .text-button { min-height: 44px; color: var(--muted); text-decoration: none; }
 .computer-links .computer-small-link { font-size: .94rem; }
 /* Its own Cancel is under the number. */
 .sign-in-sheet:has(.computer-sign-in:not(.hidden) > [data-screen="number"]:not(.hidden)) [data-sign-in-cancel] { visibility: hidden; }

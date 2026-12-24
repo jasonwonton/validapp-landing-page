@@ -12,7 +12,7 @@ export const ICONS = {
 export const roundIcon = (name, tone = "") => `<span class="computer-round ${tone}" aria-hidden="true">${icon(ICONS[name])}</span>`;
 
 /** This signed-in phone can scan a computer's code: the server says so, and the browser reads codes. */
-export const canScan = (api) => api.config?.computer_sign_in_enabled === true && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && "BarcodeDetector" in window;
+export const canScan = (api) => api.config?.computer_sign_in_enabled === true && api.config.computer_sign_in_from_web === true && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && "BarcodeDetector" in window;
 
 /** The server's name for a refusal ({detail: {code, message}}), or "". */
 export const refusal = (error) => String(error?.detail?.code || "");

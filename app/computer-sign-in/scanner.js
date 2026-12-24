@@ -1,13 +1,16 @@
 // Sign in on a computer, on the phone that is signed in: read the code on the
 // computer's screen, see which computer asks, and type the number it shows.
 //
-// Server: POST /auth/computer-sign-in/scan, /approve and /refuse. It names the computer.
+// It opens from Devices only. A code read anywhere else leads to directions.
+//
+// Server: POST /auth/computer-sign-in/scan, /approve, /refuse and /undo. It names the computer.
 import { cameraStreamRequest, releaseStreamRequest, startCameraPreview } from "../camera/stream-request.js";
 import { userMessage } from "../user-message.js";
-import { icon, ICONS, loadStyles, post, refusal, roundIcon } from "./shared.js";
+import { canScan, icon, ICONS, loadStyles, post, refusal, roundIcon } from "./shared.js";
 
 export const COPY = Object.freeze({
     title: "Sign in on a computer",
+    where: "Open Settings, Privacy, Devices, then Sign in on a computer.",
     point: "Point at the code on your computer",
     cancel: "Cancel",
     notValid: "That's not a Valid code",
@@ -28,6 +31,8 @@ export const COPY = Object.freeze({
     doneTitle: "Your computer is signed in",
     doneText: "Log it out any time in Settings, Privacy, Devices.",
     done: "Done",
+    logItOut: "Log it out",
+    loggedOut: "Your computer is logged out",
     stopped: "Sign-in stopped",
     wrongNumber: "That’s not the number. Scan the new code.",
     ranOut: "That code ran out",
@@ -63,11 +68,12 @@ const markup = `<div class="computer-phone">
         <h2 tabindex="-1" data-message-title></h2>
         <p class="sign-in-subtitle" data-message-text></p>
         <button class="primary-button" type="button" data-message-action></button>
+        <button class="text-button" type="button" data-undo>${COPY.logItOut}</button>
     </section>
 </div>`;
 
-/** @param {{ api: object, returnFocus?: () => void }} options */
-export async function openScanner({ api, returnFocus = () => {} }) {
+/** @param {{ api: object, returnFocus?: () => void, directions?: boolean }} options `directions`: only say where to scan. */
+export async function openScanner({ api, returnFocus = () => {}, directions = false }) {
     if (document.querySelector("dialog.computer-scan")) return;
     await loadStyles();
     const revision = api.sessionRevision;
@@ -86,6 +92,7 @@ export async function openScanner({ api, returnFocus = () => {} }) {
     let lost = false; // a "Sign in" was sent and its answer never came
     let checked = false; // and asking what came of it failed too
     let next = null; // what the message's button does
+    let letIn = null; // the computer this phone just signed in, while its message shows
 
     const current = () => dialog.open && api.sessionRevision === revision;
 
@@ -95,8 +102,10 @@ export async function openScanner({ api, returnFocus = () => {} }) {
         find(`[data-screen="${name}"] h2`).focus({ preventScroll: true });
     }
 
-    function say({ symbol, tone = "", title, text = "", action, then }) {
+    function say({ symbol, tone = "", title, text = "", action, then, undo = null }) {
         stopCamera();
+        letIn = undo;
+        find("[data-undo]").classList.toggle("hidden", !undo);
         find("[data-message-icon]").innerHTML = roundIcon(symbol, tone);
         find("[data-message-title]").textContent = title;
         find("[data-message-text]").textContent = text;
@@ -120,7 +129,7 @@ export async function openScanner({ api, returnFocus = () => {} }) {
             return say({ symbol: "cross", title: COPY.stopped, text: COPY.useText, action: COPY.done, then: close });
         }
         // The server's own sentence where it has one.
-        const final = ["too_many_tries", "phone_needed"].includes(code);
+        const final = code === "too_many_tries";
         const text = (code && error.detail.message) || userMessage(error, COPY.failed);
         say({ symbol: "cross", title: COPY.stopped, text, ...(final || error?.status === 403 ? { action: COPY.done, then: close } : again) });
     }
@@ -213,9 +222,22 @@ export async function openScanner({ api, returnFocus = () => {} }) {
     /** What the server says came of it: "stopped", "approved", or null without an answer. */
     const refuse = (id) => post(api, "refuse", { id }).then((answer) => answer?.state ?? null, () => null);
 
-    function signedIn() {
+    function signedIn(id) {
         window.ValidPreferences?.haptic?.("success");
-        say({ symbol: "check", tone: "is-good", title: COPY.doneTitle, text: COPY.doneText, action: COPY.done, then: close });
+        say({ symbol: "check", tone: "is-good", title: COPY.doneTitle, text: COPY.doneText, action: COPY.done, then: close, undo: id });
+    }
+
+    /** One tap logs that computer out again. */
+    async function undo(button) {
+        const id = letIn;
+        button.disabled = true;
+        let failure = null;
+        try { await post(api, "undo", { id }); }
+        catch (error) { failure = error; }
+        button.disabled = false;
+        if (!current() || letIn !== id) return;
+        if (failure) find("[data-message-text]").textContent = failure.status === 0 ? failure.message : COPY.failed;
+        else say({ symbol: "cross", title: COPY.loggedOut, action: COPY.done, then: close });
     }
 
     /** Ends the question as `otherwise` says, unless the computer is signed in after all. */
@@ -232,8 +254,9 @@ export async function openScanner({ api, returnFocus = () => {} }) {
             find("[data-ask-status]").textContent = COPY.failed;
             return;
         }
+        const { id } = asked;
         asked = null;
-        if (state === "approved") signedIn();
+        if (state === "approved") signedIn(id);
         else otherwise();
     }
 
@@ -257,7 +280,7 @@ export async function openScanner({ api, returnFocus = () => {} }) {
         busy = false;
         if (!failure) asked = null;
         if (!current()) return;
-        if (!failure) return signedIn();
+        if (!failure) return signedIn(id);
         if (!failure.status || failure.status === 408 || failure.status >= 500) {
             lost = true;
             checked = false;
@@ -274,6 +297,7 @@ export async function openScanner({ api, returnFocus = () => {} }) {
         if (event.target.closest("[data-close]")) leave();
         if (event.target.closest("[data-no]") && asked && !busy) void stop();
         if (event.target.closest("[data-message-action]")) next?.();
+        if (event.target.closest("[data-undo]") && letIn) void undo(event.target);
     });
     dialog.addEventListener("cancel", (event) => { event.preventDefault(); leave(); });
     digits.addEventListener("input", typed);
@@ -298,5 +322,6 @@ export async function openScanner({ api, returnFocus = () => {} }) {
 
     document.body.append(dialog);
     dialog.showModal();
-    void scan();
+    if (directions) say({ symbol: "laptop", title: COPY.title, text: canScan(api) ? COPY.where : COPY.useText, action: COPY.done, then: close });
+    else void scan();
 }
