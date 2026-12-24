@@ -25,9 +25,9 @@ const webTracking = rules => {
 
 // The web hears loudness and pitch, but can't name a sound (a moo, a bark) yet. A game
 // that also watches the face still plays without that; one that only listens can't.
-// Air Circle's published file names some drawings with capital letters, which this player
-// and the iPhone's both refuse: it stops at the first finished circle. Hidden until a
-// corrected file is published (that one has another hash and needs nothing here).
+// Air Circle's first file names some drawings with capital letters, which this player and
+// the iPhone's both refuse: it stops at the first finished circle. The corrected file
+// (12-24, another hash) plays; this one stays hidden wherever a release still points at it.
 const BROKEN_PACKAGES = new Set(['e8aa864fd3f9c418177ae668fb78fea0272dc88627e3c12e081d921955064bc0']);
 const needsNamedSounds = rules => Boolean(rules?.game?.listen?.length) && rules.game.face !== true;
 

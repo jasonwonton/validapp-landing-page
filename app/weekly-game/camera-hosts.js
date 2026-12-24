@@ -92,5 +92,9 @@ export const CAMERA_HOSTS={
     "000974bdc443637a539c98216ac916eb9771c0957cf1515fee44e47f4d1ade80": {
         "script": "9e0df1ca188c82bc36fcd4724e795e53a11fc5c20141ba3d70d457b9e5c61820",
         "host": "/assets/weekly-game/camera/f64e8d7b9a729640b31d/index.html"
+    },
+    "b645347016958f4bd610eb9c810cffc1b48e740ce350022dfdc5101344678985": {
+        "script": "e0e96e257e87ca986d8eeb00dc66284454d4c63e3ef4bbbd61556fe98397addd",
+        "host": "/assets/weekly-game/camera/53ed99d57cb83eb2d998/index.html"
     }
 };

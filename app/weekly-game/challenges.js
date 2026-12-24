@@ -74,6 +74,6 @@ export function openChallenges({ onClose = () => {}, onVideo = null } = {}) {
     window.addEventListener('pagehide', gone);
     document.body.append(dialog); showBests(); dialog.showModal(); stop = moving(grid);
     // The first few rows, which between them watch hands and faces.
-    void import('./ahead.js').then(({ whenSeen }) => whenSeen(grid.firstElementChild, () => playableChallenges().slice(0, 8).map(c => c.release))).catch(() => {});
+    void import('./seen.js').then(({ whenSeen }) => whenSeen(grid.firstElementChild, () => playableChallenges().slice(0, 8).map(c => c.release))).catch(() => {});
     return { close: gone };
 }

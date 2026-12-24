@@ -29,6 +29,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["weekly-game/web-game.js", "loaded by the weekly game"],
     ["weekly-game/camera.js", "loaded by the weekly game"],
     ["weekly-game/home.js", "the game home (Best, Rank, Play, leaderboard) reads the live leaderboard"],
+    ["weekly-game/seen.js", "only starts ahead.js, which needs the network"],
     ["weekly-game/ahead.js", "fetches the camera reader itself, on a good line only"],
     ["weekly-game/challenges.js", "opened from the camera; its games and pictures are downloaded"],
     ["weekly-game/demo-release.js", "demo fixture"],
