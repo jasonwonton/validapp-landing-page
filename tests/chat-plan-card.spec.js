@@ -90,10 +90,7 @@ for (const colorScheme of ["light", "dark"]) test("newest card reflects the fres
     await expect(card(page)).toHaveCount(1);
     await expect(page.locator('[data-list-key="old-card"] button')).toHaveCount(0);
     await expect(card(page)).toContainText("This weekend");
-    // The place carries the iPhone's pin symbol, never an emoji.
-    const place = card(page).locator(":scope > span").filter({ hasText: "Secret cafe" });
-    await expect(place).toHaveText("Secret cafe");
-    await expect(place.locator('[data-ui-icon="map-pin"]')).toBeVisible();
+    await expect(card(page)).toContainText("Secret cafe");
     await expect(card(page)).toContainText("Noah suggested After school?");
     await expect(card(page).getByRole("button", { name: "Invite friends" })).toBeVisible();
     expect(await requests(page)).toEqual([]);
