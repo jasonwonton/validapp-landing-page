@@ -121,7 +121,7 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
         const { actionSheet, reportPerson } = safetyModule;
         const isFriend = store.relation(person.user_id) === "added";
         const shared = [
-            ...(isFriend ? [{ value: "unfriend", label: COPY.removeFriend }] : []),
+            ...(isFriend ? [{ value: "unfriend", label: COPY.removeFriend, icon: "person-minus" }] : []),
             { value: "report", label: PERSON_SAFETY_COPY.report, icon: "flag" },
             { value: "block", label: PERSON_SAFETY_COPY.block, icon: "block", destructive: true },
         ];

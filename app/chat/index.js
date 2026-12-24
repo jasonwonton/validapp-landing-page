@@ -5932,7 +5932,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     // the camera's text is not carried there, as on the iPhone.
     function forYouMediaOf(payload, media) {
         if (!["photo", "video"].includes(payload?.kind) || !payload.file) return null;
-        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null, sound: media?.sound || null, cameraChallenge: media?.cameraChallenge || null };
+        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null, cameraChallenge: media?.cameraChallenge || null, sound: media?.sound || null };
     }
 
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every

@@ -23,12 +23,13 @@ async function openBlocked(page) {
 test("a blocked person's profile offers Unblock, then Add once they are unblocked", async ({ page }) => {
     await openBlocked(page);
     await expect(profile(page).locator("[data-friend-profile-act], [data-poke-profile-slot] button, .classmate-ask-button, [data-classmate-tbh]")).toHaveCount(0);
-    await profile(page).locator("[data-toggle-classmate-menu]").click();
-    await expect(profile(page).getByRole("menuitem")).toHaveText(["Report", "Unblock"]);
+    await profile(page).locator("[data-classmate-menu]").click();
+    const menu = page.locator("dialog.safety-action-sheet[open]");
+    await expect(menu.locator(".safety-action-label")).toHaveText(["Report", "Unblock"]);
     // Only Block is red.
     const ink = await page.evaluate(() => { const probe = document.body.appendChild(document.createElement("i")); probe.style.color = "var(--ink)"; const { color } = getComputedStyle(probe); probe.remove(); return color; });
-    await expect(profile(page).getByRole("menuitem", { name: "Unblock" })).toHaveCSS("color", ink);
-    await profile(page).getByRole("menuitem", { name: "Unblock" }).click();
+    await expect(menu.getByRole("button", { name: "Unblock" })).toHaveCSS("color", ink);
+    await menu.getByRole("button", { name: "Unblock" }).click();
     await expect(sheet(page)).toContainText("Unblock Dana?");
     await expect(sheet(page)).toContainText("They can find and message you again, based on your privacy settings. They won’t be told.");
     await sheet(page).getByRole("button", { name: "Cancel" }).click();
@@ -40,8 +41,8 @@ test("a blocked person's profile offers Unblock, then Add once they are unblocke
     await expect(profile(page).locator("[data-friend-profile-act=add]")).toBeVisible();
     await expect(button(page)).toHaveCount(0);
     await expect(profile(page).locator("#classmateProfileStatus")).toHaveText("");
-    await profile(page).locator("[data-toggle-classmate-menu]").click();
-    await expect(profile(page).getByRole("menuitem").last()).toHaveText("Block");
+    await profile(page).locator("[data-classmate-menu]").click();
+    await expect(menu.locator(".safety-action-label").last()).toHaveText("Block");
 });
 
 test("an Unblock that fails says so, and the profile still offers it", async ({ page }) => {
