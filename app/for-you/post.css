@@ -19,15 +19,12 @@
 
 /* ---- Recorder ---------------------------------------------------------------------- */
 .fy-rec { position: absolute; inset: 0; display: grid; grid-template-rows: auto 1fr auto; background: #000; touch-action: none; -webkit-user-select: none; user-select: none; }
-/* The picture window (CameraCaptureWindow): 9:16 across the phone's width from
-   the status bar down, black under it. What it shows is what is recorded. */
+/* The picture: edge to edge on an upright phone (ForYouRecorderView's
+   framedPreview), behind the status bar. What it shows is what is recorded. */
 .fy-rec-frame { position: absolute; inset: 0; margin: auto; overflow: hidden; background: #000; }
 @supports (width: 1cqw) {
     .fy-rec { container-type: size; }
     .fy-rec-frame { width: min(100cqw, 100cqh * var(--fy-record-aspect, .5625)); height: min(100cqh, 100cqw / var(--fy-record-aspect, .5625)); }
-    @container (aspect-ratio < 9 / 16) {
-        .fy-rec.is-portrait .fy-rec-frame { top: min(env(safe-area-inset-top, 0px), 100cqh - 100cqw * 16 / 9); bottom: auto; border-radius: 22px; }
-    }
 }
 .fy-rec-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* A camera turned on its side between takes keeps its whole picture. */
@@ -53,12 +50,12 @@
 .fy-rec-top { position: relative; display: flex; padding: calc(env(safe-area-inset-top) + 14px) max(16px, env(safe-area-inset-left)) 0; }
 /* Plain white symbols with a shadow over the picture, as on the iPhone. */
 .fy-rec-top .fy-round { background: none; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }
-.fy-rec-rail { position: absolute; top: calc(env(safe-area-inset-top) + 86px); right: max(12px, env(safe-area-inset-right)); display: grid; gap: 18px; }
+.fy-rec-rail { position: absolute; top: calc(env(safe-area-inset-top) + 86px); right: max(12px, env(safe-area-inset-right)); display: grid; gap: 6px; }
 .fy-rec-rail .fy-rec-rail-button {
     display: grid; place-content: center; justify-items: center; gap: 4px; width: 56px; min-height: 56px; padding: 4px 0;
     border: 0; background: none; color: #fff; font-size: 12px; cursor: pointer; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45));
 }
-.fy-rec-rail-button svg { width: 24px; height: 24px; }
+.fy-rec-rail-button svg { width: 30px; height: 30px; }
 .fy-rec-bottom { position: relative; grid-row: 3; display: grid; justify-items: center; gap: 18px; padding: 0 28px calc(env(safe-area-inset-bottom) + 24px); }
 .fy-rec-message { max-width: min(100%, 420px); margin: 0; padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 15px; text-align: center; }
 .fy-rec-retry { min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--peach); color: var(--on-peach) !important; font-size: 16px; cursor: pointer; }
@@ -72,6 +69,7 @@
     display: grid; justify-items: center; gap: 4px; min-width: 60px; min-height: 60px; padding: 0;
     border: 0; background: none; color: #fff; font-size: 12px; cursor: pointer; text-shadow: 0 1px 3px rgba(0,0,0,.45);
 }
+.fy-rec-bar .fy-rec-upload svg { width: 30px; height: 30px; }
 
 /* ---- Carousel composer ---------------------------------------------------------------- */
 .fy-car {

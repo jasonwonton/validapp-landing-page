@@ -237,3 +237,46 @@ test("Samsung: a card under sign-in that keeps the invite, and stays away after 
     await page.waitForTimeout(500);
     await expect(card).toHaveCount(0);
 });
+
+// Jason: the card is for every Android browser that isn't Chrome, and only those.
+const ANDROID = "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+const chromium = (name) => [{ brand: name, version: "131" }, { brand: "Chromium", version: "131" }, { brand: "Not_A Brand", version: "24" }];
+const BROWSERS = [
+    ["Samsung Internet", true, { userAgent: ANDROID.replace("Chrome/", "SamsungBrowser/27.0 Chrome/") }],
+    ["Firefox", true, { userAgent: "Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0" }],
+    ["Edge", true, { userAgent: `${ANDROID} EdgA/131.0.0.0`, brands: chromium("Microsoft Edge") }],
+    ["Opera", true, { userAgent: `${ANDROID} OPR/86.0.0.0`, brands: chromium("Opera") }],
+    ["Brave by its brand", true, { userAgent: ANDROID, brands: chromium("Brave") }],
+    ["Brave by its own mark", true, { userAgent: ANDROID, brave: true }],
+    ["DuckDuckGo", true, { userAgent: `${ANDROID} DuckDuckGo/5`, brands: chromium("DuckDuckGo") }],
+    ["Chrome", false, { userAgent: ANDROID, brands: chromium("Google Chrome") }],
+    ["the installed app", false, { userAgent: ANDROID.replace("Chrome/", "SamsungBrowser/27.0 Chrome/"), standalone: true }],
+    ["Instagram's own browser", false, { userAgent: ANDROID.replace("; K)", "; K; wv)") + " Instagram 360.0.0.0", brands: chromium("Android WebView") }],
+    ["Facebook's own browser", false, { userAgent: `${ANDROID} [FB_IAB/FB4A;FBAV/490.0.0.0;]` }],
+    ["Firefox on an iPhone", false, { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15", platform: "iOS" }],
+    ["Edge on a computer", false, { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0", brands: chromium("Microsoft Edge"), platform: "Windows" }],
+];
+for (const [name, shown, browser] of BROWSERS) {
+    test(`Chrome card: ${shown ? "shown once in" : "never in"} ${name}`, async ({ page }) => {
+        await page.addInitScript(({ userAgent, brands, brave, standalone, platform = "Android" }) => {
+            const set = (key, value) => Object.defineProperty(navigator, key, { configurable: true, get: () => value });
+            set("userAgent", userAgent);
+            set("userAgentData", brands ? { brands, platform, mobile: platform === "Android" } : undefined);
+            set("standalone", standalone === true);
+            if (brave) set("brave", { isBrave: async () => true });
+        }, browser);
+        await page.goto("/app/?demo=1&signup=1");
+        await expect(page.locator("#signupDialog")).toBeVisible();
+        const card = page.getByRole("region", { name: "Valid works best in Chrome" });
+        if (!shown) {
+            await page.waitForTimeout(600);
+            return expect(card).toHaveCount(0);
+        }
+        await expect(card.getByRole("link", { name: "Open in Chrome" })).toHaveAttribute("href", /^intent:.*package=com\.android\.chrome;/);
+        await card.getByRole("button", { name: "Not now" }).click();
+        await page.reload();
+        await expect(page.locator("#signupDialog")).toBeVisible();
+        await page.waitForTimeout(600);
+        await expect(card).toHaveCount(0);
+    });
+}
