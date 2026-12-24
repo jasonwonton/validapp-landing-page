@@ -299,7 +299,7 @@ h3 { font-size: 1.45rem; }
 @container feed-list (max-width: 15em) {
     #feedList > .feed-card { grid-template-columns: minmax(0, 1fr); }
     #feedList > .feed-card .feed-body, #feedList > .feed-card .tbh-feed-copy { padding-right: 0; }
-    #feedList > .feed-card .feed-detail-row time, #feedList > .feed-card .tbh-feed-meta time { position: static; display: block; max-width: none; margin-top: 4px; transform: none; text-align: start; }
+    #feedList > .feed-card .feed-detail-row, #feedList > .feed-card .tbh-feed-meta { flex-wrap: wrap; margin-right: 0; }
 }
 #loadMoreFeed { margin: 24px 0 30px; }
 .feed-section-heading { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .8rem; letter-spacing: .09em; }
@@ -336,8 +336,6 @@ h3 { font-size: 1.45rem; }
 .anonymous-row-copy { min-width: 0; max-width: 100%; display: grid; gap: 4px; overflow: hidden; }
 .anonymous-row-copy > * { min-width: 0; max-width: 100%; }
 .anonymous-row-copy strong { line-height: 1.2; }
-.anonymous-row-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.anonymous-new-pill { padding: 3px 8px; border-radius: 999px; background: rgba(216,41,82,.12); color: var(--danger-text); font-size: .72rem; }
 .anonymous-row-message { overflow-wrap: anywhere; font-size: 1rem; line-height: 1.25; }
 .anonymous-row-meta { width: 100%; min-width: 0; display: flex; justify-content: space-between; gap: 8px; overflow: hidden; color: var(--muted); font-size: .75rem; }
 .anonymous-row-meta span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1800,9 +1798,10 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 .engagement-count-button strong { width: 40px; font-size: 14px; font-weight: 400; text-align: center; }
 .feed-meta { margin: 0 0 4px; font-size: 14px; line-height: 1.15; }
 .feed-question { margin: 0 0 5px; font-size: 16px; line-height: 1.2; }
-.feed-detail-row, .tbh-feed-meta { display: block; color: var(--dark-teal); font-size: 13px; line-height: 1.2; }
+/* FeedItemRow.detailRow / tbhDetailRow: who it is from, and when at the right, under the reaction. */
+.feed-detail-row, .tbh-feed-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--dark-teal); font-size: 13px; line-height: 1.2; }
 .feed-answer, .tbh-feed-meta > span { color: var(--muted); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
-.feed-detail-row time, .tbh-feed-meta time { position: absolute; right: 44px; bottom: 12px; width: max-content; max-width: 64px; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1; text-align: center; text-overflow: ellipsis; white-space: nowrap; transform: translateX(50%); }
+.feed-detail-row time, .tbh-feed-meta time { flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .feed-skeleton { pointer-events: none; }
 .skeleton-block, .skeleton-copy i { display: block; border-radius: 999px; background: linear-gradient(90deg, rgba(0,63,66,.08), rgba(255,255,255,.82), rgba(0,63,66,.08)); background-size: 220% 100%; animation: skeleton-shimmer 1.1s linear infinite; }
 .skeleton-avatar { width: 60px; height: 60px; border-radius: 50%; }
@@ -1896,7 +1895,8 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .tbh-feed-title { margin-bottom: 4px; color: var(--muted); font-size: 14px; line-height: 1.15; }
 .tbh-feed-title strong { color: var(--ink); }
 .tbh-school .tbh-feed-title { font-size: 16px; }
-.tbh-feed-body { margin-bottom: 5px; font-size: 16px; line-height: 1.2; }
+.tbh-feed-body { display: -webkit-box; margin-bottom: 5px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 16px; line-height: 1.2; overflow-wrap: anywhere; }
+.tbh-feed-meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tbh-flow-content { width: min(100%, 560px); margin: 0 auto; display: grid; align-content: start; gap: 14px; }
 .tbh-flow-content > p { margin: 0; font-size: 16px; }
@@ -2079,9 +2079,24 @@ button.classmate-picker-row:active { background: #fff8ef; }
 #feedList > .feed-card { gap: 8px; min-height: 80px; }
 /* 8px clear of the card's 3px outline (the pill used to sit on it at 320-412px). */
 #feedList .reaction-control { top: 8px; right: 8px; }
-#feedList .feed-meta, #feedList .tbh-feed-title, #feedList .anonymous-row-title > strong { font-size: 14px; }
+/* The first lines stop short of the reaction; the last one runs under it. */
+#feedList .feed-body { padding-right: 72px; }
+#feedList .tbh-feed-copy { padding-right: 102px; }
+#feedList .feed-detail-row { margin-right: -50px; }
+#feedList .tbh-feed-meta { margin-right: -80px; }
+#feedList .feed-meta, #feedList .tbh-feed-title { font-size: 14px; }
 #feedList .feed-question, #feedList .tbh-feed-body, #feedList .anonymous-row-message { font-size: 16px; }
 #feedList .anonymous-row-copy { gap: 6px; }
+#feedList > .anonymous-reply-row { padding-inline: 8px; }
+/* AnonymousQuestionFeedRow: 52pt mark, the message on up to three lines, a red dot while it is new. */
+#feedList > .anonymous-question-row { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; padding: 14px 8px; }
+.anonymous-question-row :is(.inbox-avatar-shell, .anonymous-row-icon) { width: 52px; height: 52px; font-size: 24px; }
+#feedList > .anonymous-question-row .anonymous-row-copy { gap: 5px; }
+#feedList > .anonymous-question-row .anonymous-row-message { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: 17px; }
+.anonymous-question-row .anonymous-row-meta { align-items: center; justify-content: flex-start; gap: 6px; font-size: 13px; }
+.anonymous-question-row .anonymous-row-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anonymous-question-row .anonymous-row-meta i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #ff3b30; }
+:root[data-theme="dark"] .anonymous-question-row .anonymous-row-meta i { background: #ff7a78; }
 #feedList .tbh-row-main { padding: 0; min-height: 64px; }
 .inbox-avatar-shell { position: relative; width: 60px; height: 60px; }
 .inbox-content-badge, .tbh-avatar-badge { position: absolute; right: -4px; bottom: -2px; display: grid; place-items: center; min-width: 25px; height: 20px; padding: 0 5px; border: 0; border-radius: 999px; font-size: 8px; line-height: 1; }
@@ -2175,7 +2190,6 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .feed-nomination-card > span { position: absolute; right: 4px; top: -22px; font-size: 36px; }
 
 #feedList > .feed-card:has(.comment-count-button) { min-height: 106px; }
-#feedList .feed-detail-row time, #feedList .tbh-feed-meta time { right: 40px; top: 48px; bottom: auto; }
 #feedList .comment-count-button { right: 8px; top: 66px; bottom: auto; }
 
 .question-image-placeholder svg { width: 32px; height: 32px; }

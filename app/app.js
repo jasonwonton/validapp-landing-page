@@ -6,7 +6,7 @@ import { authAttempt, endWebSession, onOtherSignOut, signOutPending, withSession
 import { BLOCK_CHANGE_EVENT, ValidAPI } from "./api.js";
 import { deviceInstallationId } from "./installation-id.js";
 import { uiIcon } from "./ui-icons.js";
-import { feedVoterLine, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
+import { feedVoterLine, rowTime, senderGradeIsSafe, senderStatement, tbhSenderLine } from "./feed-sender.js";
 import { PASSKEY_SETUP_NOT_COMPLETED_MESSAGE, clearEarlyChallenge, createAdditionalPasskey, createSignupPasskey, passkeysSupported, prefetchSignInChallenge, signInWithPasskey } from "./passkeys.js";
 import { authBrowserURL, signupInviteURL, checkPasskeyEnvironment, completeSignupSafely, enablePreviewSignup, reportAuthFailure, needsPhoneReverification } from './auth-reliability.js';
 import { startPerformanceMonitoring } from "./performance.js";
@@ -6762,7 +6762,7 @@ function prepareFeedView() {
                 observeSearchPager: el => inboxSearchModule?.observeSearchPager(el),
                 personalInboxFilters: PERSONAL_INBOX_FILTERS,
                 reactionByType: REACTION_BY_TYPE,
-                avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: shortRelativeTime,
+                avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: rowTime,
                 normalizeReactionState, dominantReaction, promptForKey, tbhAuthorLine, renderFeedFilters,
                 tbhRequestsEnabled, renderTabBadges, formatVoterHint, personLink, showToast,
                 commentControlMarkup, personalInboxUnreadCounts,
@@ -7596,7 +7596,7 @@ function asks() {
             schoolAll: state.feedType === "school" && state.schoolFeedContent === "all" && !state.myVotesOnly && !state.feedSearch.trim(),
             askMeOn: state.config?.enable_ngl_link !== false, hasSchool: Boolean(state.profile?.school_id),
         }),
-        renderFeed, escapeHTML, avatarMarkup, relativeTime: shortRelativeTime,
+        renderFeed, escapeHTML, avatarMarkup, relativeTime: rowTime,
         openScreen: (screen) => openDetailScreen(screen),
         closeScreen: (screen) => closeDetailScreen(screen),
         openProfile: (userId, preview) => openFeedRowProfile(userId, preview),
