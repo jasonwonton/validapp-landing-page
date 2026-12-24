@@ -1699,7 +1699,7 @@ async function showSignedIn() {
         if (chatsEnabled && config.enable_calls === true && config.enable_web_calls === true) {
             callListenerStarted = true;
             void import("./calls/service.js")
-                .then(({ startCallListener }) => startCallListener({ api, getUser: () => api.user, getConfig: () => state.config, showToast }))
+                .then(({ startCallListener }) => startCallListener({ api, getUser: () => api.user, getConfig: () => state.config, getFriends: () => friendsMayShow() ? friends() : null, showToast }))
                 .catch(() => null);
         }
         // Privacy holds Activity status (with chats on) and Blocked, as on iOS.

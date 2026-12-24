@@ -115,7 +115,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     const hiddenChats = createHiddenChats();
     const drafts = createDrafts();
     const messageWindow = createMessageWindow();
-    const callsService = callService({ api, getUser, getConfig, showToast });
+    const callsService = callService({ api, getUser, getConfig, getFriends, showToast });
     const calls = callsService.calls;
     const realtime = callsService.realtime;
     callsService.onCallChanged((call) => handleRealtimeEvent({ type: 'call_history_changed', chat_id: call.chat_id }));

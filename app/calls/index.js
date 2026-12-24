@@ -71,7 +71,7 @@ function permissionMessage(error, mediaType) {
     return userMessage(error, "This device could not start the call.");
 }
 
-export function createCallsController({ api, getUser, getConfig, showToast, onCallChanged }) {
+export function createCallsController({ api, getUser, getConfig, getFriends, showToast, onCallChanged }) {
     // History refresh is independent of media cleanup and cannot fail a call.
     function notifyHistory(call) {
         if (call?.chat_id) void Promise.resolve().then(() => onCallChanged?.(call)).catch(() => {});
@@ -678,7 +678,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             && viewer && userId() === viewer && api.sessionRevision === revision;
         if (!current()) return;
         participantSheet = openConnectedPeople({
-            api, viewer, callId, room, current, getConfig, faces,
+            api, viewer, callId, room, current, getConfig, getFriends, faces, pins: layout.pins,
+            isPoor: person => POOR_CONNECTION.has(person.connectionQuality),
             onClose: sheet => { if (participantSheet?.sheet === sheet) participantSheet = null; },
             canRemove: () => currentCall?.initiated_by_user_id === viewer,
             leave: () => { if (current()) void finish(); },
@@ -699,7 +700,6 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             title.textContent = connectedTitle([...room.remoteParticipants.values()]);
             count.textContent = `${total} connected`;
             peopleButton.setAttribute("aria-label", `Participants, ${total} connected`);
-            participantSheet?.refresh();
         }
         if (currentCall?.state === 'active' || room?.remoteParticipants.size > 0) ringbackFinished = true;
         if (outgoing && currentCall && mediaReady && !reconnecting && !ending && !ringbackFinished && !TERMINAL_STATES.has(currentCall.state)) ringback.play();
@@ -723,6 +723,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             for (const key of [...tiles.keys()]) if (!keys.has(key)) removeTile(key);
             layout.sync(order);
         }
+        // After the tiles: a seventh person brings the pins, a pinned one may have left.
+        if (!peopleButton.hidden) participantSheet?.refresh();
         renderIdentity(order, count);
         if (room || outgoing) setStatus(connectionStatus);
         const network = !room || !mediaReady || ending ? null : reconnecting ? 'Reconnecting…'

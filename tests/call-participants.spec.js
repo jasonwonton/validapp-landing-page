@@ -14,10 +14,10 @@ const confirmation = page => page.getByRole("dialog", { name: "Remove Maya?" });
 
 // Audio-only variant of calls.spec.js's FakeRoom. No media permission,
 // signaling, account update, moderator request or actual call leaves the page.
-async function joinGroup(page, { host = true, theme = "light" } = {}) {
+async function joinGroup(page, { host = true, theme = "light", friends = false } = {}) {
     await page.emulateMedia({ colorScheme: theme });
     await page.goto("/app/?demo=1");
-    await page.evaluate(async ({ path, host, viewer, maya, noah, callId }) => {
+    await page.evaluate(async ({ path, friendsPath, host, viewer, maya, noah, callId }) => {
         const { createCallsController } = await import(path);
         const log = window.callActions = [];
         const person = (identity, name) => ({ identity, name, sid: "sid-" + name, isMicrophoneEnabled: true, isCameraEnabled: false, trackPublications: new Map() });
@@ -67,14 +67,34 @@ async function joinGroup(page, { host = true, theme = "light" } = {}) {
                 return { ...call, state: "ended" };
             };
         }
+        // The real friends store over a fake server: Maya is a friend, Noah is not.
+        let getFriends;
+        if (friendsPath) {
+            const usernames = { [maya]: "maya.test", [noah]: "noah.test" };
+            api.getProfile = async id => ({ user_id: id, username: usernames[id] });
+            api.request = async (url, { method = "GET" } = {}) => {
+                if (method !== "GET") {
+                    log.push([method, url]);
+                    if (window.friendsFail) throw Object.assign(new Error("no"), { status: 422 });
+                    return null;
+                }
+                const username = new URL(url, location.origin).searchParams.get("username");
+                if (!username) return { friends: [], total: 0, next_cursor: null };
+                const id = username === "maya.test" ? maya : noah;
+                return { user_id: id, username, relation: id === maya ? "added" : "none" };
+            };
+            const { createFriends } = await import(friendsPath);
+            const people = createFriends({ getAPI: () => api, getUserId: () => api.user.id, getConfig: () => ({ friends_enabled: true }) });
+            getFriends = async () => people;
+        }
         const calls = window.groupCalls = createCallsController({
-            api, getUser: () => api.user, getConfig: () => ({ enable_calls: true, enable_web_calls: true }),
+            api, getUser: () => api.user, getConfig: () => ({ enable_calls: true, enable_web_calls: true }), getFriends,
             showToast() {}, onCallChanged() {},
         });
         window.startGroup = id => { call.id = id; return calls.start("audio", chat); };
         if (host) await window.startGroup(callId);
         else await calls.open(callId, { answer: true });
-    }, { path: modulePath("calls/index.js"), host, viewer, maya, noah, callId });
+    }, { path: modulePath("calls/index.js"), friendsPath: friends && modulePath("friends/index.js"), host, viewer, maya, noah, callId });
     await connected(page);
     await page.getByRole("button", { name: /Participants/i }).click();
     await expect(roster(page)).toBeVisible();
@@ -266,6 +286,71 @@ test("connected count and mic, camera and speaking labels track live media witho
     await expect(more).toBeFocused();
     await roster(page).getByRole("button", { name: "Leave call" }).click();
     await expect.poll(() => writes(page)).toEqual([["leaveCall", viewer, callId]]);
+});
+
+for (const theme of ["light", "dark"]) {
+    test("signs show who is speaking, muted or on a poor connection in " + theme, async ({ page }, info) => {
+        await joinGroup(page, { theme });
+        const person = name => roster(page).locator(".call-roster-person").filter({ hasText: name });
+        const sign = (name, label) => person(name).getByRole("img", { name: label, exact: true });
+        for (const label of ["Speaking", "Muted", "Poor connection"]) await expect(sign("Maya", label)).toBeHidden();
+        await page.evaluate(({ maya, noah }) => {
+            const room = window.callRoom;
+            room.remoteParticipants.get(maya).isSpeaking = true;
+            Object.assign(room.remoteParticipants.get(noah), { isMicrophoneEnabled: false, connectionQuality: "poor" });
+            room.handlers.get("TrackMuted")();
+        }, { maya, noah });
+        await expect(sign("Maya", "Speaking")).toBeVisible();
+        await expect(sign("Maya", "Muted")).toBeHidden();
+        await expect(sign("Noah", "Muted")).toBeVisible();
+        await expect(sign("Noah", "Poor connection")).toBeVisible();
+        await expect(sign("Noah", "Speaking")).toBeHidden();
+        // Six or fewer people have no large tile to pin.
+        await expect(roster(page).getByRole("button", { name: /^Pin / })).toHaveCount(0);
+        await page.screenshot({ path: info.outputPath("participant-signs-" + theme + ".png"), animations: "disabled", scale: "css" });
+        await page.evaluate(id => {
+            const room = window.callRoom;
+            Object.assign(room.remoteParticipants.get(id), { isMicrophoneEnabled: true, connectionQuality: "good" });
+            room.handlers.get("TrackUnmuted")();
+        }, noah);
+        await expect(sign("Noah", "Muted")).toBeHidden();
+        await expect(sign("Noah", "Poor connection")).toBeHidden();
+    });
+}
+
+test("only a friend can be removed as one, after a question, and the call goes on", async ({ page }) => {
+    await joinGroup(page, { friends: true });
+    const unfriend = roster(page).getByRole("button", { name: "Remove friend", exact: true });
+    const question = page.getByRole("dialog", { name: "Remove Maya as a friend?" });
+    await roster(page).getByRole("button", { name: "More actions for Noah" }).click();
+    await expect(roster(page).getByRole("button", { name: "Block", exact: true })).toBeVisible();
+    await mayaActions(page);
+    await expect(unfriend).toHaveCount(1);
+    await unfriend.click();
+    await expect(question).toContainText("Your chat stays. If either of you sends a message, it asks the other to be friends again.");
+    await question.getByRole("button", { name: "Cancel" }).click();
+    expect(await writes(page)).toEqual([]);
+    await mayaActions(page);
+    await unfriend.click();
+    await question.getByRole("button", { name: "Remove friend" }).click();
+    await expect.poll(() => writes(page)).toEqual([["DELETE", `/users/${viewer}/friends/${maya}`]]);
+    await connected(page);
+    await expect(roster(page)).toContainText("Maya");
+    await mayaActions(page);
+    await expect(roster(page).getByRole("button", { name: "Report", exact: true })).toBeVisible();
+    await expect(unfriend).toHaveCount(0);
+});
+
+test("a friend who could not be removed stays one and the list says so", async ({ page }) => {
+    await joinGroup(page, { friends: true });
+    await page.evaluate(() => { window.friendsFail = true; });
+    await mayaActions(page);
+    await roster(page).getByRole("button", { name: "Remove friend", exact: true }).click();
+    await page.getByRole("dialog", { name: "Remove Maya as a friend?" }).getByRole("button", { name: "Remove friend" }).click();
+    await expect(roster(page).getByRole("status")).toHaveText("Couldn't unfriend. Try again.");
+    await mayaActions(page);
+    await expect(roster(page).getByRole("button", { name: "Remove friend", exact: true })).toBeVisible();
+    await connected(page);
 });
 
 test("room SIDs and unrecognized identities can never be used for a safety action", async ({ page }) => {
