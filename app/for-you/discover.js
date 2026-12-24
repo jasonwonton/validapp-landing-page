@@ -19,6 +19,7 @@ import { ICONS, esc, onAvatarError } from "./view.js";
 import { createPostPlayer } from "./controller.js";
 import { isWebOff, linkExpiry, setVideoSource } from "./contract.js";
 import { screenElement, whenHidden } from "./profile.js";
+import { replyTiles } from "./reply-tiles.js";
 import { createSoundHero, soundDuration, soundVideo } from "./sound-hero.js";
 import { supportPrompt } from "./support.js";
 import { alertSheet } from "../ui-dialogs.js";
@@ -123,6 +124,8 @@ function tileMarkup(post, index) {
         <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
     </button>`;
 }
+
+const tilesIn = (host, posts) => [...host?.querySelectorAll("[data-fy-list-tile]") || []].map((tile) => [tile, posts?.[tile.dataset.fyListTile]]);
 
 /**
  * @param {object} options the For You context the screens need
@@ -286,6 +289,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         const state = { posts: [], cursor: null, loading: false, failed: false, loaded: false };
         const sameSession = api.shareSession(api.account());
         const screen = host.closest(".fy-screen");
+        const replies = replyTiles({ screen, api, mediaKeys, hooks, tiles: () => tilesIn(host, state.posts), draw: (post, tile) => tileMarkup(post, tile.dataset.fyListTile) });
         const live = () => sameSession() && host.isConnected && !screen.classList.contains("hidden");
         // A sort or scope change starts a new list: an answer for the old one is dropped.
         let generation = 0;
@@ -329,6 +333,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             host.innerHTML = `<div class="fy-grid" role="list">${state.posts.map(tileMarkup).join("")}</div>
                 ${state.failed ? `<div class="fy-notice"><p>${DISCOVER_COPY.gridFailed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-grid-retry>${DISCOVER_COPY.tryAgain}</button></div>`
                     : state.cursor ? `<button class="fy-state-button fy-state-button-dark fy-grid-more" type="button" data-fy-grid-more>${DISCOVER_COPY.loadMore}</button>` : ""}`;
+            replies.sync();
         }
         host.addEventListener("click", (event) => {
             if (!live()) {
@@ -350,7 +355,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             render();
         }
         grids.set(prune, () => live() ? state.posts : []);
-        return { more, dispose() { generation++; grids.delete(prune); }, reset() { generation += 1; Object.assign(state, { posts: [], cursor: null, loading: false, failed: false, loaded: false }); render(); } };
+        return { more, dispose() { generation++; grids.delete(prune); replies.stop(); }, reset() { generation += 1; Object.assign(state, { posts: [], cursor: null, loading: false, failed: false, loaded: false }); render(); } };
     }
 
     // ---- a tag's page ----------------------------------------------------------------
@@ -633,12 +638,17 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
 
         const live = () => screen.isConnected && !screen.classList.contains("hidden") && sameSession();
         const videoGrid = '<div class="fy-grid" role="list" data-search-tiles></div><div data-search-footer></div>';
+        const replies = replyTiles({
+            screen, api, mediaKeys, hooks, draw: (post, tile) => tileMarkup(post, tile.dataset.fyListTile),
+            tiles: () => tilesIn(body.querySelector("[data-search-tiles]"), results?.videos),
+        });
         function paintVideos() {
             const grid = body.querySelector("[data-search-tiles]");
             if (!grid || !results?.videos) return;
             const offset = grid.childElementCount;
             const additions = results.videos.slice(offset);
             if (additions.length) grid.insertAdjacentHTML("beforeend", additions.map((post, i) => tileMarkup(post, offset + i)).join(""));
+            replies.sync();
             const footer = body.querySelector("[data-search-footer]");
             footer.hidden = !results.cursor;
             footer.innerHTML = results.loading ? `<span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status" aria-label="${DISCOVER_COPY.loadingPosts}"></span>`
@@ -910,6 +920,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         input.focus({ preventScroll: true });
         await whenHidden(screen);
         clearTimeout(searchTimer);
+        replies.stop();
         grids.delete(prune);
         searches.delete(searchObserver);
         stopPreview(screen);

@@ -8,6 +8,9 @@
 // The file is one Blob the browser keeps on disk: nothing here reads or copies
 // its bytes on the page's thread, so a long video can't freeze the feed.
 
+import { readCards } from "./api.js";
+import { accessUntil, replyNow } from "./reply-access.js";
+
 export const SAVE_ERRORS = Object.freeze({
     unavailable: "This video is no longer available.",
     privatePost: "Only public videos can be downloaded by others.",
@@ -94,6 +97,25 @@ export async function fetchSavedVideo({ api, postId, signal }) {
                 if (signal.aborted || attempt) throw error;
             }
         }
+    } catch (error) {
+        if (signal.aborted) throw cancelled();
+        throw refusal(error);
+    }
+}
+
+/**
+ * A video reply is asked about again once its file is here (ForYouVideoDownload):
+ * what it answers can go private or be deleted during the download. Gives the
+ * time until which the file may be handed over, or throws the message to show.
+ */
+export async function checkReplyAgain({ api, post, signal, allowed }) {
+    try {
+        const card = (await readCards(api, [post], signal)).get(post.id);
+        const until = accessUntil(card);
+        if (!card || card.owner?.user_id !== post.owner?.user_id || !(until > replyNow())
+            || card.reply_to_comment?.comment_id !== post.reply_to_comment?.comment_id) throw fail(SAVE_ERRORS.unavailable);
+        if (!allowed(card)) throw fail(SAVE_ERRORS.privatePost);
+        return until;
     } catch (error) {
         if (signal.aborted) throw cancelled();
         throw refusal(error);

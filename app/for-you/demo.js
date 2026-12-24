@@ -174,6 +174,14 @@ export function createDemoBackend({ getUserId }) {
             native_sticker: answers === "comment", sticker_placement: answers === "comment" ? { x: 12 / 402, y: 160 / 874, scale: 1 } : null,
         };
     }
+    // The minute the server gives a video reply (alt_presenter.py), from each read.
+    // ?fyreplyttl=3: that many seconds. ?fyreplysave=0: what it answers says no to a saved copy.
+    const replySeconds = Number(params.get("fyreplyttl")) || 60;
+    if (answers) Object.defineProperties(posts[0], {
+        requires_online_access: { value: true, enumerable: true },
+        reply_source_allows_export: { value: params.get("fyreplysave") !== "0", enumerable: true },
+        reply_access_expires_at: { get: () => Date.now() / 1000 + replySeconds, enumerable: true },
+    });
     const ownerDemo = createOwnerDemo({ posts, params, commentsDemo, error });
 
     async function request(path, { method = "GET", body, headers = {} } = {}) {
@@ -253,7 +261,8 @@ export function createDemoBackend({ getUserId }) {
             // The next pages fail (a 503 asking for 30 s), the first one works.
             if (state === "failmore" && url.searchParams.get("cursor")) throw Object.assign(error(503, "Recommendations are temporarily unavailable. Please retry.", "Recommendations are temporarily unavailable. Please retry."), { retryAfterSeconds: 30 });
             const start = Number(url.searchParams.get("cursor") || 0);
-            const all = visible();
+            // As the server: a client that doesn't promise to keep their minute gets no video replies.
+            const all = visible().filter((post) => !post.requires_online_access || headers["X-Valid-Online-Replies"] === "1");
             const size = state === "short" ? all.length : PAGE_SIZE;
             const page = all.slice(start, start + size).map((post) => structuredClone(post));
             if (params.get("fycards") === "popular") for (const post of page) post.feed_source = "global";
@@ -266,6 +275,7 @@ export function createDemoBackend({ getUserId }) {
         }
         if (p.endsWith("/for-you-profile-posts/refresh")) {
             if (failRefresh) { failRefresh = false; throw error(503, "Unavailable"); }
+            if (navigator.onLine === false) throw error(0, null, "Offline");
             return { posts: visible().filter((post) => post.owner.identity_kind === "alt" && body?.post_ids?.includes(post.id)).map((post) => structuredClone(post)) };
         }
         if (p.endsWith("/post-shares")) {

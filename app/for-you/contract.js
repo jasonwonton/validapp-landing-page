@@ -15,6 +15,17 @@ export function clientVersion(doc = globalThis.document) {
 }
 
 /**
+ * What each call that answers with posts carries. X-Valid-Online-Replies
+ * (ClientDiagnostics.swift) also asks for videos that answer a post or a
+ * comment. It is a promise about how they are shown and saved, which
+ * reply-access.js and share.js canSaveVideo keep.
+ */
+export function clientHeaders() {
+    const version = clientVersion();
+    return { "X-Valid-Online-Replies": "1", ...(version ? { "X-Client-Version": version } : {}) };
+}
+
+/**
  * Shown only when the signed-in /config says so: `enable_web_for_you` and
  * `for_you_enabled` (For You itself on for the account; contract §1). On a local development host
  * only, `?foryou=1` (or the saved local flag) turns it on before the server

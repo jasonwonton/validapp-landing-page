@@ -4,7 +4,7 @@
 // to for-you/demo.js instead. Nothing here touches api.js.
 
 import { isAltOwner } from "./model.js";
-import { clientVersion } from "./contract.js";
+import { clientHeaders } from "./contract.js";
 
 const enc = encodeURIComponent;
 
@@ -17,14 +17,23 @@ export async function readReactionCard(api, post, signal) {
     if (card?.id === post.id) return card;
 }
 
-export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, demo = null }) {
-    const headers = () => {
-        const version = clientVersion();
-        return version ? { "X-Client-Version": version } : {};
-    };
+/**
+ * Fresh copies of these posts by id. One that is missing is gone. The batch
+ * endpoint deliberately leaves out main-account posts, so those are read singly.
+ */
+export async function readCards(api, posts, signal) {
+    const ids = posts.filter(isAltOwner).map(post => post.id);
+    const main = posts.filter(post => !isAltOwner(post));
+    const [page, ...singles] = await Promise.all([
+        ids.length ? api.refreshPosts(ids, { signal }) : { posts: [] },
+        ...main.map(post => api.post(post.id, { signal })),
+    ]);
+    return new Map([...page.posts, ...singles].map(post => [post.id, post]));
+}
 
+export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, demo = null }) {
     async function call(path, { method = "GET", body, keepalive = false, signal, cache } = {}) {
-        const options = { method, headers: headers() };
+        const options = { method, headers: clientHeaders() };
         if (signal) options.signal = signal;
         if (cache) options.cache = cache;
         // A FormData body (a comment's photo) goes as it is: the browser writes its multipart boundary.
@@ -69,7 +78,7 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         userId: getUserId,
         /** setup-api.js's calls: the same headers, session and demo; a FormData body goes as is. */
         async raw(path, { method = "GET", body } = {}) {
-            const options = { method, headers: headers() };
+            const options = { method, headers: clientHeaders() };
             if (body !== undefined) options.body = body instanceof FormData ? body : JSON.stringify(body);
             const owner = getUserId();
             const answer = await (demo ? demo.request(path, { ...options, body }) : getAPI().request(path, options));
