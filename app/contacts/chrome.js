@@ -1,5 +1,5 @@
-// "Valid works best in Chrome": Samsung Internet has no contact picker and
-// installs nothing. A card, never a wall. Signed out it is part of the age
+// "Valid works best in Chrome", in every other Android browser: they have no
+// contact picker. A card, never a wall. Signed out it is part of the age
 // screen, under the sign-in sheet; signed in it shows once, by itself.
 
 import { COPY } from "./model.js";
