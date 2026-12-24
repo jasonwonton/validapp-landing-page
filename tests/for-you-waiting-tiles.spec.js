@@ -135,6 +135,12 @@ test("one that didn't go through: a retry sign, and a tap offers Try again or Di
     await first.click();
     const sheet = page.getByRole("dialog", { name: "Your post didn't go through" });
     await expect(sheet.getByRole("button")).toHaveText(["Try again", "Discard", "Cancel"]);
+    // ValidActionSheet: 8 from the edges, its title 24 in from the sheet's side and 26 from its top.
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((one) => one.finished)));
+    const [box, title] = [await sheet.boundingBox(), await sheet.getByRole("heading").evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); const { left, top } = range.getBoundingClientRect(); return { left, top }; })];
+    const view = page.viewportSize();
+    expect([box.x, view.width - box.x - box.width, view.height - box.y - box.height].map(Math.round)).toEqual([8, 8, 8]);
+    expect([title.left - box.x, title.top - box.y].map(Math.round)).toEqual([24, 26]);
     await sheet.getByRole("button", { name: "Cancel" }).click();
     await expect(first).toHaveAccessibleName("Couldn't post");
     await heal(page);
