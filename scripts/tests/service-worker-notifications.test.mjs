@@ -49,7 +49,9 @@ function harness({ clients = [], userAgent = "Mozilla/5.0 (Linux; Android 14) Ch
             openWindow: async (url) => opened.push(url),
         },
     };
-    vm.runInNewContext(source, { self, URL, URLSearchParams, indexedDB, fetch, queueMicrotask, caches: { open: async () => ({}) } });
+    let time = null;
+    class WorkerDate extends Date { static now() { return time ?? Date.now(); } }
+    vm.runInNewContext(source, { self, URL, URLSearchParams, indexedDB, fetch, queueMicrotask, Date: WorkerDate, caches: { open: async () => ({}) } });
     const fire = async (name, event) => {
         const waits = [];
         for (const listener of listeners[name] || []) listener({ ...event, waitUntil: (promise) => waits.push(promise) });
@@ -57,9 +59,16 @@ function harness({ clients = [], userAgent = "Mozilla/5.0 (Linux; Android 14) Ch
     };
     return {
         shown, badges, opened,
+        setTime: (value) => { time = value; },
         push: (payload) => fire("push", { data: { json: () => payload, text: () => JSON.stringify(payload) } }),
         click: (notification, action = "") => fire("notificationclick", { action, notification: { ...notification, close() {} } }),
         message: (data, sourceId) => fire("message", { data, source: { id: sourceId } }),
+        // What a page of `path` hears back when it asks whether Answer was tapped for a call.
+        takeAnswer: async (callId, path = "/app/?tab=chats") => {
+            const replies = [];
+            await fire("message", { data: { type: "VALID_TAKE_CALL_ANSWER", callId }, source: { id: "p", type: "window", url: ORIGIN + path }, ports: [{ postMessage: (reply) => replies.push(reply) }] });
+            return replies[0];
+        },
     };
 }
 
@@ -168,22 +177,37 @@ test("call_ended with the app on screen just stops the ringing and tells the pag
     assert.deepEqual(plain(page.messages), [{ type: "VALID_CALL_ENDED", callId: "call-7", chatId: "c1", reason: "answered" }]);
 });
 
-test("Answer opens the call with answer=1; tapping the notification only opens the ringer", async () => {
+test("Answer with the app closed: the page may take it once, within a minute, for that call", async () => {
     const data = { url: `${ORIGIN}/app/?signin=1&tab=chats&chat=c1&call=call-7`, callId: "call-7", chatId: "c1" };
     const cold = harness();
     await cold.click({ data }, "answer");
     await cold.click({ data });
-    const [answered, tapped] = cold.opened.map((href) => new URL(href));
-    assert.equal(answered.searchParams.get("call"), "call-7");
-    assert.equal(answered.searchParams.get("answer"), "1");
-    assert.equal(tapped.searchParams.get("call"), "call-7");
-    assert.equal(tapped.searchParams.has("answer"), false);
+    for (const url of cold.opened.map((href) => new URL(href))) {
+        assert.equal(url.searchParams.get("call"), "call-7");
+        assert.equal(url.searchParams.has("answer"), false);
+    }
+    assert.equal(await cold.takeAnswer("another-call"), false);
+    assert.equal(await cold.takeAnswer("call-7", "/elsewhere/"), undefined);
+    assert.equal(await cold.takeAnswer("call-7"), true);
+    assert.equal(await cold.takeAnswer("call-7"), false);
+
+    const late = harness();
+    await late.click({ data }, "answer");
+    late.setTime(Date.now() + 61_000);
+    assert.equal(await late.takeAnswer("call-7"), false);
+
+    // A tap on the notification itself rings.
+    const rings = harness();
+    await rings.click({ data: { ...data, url: `${data.url}&answer=1` } });
+    assert.equal(new URL(rings.opened[0]).searchParams.has("answer"), false);
+    assert.equal(await rings.takeAnswer("call-7"), false);
 
     const page = client("a", "/app/?tab=feed", { visible: false, focused: false });
     const warm = harness({ clients: [page] });
     await warm.click({ data }, "answer");
-    assert.equal(page.messages[0].type, "VALID_NOTIFICATION_CLICK");
-    assert.equal(new URL(page.messages[0].url).searchParams.get("answer"), "1");
+    assert.deepEqual(plain(page.messages[0]), { type: "VALID_INCOMING_CALL", callId: "call-7", chatId: "c1", answer: true });
+    assert.equal(page.messages[1].type, "VALID_NOTIFICATION_CLICK");
+    assert.equal(new URL(page.messages[1].url).searchParams.has("answer"), false);
 });
 
 test("Decline asks an open page to decline; with no page it uses the session cookie", async () => {
@@ -278,10 +302,6 @@ test("a call tap in the running app rings (or answers) at once, then routes with
         assert.equal(routed.searchParams.get("call"), "call-7");
         assert.equal(routed.searchParams.has("answer"), false);
     }
-    // With no app open the Answer action still opens with answer=1.
-    const cold = harness();
-    await cold.click({ data }, "answer");
-    assert.equal(new URL(cold.opened[0]).searchParams.get("answer"), "1");
 });
 
 test("with no account signed in here, a push for the one that left shows a neutral notice: no sender, no text, no badge", async () => {
