@@ -44,7 +44,7 @@ export function pictureCardMarkup({
             <span class="ask-card-badge" aria-hidden="true">?${dot}</span>
             <h3>${COPY.title}</h3>
             <button type="button" data-copy-link aria-label="${copied ? COPY.copied : COPY.copyLink}" ${canCopy ? "" : "disabled"}>${copied ? uiIcon("check") : LINK}</button>
-            <button type="button" data-profile-ask-settings aria-label="${COPY.settings}" ${canOpenSettings ? "" : "disabled"}>${uiIcon("gear")}</button>
+            <button type="button" data-profile-ask-settings aria-label="${COPY.settings}" ${canOpenSettings ? "" : "disabled"}>${uiIcon("gear-filled")}</button>
             ${toggle}
         </header>
         <p>${COPY.subtitle(active)}</p>

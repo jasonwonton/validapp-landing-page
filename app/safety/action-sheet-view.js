@@ -16,6 +16,11 @@ export const ACTION_ICONS = {
     dismiss: uiIcon("close-circle", "report-glyph"),
     mute: uiIcon("bell-slash", "report-glyph"),
     copy: uiIcon("copy", "report-glyph"),
+    // A For You chat's row menu (ForYouInboxRowMenu).
+    accept: uiIcon("checkmark-circle", "report-glyph"),
+    read: uiIcon("mail-open", "report-glyph"),
+    unread: uiIcon("mail-badge", "report-glyph"),
+    unmute: uiIcon("bell", "report-glyph"),
     // For You's comment menu: Reply with video (CommentAction.systemImage video.badge.plus).
     video: uiIcon("video-plus", "report-glyph"),
 };

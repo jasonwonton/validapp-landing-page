@@ -16,7 +16,7 @@ export const action = (key, label, style = "", id = "", off = false, icon = "") 
 const tip = text => text ? `<p class="pl-tip">${esc(text)}</p>` : "";
 const heading = text => `<h3>${esc(text)}</h3>`;
 const screenTitle = text => `<p class="pl-title" aria-hidden="true">${esc(text)}</p>`;
-const pinIcon = uiIcon("map-pin");
+const pinIcon = uiIcon("place");
 const calendarIcon = uiIcon("calendar");
 const linkIcon = uiIcon("link");
 const cancelIcon = uiIcon("close-circle");
@@ -180,7 +180,7 @@ export function chooseWhen(d) {
 const places = ["School","The park","The mall","My place","Your place"];
 const place = (d,label) => `${label ? heading(label) : ""}${chips("place",Object.fromEntries(places.map(p=>[p,p])),d.where)}
     <div class="pl-place">${pinIcon}<input name="where" maxlength="60" value="${esc(d.where)}" placeholder="Or type a place" aria-label="Where" autocomplete="off">
-    <button type="button" data-plan="clear-place" aria-label="Clear"${d.where ? "" : " hidden"}>${uiIcon("close")}</button></div>
+    <button type="button" data-plan="clear-place" aria-label="Clear"${d.where ? "" : " hidden"}>${uiIcon("close-circle-filled")}</button></div>
     <div class="pl-under">${tip("Only people in the plan see this.")}<small data-count="where"${d.where ? "" : " hidden"}>${(d.where || "").length}/60</small></div>`;
 function choices(d) {
     const month = new Date().getMonth() + 1;
@@ -219,11 +219,11 @@ function whoSees(d,api) {
     const list = friends.map(p => `<li>${face(p,api)}${esc(shortName(p))}</li>`).join("");
     const limit = selectionLimit(d), rows = d.showPing ? askable(d) : [];
     return heading("Who sees it") + `<section class="pl-card pl-sees">
-        <button type="button" class="pl-line" data-plan="audience" aria-expanded="${!!d.showAudience}">${uiIcon("person-2-fill")}
+        <button type="button" class="pl-line" data-plan="audience" aria-expanded="${!!d.showAudience}">${uiIcon("group")}
             <span class="pl-summary">Your friends${count}<small>In their Recent. No push to everyone.</small></span><span class="pl-turn">${uiIcon("next")}</span></button>`
         + (d.showAudience ? (list ? `<ul class="pl-audience">${list}</ul>` : d.cursor ? "" : tip("None of your friends can see it yet."))
             + (d.cursor ? action("more-audience","Load more") : "") : "")
-        + `<hr><button type="button" class="pl-line" data-plan="ping" aria-expanded="${!!d.showPing}">${uiIcon("bell")}
+        + `<hr><button type="button" class="pl-line" data-plan="ping" aria-expanded="${!!d.showPing}">${uiIcon("bell-filled")}
             <span class="pl-summary">Also ping${d.picked.length ? ": "+esc(invitedNames(d).join(", ")) : ""}<small>They get a notification</small></span>
             <b>${d.showPing ? "Done" : d.picked.length ? "Edit" : "Add"}</b></button>`
         + (d.showPing ? `<div class="pl-people">${tip(limitText(d))}${rows.map(p=>friendRow(d,p,api,limit)).join("") || tip("Friends you can invite show up here.")}</div>
@@ -258,7 +258,7 @@ function invitation(plan,api,viewer) {
     return `<header class="pl-organizer">${face(plan.organizer,api)}<h3>${esc(name)} wants to hang out</h3></header>
         <section class="pl-card">${fact(plan.activity?.emoji ? esc(plan.activity.emoji) : uiIcon("sparkles"),activity(plan))}
         ${fact(calendarIcon,whenText(plan.when))}${fact(pinIcon,plan.where)}
-        ${fact(uiIcon("person-2-fill"),inviteGroup(plan,viewer))}${fact(uiIcon("chat"),plan.note && "“"+plan.note+"”")}</section>
+        ${fact(uiIcon("person-2"),inviteGroup(plan,viewer))}${fact(uiIcon("chat"),plan.note && "“"+plan.note+"”")}</section>
         ${plan.copy?.chat_shared_with_later_joiners ? tip("Others who accept later join this chat too.") : ""}
         <p class="pl-yes">Tap I'm in and you'll add your pics to one Hangout together.</p>
         ${action("accept","I'm in","pl-primary")}${action("another","Another time","pl-secondary")}${action("pass","Not now","pl-quiet")}
@@ -367,7 +367,7 @@ export function album(page,api,config,viewer) {
         body += `<input hidden type="file" name="take" capture="environment" accept="image/*">
             ${page.can_add_from_library ? `<input hidden type="file" name="library" accept="image/*${page.can_add_videos ? ",video/*" : ""}">` : ""}`;
     }
-    body += items.length ? tiles(items,page,api) : `<div class="pl-empty">${uiIcon("photo")}<p>No pics yet</p></div>`;
+    body += items.length ? tiles(items,page,api) : `<div class="pl-empty">${uiIcon("photo-stack")}<p>No pics yet</p></div>`;
     if (page.next_cursor) body += action("more-album","Load more pics","pl-quiet");
     if (member && page.chat_id) body += action("chat","Open chat","pl-quiet");
     return body;

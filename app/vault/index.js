@@ -36,7 +36,7 @@ const ICONS = {
     lock: uiIcon("lock-filled", "vault-glyph"),
     lockOpen: uiIcon("lock-open-filled", "vault-glyph"),
     lockOutline: uiIcon("lock-open", "vault-glyph"),
-    stack: uiIcon("memento", "vault-glyph"),
+    stack: uiIcon("photo-stack", "vault-glyph"),
     download: uiIcon("save-down", "vault-glyph"),
     backspace: uiIcon("delete-left", "vault-glyph"),
     story: uiIcon("activity", "vault-glyph"),

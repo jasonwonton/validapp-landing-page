@@ -246,7 +246,7 @@ function inbox(context, folder, select, find, openGroup) {
             : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}<span>Search For You profiles</span>${uiIcon("compose")}</button>`}
         <div data-pause></div><div data-groups></div>
         ${received ? "" : `<button type="button" class="dm-summary" hidden data-folder="requests" data-haptic="selection">
-            <i>${uiIcon("chat")}</i><span><b>Requests</b><small></small></span>${ICONS.back}
+            <i>${uiIcon("tray-down-filled")}</i><span><b>Requests</b><small></small></span>${ICONS.back}
         </button><h2>Messages</h2>`}
         <div data-list></div>
         <span class="fy-spinner fy-spinner-dark dm-loading" role="img" aria-label="Loading" data-paging hidden></span>

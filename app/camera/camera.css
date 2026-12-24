@@ -311,7 +311,7 @@
 .send-to-row.send-to-group .send-to-row-copy small { white-space: normal; }
 .send-to-row-copy small { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .send-to-row .chat-moment-streak { flex: 0 0 auto; }
-.send-to-mark { width: 26px; height: 26px; flex: 0 0 26px; color: rgba(0,0,0,.28); }
+.send-to-mark { display: grid; place-content: center; width: 26px; height: 26px; flex: 0 0 26px; color: rgba(0,0,0,.28); }
 .send-to-mark.selected { color: var(--dark-teal); }
 .send-to-mark .ui-icon { width: 31.25px; height: 31.25px; }
 .send-to-tag-row { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 10px; margin: -2px 0 8px; padding: 0 14px; border: 1px solid rgba(0,0,0,.12); border-radius: 16px; background: rgb(var(--surface-rgb)); color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; }

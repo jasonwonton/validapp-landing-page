@@ -207,7 +207,7 @@
 .friends-row .friends-more { margin-inline: -4px; }
 .friends-more .ui-icon { width: 20px; height: 20px; }
 .friends-more-busy { width: 36px; height: 44px; display: grid; place-items: center; }
-.friends-dismiss { margin: 0 -8px 0 -6px; padding-right: 2px; }
+.friends-dismiss { margin: 0 -8px 0 -6px; }
 .friends-dismiss .ui-icon { width: 16.25px; height: 16.25px; --weight: 10.5; }
 .friends-see-all { display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: transparent; min-height: 44px; padding: 0 14px; color: var(--dark-teal); font: inherit; font-size: 15px; border-radius: 14px; }
 .friends-see-all .ui-icon { width: 15px; height: 15px; --weight: 10.5; }

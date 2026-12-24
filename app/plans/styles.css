@@ -27,7 +27,7 @@
 .pl-dock p { text-align:center; margin:0 0 8px; }
 /* Six7PrimaryButtonStyle, then the bordered and quiet capsules. */
 .plans-screen .pl-button { display:inline-flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:44px; padding:8px 18px; border-radius:26px; font-size:16px; text-align:center; }
-.plans-screen .pl-button .ui-icon { flex:none; width:20px; height:20px; }
+.plans-screen .pl-button .ui-icon { flex:none; width:21.25px; height:21.25px; }
 .plans-screen .pl-primary { width:calc(100% - 3px); min-height:56px; margin-bottom:4px; background:var(--peach); color:var(--on-peach); border:3px solid var(--outline); border-radius:28px; box-shadow:3px 4px 0 var(--outline); font-size:20px; }
 .plans-screen .pl-primary:active:not(:disabled) { opacity:1; transform:translate(2px,3px); box-shadow:1px 1px 0 var(--outline); }
 .plans-screen .pl-primary:disabled { box-shadow:none; }
@@ -55,7 +55,7 @@
 .pl-swipe::-webkit-scrollbar { display:none; }
 .plans-screen .pl-swipe > .pl-row { flex:0 0 100%; scroll-snap-align:start; }
 .plans-screen .pl-swipe-action { flex:none; display:grid; align-content:center; justify-items:center; gap:4px; min-width:84px; padding:0 14px; border-radius:16px; background:#d73535; color:#fff; font-size:14px; white-space:nowrap; scroll-snap-align:end; }
-.pl-swipe-action .ui-icon { width:22px; height:22px; }
+.pl-swipe-action .ui-icon { width:22.5px; height:22.5px; }
 .pl-swipe > button:focus-visible { outline-offset:-3px; }
 @media (prefers-reduced-motion:no-preference) { .pl-swipe { scroll-behavior:smooth; } }
 .pl-cover { display:grid; place-items:center; width:56px; height:56px; border-radius:12px; overflow:hidden; background:var(--mint); font-size:26px; }
@@ -69,7 +69,7 @@
 .pl-people { display:grid; gap:10px; }
 .plans-screen .pl-friend-row { border:1.5px solid var(--control-border); }
 .pl-friend-row .pl-face { width:44px; height:44px; font-size:18px; }
-.pl-friend-row > .ui-icon { width:24px; height:24px; }
+.pl-friend-row > .ui-icon { width:30px; height:30px; }
 .plans-screen .pl-friend-row[aria-pressed=true] { border:2.5px solid var(--dark-teal); padding:11px; }
 .pl-friend-row[aria-pressed=true] > .ui-icon { color:var(--dark-teal); }
 .pl-main:has([data-no-match]:not([hidden])) :is(.pl-pick-heading,.pl-people,.pl-people + .pl-tip) { display:none; }
@@ -82,11 +82,11 @@
 .pl-contact small { font-size:13px; }
 .plans-screen .pl-contact[aria-disabled=true] { opacity:1; transform:none; cursor:default; }
 .pl-main .pl-waiting { color:var(--dark-teal); }
-.plans-screen .pl-contact > .ui-icon { color:var(--dark-teal); }
+.plans-screen .pl-contact > .ui-icon { width:27.5px; height:27.5px; color:var(--dark-teal); }
 .pl-text { display:grid; place-items:center; min-height:36px; box-sizing:border-box; padding:0 14px; border:1.5px solid var(--dark-teal); border-radius:18px; color:var(--dark-teal); font-size:15px; }
 .plans-screen .pl-choose { justify-content:flex-start; min-height:52px; padding-inline:14px; border-radius:16px; color:var(--dark-teal); font-size:16px; }
 .pl-main .pl-error { display:flex; align-items:center; gap:8px; color:var(--danger-text); font-size:14px; }
-.pl-error .ui-icon { flex:none; width:18px; height:18px; }
+.pl-error .ui-icon { flex:none; width:17.5px; height:17.5px; }
 .pl-main .pl-contacts-loading { display:grid; place-items:center; padding:8px 0; }
 .pl-main .pl-intro { background:var(--mint); }
 .pl-main .pl-intro h3 { font-size:20px; color:var(--dark-teal); }
@@ -107,7 +107,7 @@
 .pl-place > .ui-icon { position:absolute; left:14px; top:14px; width:20px; height:20px; color:var(--dark-teal); pointer-events:none; }
 .pl-main .pl-place input { padding-inline:44px; }
 .pl-place button { position:absolute; right:2px; top:2px; display:grid; place-items:center; width:44px; color:var(--muted); }
-.pl-place button .ui-icon { width:16px; height:16px; }
+.pl-place button .ui-icon { width:21.25px; height:21.25px; }
 .pl-under { display:flex; justify-content:space-between; gap:12px; margin-top:-8px; }
 .pl-under:has(> span):has(small[hidden]) { display:none; }
 .pl-main .pl-under :is(p,small) { font-size:13px; }
@@ -124,30 +124,30 @@
 .pl-school[aria-checked=true] span::before { margin-left:auto; }
 .pl-main .pl-school-choice { gap:4px; }
 .pl-turn { display:grid; margin-left:auto; color:var(--muted); }
-.pl-turn .ui-icon { width:14px; height:14px; transform:rotate(90deg); }
+.pl-turn .ui-icon { width:17.5px; height:17.5px; transform:rotate(90deg); }
 [aria-expanded=true] > .pl-turn,.pl-sharing[open] .pl-turn { transform:rotate(180deg); }
 .pl-main .pl-sharing { display:block; padding:0 14px; }
 .pl-sharing summary { display:flex; align-items:center; gap:8px; min-height:48px; list-style:none; color:var(--dark-teal); cursor:pointer; }
 .pl-sharing summary::-webkit-details-marker { display:none; }
 .pl-sharing summary .ui-icon { width:20px; height:20px; }
-.pl-sharing summary .pl-turn .ui-icon { width:14px; height:14px; }
+.pl-sharing summary .pl-turn .ui-icon { width:17.5px; height:17.5px; }
 .pl-sharing[open] { padding-bottom:12px; }
 .pl-sharing hr { margin:12px 0 4px; }
 /* A Hangout and a plan share the same head. */
 .pl-home { display:grid; gap:8px; }
 .pl-main .pl-home h3 { font-size:32px; line-height:1.15; }
 .pl-home p { display:flex; align-items:center; gap:8px; color:var(--muted); }
-.pl-home p > .ui-icon { flex:none; width:18px; height:18px; }
+.pl-home p > .ui-icon { flex:none; width:18.75px; height:18.75px; }
 .pl-main .pl-home .pl-kicker { color:var(--dark-teal); }
 .pl-home .pl-with { color:var(--ink); }
 .pl-when { font-size:15px; }
 .pl-when b { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:15px; background:var(--peach); color:var(--on-peach); font-size:14px; font-weight:400; }
-.pl-when b .ui-icon { width:15px; height:15px; }
+.pl-when b .ui-icon { width:17.5px; height:17.5px; }
 .pl-when > .ui-icon { margin-left:4px; }
 .pl-home-album { display:grid; gap:12px; }
 .pl-album-head { display:flex; align-items:center; gap:10px; }
 .pl-main .pl-album-head h3 { flex:1; font-size:22px; }
-.pl-album-head .pl-small .ui-icon { width:18px; height:18px; }
+.pl-album-head .pl-small .ui-icon { width:18.75px; height:18.75px; }
 .plans-screen .pl-round { display:grid; place-items:center; width:44px; border:1.5px solid var(--control-border); border-radius:50%; background:var(--white); color:var(--dark-teal); }
 .pl-round .ui-icon { width:20px; height:20px; }
 .pl-album { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 10px; align-items:start; }
@@ -162,12 +162,12 @@
 .pl-main .pl-album small { display:flex; align-items:center; gap:4px; margin-top:4px; }
 .pl-album small .ui-icon { width:14px; height:14px; }
 .pl-empty { display:grid; justify-items:center; gap:8px; padding:36px 0; color:var(--muted); }
-.pl-empty .ui-icon { width:30px; height:30px; }
+.pl-empty .ui-icon { width:35px; height:35px; --weight:6.4; }
 .pl-invited > div { display:grid; grid-template-columns:auto minmax(0,1fr); gap:12px; align-items:center; }
 .pl-invited .pl-face { width:40px; height:40px; }
 .pl-suggestion { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .plans-screen .pl-line { display:grid; grid-template-columns:24px minmax(0,1fr) auto; gap:12px; align-items:center; width:100%; text-align:left; }
-.pl-line > .ui-icon { width:22px; height:22px; color:var(--dark-teal); }
+.pl-line > .ui-icon { width:22.5px; height:22.5px; color:var(--dark-teal); }
 .pl-line > b { color:var(--dark-teal); font-size:16px; font-weight:400; }
 .plans-screen button.pl-card { padding:12px 16px; }
 /* The invitation */
@@ -176,7 +176,7 @@
 .pl-main .pl-organizer h3 { font-size:28px; line-height:1.15; color:var(--dark-teal); }
 .pl-main:has(.pl-organizer) > p { text-align:center; }
 .pl-link-message { min-height:60vh; align-content:center; justify-self:center; display:grid; justify-items:center; gap:16px; text-align:center; font-size:20px; max-width:300px; }
-.pl-link-message .ui-icon { width:44px; height:44px; color:var(--muted); }
+.pl-link-message .ui-icon { width:55px; height:55px; color:var(--muted); }
 /* Adding a pic */
 .pl-viewer { display:grid; gap:10px; }
 .pl-viewer :is(img,video) { width:100%; max-height:62vh; object-fit:contain; border-radius:12px; }
@@ -285,7 +285,7 @@
 .plans-screen .pl-all-row { display:grid; grid-template-columns:44px minmax(0,1fr) auto; gap:12px; align-items:center; text-align:left; min-height:60px; border-bottom:1px solid color-mix(in srgb,var(--ink) 14%,transparent); font-size:16px; }
 .pl-all-row .pl-art { width:44px; height:44px; border-radius:50%; font-size:22px; }
 .pl-all-row small { font-size:14px; }
-.pl-all-row > .ui-icon { width:14px; height:14px; color:var(--muted); }
+.pl-all-row > .ui-icon { width:16.25px; height:16.25px; color:var(--muted); }
 /* WhosDownFriendView */
 .plans-screen:has(.pl-friend) { background:black; }
 .plans-screen:has(.pl-friend) .pl-top { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
@@ -297,7 +297,7 @@
 .pl-friend-photo img + img { inset:calc(72px + env(safe-area-inset-top)) 16px auto auto; width:22%; height:auto; aspect-ratio:3/4; border:2px solid white; border-radius:15px; }
 .pl-friend-top { display:flex; align-items:center; gap:10px; }
 .plans-screen .pl-friend-top button { display:grid; place-items:center; flex:none; width:44px; border-radius:50%; background:#0006; color:white; }
-.pl-friend-top .ui-icon { width:20px; height:20px; }
+.pl-friend-top .ui-icon { width:25px; height:25px; }
 .pl-friend-top .pl-face { width:36px; height:36px; font-size:15px; }
 .pl-friend-top p { flex:1; min-width:0; font-size:17px; text-shadow:0 1px 4px #0008; }
 .pl-main .pl-friend-top small { color:#ffffffd9; font-size:13px; }

@@ -14,14 +14,13 @@ export function inboxRowMarkup(room, handleId, now = Date.now()) {
         <span class="dm-peer">
             <b id="${esc(handleId)}">${esc(handle)}</b>
             ${room.peer_school_email_verified === true ? `<span role="img" aria-label="School email verified">${uiIcon("shield-check")}</span>` : ""}
+            ${room.muted ? `<span role="img" aria-label="Muted" class="dm-muted">${uiIcon("bell-slash-filled")}</span>` : ""}
             ${room.state === "request_sent" ? '<span class="dm-request-tag">Request</span>' : ""}
             ${room.can_send === false ? `<span role="img" aria-label="You can’t message right now">${ICONS.lock}</span>` : ""}
-            ${room.muted ? '<span class="visually-hidden">Muted</span>' : ""}
         </span>
         <span class="dm-preview">
             <small>${esc(preview)}</small>
             ${time ? `<time datetime="${esc(room.last_message_at)}">· ${time}</time>` : ""}
         </span>
-        ${room.muted ? ICONS.muted : ""}
         ${unread ? `<em role="img" aria-label="${unread} unread">${unread > 99 ? "99+" : unread}</em>` : ""}`;
 }

@@ -702,6 +702,7 @@ h3 { font-size: 1.45rem; }
 .give-tbh-copy { display: grid; gap: 3px; min-width: 0; }
 .give-tbh-copy strong { font-size: 18px; font-weight: 400; }
 .give-tbh-copy small { color: var(--muted); font-size: 13px; line-height: 1.3; }
+.give-tbh-chevron, .feed-lock-alerts-chevron { display: grid; place-content: center; }
 .give-tbh-chevron svg { width: 18.75px; height: 18.75px; --weight: 13.2; }
 .give-tbh-dialog .sheet-heading { padding-inline: 18px; }
 .give-tbh-list { display: grid; gap: 12px; padding: 18px; }
@@ -861,7 +862,7 @@ h3 { font-size: 1.45rem; }
 .school-rank-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .school-rank-card > strong { width: 100%; overflow: hidden; font-size: .98rem; line-height: 1.08; text-overflow: ellipsis; white-space: nowrap; }
 .school-rank-card > small { color: var(--muted); font-size: .73rem; }
-.school-rank-card > small span { color: var(--heart-pink); }
+.school-rank-card > small span { display: inline-grid; vertical-align: middle; color: var(--heart-pink); }
 .school-rank-card > small svg { width: 13.75px; height: 13.75px; }
 .settings-row { width: 100%; display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 13px; border: var(--line); border-radius: 15px; background: rgba(var(--surface-rgb),.9); cursor: pointer; text-align: left; }
 .settings-row:disabled { cursor: not-allowed; }
@@ -1862,6 +1863,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .reaction-control.disabled { opacity: .55; }
 .reaction-control button { height: 32px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
 .reaction-picker-button { width: 36px; font-size: 21px !important; line-height: 1; }
+.reaction-picker-button > span:has(> .ui-icon) { display: grid; }
 .reaction-count-button { width: 26px; min-width: 26px !important; color: var(--dark-teal); font-size: 12px !important; }
 .reaction-divider { align-self: center; width: 1px; height: 18px; background: rgba(0,0,0,.14); }
 
@@ -2390,7 +2392,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .blocked-users-dialog { position: fixed; inset: 0; margin: 0 auto; width: min(650px,100%); max-width: none; height: 100dvh; max-height: none; padding: max(16px, env(safe-area-inset-top)) 16px 24px; border: 0; background: var(--aqua); color: var(--ink); }
 .blocked-users-dialog > header { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; margin-bottom: 20px; }
 .blocked-users-dialog h2 { font-size: 20px; margin: 0; text-align: center; }
-.blocked-users-dialog [data-close] { width: 44px; height: 44px; border: 0; background: transparent; color: var(--ink); font-size: 32px; }
+.blocked-users-dialog [data-close] { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--ink); }
 .blocked-users-list { display: grid; gap: 12px; }
 .blocked-user-row { display: flex; align-items: center; gap: 12px; padding: 14px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); }
 .blocked-user-text { display: grid; gap: 3px; min-width: 0; flex: 1; }
@@ -2426,6 +2428,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .school-feed-controls button.active { box-shadow: inset 0 0 0 2px var(--peach); }
 .detail-overflow-button::after { inset: -5px; }
 .detail-back-button { min-height: 44px; min-width: 44px; }
+.detail-back-button:has(> .ui-icon:only-child) { justify-content: center; }
 /* The reaction count's hit area reaches past the card's padding edge; let the paint containment of
    content-visibility clip a little further out so it is not cut back to 35px. */
 #feedList > [data-list-key] { overflow-clip-margin: 12px; }
