@@ -209,11 +209,11 @@ test("targeted boost and TBH share the iOS-style row; a classmate's row keeps it
     });
     // ClassmateAddCard: the same card, with Add on its trailing edge.
     await expect(directoryRow).toHaveCSS("min-height", "72px");
-    await expect(directoryRow).toHaveCSS("border-radius", "14px");
-    await expect(directoryRow).toHaveCSS("border-bottom-width", "1px");
+    await expect(directoryRow).toHaveCSS("border-radius", "20px");
+    await expect(directoryRow).toHaveCSS("border-bottom-width", "2px");
     await expect(directoryRow).toHaveCSS("background-color", "rgb(255, 255, 255)");
     const directorySearchStyles = await searchStyles(directory.locator(".classmate-picker-search"));
-    expect(directorySearchStyles).toEqual(["44px", "1px", "12px", "rgb(255, 255, 255)"]);
+    expect(directorySearchStyles).toEqual(["44px", "2px", "20px", "rgb(255, 255, 255)"]);
     await expect(directoryRow.getByRole("button", { name: /^Maya Chen, Senior, \d+ this week/ })).toBeVisible();
     await expect(directoryRow).not.toContainText("@maya_c");
     const askIndicator = directoryRow.locator(".classmate-ask-indicator");
@@ -259,7 +259,7 @@ test("targeted boost and TBH share the iOS-style row; a classmate's row keeps it
     const targeted = page.locator("#targetedBoostDialog .classmate-picker-row").first();
     const targetedStyles = await pickerStyles(targeted);
     const targetedSearchStyles = await searchStyles(page.locator("#targetedBoostDialog .classmate-picker-search"));
-    expect(targetedStyles).toEqual(["grid", "46px", "12px", "12px", "72px", "1px", "14px", "rgb(255, 255, 255)"]);
+    expect(targetedStyles).toEqual(["grid", "46px", "12px", "11px 15px", "72px", "2px", "20px", "rgb(255, 255, 255)"]);
     expect(targetedSearchStyles).toEqual(directorySearchStyles);
     await page.locator("#targetedBoostDialog [data-close-dialog]").click();
 

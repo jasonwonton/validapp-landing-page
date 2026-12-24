@@ -7833,11 +7833,11 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         if (target.matches("[data-leave-current-chat]")) {
             const group = isGroupChat(store.state.detail?.chat);
             if (!await confirmSheet(group ? {
-                title: "Leave this group?",
+                title: "Leave this group?", card: true,
                 message: "It leaves your Chats and you stop getting its messages. Everyone else stays in it.",
                 confirmLabel: "Leave Group", destructive: true,
             } : {
-                title: "Leave & delete this chat?",
+                title: "Leave & delete this chat?", card: true,
                 message: "This removes the chat from your Chats. Other people keep their copy.",
                 confirmLabel: "Leave & Delete", destructive: true,
             })) return;

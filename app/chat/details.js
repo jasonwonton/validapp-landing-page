@@ -333,10 +333,10 @@ export function createChatDetails(room) {
         async remove(member) {
             const invited = member.status === "invited", name = displayMember(member);
             if (!await confirmSheet(invited ? {
-                title: "Cancel invite?", message: "They won't be able to join this group unless an admin invites them again.",
+                title: "Cancel invite?", card: true, message: "They won't be able to join this group unless an admin invites them again.",
                 confirmLabel: "Cancel Invite", destructive: true,
             } : {
-                title: `Remove ${name}?`, message: "They'll immediately lose access and stop receiving new messages. Mementos they already shared stay in the group.",
+                title: `Remove ${name}?`, card: true, message: "They'll immediately lose access and stop receiving new messages. Mementos they already shared stay in the group.",
                 confirmLabel: "Remove", destructive: true,
             })) return;
             const current = visitCheck(), detail = store.state.detail;
@@ -395,7 +395,7 @@ export function createChatDetails(room) {
             // personActionFinished: a report from a group offers to leave.
             if (!current() || !view) return;
             if (await confirmSheet({
-                title: "Report submitted", message: `Your report about ${displayMember(member)} was sent for review. Would you also like to leave this group?`,
+                title: "Report submitted", card: true, message: `Your report about ${displayMember(member)} was sent for review. Would you also like to leave this group?`,
                 confirmLabel: "Leave Group", cancelLabel: "Stay", destructive: true,
             }) && current()) await room.leave();
         },

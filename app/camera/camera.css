@@ -331,7 +331,7 @@
 /* The title centres on the pill: a spacer as wide as the arrow disc on its left. */
 .send-to-send-title { flex: 1; overflow: hidden; overflow: clip visible; min-width: 0; padding-left: 48px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 /* "Choose where to send" whole, and still centred, on the narrowest phones. */
-@media (max-width: 359px) { .send-to-send { font-size: 17px; } }
+@media (max-width: 359px) { .send-to-send { font-size: 16px; } }
 .send-to-send-disc { width: 36px; height: 36px; flex: 0 0 36px; display: grid; place-items: center; border-radius: 50%; background: #000; color: #fff; }
 .send-to-send:disabled .send-to-send-disc { background: rgba(0,0,0,.35); }
 .send-to-send-disc .ui-icon { width: 18px; height: 18px; stroke-width: 3; }

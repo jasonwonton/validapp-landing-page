@@ -298,7 +298,7 @@ export async function reportChatFlow({ api, viewerId, photosEnabled = false, cha
     if (!await flows.reportChat({ api, viewerId, chatName, photosEnabled, submit, userMessage })) return false;
     haptic?.("success");
     const leaving = await confirmSheet({
-        title: "Report submitted",
+        title: "Report submitted", card: true,
         message: `Your report about ${chatName} was sent for review. Would you also like to leave ${isGroup ? "this group" : "this chat"}?`,
         confirmLabel: isGroup ? "Leave Group" : "Leave & Delete",
         cancelLabel: "Stay",

@@ -1,7 +1,6 @@
 /* Keep navigation and the final action in reach while long lists and fields scroll. */
 .ui-sheet.report-flow,
 .ui-sheet.safety-action-sheet {
-    width: min(440px, calc(100% - 32px));
     overflow: hidden;
     overflow-wrap: anywhere;
 }
@@ -10,10 +9,15 @@
 .safety-action-sheet .safety-action-content {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    max-height: calc(var(--visual-viewport-height, 100dvh) - 38px);
-    padding: 18px;
+    gap: 16px;
+    max-height: calc(var(--visual-viewport-height, 100dvh) - 24px);
+    padding: 26px 20px calc(12px + var(--safe-bottom));
 }
+
+.report-flow .report-flow-step { padding: 18px 20px calc(14px + var(--safe-bottom)); }
+.report-flow .report-flow-step[data-step="categories"] { gap: 18px; }
+.report-flow .report-flow-header > .report-flow-heading { padding-top: 8px; }
+.report-flow .report-flow-header > :last-child { margin-right: -6px; }
 
 .report-flow .report-flow-header {
     display: flex;
@@ -22,10 +26,7 @@
     gap: 12px;
 }
 
-.report-flow h2,
-.safety-action-sheet h2 {
-    font-size: 20px;
-}
+.report-flow h2 { font-size: 20px; }
 
 .report-flow p,
 .safety-action-sheet p { margin: 0; }
@@ -33,11 +34,11 @@
 .report-flow .report-flow-heading,
 .safety-action-sheet .safety-action-header {
     display: grid;
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
 }
 
-.safety-action-sheet .safety-action-header { text-align: center; }
+.safety-action-sheet .safety-action-header { padding-inline: 4px; }
 
 .report-flow .report-flow-subtitle,
 .report-flow .report-flow-message,
@@ -65,9 +66,9 @@
     width: 36px;
     height: 36px;
     padding: 8px;
-    border: 1px solid var(--outline);
+    border: 2px solid var(--outline);
     border-radius: 50%;
-    background: var(--mint);
+    background: var(--modal-fill);
 }
 
 .report-flow .report-flow-categories,
@@ -84,6 +85,9 @@
     list-style: none;
 }
 
+.safety-action-sheet .safety-action-list { gap: 10px; }
+.safety-action-sheet .safety-action-row { gap: 14px; }
+
 .report-flow .report-flow-category,
 .safety-action-sheet .safety-action-row,
 .report-flow .report-flow-photo-add {
@@ -95,7 +99,7 @@
     padding: 12px 18px;
     border: var(--line);
     border-radius: 18px;
-    background: var(--white);
+    background: var(--modal-fill);
     color: var(--ink);
     font-size: 18px;
     text-align: start;
@@ -104,7 +108,7 @@
 
 .report-flow .report-flow-category:active,
 .safety-action-sheet .safety-action-row:active,
-.report-flow .report-flow-photo-add:active { background: var(--mint); }
+.report-flow .report-flow-photo-add:active { background: var(--modal-fill-strong); }
 
 .report-flow .report-flow-category-icon,
 .safety-action-sheet .safety-action-icon {
@@ -120,7 +124,7 @@
     display: flex;
     flex: none;
     margin-inline-start: auto;
-    color: var(--muted);
+    color: var(--text-tertiary);
 }
 
 .report-flow .report-flow-chevron svg { width: 16px; height: 16px; }
@@ -136,11 +140,11 @@
 
 .report-flow .report-flow-note {
     display: grid;
-    gap: 8px;
-    padding: 12px;
-    border: 2px solid var(--outline);
+    gap: 10px;
+    padding: 14px;
+    border: var(--line);
     border-radius: 16px;
-    background: var(--mint);
+    background: var(--modal-fill);
     font-size: 14px;
 }
 
@@ -155,7 +159,7 @@
     padding: 6px 12px;
     border: 2px solid var(--outline);
     border-radius: var(--button-radius-capsule);
-    background: var(--white);
+    background: var(--modal-fill);
     color: var(--dark-teal);
     text-decoration: none;
 }
@@ -170,24 +174,25 @@
     resize: vertical;
     border: 2px solid var(--outline);
     border-radius: 16px;
-    background: var(--white);
+    background: var(--modal-fill);
     color: var(--ink);
 }
 
-.report-flow textarea::placeholder { color: var(--muted); opacity: 1; }
+.report-flow textarea::placeholder { color: color-mix(in srgb, var(--ink) 50%, transparent); opacity: 1; }
 
 .report-flow .report-flow-photo { display: grid; gap: 6px; }
 
 .report-flow .report-flow-photo-add {
     min-height: var(--button-height-small);
-    padding: 9px 14px;
+    padding: 0 16px;
+    border-radius: 16px;
     font-size: 16px;
 }
 
-.report-flow .report-flow-photo-added { display: flex; align-items: center; gap: 10px; }
+.report-flow .report-flow-photo-added { display: flex; align-items: center; gap: 12px; padding: 10px; border: var(--line); border-radius: 16px; background: var(--modal-fill); font-size: 15px; }
 .report-flow .report-flow-photo-added button { margin-inline-start: auto; }
 .report-flow .report-flow-photo-added img { width: 56px; height: 56px; object-fit: cover; border-radius: 12px; }
-.report-flow .report-flow-fineprint { color: var(--muted); font-size: 13px; }
+.report-flow .report-flow-fineprint { color: var(--muted); font-size: 12px; }
 .report-flow .report-flow-error { color: var(--danger-text); font-size: 13px; }
 
 .report-flow .report-flow-spinner {
@@ -210,11 +215,14 @@
     min-height: 52px;
     margin: 0;
     padding: 10px 16px;
-    border: var(--line);
+    border: 2px solid var(--outline);
     border-radius: 26px;
-    font-size: 18px;
+    font-size: 17px;
     cursor: pointer;
 }
+
+.safety-action-sheet .safety-action-cancel { min-height: 50px; background: var(--modal-fill); color: var(--ink); }
+.safety-action-sheet .safety-action-cancel:active { background: var(--modal-fill-strong); }
 
 .report-flow :disabled { cursor: default; }
 
@@ -224,23 +232,6 @@
 .safety-action-sheet button:focus-visible {
     outline: 3px solid var(--dark-teal);
     outline-offset: -5px;
-}
-
-@media (max-width: 470px) {
-    .ui-sheet.report-flow,
-    .ui-sheet.safety-action-sheet {
-        inset: auto 0 0;
-        width: 100%;
-        max-height: calc(var(--visual-viewport-height, 100dvh) - 8px);
-        margin: 0;
-        border-radius: 28px 28px 0 0;
-    }
-
-    .report-flow .report-flow-step,
-    .safety-action-sheet .safety-action-content {
-        max-height: calc(var(--visual-viewport-height, 100dvh) - 14px);
-        padding: 16px 16px calc(16px + var(--safe-bottom));
-    }
 }
 
 @media (max-height: 620px) {
@@ -256,7 +247,12 @@
 
 /* "Sign out?" with what hasn't gone out yet (settings/sign-out-sheet.js) */
 .sign-out-sheet .sign-out-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.sign-out-sheet .safety-action-header { padding-top: 8px; text-align: start; }
+.sign-out-sheet .safety-action-content { gap: 18px; padding-top: 18px; }
+.sign-out-sheet .safety-action-header { padding: 8px 0 0; }
+.sign-out-sheet .safety-action-header h2 { font-size: 20px; }
+.sign-out-sheet .safety-action-message { font-size: 14px; }
+.sign-out-sheet .safety-action-list { gap: 8px; }
+.sign-out-sheet .sign-out-close { margin-right: -6px; }
 
 .sign-out-sheet .sign-out-close {
     display: grid;
@@ -271,15 +267,15 @@
     cursor: pointer;
 }
 
-.sign-out-sheet .sign-out-close svg { width: 36px; height: 36px; padding: 8px; border: 1px solid var(--outline); border-radius: 50%; background: var(--mint); }
+.sign-out-sheet .sign-out-close svg { width: 36px; height: 36px; padding: 8px; border: 2px solid var(--outline); border-radius: 50%; background: var(--modal-fill); }
 
-.sign-out-sheet .sign-out-items { display: grid; gap: 10px; min-height: 0; margin: 0; padding: 14px 16px; overflow-y: auto; border-radius: 18px; background: var(--mint); list-style: none; }
+.sign-out-sheet .sign-out-items { display: grid; gap: 10px; min-height: 0; margin: 0; padding: 14px 16px; overflow-y: auto; border-radius: 18px; background: var(--modal-fill); list-style: none; }
 .sign-out-sheet .sign-out-items li { display: flex; gap: 10px; font-size: 16px; }
 .sign-out-sheet .sign-out-mark { display: flex; flex: 0 0 18px; align-items: center; height: 1.3em; color: var(--muted); }
 .sign-out-sheet .sign-out-mark svg { width: 17px; height: 17px; }
 .sign-out-sheet .is-not-sent .sign-out-mark { color: var(--danger-text); }
 
-.sign-out-sheet .sign-out-sending { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 12px 21px; border-radius: 18px; background: var(--mint); color: var(--muted); font-size: 17px; }
+.sign-out-sheet .sign-out-sending { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 12px 16px; border-radius: 18px; background: var(--modal-fill); color: var(--muted); font-size: 17px; }
 
 /* Settings > Privacy */
 .privacy-screen {
@@ -338,8 +334,8 @@
 .privacy-screen-body {
     display: grid;
     align-content: start;
-    gap: 18px;
-    padding: 6px 16px calc(18px + var(--safe-bottom));
+    gap: 24px;
+    padding: 12px 16px calc(28px + var(--safe-bottom));
     overflow-y: auto;
     overscroll-behavior: contain;
 }
@@ -367,43 +363,46 @@
     font-weight: 400;
 }
 
-.privacy-section-title,
+.privacy-section { gap: 10px; }
+.privacy-section-title { padding-inline: 16px; }
 .privacy-footer { padding-inline: 12px; }
 .privacy-card-note { padding-inline: 4px; }
-.privacy-section-title { font-size: 16px; }
+.privacy-section-title { font-size: 15px; }
 
 .privacy-card {
     gap: 14px;
-    padding: 10px;
+    padding: 14.5px;
     border: var(--line);
     border-radius: 18px;
-    background: var(--white);
+    background: rgba(var(--surface-rgb),.75);
 }
 
 .privacy-row,
 .privacy-toggle,
 .privacy-choice {
     display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) auto;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     width: 100%;
     min-height: var(--button-height-medium);
-    padding: 8px 10px;
+    padding: 14px;
     border: 0;
     border-radius: 14px;
-    background: color-mix(in srgb, var(--mint) 36%, var(--white));
+    background: rgba(var(--surface-rgb),.9);
     color: var(--ink);
     text-align: start;
     cursor: pointer;
 }
 
-.privacy-row-text { display: grid; gap: 2px; }
+.privacy-row-text { display: grid; gap: 3px; }
 .privacy-row-text strong { font-size: 17px; font-weight: 400; }
-.privacy-row-text small { color: var(--muted); font-size: 14px; }
+.privacy-row-text small { color: var(--muted); font-size: 13px; }
 .privacy-glyph { display: block; width: 21px; height: 21px; }
 .privacy-row-icon, .privacy-choice-icon { color: var(--dark-teal); }
-.privacy-row-chevron, .privacy-info-button { color: var(--muted); }
+.privacy-row-icon { justify-self: center; }
+.privacy-info-button { color: var(--muted); }
+.privacy-row-chevron { color: var(--text-tertiary); }
 .privacy-row-chevron .privacy-glyph { width: 16px; height: 16px; }
 
 .privacy-tier-icon {
@@ -416,7 +415,7 @@
 /* The info control has its own hit area immediately before the switch. */
 .privacy-toggle-tile { position: relative; }
 .privacy-toggle .privacy-row-text { padding-inline-end: 44px; }
-.privacy-info-button { position: absolute; inset-inline-end: 61px; top: calc(50% - 22px); }
+.privacy-info-button { position: absolute; inset-inline-end: 66px; top: calc(50% - 22px); }
 .privacy-info-button .privacy-glyph { width: 18px; height: 18px; }
 .privacy-toggle:disabled, .privacy-choice:disabled { cursor: default; }
 .privacy-toggle:disabled .settings-switch, .privacy-choice:disabled { opacity: .72; }
@@ -488,15 +487,17 @@
 
 /* On narrow tiles give the subtitle the full line below both actions. */
 @media (max-width: 420px) {
-    .privacy-toggle { gap: 0 6px; }
+    .privacy-toggle { gap: 3px 12px; }
     .privacy-toggle .privacy-row-text { display: contents; }
-    .privacy-toggle strong { display: grid; align-items: center; min-height: 44px; padding-inline-end: 44px; }
+    .privacy-toggle strong { display: grid; align-items: center; min-height: 28px; padding-inline-end: 36px; }
     .privacy-toggle small { grid-column: 2 / -1; grid-row: 2; }
     .privacy-toggle .settings-switch { grid-column: 3; grid-row: 1; }
-    .privacy-info-button { top: 8px; }
+    .privacy-info-button { top: 6px; }
 }
 
 /* Audience and notice actions stay in reach while their copy scrolls. */
+.ui-sheet.privacy-audience-sheet { border: 0; background: var(--aqua); }
+.ui-sheet.privacy-audience-sheet h2 { font-size: 24px; }
 .ui-sheet.privacy-audience-sheet,
 .ui-sheet.moderation-notice {
     width: min(440px, calc(100% - 32px));
@@ -521,30 +522,19 @@
     overscroll-behavior: contain;
 }
 
-.privacy-audience-body .privacy-card {
-    gap: 8px;
-    padding: 0;
-    border: 0;
-}
+.privacy-audience-body .privacy-card { padding: 14.5px; }
 
 .privacy-choice {
-    grid-template-columns: 36px minmax(0, 1fr) auto;
-    min-height: 62px;
-    padding: 9px;
-    border: 2px solid transparent;
-}
-.privacy-choice[aria-checked="true"] {
-    border-color: var(--outline);
-    background: var(--mint);
+    grid-template-columns: 44px minmax(0, 1fr) auto;
 }
 .privacy-choice-icon, .privacy-choice-check {
     display: grid;
     place-items: center;
     border-radius: 50%;
 }
-.privacy-choice-icon { width: 36px; height: 36px; background: var(--white); }
-.privacy-choice-check:empty { display: none; }
-.privacy-choice-check:not(:empty) { width: 22px; height: 22px; background: var(--dark-teal); color: var(--white); }
+.privacy-choice-icon { width: 44px; height: 44px; border: 2px solid var(--outline); border-radius: 12px; background: var(--white); }
+.privacy-choice-check { width: 22px; height: 22px; border: 2px solid var(--text-tertiary); }
+.privacy-choice-check:not(:empty) { border: 0; background: var(--peach); color: var(--white); }
 .privacy-choice-check .privacy-glyph { width: 16px; height: 16px; }
 .privacy-sheet-footers p { margin: 0; }
 .privacy-audience-body .privacy-locked-row { margin: 0; }
@@ -553,9 +543,9 @@
 .polls-off-action,
 .moderation-notice-acknowledge {
     flex: none;
-    min-height: var(--button-height-small);
-    border: var(--line);
-    font-size: 18px;
+    min-height: 56px;
+    border: var(--action-edge);
+    font-size: 20px;
 }
 
 @media (max-width: 600px) {
@@ -568,7 +558,7 @@
     }
     .privacy-audience-content {
         max-height: calc(100dvh - 14px - env(safe-area-inset-top));
-        padding: 16px max(16px, env(safe-area-inset-right)) calc(14px + var(--safe-bottom)) max(16px, env(safe-area-inset-left));
+        padding: 28px max(16px, env(safe-area-inset-right)) calc(28px + var(--safe-bottom)) max(16px, env(safe-area-inset-left));
     }
 }
 

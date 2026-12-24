@@ -274,7 +274,7 @@ export async function openParentView({ api, client, session, feedVoterLine, onSi
         const pause = async () => {
             const requestDeletion = deletes.checked;
             const confirmed = await confirmSheet({
-                title: PERMISSION_COPY.confirmTitle(name), message: PERMISSION_COPY.confirmMessage(name, requestDeletion),
+                title: PERMISSION_COPY.confirmTitle(name), card: true, message: PERMISSION_COPY.confirmMessage(name, requestDeletion),
                 confirmLabel: PERMISSION_COPY.pause, destructive: true,
             });
             if (!confirmed || !alive() || !dialog.open) return;

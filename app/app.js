@@ -7010,7 +7010,7 @@ async function revealQuestionSubmitter(button) {
     const cost = Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST);
     if (remaining <= 0 && Number(state.profile?.aura_points || 0) < cost) return void alertSheet({ title: "Couldn't reveal this question", message: "You need another reveal or more aura to do that." });
     if (!await confirmSheet({
-        title: "Reveal who made this question?",
+        title: "Reveal who made this question?", card: true,
         message: remaining > 0 ? freeRevealConfirmationMessage(remaining) : `Spend ${cost.toLocaleString()} aura to reveal the classmate who submitted it.`,
         confirmLabel: remaining > 0 ? "Use 1 Reveal" : `Spend ${cost.toLocaleString()} aura`,
     })) return;
@@ -7259,7 +7259,7 @@ async function revealFeedSender() {
     }
     // QuestionDetailRevealConfirmations: a free reveal is spent only after "Use 1 Reveal".
     if (!await confirmSheet({
-        title: "Reveal who sent this?",
+        title: "Reveal who sent this?", card: true,
         message: freeRevealConfirmationMessage(remaining),
         confirmLabel: "Use 1 Reveal",
     })) return;
@@ -7297,7 +7297,7 @@ async function moderateFeedItem(action) {
     // QuestionDetailModerationConfirmations.
     const sheets = {
         block: { title: PERSON_SAFETY_COPY.blockHiddenTitle, message: PERSON_SAFETY_COPY.blockHiddenSenderMessage, confirmLabel: PERSON_SAFETY_COPY.block, destructive: true },
-        dismiss: { title: "Delete This Question?", message: "This question and its votes will be deleted from your Inbox and School Feed. It won't be reported or affect anyone else.", confirmLabel: "Delete" },
+        dismiss: { title: "Delete This Question?", card: true, message: "This question and its votes will be deleted from your Inbox and School Feed. It won't be reported or affect anyone else.", confirmLabel: "Delete" },
         report: {},
     };
     const sheet = sheets[action];
@@ -9324,7 +9324,7 @@ function votePromptInvite(choice) {
 // PlayGameView+Overlays' ConfirmationModal, then the invite, then the toast.
 async function promptVoteInvite(question, { name, votes }) {
     const accepted = await confirmSheet({
-        title: `Invite ${name}?`,
+        title: `Invite ${name}?`, card: true,
         message: votes ? `They have ${votes.toLocaleString()} votes waiting on Valid.` : "Valid is more fun with more people! :)",
         confirmLabel: "Invite",
         cancelLabel: "Cancel",
@@ -9462,8 +9462,8 @@ async function revealPlayQuestionSubmitter(button) {
     if (remaining <= 0 && Number(state.profile?.aura_points || 0) < cost) return void alertSheet({ title: "Couldn't reveal this question", message: "You need another reveal or more aura to do that." });
     const left = Math.max(0, remaining - 1);
     if (!await confirmSheet(remaining > 0
-        ? { title: "Reveal who made this question?", message: `This uses 1 of your weekly reveals. You will have ${left} ${left === 1 ? "reveal" : "reveals"} left.`, confirmLabel: "Use 1 Reveal" }
-        : { title: "Reveal who made this question?", message: `Spend ${cost.toLocaleString()} aura to reveal the classmate who submitted it.`, confirmLabel: `Spend ${cost.toLocaleString()} aura` })) return;
+        ? { title: "Reveal who made this question?", card: true, message: `This uses 1 of your weekly reveals. You will have ${left} ${left === 1 ? "reveal" : "reveals"} left.`, confirmLabel: "Use 1 Reveal" }
+        : { title: "Reveal who made this question?", card: true, message: `Spend ${cost.toLocaleString()} aura to reveal the classmate who submitted it.`, confirmLabel: `Spend ${cost.toLocaleString()} aura` })) return;
     button.disabled = true;
     try {
         const result = await api.revealQuestionSubmitter(api.user.id, question.id);
@@ -10534,7 +10534,7 @@ async function beginAccountDeletion() {
     // SettingsView.passkeyWarningMessage(.deleteAccount): "Set Up Passkey" is the main button.
     if (accountNeedsPasskey()) {
         const choice = await choiceSheet({
-            title: "Don't Lose Your Account",
+            title: "Don't Lose Your Account", card: true,
             message: "You don't have a passkey. If you delete the app and lose access to this phone number during the 5-day countdown, you won't be able to recover your account. Set up a passkey first.",
             confirmLabel: "Set Up Passkey",
             secondaryLabel: "Delete Anyway",
@@ -10689,7 +10689,7 @@ async function confirmSignOut() {
     if (button.disabled) return;
     if (accountNeedsPasskey()) {
         const choice = await choiceSheet({
-            title: "Don't Lose Your Account",
+            title: "Don't Lose Your Account", card: true,
             message: PASSKEY_SIGN_OUT_WARNING,
             confirmLabel: "Set Up Passkey",
             secondaryLabel: "Sign Out Anyway",
