@@ -123,7 +123,7 @@ test("the viewer's own Memento shows as it sends, and the gate says it opens wit
     });
     await openRoom(page, "Weekend Crew");
     const composer = await captureMemento(page);
-    await composer.getByRole("button", { name: /^Send to / }).click();
+    await composer.getByRole("button", { name: "Send to Weekend Crew", exact: true }).click();
     await expect(composer).toBeHidden();
     await page.locator("[data-open-memento-gallery]").click();
     const dialog = pageDialog(page);

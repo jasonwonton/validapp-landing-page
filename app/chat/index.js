@@ -409,6 +409,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                     <button class="review-save" type="button" data-save-memento aria-label="Save"><span class="review-save-circle">${uiIcon('save-down')}</span><small>Save</small></button>
                     <button class="primary-button memento-publish send-pill" type="submit" disabled><span class="send-pill-title">Send</span>${uiIcon('send')}</button>
                 </div>
+                <button class="memento-more" type="button" data-memento-more aria-description="Choose more chats and friends for this Memento" hidden disabled>Send to more…</button>
             </form>
             <div class="camera-mode-bar" role="group" aria-label="Camera mode" hidden><button type="button" data-camera-mode="memento" aria-label="Memento">MEMENTO</button><button type="button" data-camera-mode="snap" aria-label="Camera">CAMERA</button></div>
         </dialog>
@@ -4926,6 +4927,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
 
     // ReviewSendTitle.toChat: "Send to Crew" from a chat, "Send" without a name.
     function renderMementoAudience() {
+        $("[data-memento-more]").hidden = Boolean(mementoFromTab);
         // The Camera tab has no home chat: "Send" opens Send to (MementoReviewFlow).
         if (mementoFromTab) {
             $(".memento-publish .send-pill-title").textContent = mementoPublishing ? "Sending…" : "Send";
@@ -4938,10 +4940,12 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         $(".memento-publish .send-pill-title").textContent = mementoPublishing ? "Sending…" : destination ? `Send to ${destination}` : "Send";
     }
 
+    const setMementoSendable = (on) => $$(".memento-publish, [data-memento-more]").forEach((button) => { button.disabled = !on; });
+
     async function prepareSelectedMemento(file) {
         const generation = ++mementoPreparationGeneration;
         $(".memento-status").textContent = "Preparing photo…";
-        $(".memento-publish").disabled = true;
+        setMementoSendable(false);
         mementoRequestId = null;
         try {
             const prepared = await prepareMementoImages(file, selectedMementoSecondarySourceFile);
@@ -4953,7 +4957,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
             $(".memento-swap-hint").hidden = !selectedMementoSecondaryFile;
             mementoSaved = false;
             renderMementoSave();
-            $(".memento-publish").disabled = false;
+            setMementoSendable(true);
         } catch (error) {
             if (generation !== mementoPreparationGeneration) return;
             selectedMementoFile = null;
@@ -4987,15 +4991,40 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         event.preventDefault();
         if (mementoPublishing) return;
         if (mementoFromTab) return publishMementoToAudience();
-        if (requestBlocksMedia()) return;
+        // To this chat only, whatever Send to held (MementoReviewFlow).
+        return sendRoomMemento([store.state.activeChatId]);
+    }
+
+    // "Send to more…" (DailyHighlightComposerView.openSendToMore): Send to with
+    // this chat ticked for good and nothing else ticked.
+    let choosingMementoAudience = false;
+    async function sendMementoToMore() {
+        const chat = store.state.chats.find((item) => item.id === store.state.activeChatId) || store.state.detail?.chat;
+        const file = selectedMementoFile;
+        if (!chat || !file || mementoFromTab || mementoPublishing || choosingMementoAudience || requestBlocksMedia()) return;
+        choosingMementoAudience = true;
+        const choice = await loadSendTo().then(({ openSendTo }) => openSendTo({
+            api, userId: userId(), config: getConfig(), mode: "memento", keptChat: chat,
+            postedChatIds: mementoChatsSentToday(), allowsChats: true, haptic: feedback,
+            inviteNumbers: () => (contactsHost?.hasNumbers() ? { size: 1, get: contactsHost.numberOf } : null),
+        })).finally(() => { choosingMementoAudience = false; });
+        if (!choice || selectedMementoFile !== file || store.state.activeChatId !== chat.id) return;
+        await sendRoomMemento(choice.chatIds);
+    }
+
+    const mementoChatsSentToday = () => new Set([...mementoSentToday].filter(([, date]) => date === localLedgerDate()).map(([chatId]) => chatId));
+
+    async function sendRoomMemento(audience) {
+        if (mementoPublishing || requestBlocksMedia()) return;
         if (!selectedMementoFile || !store.state.activeChatId) {
             $(".memento-status").textContent = "Take a photo before sending your Memento.";
             return;
         }
         mementoPublishing = true;
+        // The bubble shows in this chat, whichever others get it too.
         const chatId = String(store.state.activeChatId);
-        const chatIds = [chatId];
-        $(".memento-publish").disabled = true;
+        const chatIds = audience.map(String);
+        setMementoSendable(false);
         renderMementoAudience();
         mementoRequestId ||= crypto.randomUUID();
         const requestId = mementoRequestId;
@@ -5019,7 +5048,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         } catch (_) {
             mementoPublishing = false;
             renderMementoAudience();
-            $(".memento-publish").disabled = false;
+            setMementoSendable(true);
             $(".memento-status").textContent = "This Memento could not be saved for a safe retry. Free some device storage and try again.";
             return;
         }
@@ -5030,30 +5059,42 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     }
 
     async function showQueuedMemento(record) {
-        const chatId = record.chat_id, pendingId = pendingMediaId(record);
+        const chatId = record.chat_id, chatIds = record.chat_ids, pendingId = pendingMediaId(record);
         store.updateMessage(chatId, mediaBubble(record));
-        mementoSentToday.set(chatId, localLedgerDate());
+        for (const id of chatIds) mementoSentToday.set(id, localLedgerDate());
         successHaptic?.();
-        bumpSending(chatId, 1);
+        bumpSending(chatIds, 1);
         if (store.state.activeChatId === chatId) { renderDailyRow(); renderMessages(true); }
         deliveringRecordIds.add(record.id);
         try {
-            await deliverMediaRecord(record);
+            const result = await deliverMediaRecord(record);
             await removeChatMediaOutbox(record.id);
+            reportSkippedMementoChats(result);
             dropPendingMessage(chatId, pendingId);
-            if (store.state.activeChatId === chatId) await openChat(chatId, { updateHistory: false, force: true });
+            if (chatIds.includes(store.state.activeChatId)) await openChat(store.state.activeChatId, { updateHistory: false, force: true });
+            if (chatIds.length > 1) await loadChats({ quiet: true });
         } catch (error) {
             if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id).catch(() => null);
             else {
                 await removeChatMediaOutbox(record.id).catch(() => null);
-                mementoSentToday.delete(chatId);
+                for (const id of chatIds) mementoSentToday.delete(id);
             }
             markPendingFailed(chatId, pendingId, chatTextSendIsRetryable(error) ? "Memento didn't send. It will retry while Valid is open." : userMessage(error, "Memento didn't send"), chatTextSendIsRetryable(error));
-            if (store.state.activeChatId === chatId) renderDailyRow();
+            if (chatIds.includes(store.state.activeChatId)) renderDailyRow();
         } finally {
             deliveringRecordIds.delete(record.id);
-            bumpSending(chatId, -1);
+            bumpSending(chatIds, -1);
         }
+    }
+
+    // One closed chat doesn't cost the others theirs: the server leaves it out
+    // and says so (ChatMementoSends.performPendingMemento).
+    function reportSkippedMementoChats(result) {
+        const skipped = result?.skipped_chat_ids || [];
+        if (!skipped.length) return;
+        for (const id of skipped) mementoSentToday.delete(String(id));
+        const chats = (count) => `${count} ${count === 1 ? "chat" : "chats"}`;
+        showToast?.(`Sent to ${chats(result.shared_chat_ids?.length || 0)}. ${chats(skipped.length)} couldn’t receive it — it may have closed or already have today’s Memento.`);
     }
 
     // From the Camera tab: Send to picks the chats (MementoAudiencePicker),
@@ -5067,7 +5108,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         const { openSendTo } = await loadSendTo();
         const choice = await openSendTo({
             api, userId: userId(), config: getConfig(), mode: "memento",
-            postedChatIds: new Set([...(context.postedChatIds?.() || []), ...[...mementoSentToday].filter(([, date]) => date === localLedgerDate()).map(([chatId]) => chatId)]),
+            postedChatIds: new Set([...(context.postedChatIds?.() || []), ...mementoChatsSentToday()]),
             allowsChats: true, haptic: feedback,
             // The day-one step (memento/day-one.js): its picks ticked.
             picks: context.day1?.picks || null, onShown: () => context.day1?.phase?.("send-to", $("[data-memento-dialog]")),
@@ -5077,7 +5118,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (!choice?.chatIds.length || mementoFromTab !== context || !selectedMementoFile) return;
         mementoPublishing = true;
         renderMementoAudience();
-        $(".memento-publish").disabled = true;
+        setMementoSendable(false);
         mementoRequestId ||= crypto.randomUUID();
         const requestId = mementoRequestId;
         const chatIds = choice.chatIds.map(String);
@@ -5091,7 +5132,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         } catch (_) {
             mementoPublishing = false;
             renderMementoAudience();
-            $(".memento-publish").disabled = false;
+            setMementoSendable(true);
             $(".memento-status").textContent = "This Memento could not be saved for a safe retry. Free some device storage and try again.";
             return;
         }
@@ -5234,7 +5275,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         // Nothing was posted, so today's Memento can be taken again.
         if (pendingId.startsWith("pending:memento:")) { mementoSentToday.delete(chatId); renderDailyRow(); }
         for (const record of await listChatMediaOutbox(owner).catch(() => [])) {
-            if (pendingMediaId(record) === pendingId) await removeChatMediaOutbox(record.id).catch(() => null);
+            if (pendingMediaId(record) !== pendingId) continue;
+            for (const id of record.chat_ids || []) mementoSentToday.delete(id);
+            await removeChatMediaOutbox(record.id).catch(() => null);
         }
     }
 
@@ -5272,10 +5315,14 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         showToast?.(text);
     }
 
-    function bumpSending(chatId, delta) {
-        const next = Math.max(0, (sendingChatCounts.get(chatId) || 0) + delta);
-        if (next) sendingChatCounts.set(chatId, next); else sendingChatCounts.delete(chatId);
-        if (store.state.chats.some(chat => chat.id === chatId)) drawChatRows();
+    // One chat, or every chat a Memento goes to.
+    function bumpSending(chatIds, delta) {
+        const ids = [].concat(chatIds);
+        for (const id of ids) {
+            const next = Math.max(0, (sendingChatCounts.get(id) || 0) + delta);
+            if (next) sendingChatCounts.set(id, next); else sendingChatCounts.delete(id);
+        }
+        if (store.state.chats.some(chat => ids.includes(chat.id))) drawChatRows();
     }
 
     // Save keeps a copy on this device (CameraReviewSaveButton): the share
@@ -5310,7 +5357,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         mementoCameraToken++;
         mementoCamera?.close();
         for (const source of [selectedMementoSourceFile, selectedMementoSecondarySourceFile]) if (source instanceof Blob === false) source?.close?.();
-        $(".memento-publish").disabled = true;
+        setMementoSendable(false);
         $('[data-memento-dialog]').classList.remove('is-capturing');
         mementoPreparationGeneration += 1;
         selectedMementoFile = null;
@@ -7618,6 +7665,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (target.matches("[data-close-memento]")) return $("[data-memento-dialog]").close();
         if (target.matches("[data-save-chat-media]")) return saveChatMedia();
         if (target.matches("[data-save-memento]")) return saveMemento();
+        if (target.matches("[data-memento-more]")) return void sendMementoToMore();
         if (target.matches("[data-delete-voice]")) return resetChatMediaComposer();
         if (target.matches("[data-swap-memento-capture]")) return swapSelectedMementoViews();
         if (target.dataset.viewMemento) return viewMemento(target.dataset.viewMemento, target.dataset.mementoOwner, target.dataset.mementoEntry || null, target.dataset.mementoSwapped || null, target.closest("[data-message-id]")?.dataset.messageId);

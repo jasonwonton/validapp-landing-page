@@ -104,7 +104,7 @@ test("a single-view Memento remains a safe fallback and preserves the authoritat
     await expect(dialog.getByRole("group", { name: "Photo effect" })).toHaveCount(0);
     await expect(dialog.locator('.memento-caption, .memento-options')).toHaveCount(0);
     await expect(dialog.locator('.memento-publish')).toBeEnabled();
-    await dialog.getByRole("button", { name: /^Send to / }).click();
+    await dialog.getByRole("button", { name: "Send to Weekend Crew", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(page.locator(".chat-message.mine .memento-label")).toHaveCount(1);
 });

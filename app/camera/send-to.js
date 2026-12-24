@@ -275,8 +275,9 @@ export function openSendTo({
     // the cap; the row shows for a send that went to several chats.
     function lastTimeIds() {
         if (normalizedQuery(state.query)) return [];
-        const ids = selectAllIds().filter((chatId) => remembered.has(chatId) && chatId !== kept?.id).slice(0, cap);
-        return ids.length > 1 ? ids : [];
+        // The home chat counts as one of the several, but is ticked already (SendToLastTime.showsRow).
+        const ids = selectAllIds().filter((chatId) => remembered.has(chatId)).slice(0, cap);
+        return ids.length > 1 ? ids.filter((chatId) => chatId !== kept?.id) : [];
     }
 
     const selectAllLimit = Math.min(cap, SELECT_ALL_CEILING);
@@ -749,7 +750,8 @@ export function openSendTo({
             const list = sections().filter((section) => section.chats).flatMap((section) => section.chats);
             const order = new Map(list.map((chat, index) => [chat.id, index]));
             const chats = chosen().chats.sort((a, b) => Number(isKept(b)) - Number(isKept(a)) || (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
-            if (memento && chats.length) rememberAudience(userId, chats.map((chat) => chat.id));
+            // The home chat alone is a plain "Send to Crew": it would replace a wide list.
+            if (memento && chats.some((chat) => !isKept(chat))) rememberAudience(userId, chats.map((chat) => chat.id));
             haptic?.("success");
             const chosenIds = new Set(chats.map((chat) => chat.id));
             const started = [...state.started.values()].filter((chat) => chosenIds.has(chat.id));
