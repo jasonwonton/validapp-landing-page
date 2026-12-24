@@ -204,7 +204,12 @@ let callListenerStarted = false;
 let quizDialog = null;
 let quizSignupClaim = null;
 async function showSchoolQuiz(destination = 'home', challenge = null, stillHere = () => true) {
-    if (quizDialog?.open || !api.user?.id) return;
+    if (!api.user?.id) return;
+    if (quizDialog?.open) {
+        // A result alert may replace any screen except a match that is starting or on the clock.
+        if (destination !== 'results' || quizDialog.querySelector('.sq-clock,.sq-matchup,[data-action=cancel]')) return;
+        quizDialog.close();
+    }
     const sameAccount = accountScope();
     const current = () => sameAccount() && stillHere();
     try {
@@ -215,6 +220,16 @@ async function showSchoolQuiz(destination = 'home', challenge = null, stillHere 
             quizDialog = openQuiz({api, destination, challenge, profile:openFeedRowProfile});
         }
     } catch { if (current()) showToast('Could not open Smartest School.'); }
+}
+// ?quiz=rankings follows a sign-up, ?quiz=results&c=<challenge> a result alert.
+function handleQuizRoute(params) {
+    const destination = params.get('quiz');
+    if (!['rankings', 'results'].includes(destination)) return;
+    const clean = new URL(location.href);
+    for (const key of ['quiz', 'signup', 'c']) clean.searchParams.delete(key);
+    history.replaceState(history.state, '', clean);
+    try { sessionStorage.removeItem('valid:quiz-school'); } catch {}
+    void showSchoolQuiz(destination, destination === 'results' ? params.get('c') : null);
 }
 let weeklyGame = null;
 let weeklyGameOpening = false;
@@ -1712,14 +1727,7 @@ async function showSignedIn() {
         await handleGodModeManagementRoute();
         void openPendingSharedLink();
         offerChromeCard(current);
-        if (launchURL.searchParams.get('quiz') === 'rankings') {
-            const clean = new URL(location.href);
-            clean.searchParams.delete('quiz');
-            clean.searchParams.delete('signup');
-            history.replaceState(history.state, '', clean);
-            try { sessionStorage.removeItem('valid:quiz-school'); } catch {}
-            void showSchoolQuiz('rankings');
-        }
+        handleQuizRoute(launchURL.searchParams);
         if (api.user?.deletion_requested_at) showPendingDeletion();
         // The bell's count (on the Chats header), read now and on each return to the app.
         if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
@@ -2071,6 +2079,7 @@ async function routeToAppURL(href) {
     switchPanel(panel, { historyMode: "none", restoreScroll: false });
     if (panel === "feed" && target.searchParams.has("story")) await (await prepareFeedView()).refreshStories?.();
     if (open) await handleOpenLink();
+    handleQuizRoute(target.searchParams);
 }
 
 // A link's `open` screen (routes/push-links.js). Its parameters leave the URL
