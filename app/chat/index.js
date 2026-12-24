@@ -5180,7 +5180,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
     // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null } = {}) {
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null, video = null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
         const context = { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent, day1, inviteNumbers };
         document.activeElement?.blur();
@@ -5201,6 +5201,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             $(".chat-media-file-input").multiple = false;
             $("[data-chat-media-dialog]").classList.add("is-shoot-first");
             $("[data-chat-media-dialog]").showModal();
+            // A finished game: straight to the review, and Retake is the camera.
+            if (video) { void prepareSelectedChatMedia(video.file, { durationMsHint: video.durationMs, poster: video.poster }); return true; }
             void startChatCamera();
             $('[data-chat-camera]').focus({ preventScroll: true });
         }

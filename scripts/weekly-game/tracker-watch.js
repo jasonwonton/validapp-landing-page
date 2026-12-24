@@ -2,30 +2,34 @@
 // kept or sent anywhere. Runs in a worker (tracker-worker.js), or on a small page of
 // its own (tracker-page.js) in browsers whose workers have no graphics.
 import { FaceLandmarker, FilesetResolver, HandLandmarker, PoseLandmarker } from '../../assets/weekly-game/mediapipe-0.10.32/vision_bundle.mjs';
+import { BODY_MODEL, FACE_MODEL, HAND_MODEL, READER, unpacked } from '../../app/weekly-game/reader-files.js';
 import { slowPhone } from './slow-phone.js';
 
-const root = new URL('/assets/weekly-game/mediapipe-0.10.32/', location.origin).href;
-let make, pose, hands, oneHand, face, canvas, isSlow, bodyTries = 0, ready = false, sawTwo = false, lookedForTwoAt = -Infinity;
+const root = new URL(READER, location.origin).href;
+let chip = 'CPU', make, pose, hands, oneHand, face, canvas, isSlow, bodyTries = 0, ready = false, compared = false, sawTwo = false, lookedForTwoAt = -Infinity;
 const inPicture = p => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
 
-async function load({ hands: follow = 'wrists', oneHand: oneIsEnough = false, face: wantsFace = false }) {
+async function load({ hands: follow = 'wrists', oneHand: oneIsEnough = false, face: wantsFace = false, chip: wanted = 'CPU' }) {
+    chip = wanted;
     const files = await FilesetResolver.forVisionTasks(root + 'wasm');
     make = (Task, file, options) => Task.createFromOptions(files, {
-        canvas: canvas(), baseOptions: { delegate: 'CPU', ...(typeof file === 'string' ? { modelAssetPath: root + file } : { modelAssetBuffer: file }) }, runningMode: 'VIDEO', ...options,
+        canvas: canvas(), baseOptions: { delegate: chip, ...(typeof file === 'string' ? { modelAssetPath: root + file } : { modelAssetBuffer: file }) }, runningMode: 'VIDEO', ...options,
     });
     if (follow === 'wrists') pose = await bodyReader();
     if (follow === 'centers') {
-        const response = await fetch(root + 'hand_landmarker.task');
-        if (!response.ok) throw new Error('hand_landmarker.task');
-        const file = await response.arrayBuffer();
-        hands = await make(HandLandmarker, new Uint8Array(file), { numHands: 2 });
-        if (oneIsEnough) oneHand = await make(HandLandmarker, new Uint8Array(file), { numHands: 1 });
-        else isSlow = slowPhone();
+        const response = await fetch(root + HAND_MODEL);
+        if (!response.ok) throw new Error(HAND_MODEL);
+        const file = await unpacked(new Uint8Array(await response.arrayBuffer()));
+        hands = await make(HandLandmarker, file.slice(), { numHands: 2 });
+        if (oneIsEnough) oneHand = await make(HandLandmarker, file, { numHands: 1 });
+        else if (chip === 'CPU') isSlow = slowPhone();
     }
-    if (wantsFace) face = await make(FaceLandmarker, 'face_landmarker.task', { numFaces: 1, outputFaceBlendshapes: true });
+    if (wantsFace) face = await make(FaceLandmarker, FACE_MODEL, { numFaces: 1, outputFaceBlendshapes: true });
+    // The graphics chip builds its programs on the first look; better now than on the player's first picture.
+    if (chip === 'GPU') for (const reader of [pose, hands, oneHand, face]) reader?.detectForVideo(new ImageData(64, 64), 1);
 }
 
-const bodyReader = () => make(PoseLandmarker, 'pose_landmarker_lite.task', { numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5, outputSegmentationMasks: false });
+const bodyReader = () => make(PoseLandmarker, BODY_MODEL, { numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5, outputSegmentationMasks: false });
 
 /** The iPhone's "hands" profile: out past the wrist, 65% of the way to the middle knuckle (CameraWristPoseDetector). */
 const handCenter = points => ({ x: points[0].x * 0.35 + points[9].x * 0.65, y: points[0].y * 0.35 + points[9].y * 0.65 });
@@ -57,7 +61,8 @@ function findHands(image, timestamp) {
     if (both) lookedForTwoAt = timestamp;
     const found = (both ? hands : oneHand).detectForVideo(image, timestamp).landmarks;
     sawTwo = found.length === 2;
-    if (sawTwo && isSlow?.(performance.now() - started)) void tryTheBody();
+    // Beside a graphics chip on trial it keeps reading hands, so the two can be compared.
+    if (sawTwo && !compared && isSlow?.(performance.now() - started)) void tryTheBody();
     return found.map(handCenter);
 }
 
@@ -75,7 +80,12 @@ function hasGraphics() {
 
 /** Answers `init` and `frame` messages on `port`. `makeCanvas` gives the reader somewhere to draw. */
 export function watch(port, makeCanvas) {
-    canvas = makeCanvas;
+    canvas = () => {
+        const made = makeCanvas();
+        // A phone can take its graphics back at any moment, and the reader never recovers from that.
+        if (chip === 'GPU') made.addEventListener('webglcontextlost', () => port.postMessage({ type: 'error', loaded: ready }));
+        return made;
+    };
     port.onmessage = async ({ data }) => {
         try {
             if (data.type === 'init') {
@@ -84,7 +94,8 @@ export function watch(port, makeCanvas) {
                 await load(data); ready = true;
                 port.postMessage({ type: 'ready' });
             } else if (data.type === 'frame') {
-                const { image, timestamp, mirrored = true } = data;
+                const { image, timestamp, mirrored = true } = data, started = performance.now();
+                compared = data.compared === true;
                 try {
                     // As the player sees it: the front camera's picture is mirrored. Coordinates
                     // start at the bottom left, and hands are in screen order.
@@ -92,7 +103,7 @@ export function watch(port, makeCanvas) {
                         .sort((a, b) => a.x - b.x).flatMap(p => [p.x, p.y]);
                     const found = face ? findFace(image, timestamp, mirrored) : undefined;
                     // Every hand found, including a lone one, for games played with one hand.
-                    port.postMessage({ type: 'sample', timestamp, pair: seen.length === 4 ? seen : null, hands: seen, face: found }, found ? [found.points.buffer] : []);
+                    port.postMessage({ type: 'sample', timestamp, pair: seen.length === 4 ? seen : null, hands: seen, face: found, ms: performance.now() - started }, found ? [found.points.buffer] : []);
                 } finally { image.close(); }
             }
         } catch (_) { port.postMessage({ type: 'error', loaded: ready }); }

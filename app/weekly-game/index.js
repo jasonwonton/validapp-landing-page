@@ -9,7 +9,8 @@ export function createWeeklyGame(options){
     async function createPlayer(release){
         const {weeklyGameEntry}=await import('./compat.js');
         if(weeklyGameEntry(release)!=='play')return null;
-        const playerOptions={...options,onClose:()=>{player=null;void home?.refresh();}};
+        const send=options.sending?.();
+        const playerOptions={...options,onVideo:send&&(video=>{home?.close();send(video);}),onClose:()=>{player=null;void home?.refresh();}};
         if(release?.runtime==='web-v1'){const {createWebGame}=await import('./web-game.js');return createWebGame(playerOptions);}
         const {createCameraWeeklyGame}=await import('./camera.js');return createCameraWeeklyGame(playerOptions);
     }
@@ -30,6 +31,8 @@ export function createWeeklyGame(options){
                 onClose:()=>{if(home===next){player?.close();player=null;home=null;options.onClose?.();}},
             });
             home=next;await next.open(featured.release);if(current!==generation)return;
+            // Reading about a game is most of the way to playing it.
+            if(weeklyGameEntry(featured.release)==='play'&&featured.release.runtime==='camera-v1')void import('./ahead.js').then(({loadAhead})=>loadAhead([featured.release])).catch(()=>{});
             if(launch)await next.play();
         },
         close(){generation++;abort?.abort();player?.close();player=null;home?.close();home=null;},
