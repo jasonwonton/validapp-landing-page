@@ -15,7 +15,7 @@ import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { currentForYouSelection, forYouScreens, forYouUserId, PROFILES_CHANGED } from "./profile-gate.js";
 import { COPY, canFollow } from "./model.js";
 import { publicListPhotos } from "./follow-photos.js";
-import { ICONS, SCHOOL_MARK, esc } from "./view.js";
+import { ICONS, SCHOOL_MARK, esc, photoMarkup } from "./view.js";
 import { ensureSetupStyles, noticeMarkup } from "./setup.js";
 import {
     ACTION_TITLE, LIST_COPY, closedHidden, closedReason, initialSort, knownLine, newPostsLabel, othersAction, ownAction,
@@ -213,8 +213,7 @@ export async function openFollowLists({
             return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true" data-follow-photo="${esc(row.id)}" data-version="${esc(row.avatar_version || "")}">${ICONS.person}</span>`;
         }
         if (!row.avatar_url || (photos && row.has_avatar === false)) return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true">${ICONS.person}</span>`;
-        mediaKeys?.handHeaders?.(row.avatar_url, row.avatar_request_headers);
-        return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true"><img src="${esc(row.avatar_url)}" alt="" decoding="async" loading="lazy" referrerpolicy="no-referrer"></span>`;
+        return photoMarkup(row, 'class="fy-setup-avatar" data-size="44"');
     }
 
     function rowMarkup(row, model) {

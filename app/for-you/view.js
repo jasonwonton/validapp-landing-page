@@ -1,6 +1,7 @@
 // For You markup. Behaviour hooks are `data-fy-*` attributes only; classes
 // are presentation and may change freely.
 
+import { photoBlank, photoOf } from "./photos.js";
 import {
     COPY, followBadge, formatShort, isVideoPost, likeCount, likedByLine, ownerLine, relationTag, spokenCount,
 } from "./model.js";
@@ -58,13 +59,15 @@ export function onAvatarError({ target }) {
     if (target.matches("img[data-fy-avatar]") && target.complete && !target.naturalWidth) target.outerHTML = ICONS.person;
 }
 
-export function avatarMarkup(owner, { size = "rail", className = "" } = {}) {
-    const url = owner?.avatar_url || owner?.profile_picture_url;
-    const inner = url
-        ? `<img data-fy-avatar class="fy-avatar-image" src="${esc(url)}" alt="" decoding="async" loading="lazy" width="96" height="96" referrerpolicy="no-referrer">`
-        : ICONS.person;
-    return `<span class="fy-avatar fy-avatar-${size} ${className}" aria-hidden="true">${inner}</span>`;
+/** Someone's photo, which photos.js draws, or the person icon. */
+export function photoMarkup(owner, attributes) {
+    const photo = photoOf(owner);
+    return photo ? `<valid-photo ${attributes} aria-hidden="true" ${photo.name}="${esc(photo.value)}"></valid-photo>`
+        : `<span ${attributes} aria-hidden="true">${ICONS.person}</span>`;
 }
+photoBlank(ICONS.person);
+
+export const avatarMarkup = (owner, { size = "rail", className = "" } = {}) => photoMarkup(owner, `class="fy-avatar fy-avatar-${size} ${className}"`);
 
 /**
  * ForYouCaptionText / ForYouTextLinks: each stored #tag bold and tappable (its

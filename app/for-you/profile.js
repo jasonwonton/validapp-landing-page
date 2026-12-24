@@ -13,6 +13,7 @@ import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
 import { announce } from "./reply-access.js";
 import { replyTiles } from "./reply-tiles.js";
+import { photoAnswered } from "./photos.js";
 import { CREATOR_MARK, ICONS, SCHOOL_MARK, avatarMarkup, esc } from "./view.js";
 import { shareSheet } from "./share.js";
 import { waitingTiles } from "./waiting-tiles.js";
@@ -172,7 +173,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (visit.read !== read) return;
             if (!body().querySelector(".fy-profile-header")) body().innerHTML = `<div class="fy-profile-header"></div><div class="fy-profile-grid-host" data-fy-grid-host></div>`;
             visit.profile = profile;
-            if (profile?.avatar_url) mediaKeys.handHeaders(profile.avatar_url, profile.avatar_request_headers);
+            photoAnswered(profile);
             renderHeader(visit);
             void loadActing(visit);
             if (visit.isMine) {
