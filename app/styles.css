@@ -1214,6 +1214,7 @@ body.play-active .play-actions { margin: 0; }
 .ui-sheet-content { display: grid; gap: 18px; padding: 24px; text-align: center; }
 .ui-sheet-mark { width: 56px; height: 56px; display: grid; place-items: center; justify-self: center; border-radius: 50%; background: rgb(255 59 48 / 15%); color: #ff3b30; }
 .ui-sheet-mark .ui-icon { width: 30px; height: 30px; --weight: 10.5; }
+.ui-sheet-content:has(> .ui-sheet-mark) { text-align: center; }
 .ui-sheet-grabber { display: none; }
 .ui-sheet h2 { margin: 0; font-size: 24px; font-weight: 400; line-height: 1.15; overflow-wrap: anywhere; }
 .ui-sheet-message { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
