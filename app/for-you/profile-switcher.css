@@ -160,12 +160,12 @@ span.fy-manage-stat { cursor: default; }
 .fy-own-actions > button { width: 100%; min-height: 44px; margin: 0; font-size: 16px; }
 
 .fy-auto-profile {
-    position: absolute; top: calc(100% - 2px); max-width: calc(100% - 12px); left: 50%; transform: translateX(-50%);
-    display: flex; align-items: center; padding-left: 7px; border-radius: 28px; background: rgba(0,0,0,.65);
+    position: absolute; top: calc(100% + 6px); max-width: calc(100% - 12px); left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; height: 34px; padding-left: 5px; border-radius: 28px; background: rgba(0,0,0,.55);
     color: #fff; white-space: nowrap; font-size: 14px; pointer-events: auto; width: max-content;
 }
-.fy-layer:has(.fy-state-card) .fy-auto-profile { background: rgba(0,0,0,.82); }
-.fy-auto-avatar { width: 24px; height: 24px; flex: none; margin-right: 6px; display: grid; place-items: center; background: #33454a; border-radius: 50%; overflow: hidden; }
+.fy-layer:has(.fy-state-card) .fy-auto-profile { background: rgba(0,0,0,.8); }
+.fy-auto-avatar { width: 24px; height: 24px; flex: none; margin-right: 8px; display: grid; place-items: center; background: #33454a; border-radius: 50%; overflow: hidden; }
 .fy-auto-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .fy-auto-avatar .fy-icon { width: 18px; height: 18px; }
 .fy-auto-name { display: flex; min-width: 0; overflow: hidden; }
