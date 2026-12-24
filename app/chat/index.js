@@ -3597,6 +3597,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             body = textarea.value.trim();
             dailyEntryId = sharedMementoDraft?.entryId || null;
             if ((!body && !dailyEntryId) || !chatId) return;
+            // One light, at the tap (ChatComposerInputBar.send): with the button's own tick, not a second one after the save.
+            softHaptic?.();
             replyToMessageId = store.state.replyToMessageId;
             draftImageURL = sharedMementoDraft?.imageURL || null;
             // Typed here, so the server may warn about a phone number first.
@@ -3645,7 +3647,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             delivery_state: "sending",
         });
         store.updateMessage(chatId, optimistic);
-        if (!automatic) softHaptic?.();
         if (store.state.activeChatId === chatId) renderMessages(!automatic);
         try {
             const message = await api.sendChatMessage(owner, chatId, {
@@ -3667,7 +3668,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             if (!current()) return;
             store.updateMessage(chatId, { ...message, delivery_state: "sent" });
             if (store.state.activeChatId === chatId) renderMessages(!automatic);
-            if (!automatic) successHaptic?.();
             if (!automatic && store.state.activeChatId === chatId) notificationNudge.sendConfirmed();
             scheduleChatRowRefresh(chatId);
         } catch (error) {
@@ -3714,6 +3714,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             const reason = userMessage(error, "Not delivered.");
             store.updateMessage(chatId, { ...optimistic, delivery_state: "failed", error_message: reason, refused_reason: !keep && chatTextSendIsRefused(error) ? reason : null });
             if (store.state.activeChatId === chatId) renderMessages(false);
+            if (!automatic) feedback("error");
             if (!automatic && chatTextSendIsRetryable(error)) scheduleOutboxRetry(await listChatTextOutbox(owner).catch(() => []), session);
         }
     }
@@ -7636,7 +7637,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             if (!event.target.closest(".chat-message-actions")) closeMessageActions();
             // A failed message's own bubble retries it, not just the line under it.
             const failed = !event.target.closest("a") && event.target.closest(".chat-message.failed [data-message-bubble]")?.parentElement.querySelector("[data-retry-message]");
-            if (failed) await sendMessage(null, failed.dataset.retryMessage);
+            if (failed) { softHaptic?.(); await sendMessage(null, failed.dataset.retryMessage); }
             return;
         }
         if (!target.matches("[data-message-menu]")) closeMessageActions();
