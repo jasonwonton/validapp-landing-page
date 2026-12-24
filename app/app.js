@@ -4776,7 +4776,6 @@ function showSignedOutRoot({ signIn = false, message = "" } = {}) {
     showAuthView();
     hideSessionRecovery();
     if (!$("#signupDialog").open) openSignupDialog();
-    offerChromeCard();
     if (signIn) openSignInSheet({ message });
 }
 
@@ -5226,6 +5225,33 @@ function showAuthBrowserHelp(error, signup) {
     }
 }
 
+// Where a phone makes a new account: Android in Chrome, an iPhone in the app
+// (Jason, 12-24). Null: here. Log in stays, and a sign-up under way goes on.
+function signupElsewhere() {
+    // A Smartest School score played as a guest is held by this tab alone: leaving would lose it.
+    try { if (sessionStorage.getItem("valid:quiz-claim")) return null; } catch (_) { /* Nothing held. */ }
+    if (!isAppleTouchDevice()) return otherAndroidBrowser() ? "chrome" : null;
+    // The app needs iOS 18.2: an older iPhone has only the web. (An iPad can say it is a Mac, with no version.)
+    const [, major, minor] = navigator.userAgent.match(/ OS (\d+)_(\d+)/) || [];
+    return Number(major) * 100 + Number(minor) < 1802 ? null : "app";
+}
+
+function renderSignupElsewhere() {
+    const place = signupElsewhere();
+    $(".signup-age-step").classList.toggle("is-elsewhere", Boolean(place));
+    $("#signupElsewhere").classList.toggle("hidden", !place);
+    $("#signupElsewhere strong").hidden = place !== "chrome";
+    if (place !== "chrome") return;
+    const link = $("#signupElsewhere a");
+    link.textContent = "Open in Chrome";
+    link.href = authBrowserURL({ signup: true });
+    // The invite or shared link they came with goes along, as it is when they tap.
+    void import("./contacts/chrome.js").then(({ currentChromeLink }) => {
+        link.onclick = () => { link.href = currentChromeLink({ inviteToken: state.inviteToken, hangout: pendingPlanInvite }); };
+        link.onclick();
+    }).catch(() => null);
+}
+
 // Opens the age screen, the signed-out root. The passkey environment is checked
 // when "Get Started!" is tapped, so the root always shows.
 function openSignupDialog() {
@@ -5288,6 +5314,7 @@ function openSignupDialog() {
     signupParity?.reset();
     resetParentApproval();
     renderSignupGradeOptions();
+    renderSignupElsewhere();
     setSignupStep(SIGNUP_STEP.age);
     $("#signupDialog").showModal();
     // The dialog focuses its first link (Terms); iOS shows no focus here.
@@ -5971,6 +5998,7 @@ async function advanceSignup(button) {
         if (invalid) return invalid.reportValidity();
     }
     if (stepIndex === SIGNUP_STEP.age) {
+        if (signupElsewhere()) return;
         if (!demoMode) {
             try {
                 await checkPasskeyEnvironment();
@@ -10515,15 +10543,13 @@ function openContactsScreen() {
     void contacts().then((flow) => flow.openScreen()).catch(contactsUnavailable);
 }
 
-/** Any Android browser but Chrome: "Valid works best in Chrome", on the age screen or, signed in (`current`), once. */
-function offerChromeCard(current = null) {
+/** Any Android browser but Chrome, signed in: "Valid works best in Chrome", once. New accounts: signupElsewhere. */
+function offerChromeCard(current) {
     if (!otherAndroidBrowser()) return;
-    void import("./contacts/chrome.js").then(({ currentChromeLink, showSignedOutCard, offerSignedInCard }) => (current
-        ? offerSignedInCard({
-            current, link: () => currentChromeLink({ signedIn: true }),
-            quiet: () => state.activePanel !== "chats" && !document.hidden && !state.postAuthSheetsRunning && !document.querySelector("dialog[open], .detail-screen:not(.hidden)"),
-        })
-        : showSignedOutCard({ step: $(".signup-age-step"), link: () => currentChromeLink({ inviteToken: state.inviteToken, hangout: pendingPlanInvite }) }))).catch(() => null);
+    void import("./contacts/chrome.js").then(({ currentChromeLink, offerSignedInCard }) => offerSignedInCard({
+        current, link: () => currentChromeLink({ signedIn: true }),
+        quiet: () => state.activePanel !== "chats" && !document.hidden && !state.postAuthSheetsRunning && !document.querySelector("dialog[open], .detail-screen:not(.hidden)"),
+    })).catch(() => null);
 }
 
 // InformationEditSheet.swift "Delete account" → SettingsView: discard pending
