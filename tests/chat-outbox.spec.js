@@ -79,7 +79,7 @@ test("private media recovery is bounded, survives refresh, and clears all user c
         const outbox = await import("/app/chat/outbox.js");
         await outbox.clearChatOutboxes("media-user-a");
         await outbox.clearChatOutboxes("media-user-b");
-        for (let index = 0; index < 5; index += 1) {
+        for (let index = 0; index < 14; index += 1) {
             await outbox.putChatMediaOutbox({
                 id: `media-user-a:chat-media:upload-${index}`,
                 user_id: "media-user-a",
@@ -136,7 +136,7 @@ test("private media recovery is bounded, survives refresh, and clears all user c
         };
     });
 
-    expect(result.userACount).toBe(3);
+    expect(result.userACount).toBe(12);
     expect(result.userBCount).toBe(1);
     expect(result.file).toEqual({ size: 9, type: "image/jpeg" });
     expect(result.secondary).toEqual({ size: 17, type: "image/jpeg", name: "private-b-swapped.jpg" });

@@ -11,8 +11,8 @@ test("initial shell parks inactive dialogs until first use", async ({ page }) =>
     await page.goto("/app/?demo=1&signin=1");
     // The signed-out root (age screen and sign-in sheet) is open, not parked.
     const shell = await page.evaluate(() => ({
-        // The release bundle's <link rel="modulepreload"> tags are not shell UI.
-        elements: [...document.querySelectorAll("*")].filter((element) => !element.closest("#signupDialog, #signInDialog") && !element.matches('link[rel="modulepreload"]')).length,
+        // Preload tags are not shell UI.
+        elements: [...document.querySelectorAll("*")].filter((element) => !element.closest("#signupDialog, #signInDialog") && !element.matches('link[rel="modulepreload"], link[rel="preload"]')).length,
         parked: document.querySelectorAll("dialog[data-ui-parked='true']").length,
     }));
     // v93 adds one reconnect button to the 450-node shell; the onboarding

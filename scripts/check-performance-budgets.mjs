@@ -141,11 +141,13 @@ try {
     // precache 537 KB in 55 files (icons and font included), largest lazy chunk
     // 62 KB (the chat room), LiveKit 145 KB. About 10% headroom; raise a budget
     // only with the measurement that justifies it.
+    // 2026-12-23: first-load JS 155.8 KB (+0.9: the early sign-in check) and chat
+    // 70.5 KB (+0.7: retry for unsent media); the precache fell to 454 KB.
     const BUDGETS = {
-        firstLoadJS: { brotli: 155_000, raw: 510_000, files: 20 },
+        firstLoadJS: { brotli: 156_000, raw: 510_000, files: 20 },
         firstLoadCSS: { brotli: 72_000, raw: 390_000 },
         precache: { brotli: 590_000 },
-        lazyChunk: { brotli: 70_000 },
+        lazyChunk: { brotli: 71_000 },
         livekit: { brotli: 160_000 },
     };
     const within = (label, value, budget) => assert.ok(value <= budget, `${label} is ${value}, over its budget of ${budget}`);
