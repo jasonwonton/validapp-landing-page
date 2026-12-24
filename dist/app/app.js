@@ -120,13 +120,11 @@ function syncForYou() {
     });
     void forYouPromise.then((forYou) => forYou.sync()).catch(() => null);
 }
-// Queued watch events, an unfinished For You profile (handle and bio), what was searched and
-// tagged, and the contacts invited: the account's own, so none stays after a sign-out.
-const LEAVES_WITH_ACCOUNT = ["valid:forYou.outbox.", "valid:forYou.pendingProfile:", "valid:forYou.postIngestCaps.",
-    "valid:forYou.recentSearches.", "valid:forYou.recentTags.", "valid:play:suggested-invites:"];
+// For You's queued watch events are the account's own: none stay on the device after a sign-out.
 function forgetForYouOutboxes() {
     try {
-        for (const key of Object.keys(localStorage)) if (LEAVES_WITH_ACCOUNT.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
+        // Queued events, and an unfinished For You profile create (handle and bio).
+        for (const key of Object.keys(localStorage)) if (key.startsWith("valid:forYou.outbox.") || key.startsWith("valid:forYou.pendingProfile:") || key.startsWith("valid:forYou.postIngestCaps.")) localStorage.removeItem(key);
     } catch (_) { /* storage blocked: nothing was kept */ }
     // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
     // stopped first, so none writes itself back, then deleted.
@@ -143,33 +141,17 @@ let presenceLifecycle = null;
 let callListenerStarted = false;
 let quizDialog = null;
 let quizSignupClaim = null;
-async function showSchoolQuiz(destination = 'home', challenge = null, stillHere = () => true) {
-    if (!api.user?.id) return;
-    if (quizDialog?.open) {
-        // A result alert may replace any screen except a match that is starting or on the clock.
-        if (destination !== 'results' || quizDialog.querySelector('.sq-clock,.sq-matchup,[data-action=cancel]')) return;
-        quizDialog.close();
-    }
-    const sameAccount = accountScope();
-    const current = () => sameAccount() && stillHere();
+async function showSchoolQuiz(destination = 'home') {
+    if (quizDialog?.open || !api.user?.id) return;
+    const current = accountScope();
     try {
         const { openQuiz, claimGuestElo } = await import('./school-quiz.js');
         if (quizSignupClaim) await quizSignupClaim;
         if (current()) await claimGuestElo(api);
         if (current() && !quizDialog?.open) {
-            quizDialog = openQuiz({api, destination, challenge, profile:openFeedRowProfile});
+            quizDialog = openQuiz({api, destination, profile:openFeedRowProfile});
         }
-    } catch { if (current()) showToast('Could not open Smartest School.'); }
-}
-// ?quiz=rankings follows a sign-up, ?quiz=results&c=<challenge> a result alert.
-function handleQuizRoute(params) {
-    const destination = params.get('quiz');
-    if (!['rankings', 'results'].includes(destination)) return;
-    const clean = new URL(location.href);
-    for (const key of ['quiz', 'signup', 'c']) clean.searchParams.delete(key);
-    history.replaceState(history.state, '', clean);
-    try { sessionStorage.removeItem('valid:quiz-school'); } catch {}
-    void showSchoolQuiz(destination, destination === 'results' ? params.get('c') : null);
+    } catch { showToast('Could not open Smartest School.'); }
 }
 let weeklyGame = null;
 let weeklyGameOpening = false;
@@ -1385,20 +1367,6 @@ function closeDetailScreen(screen, { fromHistory = false } = {}) {
     }
 }
 
-// A full-page screen covers the page behind it, so Tab stays inside, as in a dialog.
-document.addEventListener("keydown", (event) => {
-    if (event.key !== "Tab" || event.defaultPrevented || $("dialog[open]")) return;
-    const open = $$(".detail-screen:not(.hidden)");
-    const screen = open.find((item) => item.id === history.state?.detail) || open.at(-1);
-    if (!screen) return;
-    const stops = [...screen.querySelectorAll("a[href], button, input, textarea, select, [tabindex]")]
-        .filter((item) => item.tabIndex >= 0 && !item.disabled && item.getClientRects().length && !item.closest("[inert]"));
-    const edge = event.shiftKey ? stops[0] : stops.at(-1);
-    if (!stops.length || (screen.contains(document.activeElement) && document.activeElement !== edge)) return;
-    event.preventDefault();
-    stops.at(event.shiftKey ? -1 : 0).focus();
-});
-
 function closeDetailActionMenus() {
     $$(".detail-overflow-menu").forEach((menu) => menu.classList.add("hidden"));
     $$(".detail-overflow-button").forEach((button) => button.setAttribute("aria-expanded", "false"));
@@ -1550,10 +1518,6 @@ async function showSignedIn() {
     // The first Feed page is read together with the profile/config group
     // (a plain read); loadFeed uses it once if nothing has changed since.
     startFirstFeedPage();
-    // Their code comes down while the account's answers do, so neither holds the first Feed back.
-    void preloadRoute("feed").catch(() => null);
-    const presenceCode = chatPresence ? null : import("./chat/presence.js");
-    presenceCode?.catch(() => null);
     const deferredAccountState = Promise.all([
         api.getAnonymousAskAccess(api.user.id).catch(() => null),
         api.getAnonymousAskSafetyNotices(api.user.id).catch(() => []),
@@ -1589,7 +1553,7 @@ async function showSignedIn() {
         void feedView?.refreshStories?.();
         const chatsEnabled = config.enable_chats === true && config.enable_web_chats === true;
         if (chatsEnabled && !chatPresence) {
-            const { createChatPresence, bindPresenceLifecycle } = await (presenceCode || import("./chat/presence.js"));
+            const { createChatPresence, bindPresenceLifecycle } = await import('./chat/presence.js');
             chatPresence = createChatPresence({ api });
             presenceLifecycle = bindPresenceLifecycle(chatPresence);
         }
@@ -1635,7 +1599,14 @@ async function showSignedIn() {
         await handleForYouLinkRoute();
         await handleGodModeManagementRoute();
         void openPendingSharedLink();
-        handleQuizRoute(launchURL.searchParams);
+        if (launchURL.searchParams.get('quiz') === 'rankings') {
+            const clean = new URL(location.href);
+            clean.searchParams.delete('quiz');
+            clean.searchParams.delete('signup');
+            history.replaceState(history.state, '', clean);
+            try { sessionStorage.removeItem('valid:quiz-school'); } catch {}
+            void showSchoolQuiz('rankings');
+        }
         if (api.user?.deletion_requested_at) showPendingDeletion();
         // The bell's count (on the Chats header), read now and on each return to the app.
         if (chatsEnabled) void activityInbox().then((inbox) => inbox.start()).catch(() => null);
@@ -1957,7 +1928,6 @@ async function routeToAppURL(href) {
     switchPanel(panel, { historyMode: "none", restoreScroll: false });
     if (panel === "feed" && target.searchParams.has("story")) await (await prepareFeedView()).refreshStories?.();
     if (target.searchParams.has("open")) await handleForYouLinkRoute();
-    handleQuizRoute(target.searchParams);
 }
 
 // For You's push destinations (?open=for_you_profile|for_you_follow_requests|
@@ -11750,7 +11720,6 @@ const APP_UPDATE_AUTO_COOLDOWN_MS = 10 * 60_000;
 // worker (it waits for the old one's in-flight requests), so the next page
 // keeps asking for it and reloads once it takes over.
 const APP_UPDATE_PENDING_KEY = "valid:app-update-pending";
-const FIRST_WORKER_DELAY_MS = 2_500;
 const APP_UPDATE_PENDING_MS = 60_000;
 const APP_UPDATE_GIVE_UP_MS = 15_000;
 // Browsers re-check the worker only on a navigation, so an installed app that
@@ -12036,29 +12005,6 @@ function maybeApplyAppUpdateAtLaunch(registration) {
     state.waitingServiceWorker = registration.waiting;
     void applyAppUpdate({ automatic: true });
     return true;
-}
-
-// The first visit's worker downloads the whole offline copy. It waits until the
-// first screen is done with the connection, or until something needs a worker
-// (For You media). Later starts register at once: their files are on the device.
-function registerWorkerWhenQuiet() {
-    let updating = false;
-    try { updating = Boolean(sessionStorage.getItem(APP_UPDATE_PENDING_KEY)); } catch (_) { /* No storage, no update to resume. */ }
-    if (updating || navigator.serviceWorker.controller) return registerAppServiceWorker();
-    let timer = null;
-    const start = () => {
-        clearTimeout(timer);
-        removeEventListener("load", settle);
-        removeEventListener("valid:worker-needed", start);
-        registerAppServiceWorker();
-    };
-    const settle = () => { clearTimeout(timer); timer = setTimeout(start, FIRST_WORKER_DELAY_MS); };
-    addEventListener("valid:worker-needed", start);
-    if (document.readyState === "complete") settle();
-    else {
-        addEventListener("load", settle);
-        timer = setTimeout(start, 4 * FIRST_WORKER_DELAY_MS);
-    }
 }
 
 function registerAppServiceWorker() {
@@ -13498,7 +13444,7 @@ function startApp() {
     initializeParkedUI();
     if (!navigator.onLine) updateNetworkStatus();
     if ("serviceWorker" in navigator) {
-        if (!demoMode) registerWorkerWhenQuiet();
+        if (!demoMode) registerAppServiceWorker();
         navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
         addEventListener("valid:active-chat", reportActiveChat);
         document.addEventListener("visibilitychange", reportActiveChat);

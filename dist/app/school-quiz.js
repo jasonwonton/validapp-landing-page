@@ -1,7 +1,7 @@
 import { mediaImageMarkup } from './media-url.js';
-import { count, mount } from '../quiz/game.js';
+import { mount } from '../quiz/game.js';
 
-export function openQuiz({api, profile, destination, challenge}) {
+export function openQuiz({api, profile, destination}) {
     const dialog = document.createElement('dialog');
     dialog.className = 'sq';
     dialog.setAttribute('aria-label','Smartest School');
@@ -12,7 +12,7 @@ export function openQuiz({api, profile, destination, challenge}) {
         document.head.append(css);
     }
     document.body.append(dialog);
-    const stop = mount(dialog, {member:true, photo:mediaImageMarkup, destination, challenge, profile, request:api.request.bind(api), close:()=>dialog.close()});
+    const stop = mount(dialog, {member:true, photo:mediaImageMarkup, destination, profile, request:api.request.bind(api), close:()=>dialog.close()});
     dialog.addEventListener('close',()=>{stop(); dialog.remove();},{once:true});
     dialog.showModal();
     return dialog;
@@ -26,7 +26,6 @@ export async function claimGuestElo(api, created = false) {
     if (!user) return;
     try {
         const pending = JSON.parse(sessionStorage.getItem(slot));
-        if (created) count('account', pending?.link === true);
         if (!/^[a-f0-9]{64}$/.test(pending?.key || '')) return;
         if (!pending.user && created) {
             pending.user = user;
