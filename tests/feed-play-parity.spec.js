@@ -243,7 +243,8 @@ test('feed rows use short iOS timestamps that stay inside their cards', async ({
             const card = node.closest('article, button');
             const box = node.getBoundingClientRect();
             const cardBox = card.getBoundingClientRect();
-            return { text: node.textContent, inside: box.left >= cardBox.left - 0.5 && box.right <= cardBox.right + 0.5, clipped: node.scrollWidth > node.clientWidth + 1 };
+            return { text: node.textContent, inside: box.left >= cardBox.left - 0.5 && box.right <= cardBox.right + 0.5, // Inline text has no width of its own to be cut by; Firefox gives it a clientWidth of 0.
+                clipped: getComputedStyle(node).display !== 'inline' && node.scrollWidth > node.clientWidth + 1 };
         }));
         for (const result of results) {
             // RelativeTimeText.abbreviated: "8m ago".
