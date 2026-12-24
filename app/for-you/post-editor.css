@@ -15,7 +15,7 @@
     display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 44px; padding: 0 14px; border: 0; border-block: 4px solid transparent;
     background-clip: padding-box; border-radius: 999px; background-color: rgba(0,0,0,.52); color: #fff; font-size: 15px; cursor: pointer;
 }
-.fy-rec-sound span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-rec-sound span { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .fy-rec-sound svg { width: 18px; height: 18px; }
 .fy-rec-sound:disabled { opacity: .6; cursor: default; }
 .fy-rec-rail-button.is-dimmed { opacity: .5; }
@@ -78,7 +78,7 @@
 .fy-ed-track { position: relative; height: 38px; border-radius: 8px; background: rgba(255,255,255,.08); }
 .fy-ed-track > button { position: absolute; top: 0; display: flex; align-items: center; gap: 5px; height: 100%; padding: 0 9px; border: 0; border-radius: 8px; overflow: hidden; background: rgba(120,60,190,.9); font-size: 13px; text-align: left; cursor: pointer; }
 .fy-ed-track.is-sound > button { background: rgba(10,100,215,.9); }
-.fy-ed-track > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-ed-track > button span { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .fy-ed-track.is-on > button { padding: 0 20px; box-shadow: inset 0 0 0 2px rgba(255,255,255,.9); }
 .fy-ed-track-end { position: absolute; top: -3px; width: 30px; height: 44px; margin-left: -15px; touch-action: none; cursor: ew-resize; }
 .fy-ed-track-end::after { content: ""; position: absolute; inset: 7px 11px; border-radius: 4px; background: #fff; }
@@ -181,7 +181,7 @@
 .fy-txt-drawn canvas { display: block; }
 .fy-post-screen .fy-txt-field textarea {
     display: block; margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; resize: none; overflow: hidden; background: none; box-shadow: none;
-    color: transparent; caret-color: #fff; line-height: normal; overflow-wrap: anywhere; max-height: 230px;
+    color: transparent; caret-color: #fff; overflow-wrap: anywhere; max-height: 230px;
 }
 .fy-post-screen .fy-txt-field textarea::placeholder { color: rgba(255,255,255,.45); }
 .fy-post-screen .fy-txt-field textarea::selection { background: rgba(255,255,255,.35); }
@@ -198,7 +198,7 @@
 /* ---- Sounds ---------------------------------------------------------------------------------- */
 .fy-car-sound { flex: 0 1 auto; display: flex; align-items: center; min-width: 0; max-width: 230px; margin: 0 auto; border-radius: 999px; background: rgba(255,255,255,.14); }
 .fy-car-sound button { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 0 14px 0 10px; border: 0; background: none; font-size: 15px; cursor: pointer; }
-.fy-car-sound button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-car-sound button span { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .fy-car-sound svg { width: 18px; height: 18px; }
 .fy-car-sound button + button { flex: none; padding: 0 12px 0 0; }
 .fy-car-sound button + button svg { width: 14px; height: 14px; }
@@ -208,7 +208,7 @@
 @media (prefers-reduced-motion: reduce) { .fy-car-sound.is-playing .fy-sound-disc-art, .fy-sound-disc-art.is-spinning { animation: none; } }
 .fy-step-sound { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 13px; opacity: .85; }
 .fy-step-sound svg { width: 15px; height: 15px; }
-.fy-step-sound span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-step-sound span { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 
 .fy-snd-sheet.ui-sheet { width: min(560px, 100%); height: min(92dvh, calc(var(--visual-viewport-height, 100dvh) - 12px)); max-height: none; margin: auto auto 0; overflow: hidden; border-radius: 28px 28px 0 0; border-bottom: 0; }
 .fy-snd { display: flex; flex-direction: column; height: 100%; }

@@ -26,39 +26,36 @@
 .poke-profile-row > [hidden]:first-child { display: none; }
 .poke-profile-row > .classmate-ask-button {
     width: auto;
-    margin: 5px 0;
-    padding: 10px 12px;
-    line-height: 1.1;
+    padding: 3px 12px;
     text-align: center;
     text-wrap: balance;
-    font-size: min(1.375rem, calc(17.8cqi - 24px));
+    font-size: min(18px, calc(17.8cqi - 24px));
     overflow-wrap: anywhere;
 }
 .poke-profile-row > .classmate-ask-button > span { min-width: 0; }
-.poke-profile-row .friend-profile-button { white-space: normal; line-height: 1.1; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.poke-profile-row .friend-profile-button { white-space: normal; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
 @container (max-width: 299px) {
-    .poke-profile-row > .classmate-ask-button { font-size: min(calc(1.375rem * .85), calc(17.8cqi - 24px)); }
-    .poke-profile-row .friend-profile-button { font-size: calc(17px * .85); }
+    .poke-profile-row > .classmate-ask-button { font-size: min(calc(18px * .85), calc(17.8cqi - 24px)); }
+    .poke-profile-row .friend-profile-button { font-size: calc(18px * .85); }
 }
-/* Ask keeps its colour beside a friend button (friends/styles.css adjacency). */
-.friend-profile-slot:not([hidden]) + .poke-profile-row > .classmate-ask-button { color: var(--on-peach); }
 .poke-round-slot { flex: 0 0 auto; display: grid; }
 
 .poke-round-button {
-    width: var(--button-height-large);
-    height: var(--button-height-large);
+    width: 53px;
+    height: 46px;
     display: grid;
     place-items: center;
+    margin: 0 3px 4px 0;
     padding: 0;
-    border: 3px solid var(--outline);
-    border-radius: 50%;
+    border: var(--action-edge);
+    border-radius: 23px;
     background: var(--white);
-    box-shadow: 4px 5px 0 var(--ink);
+    box-shadow: var(--action-drop);
     color: var(--ink);
     cursor: pointer;
     transition: transform .12s ease, box-shadow .12s ease, opacity .12s ease;
 }
-.poke-round-button:active:not([aria-disabled="true"]) { box-shadow: 1px 1px 0 var(--ink); transform: translate(3px, 4px); }
+.poke-round-button:active:not([aria-disabled="true"]) { box-shadow: 1px 1px 0 #000; transform: translate(2px, 3px); }
 .poke-round-button.is-waiting { color: var(--muted); cursor: default; }
 .poke-round-button .ui-icon { width: 22px; height: 22px; stroke-width: 3; }
 .poke-round-button .poke-hand { width: 24px; height: 24px; }
@@ -70,12 +67,11 @@
     align-items: center;
     justify-content: center;
     gap: 9px;
-    margin: 5px 4px 5px 0;
-    width: calc(100% - 4px);
-    border: 3px solid var(--outline);
-    box-shadow: 4px 5px 0 var(--ink);
+    min-height: 46px;
+    padding: 3px 15px;
+    border-radius: 23px;
+    font-size: 18px;
 }
-.poke-back-button:active:not([aria-disabled="true"]) { box-shadow: 1px 1px 0 var(--ink); transform: translate(3px, 4px); }
 .poke-back-button .poke-hand { width: 22px; height: 22px; flex: 0 0 22px; }
 
 /* FriendsErrorBanner */
@@ -92,7 +88,6 @@
     color: var(--ink);
     font: inherit;
     font-size: 14px;
-    line-height: 1.3;
     text-align: start;
     cursor: pointer;
 }
@@ -110,7 +105,6 @@
     margin: 0;
     font-size: 1.25rem;
     font-weight: 400;
-    line-height: 1.2;
     text-align: center;
 }
 
@@ -165,9 +159,8 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-    overflow: hidden;
+    overflow: hidden; padding-block: .2em .05em; margin-block: -.2em -.05em;
     font-size: 16px;
-    line-height: 1.3;
     overflow-wrap: anywhere;
 }
 
@@ -211,7 +204,7 @@
     padding: 0 16px 18vh;
     text-align: center;
 }
-.pokes-message-emoji { font-size: 44px; line-height: 1.1; }
+.pokes-message-emoji { font-size: 44px; }
 .pokes-message strong { font-size: 20px; font-weight: 400; color: var(--ink); }
-.pokes-message p { max-width: 320px; margin: 0; color: var(--muted); font-size: 15px; line-height: 1.35; }
+.pokes-message p { max-width: 320px; margin: 0; color: var(--muted); font-size: 15px; }
 .pokes-retry { width: auto; min-height: 46px; margin-top: 6px; padding: 8px 24px; font-size: 18px; }

@@ -60,13 +60,13 @@ test("shared action buttons use the iOS button tokens", async ({ page }) => {
     });
 
     expect(await styleSnapshot(page.locator("#passkeyButton"))).toEqual({
-        minHeight: "60px",
-        borderRadius: "30px",
-        borderWidth: "0px",
+        minHeight: "56px",
+        borderRadius: "28px",
+        borderWidth: "3px",
         background: "rgb(255, 177, 94)",
         color: "rgb(0, 0, 0)",
-        boxShadow: "none",
-        fontSize: "22px",
+        boxShadow: "rgb(0, 0, 0) 3px 4px 0px 0px",
+        fontSize: "20px",
     });
     expect(await styleSnapshot(page.locator("#signupRecoverAccount"))).toMatchObject({
         minHeight: "50px",
@@ -77,14 +77,14 @@ test("shared action buttons use the iOS button tokens", async ({ page }) => {
         boxShadow: "none",
         fontSize: "16px",
     });
-    await expect(page.locator("#deleteAccountDialog .danger-button")).toHaveCSS("background-color", "rgb(255, 0, 0)");
+    await expect(page.locator("#deleteAccountDialog .danger-button")).toHaveCSS("background-color", "rgb(214, 41, 33)");
     await expect(page.locator("#deleteAccountDialog .danger-button")).toHaveCSS("color", "rgb(255, 255, 255)");
 
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     const godMode = page.locator(".god-mode-start-button");
-    await expect(godMode).toHaveCSS("min-height", "50px");
-    await expect(godMode).toHaveCSS("border-radius", "16px");
+    await expect(godMode).toHaveCSS("min-height", "56px");
+    await expect(godMode).toHaveCSS("border-radius", "28px");
     await expect(godMode).toHaveCSS("background-color", "rgb(255, 177, 94)");
 
     await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -209,11 +209,11 @@ test("targeted boost and TBH share the iOS-style row; a classmate's row keeps it
     });
     // ClassmateAddCard: the same card, with Add on its trailing edge.
     await expect(directoryRow).toHaveCSS("min-height", "72px");
-    await expect(directoryRow).toHaveCSS("border-radius", "14px");
-    await expect(directoryRow).toHaveCSS("border-bottom-width", "1px");
+    await expect(directoryRow).toHaveCSS("border-radius", "20px");
+    await expect(directoryRow).toHaveCSS("border-bottom-width", "2px");
     await expect(directoryRow).toHaveCSS("background-color", "rgb(255, 255, 255)");
     const directorySearchStyles = await searchStyles(directory.locator(".classmate-picker-search"));
-    expect(directorySearchStyles).toEqual(["44px", "1px", "12px", "rgb(255, 255, 255)"]);
+    expect(directorySearchStyles).toEqual(["44px", "2px", "20px", "rgb(255, 255, 255)"]);
     await expect(directoryRow.getByRole("button", { name: /^Maya Chen, Senior, \d+ this week/ })).toBeVisible();
     await expect(directoryRow).not.toContainText("@maya_c");
     const askIndicator = directoryRow.locator(".classmate-ask-indicator");
@@ -232,7 +232,7 @@ test("targeted boost and TBH share the iOS-style row; a classmate's row keeps it
     const askButton = classmateProfile.getByRole("link", { name: "Ask anonymously", exact: true });
     await expect(askButton).toHaveAttribute("href", "../a/demo-maya_c");
     await expect(askButton).toHaveCSS("border-top-width", "3px");
-    await expect(askButton).toHaveCSS("box-shadow", "rgb(0, 0, 0) 4px 5px 0px 0px");
+    await expect(askButton).toHaveCSS("box-shadow", "rgb(0, 0, 0) 3px 4px 0px 0px");
     // iOS UserProfileHeaderCard: Ask anonymously, then the stat cards. Poke's
     // round button sits at the end of Ask's row (ProfilePokeSlot), so the
     // first thing drawn after that row is the stats grid.
@@ -259,7 +259,7 @@ test("targeted boost and TBH share the iOS-style row; a classmate's row keeps it
     const targeted = page.locator("#targetedBoostDialog .classmate-picker-row").first();
     const targetedStyles = await pickerStyles(targeted);
     const targetedSearchStyles = await searchStyles(page.locator("#targetedBoostDialog .classmate-picker-search"));
-    expect(targetedStyles).toEqual(["grid", "46px", "12px", "12px", "72px", "1px", "14px", "rgb(255, 255, 255)"]);
+    expect(targetedStyles).toEqual(["grid", "46px", "12px", "11px 15px", "72px", "2px", "20px", "rgb(255, 255, 255)"]);
     expect(targetedSearchStyles).toEqual(directorySearchStyles);
     await page.locator("#targetedBoostDialog [data-close-dialog]").click();
 

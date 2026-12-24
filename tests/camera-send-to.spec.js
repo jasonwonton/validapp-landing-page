@@ -237,7 +237,8 @@ test.describe("Camera tab and Send to", () => {
             await page.setViewportSize({ width, height });
             for (const part of [".send-to-search", ".send-to-row", ".send-to-send"]) {
                 const box = await sheet.locator(part).first().boundingBox();
-                expect([part, box.x, box.x + box.width]).toEqual([part, 16, width - 16]);
+                // The raised button leaves 3px on the right for its drop, like the iPhone's.
+                expect([part, box.x, box.x + box.width]).toEqual([part, 16, width - (part === ".send-to-send" ? 19 : 16)]);
             }
             expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
         }

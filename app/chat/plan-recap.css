@@ -6,7 +6,7 @@
     font: inherit; color: var(--ink); cursor: pointer;
 }
 .chat-recap-card i { grid-row: span 2; display: grid; place-items: center; height: 52px; border-radius: 50%; background: var(--white); font: normal 34px/1 sans-serif; }
-.chat-recap-card strong, .plan-recap header strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 1rem; line-height: 1.2; overflow-wrap: anywhere; }
+.chat-recap-card strong, .plan-recap header strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-block: .2em .05em; margin-block: -.2em -.05em; font-size: 1rem; overflow-wrap: anywhere; }
 .chat-recap-card small { grid-column: 2; display: flex; align-items: center; gap: 5px; color: var(--dark-teal); font-size: .875rem; }
 .chat-recap-card > svg { grid-area: 1/3/3; color: var(--muted); }
 .chat-recap-card svg { width: 17px; height: 17px; }

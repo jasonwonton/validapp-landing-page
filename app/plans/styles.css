@@ -15,9 +15,9 @@
 .pl-steps .now { width:22px; background:var(--dark-teal); }
 .pl-steps .done { background:var(--dark-teal); }
 .pl-main { flex:1 0 auto; display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:16px; padding:8px 20px calc(24px + var(--safe-bottom)); font-size:16px; }
-.pl-main :is(h3,p,small,label) { margin:0; font-weight:400; line-height:1.25; }
+.pl-main :is(h3,p,small,label) { margin:0; font-weight:400; }
 .pl-main :is(h3,label) { font-size:17px; }
-.pl-main .pl-title { font-size:28px; line-height:1.15; color:var(--dark-teal); }
+.pl-main .pl-title { font-size:28px; color:var(--dark-teal); }
 .pl-main :is(.pl-tip,small) { color:var(--muted); }
 .pl-main small { display:block; font-size:14px; }
 .pl-main .pl-tip { font-size:15px; }
@@ -28,9 +28,9 @@
 /* Six7PrimaryButtonStyle, then the bordered and quiet capsules. */
 .plans-screen .pl-button { display:inline-flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:44px; padding:8px 18px; border-radius:26px; font-size:16px; text-align:center; }
 .plans-screen .pl-button .ui-icon { flex:none; width:20px; height:20px; }
-.plans-screen .pl-primary { width:calc(100% - 3px); min-height:56px; margin-bottom:4px; background:var(--peach); color:var(--on-peach); border:3px solid var(--outline); border-radius:28px; box-shadow:3px 4px 0 var(--outline); font-size:20px; }
-.plans-screen .pl-primary:active:not(:disabled) { opacity:1; transform:translate(2px,3px); box-shadow:1px 1px 0 var(--outline); }
-.plans-screen .pl-primary:disabled { box-shadow:none; }
+.plans-screen .pl-primary { width:calc(100% - 3px); min-height:56px; margin-bottom:4px; background:var(--peach); color:var(--on-peach); border: var(--action-edge); border-radius:28px; box-shadow: var(--action-drop); font-size:20px; }
+.plans-screen .pl-primary:active:not(:disabled) { opacity:1; transform:translate(2px,3px); box-shadow:1px 1px 0 #000; }
+.plans-screen .pl-primary:disabled { box-shadow:none; border-color: color-mix(in srgb, var(--disabled-text) 40%, transparent); background: var(--disabled); color: var(--disabled-text); }
 .plans-screen .pl-secondary { min-height:50px; background:var(--white); border:2px solid var(--outline); font-size:17px; }
 .plans-screen .pl-quiet { min-height:50px; background:var(--white); border:1.5px solid var(--control-border); font-size:17px; }
 .plans-screen .pl-small { width:auto; padding:6px 14px; background:var(--peach); color:var(--on-peach); font-size:15px; }
@@ -46,7 +46,7 @@
 .plans-screen .pl-row { width:100%; min-height:60px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center; text-align:left; padding:12px; background:var(--white); border-radius:16px; }
 .pl-row > .ui-icon { width:16px; height:16px; color:var(--muted); }
 .pl-row .pl-face { width:48px; height:48px; background:var(--mint); font-size:26px; }
-.pl-summary { min-width:0; font-size:17px; line-height:1.25; }
+.pl-summary { min-width:0; font-size:17px; }
 .pl-main .pl-summary small { margin-top:3px; }
 .pl-row.pl-hangout .pl-summary { font-size:16px; }
 .pl-plans,.pl-history { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
@@ -99,7 +99,6 @@
 .pl-spots { color:var(--dark-teal); }
 .pl-main input:not([type=file]) { box-sizing:border-box; min-width:0; max-width:100%; width:100%; min-height:48px; padding:12px 14px; font-size:16px; background:var(--white); border:1.5px solid var(--control-border); border-radius:16px; }
 .pl-main label input { margin-top:10px; }
-.pl-main input::placeholder { color:var(--muted); }
 .pl-chips { display:flex; flex-wrap:wrap; gap:8px; }
 .plans-screen .pl-chips button { padding:9px 14px; border:1.5px solid var(--control-border); border-radius:22px; background:var(--white); font-size:15px; }
 .plans-screen .pl-chips button[aria-pressed=true] { border-color:transparent; background:var(--peach); color:var(--on-peach); }
@@ -135,7 +134,7 @@
 .pl-sharing hr { margin:12px 0 4px; }
 /* A Hangout and a plan share the same head. */
 .pl-home { display:grid; gap:8px; }
-.pl-main .pl-home h3 { font-size:32px; line-height:1.15; }
+.pl-main .pl-home h3 { font-size:32px; }
 .pl-home p { display:flex; align-items:center; gap:8px; color:var(--muted); }
 .pl-home p > .ui-icon { flex:none; width:18px; height:18px; }
 .pl-main .pl-home .pl-kicker { color:var(--dark-teal); }
@@ -173,7 +172,7 @@
 /* The invitation */
 .pl-organizer { display:grid; justify-items:center; gap:12px; text-align:center; }
 .pl-organizer .pl-face { width:96px; height:96px; font-size:36px; }
-.pl-main .pl-organizer h3 { font-size:28px; line-height:1.15; color:var(--dark-teal); }
+.pl-main .pl-organizer h3 { font-size:28px; color:var(--dark-teal); }
 .pl-main:has(.pl-organizer) > p { text-align:center; }
 .pl-link-message { min-height:60vh; align-content:center; justify-self:center; display:grid; justify-items:center; gap:16px; text-align:center; font-size:20px; max-width:300px; }
 .pl-link-message .ui-icon { width:44px; height:44px; color:var(--muted); }
@@ -201,7 +200,7 @@
 .pl-story { min-height:70px; margin-inline:-8px; }
 .pl-main .pl-story > p { margin-bottom:8px; font-size:14px; text-align:center; }
 .pl-story > div { display:flex; gap:2px; }
-.plans-screen .pl-story button { flex:1 1 0; min-width:0; display:grid; align-content:start; justify-items:center; gap:6px; font-size:12px; line-height:1.2; }
+.plans-screen .pl-story button { flex:1 1 0; min-width:0; display:grid; align-content:start; justify-items:center; gap:6px; font-size:12px; }
 .plans-screen .pl-story button[aria-disabled=true] { opacity:1; transform:none; cursor:default; }
 .pl-story button > span:first-child { position:relative; display:grid; place-items:center; box-sizing:border-box; width:46px; height:46px; overflow:hidden; border:1px solid #fff3; border-radius:50%; background:#ffffff2e; }
 .pl-story img { width:100%; height:100%; object-fit:cover; }
@@ -242,7 +241,7 @@
 .pl-shot .pl-button::before { content:""; position:absolute; inset:-4px; }
 .plans-screen .pl-shot .pl-button .ui-icon { width:16px; height:16px; }
 .pl-review-head { display:grid; gap:6px; text-align:center; }
-.pl-main .pl-review-title { font-size:24px; line-height:1.15; color:var(--dark-teal); text-wrap:balance; }
+.pl-main .pl-review-title { font-size:24px; color:var(--dark-teal); text-wrap:balance; }
 .pl-audience { display:grid; gap:10px; margin:0; padding:0; list-style:none; }
 .pl-audience li { display:flex; align-items:center; gap:10px; }
 .pl-audience .pl-face { width:32px; height:32px; font-size:14px; }
@@ -251,9 +250,9 @@
    the full-screen card use the same fallback when there isn't a shot. */
 .pl-bubble,.pl-inbox button { border:0; background:none; color:var(--ink); font:inherit; padding:0; cursor:pointer; }
 .pl-bubble:active,.pl-inbox button:active { transform:scale(.96); }
-.pl-bubble { display:flex; flex:0 0 78px; align-items:center; flex-direction:column; font-size:12px; line-height:1.25; user-select:none; -webkit-touch-callout:none; }
+.pl-bubble { display:flex; flex:0 0 78px; align-items:center; flex-direction:column; font-size:12px; user-select:none; -webkit-touch-callout:none; }
 .pl-bubble > span:nth-child(2) { margin-top:7px; font-weight:700; }
-.pl-bubble > span:nth-child(2),.pl-bubble small { max-width:78px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.pl-bubble > span:nth-child(2),.pl-bubble small { max-width:78px; text-overflow:ellipsis; white-space:nowrap; overflow: hidden; overflow: clip visible; min-width: 0; }
 .pl-bubble small { margin-top:3px; font-size:10px; color:var(--streak); }
 .pl-bubble:has(.seen) small { color:color-mix(in srgb,var(--muted) 50%,transparent); }
 .pl-ring { display:grid; place-items:center; position:relative; width:70px; height:70px; border-radius:50%; border:3px solid var(--streak); }
@@ -274,9 +273,9 @@
     .pl-ring .pl-art { width:46px; height:46px; font-size:22px; }
 }
 .pl-inbox:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:12px; align-items:center; background:var(--white); border:1.5px solid color-mix(in srgb,var(--streak) 70%,transparent); border-radius:18px; margin:10px 0 12px; padding:12px; }
-.pl-inbox button:first-child { display:grid; grid-template-columns:48px minmax(0,1fr); gap:12px; text-align:left; align-items:center; font-size:16px; line-height:1.2; }
-.pl-inbox .pl-headline { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-.pl-inbox small { display:block; color:var(--muted); font-size:13px; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pl-inbox button:first-child { display:grid; grid-template-columns:48px minmax(0,1fr); gap:12px; text-align:left; align-items:center; font-size:16px; }
+.pl-inbox .pl-headline { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; padding-block: .2em .05em; margin-block: -.2em -.05em; }
+.pl-inbox small { display:block; color:var(--muted); font-size:13px; margin-top:3px; overflow: hidden; overflow: clip visible; min-width: 0; text-overflow:ellipsis; white-space:nowrap; }
 .pl-inbox [data-down=join] { min-width:64px; min-height:40px; background:var(--peach); color:var(--on-peach); border-radius:20px; padding:0 14px; font-size:16px; }
 .pl-inbox [data-down=hide] { position:relative; display:grid; place-items:center; width:26px; height:26px; border-radius:50%; background:color-mix(in srgb,var(--muted) 12%,transparent); color:var(--muted); }
 .pl-inbox [data-down=hide]::before { content:""; position:absolute; inset:-9px; }
@@ -304,6 +303,6 @@
 .pl-answers { display:grid; gap:12px; text-align:left; }
 .pl-main .pl-answers .pl-tip { color:#ffffffd1; font-size:13px; text-align:center; }
 .plans-screen .pl-answers .pl-pair button { min-height:50px; background:#ffffff29; color:white; border:1px solid #ffffff59; -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); font-size:17px; }
-.pl-main .pl-caption h3 { font-size:28px; line-height:1.15; text-wrap:balance; }
+.pl-main .pl-caption h3 { font-size:28px; text-wrap:balance; }
 .pl-caption p { margin-top:6px; font-size:18px; }
 .pl-main .pl-joined { display:flex; align-items:center; gap:8px; font-size:16px; }

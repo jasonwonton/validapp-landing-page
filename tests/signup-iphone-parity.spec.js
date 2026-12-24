@@ -40,7 +40,8 @@ test("the install steps' one button is as wide as the sheet", async ({ page }) =
     await page.evaluate((path) => import(path).then(({ openIOSInstallSheet }) => { openIOSInstallSheet(); }), modulePath("ios-install.js"));
     const sheet = page.getByRole("dialog", { name: "Add Valid to your Home Screen" });
     const [button, steps] = await Promise.all([sheet.getByRole("button", { name: "Got it" }).boundingBox(), sheet.locator(".ios-install-steps").boundingBox()]);
-    expect(Math.abs(button.width - steps.width)).toBeLessThan(2);
+    // 3px of the width is the raised button's drop, like the iPhone's.
+    expect(Math.abs(button.width + 3 - steps.width)).toBeLessThan(1);
 });
 
 for (const [reason, words] of [

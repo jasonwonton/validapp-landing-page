@@ -12,7 +12,7 @@
 .memento-days-title { display: grid; gap: 5px; padding-top: 16px; text-align: center; }
 .memento-days-title small { color: var(--muted); font-size: .75rem; letter-spacing: .15em; }
 .memento-days-title small:last-child { letter-spacing: normal; }
-.memento-days-title h2 { margin: 0; font-size: 1.5rem; font-weight: 400; line-height: 1.15; overflow-wrap: anywhere; }
+.memento-days-title h2 { margin: 0; font-size: 1.5rem; font-weight: 400; overflow-wrap: anywhere; }
 
 .memento-days-strip { display: flex; gap: 8px; overflow-x: auto; padding: 2px 1px; scrollbar-width: none; }
 .memento-days-strip::-webkit-scrollbar { display: none; }
@@ -27,8 +27,8 @@
 .memento-days-count { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .75rem; letter-spacing: .05em; }
 .memento-days-lock { display: inline-flex; align-items: center; gap: 4px; font-size: .625rem; letter-spacing: normal; text-align: right; }
 .memento-days-lock .ui-icon { width: 12px; height: 12px; fill: currentColor; }
-.memento-days-capture { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 18px; border: 2px solid var(--outline); border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 1.25rem; box-shadow: 0 3px 0 var(--outline); cursor: pointer; }
-.memento-days-capture:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--outline); }
+.memento-days-capture { min-height: 56px; margin: 0 3px 4px 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 15px; border: var(--action-edge); border-radius: 28px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 20px; box-shadow: var(--action-drop); cursor: pointer; }
+.memento-days-capture:active { transform: translate(2px, 3px); box-shadow: 1px 1px 0 #000; }
 
 .memento-days-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .memento-days-tile { display: grid; grid-template-rows: 205px 54px; overflow: hidden; border: 1.5px solid var(--outline); border-radius: 16px; background: var(--white); }
@@ -52,7 +52,7 @@
 .memento-days-avatar b { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; display: grid; place-items: center; border: 1.5px solid var(--white); border-radius: 50%; background: #e5484d; color: #000; }
 .memento-days-avatar b .ui-icon { width: 7px; height: 7px; stroke-width: 4; }
 .memento-days-name { min-width: 0; flex: 1 1 auto; display: grid; gap: 1px; }
-.memento-days-name strong { overflow: hidden; font-size: .75rem; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
+.memento-days-name strong { overflow: hidden; overflow: clip visible; min-width: 0; font-size: .75rem; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
 .memento-days-name small { color: var(--dark-teal); font-size: .625rem; }
 .memento-days-send { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; margin-right: -6px; padding: 0; border: 2px solid var(--outline); border-radius: 50%; background: var(--peach); color: var(--on-peach); cursor: pointer; }
 .memento-days-send .ui-icon { width: 18px; height: 18px; }
@@ -84,8 +84,8 @@
 .memento-days-viewer-avatar { flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: var(--peach); color: var(--on-peach); }
 .memento-days-viewer-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .memento-days-viewer-name { min-width: 0; flex: 1 1 auto; display: grid; gap: 2px; }
-.memento-days-viewer-name strong { overflow: hidden; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
-.memento-days-viewer-name small { overflow: hidden; color: rgba(255,255,255,.7); font-size: .75rem; white-space: nowrap; text-overflow: ellipsis; }
+.memento-days-viewer-name strong { overflow: hidden; overflow: clip visible; min-width: 0; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
+.memento-days-viewer-name small { overflow: hidden; overflow: clip visible; min-width: 0; color: rgba(255,255,255,.7); font-size: .75rem; white-space: nowrap; text-overflow: ellipsis; }
 .memento-days-viewer-send { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px; border: 2px solid #000; border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; cursor: pointer; }
 .memento-days-viewer-send .ui-icon { width: 18px; height: 18px; }
 

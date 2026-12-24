@@ -45,6 +45,6 @@
 .creator-submission-head { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .creator-submission-head time { margin-left: auto; font-size: .8125rem; opacity: .8; }
 .creator-submission-link { min-height: 32px; display: flex; align-items: center; gap: 6px; overflow: hidden; color: var(--muted); font-size: .875rem; text-decoration: underline; }
-.creator-submission-link span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creator-submission-link span:first-child { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .creator-empty { margin: 0; color: var(--muted); text-align: center; }
 .creator-arrow { width: 12px; height: 12px; flex: 0 0 auto; }

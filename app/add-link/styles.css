@@ -60,8 +60,8 @@
     text-align: center;
 }
 .add-link-icon { width: 44px; height: 44px; margin-bottom: 4px; color: var(--muted); stroke-width: 2.2; }
-.add-link-message h2 { margin: 0; font-size: 22px; font-weight: 400; line-height: 1.2; }
-.add-link-message p { max-width: 420px; margin: 0; color: var(--muted); font-size: 15px; line-height: 1.35; }
+.add-link-message h2 { margin: 0; font-size: 22px; font-weight: 400; }
+.add-link-message p { max-width: 420px; margin: 0; color: var(--muted); font-size: 15px; }
 .add-link-action { width: min(100%, 360px); margin-top: 8px; }
 .add-link-spinner { width: 28px; height: 28px; border: 3px solid var(--muted); border-right-color: transparent; border-radius: 50%; animation: add-link-spin .8s linear infinite; }
 @keyframes add-link-spin { to { transform: rotate(360deg); } }

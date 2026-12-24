@@ -63,7 +63,7 @@
 
 .vault-message { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 32px; color: var(--ink); text-align: center; }
 .vault-message h2 { margin: 0; font-size: 1.375rem; font-weight: 400; }
-.vault-message p { max-width: 340px; margin: 0; color: var(--muted); font-size: 1rem; line-height: 1.35; }
+.vault-message p { max-width: 340px; margin: 0; color: var(--muted); font-size: 1rem; }
 .vault-hero-icon .vault-glyph { width: 48px; height: 48px; }
 .vault-cta { width: auto; min-height: 50px; padding: 0 28px; border: 2px solid #000; font-size: 1rem; }
 .vault-inline-button { width: auto; padding: 0 24px; }
@@ -79,7 +79,7 @@
 .vault-pin-dots { display: flex; gap: 18px; }
 .vault-pin-dots i { width: 16px; height: 16px; border: 2px solid var(--ink); border-radius: 50%; transition: background-color .08s ease; }
 .vault-pin-dots i.filled { background: var(--ink); }
-.vault-pin-message { min-height: 36px; max-width: 300px; margin: 0; color: var(--muted); font-size: .875rem; line-height: 1.3; text-align: center; }
+.vault-pin-message { min-height: 36px; max-width: 300px; margin: 0; color: var(--muted); font-size: .875rem; text-align: center; }
 .vault-pin-message.is-error { color: var(--danger-text); }
 .vault-pin-keys { display: grid; grid-template-columns: repeat(3, 72px); gap: 14px 22px; }
 .vault-pin-keys.is-disabled { opacity: .4; }
@@ -101,7 +101,7 @@
 .vault-layer-content { width: min(100%, 380px); display: grid; justify-items: center; gap: 16px; }
 .vault-layer-close { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 8px); right: 12px; }
 .vault-forgot h2 { margin: 0; font-size: 1.375rem; font-weight: 400; }
-.vault-forgot p { margin: 0; color: var(--muted); font-size: 1rem; line-height: 1.4; text-align: center; }
+.vault-forgot p { margin: 0; color: var(--muted); font-size: 1rem; text-align: center; }
 .vault-forgot p.is-error { color: var(--ink); }
 .vault-forgot .vault-cta { width: 100%; }
 

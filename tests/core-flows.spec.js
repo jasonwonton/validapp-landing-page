@@ -760,7 +760,7 @@ test("play answers a poll and advances", async ({ page }) => {
     await expect(page.locator("#auraCount")).toHaveText("1,280");
     const artworkBox = await page.locator("#playCard .question-artwork").boundingBox();
     expect(Math.abs(artworkBox.width - artworkBox.height)).toBeLessThan(1);
-    const choiceHeight = page.viewportSize().height < 670 ? 65 : page.viewportSize().height < 815 ? 85 : 90;
+    const choiceHeight = page.viewportSize().height < 670 ? 65 : page.viewportSize().height < 815 ? 85 : page.viewportSize().height < 900 ? 90 : 100;
     await expect(page.locator("#playCard .choice-button").first()).toHaveCSS("min-height", `${choiceHeight}px`);
     for (const name of [/Shuffle/, /Nominate/, /Skip \(3\)/]) {
         const button = page.getByRole("button", { name });

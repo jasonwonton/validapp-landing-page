@@ -4,8 +4,8 @@
 .comments-header > strong { color: var(--comments-text); font-size: 1.15rem; font-weight: 400; text-align: center; }
 .comments-done { justify-self: end; min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--comments-text); cursor: pointer; font-size: 1rem; }
 .comments-layout { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; width: 100%; max-width: 720px; margin: 0 auto; padding: 0 16px 8px; }
-.comments-context { border-bottom: 1px solid var(--comments-border); color: var(--comments-muted); font-size: .9rem; line-height: 1.35; padding: 12px 4px; }
-.comments-context p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comments-context { border-bottom: 1px solid var(--comments-border); color: var(--comments-muted); font-size: .9rem; padding: 12px 4px; }
+.comments-context p { margin: 0; overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .comment-moderation-notice { align-items: center; background: color-mix(in srgb, var(--comments-danger) 10%, var(--comments-surface)); border: 1px solid color-mix(in srgb, var(--comments-danger) 32%, transparent); border-radius: 16px; display: flex; gap: 12px; justify-content: space-between; margin: 12px 0 0; padding: 12px; }
 .comment-moderation-notice strong, .comment-moderation-notice p { display: block; margin: 0; }
 .comment-moderation-notice p { color: var(--comments-muted); font-size: .85rem; margin-top: 3px; }
@@ -20,9 +20,9 @@
 .comment-reply .comment-avatar { height: 32px; width: 32px; }
 .comment-content { min-width: 0; }
 .comment-heading { align-items: baseline; display: flex; gap: 8px; }
-.comment-heading strong { color: var(--comments-text); font-size: .93rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comment-heading strong { color: var(--comments-text); font-size: .93rem; overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .comment-heading time { color: var(--comments-quiet); font-size: .75rem; }
-.comment-content > p { color: var(--comments-text); line-height: 1.4; margin: 3px 0 5px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.comment-content > p { color: var(--comments-text); margin: 3px 0 5px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .comment-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .comment-actions > button, .comment-load-replies { background: none; border: 0; color: var(--comments-muted); font: inherit; font-size: .78rem; font-weight: 700; min-height: 32px; padding: 0; }
 .comment-actions > button.selected { color: var(--comments-primary); }
@@ -37,7 +37,7 @@
 .comments-empty p { margin: 5px 0 0; }
 .comments-screen .comment-composer { flex: 0 0 auto; min-height: 0; background: var(--comments-surface); border-top: 1px solid var(--comments-border); padding: 8px max(16px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 .comment-composer-row { align-items: flex-end; display: flex; gap: 8px; margin: 0 auto; max-width: 688px; }
-.comment-composer textarea { background: var(--comments-raised); border: 1px solid var(--comments-border); border-radius: 18px; color: var(--comments-text); flex: 1; font: inherit; line-height: 1.35; max-height: 112px; min-height: 44px; padding: 11px 14px; resize: none; field-sizing: content; }
+.comment-composer textarea { background: var(--comments-raised); border: 1px solid var(--comments-border); border-radius: 18px; color: var(--comments-text); flex: 1; font: inherit; max-height: 112px; min-height: 44px; padding: 11px 14px; resize: none; field-sizing: content; }
 .comment-send-button { flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center; margin: 0 0 2px; padding: 0; border: 2px solid var(--outline); border-radius: 50%; background: var(--peach); color: #000; cursor: pointer; }
 .comment-send-button svg { width: 20px; height: 20px; stroke-width: 3; }
 /* The iPhone Send is a 46pt target; the 40px circle keeps its size and its target grows

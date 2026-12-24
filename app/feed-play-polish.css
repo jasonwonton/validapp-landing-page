@@ -40,7 +40,6 @@
         padding-right: 6px;
     }
 }
-#feedPanel .feed-search input::placeholder { color: var(--muted); opacity: 1; }
 #feedPanel .feed-search:focus-within { outline: 2px solid var(--muted); outline-offset: 2px; }
 @media (max-width: 375px) {
     #feedPanel .personal-inbox-filter-rail { column-gap: 4px; }
@@ -86,19 +85,8 @@ body.play-active .play-question-copy h3 { text-wrap: balance; overflow-wrap: any
     color: var(--ink);
 }
 
-/* Poll rows share one edge with the search box, games, Ask and invite cards
-   Slim padding keeps room for the
-   question and school name, with the reaction rail in its own column. */
-#feedList > .feed-card {
-    padding: 10px 8px;
-}
+/* FeedCardListRow: cards reach 8 from the screen, their content 16, as the search box. */
 #feedList .vote-feed-row:has([data-feed-profile]) .feed-meta { font-size: 1rem; }
-#feedList .vote-feed-row .feed-meta { margin-bottom: 6px; }
-#feedList .reaction-control {
-    border-color: color-mix(in srgb, var(--ink) 25%, transparent);
-}
-#feedList .reaction-control.selected { border-color: var(--peach); }
-#feedList .reaction-divider { background: color-mix(in srgb, var(--ink) 25%, transparent); }
 
 /* As in PollChoiceAvatar, the picture is decorative. Keep the name as the
    choice's only text, including while a thumbnail loads or fails. */
@@ -152,17 +140,18 @@ body.play-active .play-progress { font-size: clamp(.875rem, 4.6vw, 1.125rem); wh
     grid-template-columns: minmax(0, 1fr) 44px;
     gap: 4px;
     align-items: center;
-    padding: 10px 8px 10px 14px;
+    margin-inline: -9px;
+    padding: 10px 2px 10px 7px;
     background: var(--white);
     color: var(--ink);
     border: 2px solid var(--outline);
-    border-radius: 12px;
+    border-radius: 13px;
 }
 .feed-say-hi .chat-say-hi-dismiss { margin: 0; }
 .feed-say-hi .chat-say-hi-button { height: 44px; }
 .feed-say-hi .chat-say-hi-button::after { inset: 0; }
 @media (max-width: 360px) {
-    .feed-say-hi { padding-inline: 8px 2px; gap: 0; }
+    .feed-say-hi { gap: 0; }
     .feed-say-hi .chat-say-hi-row { gap: 6px; }
     .feed-say-hi .chat-say-hi-button { min-width: 84px; padding-inline: 6px; }
 }
@@ -173,16 +162,18 @@ body.play-active .play-progress { font-size: clamp(.875rem, 4.6vw, 1.125rem); wh
     gap: 12px;
     align-items: center;
     text-align: left;
-    padding: 12px 16px;
+    width: calc(100% + 18px);
+    margin-inline: -9px;
+    padding: 12px 14.75px;
     color: var(--ink);
     background: linear-gradient(to bottom right, color-mix(in srgb, var(--soft-pink) 65%, transparent), color-mix(in srgb, var(--soft-pink) 88%, transparent));
     border: 2.5px solid var(--heart-pink);
     border-radius: 12px;
-    box-shadow: 0 2px 4px color-mix(in srgb, var(--heart-pink) 30%, transparent);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--heart-pink) 30%, transparent);
     font: inherit;
 }
 [data-school-invite] strong { display: block; font-size: 16px; font-weight: 400; }
-[data-school-invite] small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
+[data-school-invite] small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 13px; }
 [data-school-invite] .ui-icon { width: 14px; height: 14px; color: var(--muted); }
 
 /* PlayGameView: the action row leaves while the answer shows; its space stays. */
@@ -193,6 +184,6 @@ body.play-active #playPanel.play-header-hidden:has(> #playStatus:empty) { grid-t
 /* NotEnoughFriendsView: the lock at 220, then the title. */
 .play-needs-friends { min-height: 100%; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
 .play-needs-friends img { width: min(220px, 60%); height: auto; object-fit: contain; }
-.play-needs-friends strong { font-size: 28px; font-weight: 400; line-height: 1.15; }
-.play-needs-friends > span { margin-bottom: 8px; color: var(--muted); font-size: 18px; line-height: 1.25; }
+.play-needs-friends strong { font-size: 28px; font-weight: 400; }
+.play-needs-friends > span { margin-bottom: 8px; color: var(--muted); font-size: 18px; }
 .play-needs-friends button { max-width: 420px; }

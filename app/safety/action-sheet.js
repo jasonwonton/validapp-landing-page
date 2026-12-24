@@ -4,6 +4,7 @@
 // resolve null.
 
 import { actionSheetMarkup } from "./action-sheet-view.js";
+import { dragToClose } from "../ui-dialogs.js";
 import { ensureSafetyStylesheet } from "./report.js";
 
 /**
@@ -36,6 +37,7 @@ export async function actionSheet({ title, message = "", actions = [], cancelLab
         });
         const dismiss = () => dialog.close();
         signal?.addEventListener("abort", dismiss, { once: true });
+        dragToClose(dialog, dismiss);
         document.body.append(dialog);
         dialog.showModal();
         // After showModal: the sheet's own Back entry is taken away first, so what the

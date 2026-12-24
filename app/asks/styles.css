@@ -5,13 +5,12 @@
 /* AskInboxControls: Six7SegmentedControl (compact) takes what the pill leaves. */
 .ask-segment-control {
     flex: 1 1 130px;
-    padding: 4px;
     margin: 0;
     border-radius: 16px;
 }
 .ask-segment {
     position: relative;
-    min-height: 32px;
+    min-height: 27px;
     padding: 0 8px;
     border: 0;
     border-radius: 8px;
@@ -45,7 +44,6 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 .ask-sent-title {
     justify-self: start;
     font-size: 14px;
-    line-height: 1.2;
     text-align: left;
     overflow-wrap: anywhere;
 }
@@ -56,7 +54,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 }
 .ask-sent-open .anonymous-row-message, .hidden-asker-title {
     display: -webkit-box;
-    overflow: hidden;
+    overflow: hidden; padding-block: .2em .05em; margin-block: -.2em -.05em;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
 }
@@ -76,7 +74,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 .ask-sent-detail-content[data-ask-sent-detail="asked"] { padding: 22px; }
 .ask-sent-asked-heading { margin: 0; font-size: 24px; font-weight: 400; }
 .ask-sent-asked-title { font: inherit; text-align: left; }
-.ask-sent-asked-question { margin: 0; font-size: 22px; line-height: 1.25; }
+.ask-sent-asked-question { margin: 0; font-size: 22px; }
 .ask-sent-asked-note { margin: 0; color: var(--muted); font-size: 14px; }
 
 .hidden-askers-section:not([hidden]) { display: grid; gap: 12px; }
@@ -89,7 +87,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 }
 .hidden-asker-icon .ui-icon { width: 18px; height: 18px; }
 .hidden-asker-copy { min-width: 0; flex: 1; display: grid; gap: 6px; }
-.hidden-asker-title { line-height: 1.25; overflow-wrap: anywhere; }
+.hidden-asker-title { overflow-wrap: anywhere; }
 .hidden-asker-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .hidden-asker-captions { display: grid; gap: 2px; }
 .hidden-asker-captions small { color: var(--muted); font-size: 13px; }
@@ -127,8 +125,8 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
     container-type: inline-size;
 }
 .profile-ask header { display: flex; align-items: center; min-width: 0; margin-block: -6px; }
-.profile-ask h3 { margin: 0 auto 0 10px; font-size: 22px; font-weight: 400; line-height: 1.2; }
-.profile-ask p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.3; }
+.profile-ask h3 { margin: 0 auto 0 10px; font-size: 22px; font-weight: 400; }
+.profile-ask p { margin: 0; color: var(--muted); font-size: 13px; }
 .ask-card-badge {
     position: relative;
     width: 32px;
@@ -170,8 +168,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 .profile-ask header button { flex: none; width: 45px; min-height: 45px; color: var(--dark-teal); }
 .profile-ask header svg { width: 23px; height: 23px; }
 .profile-ask header [role="switch"] { width: 54px; justify-content: flex-end; }
-.profile-ask [aria-checked="true"] .settings-switch { background: var(--dark-teal); }
-.profile-ask [aria-checked="true"] .settings-switch > span { background: var(--white); transform: translateX(18px); }
+.profile-ask .settings-switch { --switch-on: var(--dark-teal); --on-switch: var(--white); }
 .profile-ask-story { display: grid; grid-template-columns: min(40%, 120px) minmax(0, 1fr); gap: 12px; align-items: start; }
 /* With Received | Sent under it, the smaller picture. */
 .profile-ask-story.compact { grid-template-columns: 96px minmax(0, 1fr); }
@@ -198,7 +195,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
     font-size: 15px;
 }
 .profile-ask-actions button[data-profile-prompt] { grid-column: 1 / -1; justify-self: center; padding: 0 14px; }
-.profile-ask-actions button[data-share-link] { min-height: 46px; border-width: 3px; box-shadow: 3px 4px 0 var(--outline); }
+.profile-ask-actions button[data-share-link] { min-height: 46px; border: var(--action-edge); box-shadow: var(--action-drop); }
 .profile-ask-actions button:active:not(:disabled) { transform: translate(1px, 2px); box-shadow: none; }
 .ask-card-dice { width: 17px; height: 17px; flex: none; color: var(--peach); }
 .ask-card-platform, .ask-card-platform .share-platform-art, .ask-card-spinner { width: 22px; height: 22px; display: grid; flex: none; place-items: center; overflow: hidden; border-radius: 6px; }
@@ -257,7 +254,7 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
     border-top: 1px solid color-mix(in srgb, var(--outline) 15%, transparent);
     background: var(--aqua);
 }
-.anonymous-share-bar > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.25; }
+.anonymous-share-bar > p { margin: 0; color: var(--muted); font-size: 13px; }
 .anonymous-share-bar > #anonymousShareNotice { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 15px; }
 .anonymous-share-bar > #anonymousShareNotice:empty { display: none; }
 .anonymous-copy-link {

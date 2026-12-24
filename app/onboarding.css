@@ -8,7 +8,7 @@
 .session-recovery-icon svg { width: 64px; height: 64px; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .session-recovery-icon .session-recovery-badge { fill: var(--ink); stroke: none; }
 .session-recovery-icon .session-recovery-hands { stroke: var(--aqua); stroke-width: 1.6; }
-.session-recovery-card .passkey-copy h1 { font-size: clamp(2rem, 9vw, 2.6rem); line-height: 1.05; }
+.session-recovery-card .passkey-copy h1 { font-size: clamp(2rem, 9vw, 2.6rem); }
 .session-recovery-card .passkey-copy p { max-width: 330px; }
 .session-recovery-switch { min-height: 44px; color: var(--muted); font-size: 1rem; }
 
@@ -18,7 +18,7 @@
 .sign-in-content { padding: 22px 22px max(28px, env(safe-area-inset-bottom)); }
 .sign-in-section { display: grid; justify-items: center; gap: 18px; text-align: center; }
 .sign-in-section h2 { margin: 0; font-size: clamp(2rem, 9vw, 2.4rem); line-height: 1.05; }
-.sign-in-subtitle { max-width: 320px; margin: 0; color: var(--muted); font-size: 1.12rem; line-height: 1.3; }
+.sign-in-subtitle { max-width: 320px; margin: 0; color: var(--muted); font-size: 1.12rem; }
 .sign-in-face-icon { width: 100px; height: 100px; display: grid; place-items: center; margin-block: 6px; border-radius: 50%; background: var(--onboarding-gray-medium); }
 .sign-in-face-icon svg { width: 52px; height: 52px; fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .sign-in-section .status-message:empty { display: none; }
@@ -32,7 +32,7 @@
 .sign-in-or .text-button, .sign-in-secondary { min-height: 44px; color: var(--muted); font-size: 1rem; text-decoration: none; }
 .sign-in-field { width: min(100%, 340px); height: 60px; padding: 0 20px; border: 3px solid var(--outline); border-radius: 30px; background: var(--white); color: var(--ink); font: inherit; font-size: 1.25rem; }
 .sign-in-code-field { text-align: center; font-size: 1.5rem; letter-spacing: .12em; }
-.sign-in-disclosure { max-width: 320px; margin: 0; color: var(--muted); font-size: .8rem; line-height: 1.4; }
+.sign-in-disclosure { max-width: 320px; margin: 0; color: var(--muted); font-size: .8rem; }
 .sign-in-disclosure a { color: var(--dark-teal); }
 .sign-in-section .signup-turnstile:empty { display: none; }
 
@@ -49,8 +49,8 @@
 .signup-contacts-step .signup-step-logo { width: 190px; margin-bottom: 8px; }
 .signup-contacts-step h2 { width: 100%; }
 .signup-contacts-panel { width: min(100%, 420px); display: grid; justify-items: center; gap: 16px; margin-top: clamp(24px, 6vh, 64px); }
-.signup-contacts-copy { margin: 0; padding-inline: 12px; font-size: 1.15rem; line-height: 1.3; }
-.signup-contacts-privacy { margin: 0; padding-inline: 24px; color: var(--muted); font-size: .88rem; line-height: 1.35; }
+.signup-contacts-copy { margin: 0; padding-inline: 12px; font-size: 1.15rem; }
+.signup-contacts-privacy { margin: 0; padding-inline: 24px; color: var(--muted); font-size: .88rem; }
 .signup-contacts-privacy a { color: var(--dark-teal); white-space: nowrap; }
 .signup-contacts-panel .primary-button { max-width: 340px; }
 .signup-contacts-continue { min-height: 44px; color: var(--muted); }
@@ -78,7 +78,7 @@
 .signup-zip-card { align-self: start; display: grid; justify-items: center; gap: 12px; margin-top: 10px; padding: 22px 20px; border: 3px solid var(--outline); border-radius: 28px; background: var(--white); text-align: center; }
 .signup-zip-icon svg { width: 40px; height: 40px; display: block; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .signup-zip-card strong { font-size: 1.35rem; }
-.signup-zip-card p { margin: 0; color: var(--muted); line-height: 1.35; }
+.signup-zip-card p { margin: 0; color: var(--muted); }
 .signup-flow .signup-zip-card input { max-width: 220px; border-radius: 30px; text-align: center; font-size: 1.2rem; }
 .signup-zip-card .primary-button { max-width: 280px; margin-top: 2px; }
 .signup-zip-card .text-button { min-height: 40px; color: var(--muted); }
@@ -96,7 +96,7 @@
 .signup-school-results > .signup-school-empty { display: grid; justify-items: center; gap: 10px; border: 0; }
 .signup-school-empty strong { color: var(--ink); font-size: 1.1rem; }
 .signup-school-empty p { margin: 0; }
-.signup-school-empty .primary-button { max-width: 260px; min-height: 52px; font-size: 1.1rem; }
+.signup-school-empty .primary-button { max-width: 260px; }
 .signup-school-empty-icon svg { width: 38px; height: 38px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
 
 /* SchoolRequestView */
@@ -111,13 +111,13 @@
 .add-school-done .onboarding-check-icon svg { width: 80px; height: 80px; }
 .add-school-done .onboarding-check-icon circle { fill: var(--peach); }
 .add-school-done .onboarding-check-icon path { stroke: var(--on-peach); }
-.add-school-done p { margin: 0; color: var(--muted); font-size: 1.05rem; line-height: 1.35; }
+.add-school-done p { margin: 0; color: var(--muted); font-size: 1.05rem; }
 
 /* PhoneNumberEntryView / PhoneVerificationCodeView */
 .signup-sms-opt-in { width: 100%; display: grid; gap: 6px; text-align: left; }
-.signup-sms-check { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: start; gap: 12px; cursor: pointer; font-size: .92rem; line-height: 1.3; }
+.signup-sms-check { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: start; gap: 12px; cursor: pointer; font-size: .92rem; }
 .signup-flow .signup-sms-check input[type="checkbox"] { width: 26px; height: 26px; min-height: 0 !important; margin: 0; padding: 0 !important; accent-color: var(--peach); }
-.signup-sms-fine { margin: 0 0 0 38px; color: var(--muted); font-size: .78rem; line-height: 1.35; }
+.signup-sms-fine { margin: 0 0 0 38px; color: var(--muted); font-size: .78rem; }
 .signup-sms-fine a { color: var(--dark-teal); }
 .signup-code-step { text-align: center; }
 .signup-code-attempts { text-align: center; }
@@ -135,15 +135,15 @@
 .signup-username-at { position: absolute; top: 50%; left: 18px; color: var(--muted); font-size: 1.25rem; transform: translateY(-50%); pointer-events: none; }
 .signup-flow .signup-username-field input { padding-left: 40px !important; }
 .signup-username-status { width: 100%; min-height: 0; text-align: center; }
-.signup-username-status p { margin: 0; font-size: .92rem; }
+.signup-username-status p { margin: 0; font-size: 16px; }
 .signup-username-checking { color: var(--muted); }
 .signup-username-warning { color: var(--danger-text); }
-.signup-username-suggestion { display: grid; justify-items: center; gap: 8px; padding: 14px; border: 2px solid rgba(128, 128, 128, .3); border-radius: 14px; background: var(--white); }
+.signup-username-suggestion { display: grid; justify-items: center; gap: 12px; padding: 16px; border: 2px solid var(--outline-quiet); border-radius: 10px; background: rgba(var(--surface-rgb),.9); }
 .signup-username-suggestion p { color: var(--danger-text); }
-.signup-username-suggestion small { color: var(--muted); font-size: .85rem; }
+.signup-username-suggestion small { color: var(--gray); font-size: 14px; }
 .signup-username-suggestion div { display: flex; align-items: center; gap: 12px; }
-.signup-username-suggestion strong { padding: 6px 12px; border-radius: 8px; background: rgba(255, 177, 94, .2); }
-.signup-username-suggestion button { min-height: 36px; padding: 6px 16px; border: 0; border-radius: 8px; background: var(--peach); color: var(--on-peach); cursor: pointer; font: inherit; }
+.signup-username-suggestion strong { padding: 8px 12px; border-radius: 8px; background: var(--white); font-size: 18px; font-weight: 400; }
+.signup-username-suggestion button { min-height: 36px; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--link); color: var(--on-peach); cursor: pointer; font: inherit; font-size: 16px; }
 
 /* GenderSelectionView */
 .signup-gender-step { justify-items: center; }
@@ -157,11 +157,11 @@
 .signup-passkey-key { width: 96px; height: 96px; display: grid; place-items: center; margin-top: 12px; border: 3px solid var(--outline); border-radius: 50%; background: var(--white); }
 .signup-passkey-key svg { width: 44px; height: 44px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .signup-passkey-step h2 { font-size: clamp(2rem, 9vw, 2.4rem); }
-.signup-passkey-copy { margin: 0; padding-inline: 16px; font-size: 1.12rem; line-height: 1.32; }
+.signup-passkey-copy { margin: 0; padding-inline: 16px; font-size: 1.12rem; }
 .onboarding-privacy-card { width: 100%; display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 14px; padding: 16px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); text-align: left; }
 .onboarding-privacy-card > span:first-child svg { width: 30px; height: 30px; display: block; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .onboarding-privacy-card > span:last-child { display: grid; gap: 3px; }
-.onboarding-privacy-card small { color: var(--muted); font-size: .88rem; line-height: 1.3; }
+.onboarding-privacy-card small { color: var(--muted); font-size: .88rem; }
 .signup-passkey-panel .primary-button { max-width: 360px; margin-top: 14px; }
 .signup-passkey-fine, .passkey-enrollment-fine { margin: 0; color: var(--muted); font-size: .86rem; }
 .signup-passkey-panel .onboarding-check-icon svg { width: 88px; height: 88px; }
@@ -176,29 +176,28 @@
 /* FriendsAndClassmatesView / InviteFriendsView */
 .friends-classmates-sheet { position: fixed; inset: 0; width: 100%; max-width: none; height: var(--visual-viewport-height, 100dvh); max-height: none; margin: 0; padding: 0; border: 0; background: var(--aqua); color: var(--ink); }
 .friends-classmates-sheet::backdrop { background: var(--aqua); }
-.friends-classmates-content { width: min(560px, calc(100% - 32px)); height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 0 max(16px, env(safe-area-inset-bottom)); }
+.friends-classmates-content { width: min(560px, calc(100% - 40px)); height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 0 max(16px, env(safe-area-inset-bottom)); }
 .friends-classmates-logo { width: 140px; height: auto; justify-self: center; }
 .friends-classmates-panel { min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 12px; }
-.friends-classmates-panel h2 { margin: 0; font-size: clamp(1.9rem, 8.5vw, 2.4rem); text-align: center; }
+.friends-classmates-panel h2 { margin: 0; font-size: min(32px, 8.9vw); text-align: center; }
 .friends-classmates-loading { margin: 0; color: var(--muted); text-align: center; }
 .friends-classmates-loading:empty { display: none; }
 /* With the empty status hidden there are three rows: the list takes the flexible row, so Continue keeps its height and stays on screen. */
 .friends-classmates-panel:has(> .friends-classmates-loading:empty) { grid-template-rows: auto minmax(0, 1fr) auto; }
-.friends-classmates-list { min-height: 0; display: grid; align-content: start; gap: 12px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 2px; }
-.friends-classmates-header { margin: 6px 4px 0; font-size: 1.1rem; }
-.friends-classmates-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 16px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); }
-.friends-classmates-avatar { width: 48px; height: 48px; display: grid; place-items: center; overflow: hidden; border: 2px solid var(--outline); border-radius: 50%; background: var(--onboarding-gray-medium); font-size: 1.05rem; }
+.friends-classmates-list { min-height: 0; display: grid; align-content: start; gap: 10px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 2px; }
+.friends-classmates-header { margin: 8px 16px 4px; font-size: 22px; font-weight: 400; }
+.friends-classmates-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 15px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); }
+.friends-classmates-avatar { width: 48px; height: 48px; display: grid; place-items: center; overflow: hidden; border: 2px solid var(--outline); border-radius: 50%; background: var(--onboarding-gray-medium); font-size: 18px; }
 .friends-classmates-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.friends-classmates-copy { min-width: 0; display: grid; gap: 3px; }
-.friends-classmates-copy strong { overflow: hidden; font-size: 1.1rem; text-overflow: ellipsis; white-space: nowrap; }
-.friends-classmates-copy small { color: var(--muted); font-size: .85rem; }
-.friends-classmates-copy em { color: var(--dark-teal); font-size: .75rem; font-style: normal; }
-.friends-classmates-add { min-height: 36px; justify-self: center; padding: 6px 14px; border: 1.5px solid var(--outline); border-radius: 999px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: .88rem; white-space: nowrap; }
+.friends-classmates-copy { min-width: 0; display: grid; gap: 4px; }
+.friends-classmates-copy strong { overflow: hidden; overflow: clip visible; min-width: 0; font-size: 18px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.friends-classmates-copy small { color: var(--gray); font-size: 14px; }
+.friends-classmates-copy em { color: var(--link); font-size: 12px; font-style: normal; }
+.friends-classmates-add { min-height: 44px; justify-self: center; padding: 0 12px; border: 2px solid #000; border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 16px; white-space: nowrap; }
 .friends-classmates-add:disabled { opacity: var(--button-disabled-opacity); }
-.friends-classmates-card { display: grid; justify-items: center; gap: 10px; padding: 18px 16px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); text-align: center; }
-.friends-classmates-card small { color: var(--muted); font-size: .95rem; }
-.friends-classmates-card .primary-button { min-height: 48px; font-size: 1.05rem; }
-.friends-classmates-panel > .primary-button, .friends-classmates-panel > .secondary-button { max-width: 420px; justify-self: center; }
+.friends-classmates-card { display: grid; justify-items: center; gap: 12px; padding: 16px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); text-align: center; }
+.friends-classmates-card small { color: var(--muted); font-size: 15px; }
+.friends-classmates-panel > .primary-button, .friends-classmates-panel > .secondary-button { width: calc(100% - 64px); max-width: 420px; margin-top: 8px; justify-self: center; }
 
 /* FeedVoteLockedView "Turn on vote alerts" */
 .feed-gate-notification { width: min(100%, 390px); display: grid; grid-template-columns: 44px minmax(0, 1fr) 14px; align-items: center; gap: 12px; margin-top: 10px; padding: 14px 16px; border: 3px solid var(--outline); border-radius: 22px; background: var(--peach); box-shadow: 0 3px 6px rgba(0, 0, 0, .1); color: var(--on-peach); cursor: pointer; font: inherit; text-align: left; }
@@ -207,7 +206,7 @@
 .feed-gate-notification-icon .ui-icon { width: 22px; height: 22px; }
 .feed-gate-notification-copy { min-width: 0; display: grid; gap: 3px; }
 .feed-gate-notification-copy strong { color: var(--on-peach); font-size: 1.1rem; }
-.feed-gate-notification-copy small { color: rgba(0, 0, 0, .75); font-size: .88rem; line-height: 1.3; }
+.feed-gate-notification-copy small { color: rgba(0, 0, 0, .75); font-size: .88rem; }
 .feed-gate-notification-chevron { color: rgba(0, 0, 0, .6); font-size: 1.3rem; }
 .feed-gate-notification[data-state="blocked"] { background: var(--white); color: var(--ink); }
 .feed-gate-notification[data-state="blocked"] strong, .feed-gate-notification[data-state="blocked"] .feed-gate-notification-chevron { color: var(--ink); }
@@ -219,7 +218,7 @@
 .in-app-push-banner.visible { opacity: 1; transform: none; }
 .in-app-push-banner img { width: 36px; height: 36px; border-radius: 9px; }
 .in-app-push-banner > span { min-width: 0; display: grid; gap: 2px; }
-.in-app-push-banner strong, .in-app-push-banner small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-app-push-banner strong, .in-app-push-banner small { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .in-app-push-banner small { color: var(--muted); font-size: .88rem; }
 @media (prefers-reduced-motion: reduce) { .in-app-push-banner { transition: none; } }
 
@@ -237,7 +236,7 @@
 :root[data-theme="dark"] .how-to-play-light { display: none; }
 :root[data-theme="dark"] .how-to-play-dark { display: block; }
 .how-to-play-mockup { margin-bottom: 28px; }
-.how-to-play-panel .primary-button { flex: 0 0 auto; width: calc(100% - 16px); margin-top: auto; font-size: 1.25rem; }
+.how-to-play-panel .primary-button { flex: 0 0 auto; width: calc(100% - 16px); margin-top: auto; }
 @media (max-height: 700px) {
     .how-to-play-panel { padding-top: 12px; }
     .how-to-play-mockup { margin-top: 16px; margin-bottom: 16px; }
