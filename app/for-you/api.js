@@ -165,6 +165,8 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`, { signal });
         },
         saveSound(soundId, saved) { return call(`/users/${u()}/saved-sounds/${enc(soundId)}`, { method: saved ? "PUT" : "DELETE" }); },
+        /** Names one of the viewer's own sounds; answers with the name the server kept. */
+        renameSound(soundId, title) { return call(`/users/${u()}/sounds/${enc(soundId)}`, { method: "PATCH", body: { title } }); },
         /** Watch history (watch-history.js): the server's copy, newest first, and Clear. */
         watchedPosts(cursor = null) { return call(`/users/${u()}/watched-posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
         clearWatchedPosts() { return call(`/users/${u()}/watched-posts`, { method: "DELETE" }); },
