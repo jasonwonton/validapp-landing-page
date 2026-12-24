@@ -17,14 +17,13 @@ const PICTURES = {
     "chat/inbox-status.js": 2, // Chats' message shapes, and the hourglass that empties
     "chat/index.js": 1, // the "opened" arrow of those shapes
     "chat/voice-interaction.js": 2, // a voice message's waveform
+    "for-you/heart-motion.js": 1, // the heart a like sends up
     "for-you/view.js": 1, // the school email mark
+    "notification-help.js": 1, // the browser's own menu buttons, as its bar draws them
     "settings/school-email-view.js": 1, // the school email mark
     "settings/screen.js": 1, // the theme previews
     "votes-are-in/view.js": 6, // the envelope
     "index.html": 1, // iMessage's own mark
-    // Icons on their way into the library, each with the screen's next change.
-    "chat/link-cards.js": 1,
-    "for-you/share.js": 5,
 };
 // Drawn for screens still on their way: signing in from a computer, and the lens row's Explore.
 const WAITING = ["grid-filled", "laptop"];

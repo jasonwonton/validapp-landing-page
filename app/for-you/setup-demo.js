@@ -48,6 +48,10 @@ function ownPosts(kind, count, identityId) {
     }));
 }
 
+/** What post-demo.js was given for a profile, once posting has started there. */
+let postDemoPosts = null;
+export const usePostDemo = (posts) => { postDemoPosts = posts; };
+
 export function createSetupDemo({ params, getSelection, setSelection, owns }) {
     const mode = params.get("fysetup") || "";
     const identities = mode === "many"
@@ -162,7 +166,7 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)\/delete-impact$/)) && owns(match[1], identities)) {
             if (mode === "nocounts") throw error(503, "Try again.");
-            return { posts: 12, followers: 40, following: 8, likes: 1204 };
+            return { posts: 12 + (postDemoPosts?.(match[1], { counting: true }).length || 0), followers: 40, following: 8, likes: 1204 };
         }
         if ((match = p.match(/\/posting-identities\/([^/]+)$/)) && method === "DELETE") {
             const index = identities.findIndex((item) => item.id === match[1]);
@@ -199,7 +203,8 @@ export function createSetupDemo({ params, getSelection, setSelection, owns }) {
         if ((match = p.match(/\/posting-identities\/([^/]+)\/posts$/)) && owns(match[1], identities) && method === "GET") {
             const tab = url.searchParams.get("tab") || "posts";
             if (tab === "reposts") return { posts: ownPosts("r", 4, match[1]), next_cursor: null, private_repost_ids: [`r-${match[1].slice(-4)}-1`] };
-            return { posts: mode === "noposts" ? [] : ownPosts("p", 5, match[1]), next_cursor: null };
+            const made = (postDemoPosts?.(match[1]) || []).map((post) => ({ ...ownPosts("p", 1, match[1])[0], ...post }));
+            return { posts: [...made, ...(mode === "noposts" ? [] : ownPosts("p", 5, match[1]))], next_cursor: null };
         }
         if (p.endsWith("/liked-posts")) return { posts: ownPosts("l", 3, url.searchParams.get("identity_id") || "x"), next_cursor: null };
         if (p.endsWith("/saved-posts")) return { posts: ownPosts("s", 2, "x"), next_cursor: null };

@@ -9,6 +9,7 @@ import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
 import { COPY, canFollow, followBadge, formatShort, friendsLiked, isAltOwner, isVideoPost, likeCount, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
 import { carouselSound } from "./carousel-sound.js";
+import { likeHeart, likeTick, popHeart, rollCount } from "./heart-motion.js";
 import { playbackControls } from "./playback-controls.js";
 import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
@@ -49,6 +50,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     const measures = new Map();
     const pauses = new WeakSet();
     let lastTap = null;
+    let ownLike = null;
     let tickTimer = null;
     let lastTick = 0;
     const refreshing = new Set();
@@ -202,7 +204,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 position, host: at / 1000, duration: video.duration,
                 playing: !video.paused && !video.seeking && video.readyState >= 3, visible: true, rate: video.playbackRate,
             });
-            session.video(measure, { rendition: video.dataset.rendition, muted: video.muted });
+            session.video(measure, { rendition: video.dataset.rendition, muted: video.muted && !video.__quiet });
         } else {
             const page = pager.page(post.id);
             const index = carouselIndex(page);
@@ -534,6 +536,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     function handleTap(event, page, post) {
         const at = now();
         if (lastTap && lastTap.postId === post.id && at - lastTap.at < DOUBLE_TAP_MS) {
+            // Every quick tap after the like is one more heart, nothing else.
+            const more = lastTap.hearts;
             clearTimeout(lastTap.commit);
             if (lastTap.action === "paused" || lastTap.action === "playing") {
                 if (current?.music) current.music.toggle();
@@ -544,9 +548,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             }
             lastTap = null;
             if (watchOnlyLine(selection())) return;
-            window.ValidPreferences?.haptic?.("medium");
+            lastTap = { postId: post.id, at, hearts: true };
             burst(page, event);
+            if (more) return;
+            likeTick();
             if (!post.liked_by_me) void likeAsProfile(post);
+            else likeHeart(page.querySelector("[data-fy-action=like] .fy-icon"), true, { was: "var(--heart-pink)" });
             return;
         }
         let action = null;
@@ -578,14 +585,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     function burst(page, event) {
-        const heart = page.querySelector("[data-fy-burst]");
-        if (!heart) return;
         const box = page.getBoundingClientRect();
         const x = (event.clientX || box.left + box.width / 2) - box.left;
         const y = (event.clientY || box.top + box.height / 2) - box.top;
-        heart.classList.remove("is-bursting");
-        setRuntimeStyles(heart, { "--fy-burst-x": `${Math.round(x)}px`, "--fy-burst-y": `${Math.round(y)}px` });
-        requestAnimationFrame(() => heart.classList.add("is-bursting"));
+        popHeart(page.querySelector("[data-fy-burst]"), x, y);
     }
 
     // ---- actions -------------------------------------------------------------------
@@ -685,7 +688,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const viewer = api.userId();
         const session = like && measured(post) ? sessionFor(post) : null;
         const confirmed = () => { if (session) record(session.event("like", now())); };
-        return hooks.hearts.toggle(post, like, confirmed, async error => {
+        // Only the viewer's own tap plays: the store paints before it returns.
+        ownLike = post.id;
+        const write = hooks.hearts.toggle(post, like, confirmed, async error => {
             if (isWebOff(error)) return hooks.turnOff();
             if (signal.aborted || !showing || current !== showing || current.post !== post) return;
             const restriction = error?.status === 403 && errorCode(error);
@@ -728,6 +733,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 }
             }
         });
+        ownLike = null;
+        return write;
     }
 
     /** A like needs a For You profile (ForYouProfileGate.act): setup first when there is none. */
@@ -749,6 +756,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             heartNotice.controller.abort();
             heartNotice = null;
         }
+        const played = ownLike === post.id;
+        ownLike = null;
         const button = pager.page(post.id)?.querySelector("[data-fy-action=like]");
         if (!button) return;
         // A reply can arrive between pointerdown and pointerup on Undo.
@@ -760,7 +769,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         button.setAttribute("aria-label", button.disabled ? COPY.likes : liked ? COPY.unlike : COPY.like);
         button.setAttribute("aria-pressed", String(liked));
         button.setAttribute("aria-description", spokenCount(count, "like"));
-        button.querySelector("[data-fy-like-count]").textContent = formatShort(count);
+        const shownCount = button.querySelector("[data-fy-like-count]");
+        const was = shownCount.textContent;
+        shownCount.textContent = formatShort(count);
+        if (!played) return;
+        likeHeart(button.querySelector(".fy-icon"), liked);
+        rollCount(shownCount, was, liked);
     }
 
     // owner.follow belongs to the identity selected when the page loaded.
@@ -1073,7 +1087,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (!press || press.action !== action || press.postId !== id || !press.sameSession()
                 || press.pressed !== control.getAttribute("aria-pressed") || press.retry !== control.repostRequest) return;
         }
-        if (action === "like") return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
+        if (action === "like") {
+            likeTick();
+            return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
+        }
         if (action === "repost" || action === "retry-repost") {
             const retry = action === "retry-repost" ? event.target.closest("button").repostRequest : undefined;
             // A stale Retry click can never become a fresh repost as another actor.

@@ -91,6 +91,7 @@ async function present({ api, userId, isCurrent }) {
         dialog.addEventListener("close", () => { dialog.remove(); resolve(true); }, { once: true });
         document.body.append(dialog);
         dialog.showModal();
+        window.ValidPreferences?.haptic?.("warning");
         dialog.querySelector("#moderationNoticeTitle")?.focus({ preventScroll: true });
     });
 }

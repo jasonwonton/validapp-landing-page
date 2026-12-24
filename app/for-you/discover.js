@@ -128,6 +128,7 @@ function tileMarkup(post, index) {
     const views = Number(post.counts?.views) || 0;
     return `<button class="fy-tile" type="button" data-fy-list-tile="${index}" aria-label="${esc(`Post by @${post.owner?.username || ""}, ${views} views`)}">
         ${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}
+        ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}
         <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
     </button>`;
 }

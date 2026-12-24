@@ -15,6 +15,7 @@ import { announce } from "./reply-access.js";
 import { replyTiles } from "./reply-tiles.js";
 import { CREATOR_MARK, ICONS, SCHOOL_MARK, avatarMarkup, esc } from "./view.js";
 import { shareSheet } from "./share.js";
+import { waitingTiles } from "./waiting-tiles.js";
 import { PROFILE_MORE_COPY, bellAlerts, bellMarkup, bioMarkup, favoriteSongMarkup, loadFailedMarkup, openPhoto, setBell } from "./profile-more.js";
 
 // ProfileLoadErrorCard: a read that fails, or runs past 8 s, says so.
@@ -69,7 +70,7 @@ function tileMarkup(post, index, handle, privateRepost = false) {
     return `<button class="fy-tile" type="button" data-fy-tile="${index}" aria-label="${esc(label)}">
         ${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}
         ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : privatePost || privateRepost ? `<span class="fy-tile-lock">${ICONS.lock}</span>` : ""}
-        ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${uiIcon("stack-line", "fy-icon")}</span>` : ""}
+        ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}
         <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
     </button>`;
 }
@@ -104,6 +105,18 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             tiles: () => [...screen.querySelectorAll("[data-fy-tile]")].map((tile) => [tile, visit.posts[tile.dataset.fyTile]]),
             draw: (post, tile) => tileOf(visit, post, tile.dataset.fyTile),
         });
+        if (visit.isMine) {
+            // Posts kept from before a reload go on from here too, not only once For You shows.
+            hooks.resumePosting?.();
+            visit.waiting = waitingTiles({
+                screen,
+                // Before the header there is no grid to put one in.
+                grid: () => ({ identityId: visit.identityId, posts: visit.posts, shown: visit.tab === "posts" && Boolean(visit.own) && Boolean(screen.querySelector("[data-fy-grid-host]")) }),
+                draw: () => { if (visit.loaded || visit.waiting.posts().length) renderGrid(visit); },
+                read: () => readForNewPost(visit),
+                arrived: () => void refreshStats(visit),
+            });
+        }
         screen.innerHTML = `<header class="fy-screen-bar">
                 <button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button>
                 <strong data-fy-title>${esc(handle)}</strong>
@@ -140,6 +153,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.history?.close();
         visit.tileObserver?.disconnect();
         visit.replies.stop();
+        visit.waiting?.stop();
         if (visit.cover) URL.revokeObjectURL(visit.cover);
         open.delete(visit);
         dwell?.settle(performance.now());
@@ -307,7 +321,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         };
         screen.querySelector("[data-fy-bell-slot]").innerHTML = visit.isMine ? "" : bellMarkup(profile);
         const share = `<button class="fy-share-profile-button" type="button" data-fy-share-profile>${PROFILE_MORE_COPY.shareProfile}</button>`;
-        const notice = visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}</p>` : "";
+        const notice = visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}${visit.bellNotice === PROFILE_MORE_COPY.bellBlocked ? ` <button class="fy-note-button" type="button" data-fy-bell-help>${PROFILE_MORE_COPY.bellHelp}</button>` : ""}</p>` : "";
         let actions, message = "";
         if (visit.isMine) actions = `<div class="fy-own-actions"><button class="fy-follow-button" type="button" data-fy-edit-profile>Edit profile</button>${share}</div>
             ${canImport(visit) && visit.own.emptyPosts === false ? '<button type="button" class="fy-follow-button fy-import-button" data-fy-import><img alt="" decoding="async" src="../assets/app/tiktok-icon-black-square.webp">Import from TikTok</button>' : ""}`;
@@ -495,9 +509,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const current = () => visit.loadingPosts === request && sameSession();
         visit.loadingPosts = request;
         const host = visit.screen.querySelector("[data-fy-grid-host]");
+        host.querySelector(":scope > .fy-notice")?.remove();
+        // A post on its way is there while the rest loads.
+        if (first && visit.waiting?.posts().length) renderGrid(visit);
         try {
             const tab = visit.tab;
             const actor = selection();
+            const askedAt = Date.now();
             const page = await fetchTab(visit, tab, first ? null : visit.cursor);
             if (!current()) return;
             for (const id of page?.private_repost_ids || []) visit.privateRepostIds.add(id);
@@ -520,16 +538,60 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             visit.posts.push(...fresh);
             visit.cursor = page?.next_cursor || null;
             renderGrid(visit);
+            if (tab === "posts") visit.waiting?.listed((page?.posts || []).map((post) => post.id), { first, askedAt });
             for (const player of listPlayers) if (player.visit === visit) player.setPosts(visit.posts.slice(), { end: null });
         } catch (error) {
             if (!current()) return;
             const code = error?.detail?.code || error?.detail?.detail?.code;
             if (isWebOff(error)) hooks.turnOff();
             else if (code === "for_you_profile_private") renderPrivate(visit);
-            else if (first) host.innerHTML = `<div class="fy-notice"><p>${COPY.gridFailed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-retry-grid>${COPY.tryAgain}</button></div>`;
+            else if (first) {
+                const notice = `<div class="fy-notice"><p>${COPY.gridFailed}</p><button class="fy-state-button fy-state-button-dark" type="button" data-fy-retry-grid>${COPY.tryAgain}</button></div>`;
+                if (visit.waiting?.posts().length) host.insertAdjacentHTML("beforeend", notice);
+                else host.innerHTML = notice;
+            }
         } finally {
             if (visit.loadingPosts === request) visit.loadingPosts = null;
         }
+    }
+
+    /**
+     * The first page again for a post that just went out: what it adds goes in
+     * after the post it follows, and nothing else moves (ForYouPostGrid.readForNewPost).
+     */
+    async function readForNewPost(visit) {
+        // Not under a player: its posts keep their order until it closes.
+        const ready = () => open.has(visit) && visit.tab === "posts" && !visit.loadingPosts && !players().some((player) => player.visit === visit);
+        if (!ready()) return;
+        if (!visit.loaded) return void await loadPosts(visit, true);
+        const { identityId, posts } = visit;
+        const sameSession = api.shareSession(api.account());
+        const askedAt = Date.now();
+        let page;
+        try { page = await fetchTab(visit, "posts", null); } catch (error) {
+            if (sameSession() && isWebOff(error)) hooks.turnOff();
+            return;
+        }
+        const keep = await playable(page);
+        if (!sameSession() || !ready() || visit.identityId !== identityId || visit.posts !== posts) return;
+        let previous = -1;
+        for (const post of (page?.posts || []).filter(keep).filter((item) => visible(visit, item))) {
+            const known = posts.findIndex((item) => item.id === post.id);
+            if (known < 0) posts.splice(previous + 1, 0, post);
+            previous = known < 0 ? previous + 1 : known;
+        }
+        renderGrid(visit);
+        visit.waiting.listed((page?.posts || []).map((post) => post.id), { first: true, askedAt });
+    }
+
+    /** The count over the grid is the server's: read again as a post arrives. */
+    async function refreshStats(visit) {
+        const { identityId, profile } = visit;
+        const setupAPI = await forYouSetupAPI();
+        const stats = await setupAPI?.stats(identityId).catch(() => null);
+        if (!stats || !open.has(visit) || visit.profile !== profile || visit.identityId !== identityId) return;
+        profile.posts = stats.posts;
+        renderHeader(visit);
     }
 
     /** The tabs: yours (with saves) Posts · Reposts · Liked; someone else's Posts · Reposts while reposts are public. */
@@ -571,8 +633,9 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             : visit.tab === "reposts" && visit.posts.some((post) => visit.privateRepostIds.has(post.id)) ? OWN_COPY.onlyYouReposts : null;
         const noteMarkup = note ? `<p class="fy-only-you">${ICONS.lock}<span>${esc(note)}</span></p>` : "";
         const showDraftsTile = own && visit.tab === "posts" && visit.draftCount > 0;
+        const waiting = visit.waiting?.posts().length > 0;
         // Keep the header stable across tabs. Empty profiles get the prompt on Posts instead.
-        const emptyPosts = visit.posts.length === 0;
+        const emptyPosts = visit.posts.length === 0 && !waiting;
         if (own && visit.tab === "posts" && visit.loaded && own.emptyPosts !== emptyPosts) {
             own.emptyPosts = emptyPosts;
             if (canImport(visit)) renderHeader(visit);
@@ -582,7 +645,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             <p class="fy-setup-detail">Your videos, name and photo, in one step.</p>
             <button type="button" class="fy-setup-primary fy-setup-medium" data-fy-import>Import from TikTok</button>
         </div>` : "";
-        if (!visit.posts.length && !showDraftsTile) {
+        if (!visit.posts.length && !showDraftsTile && !waiting) {
             const empty = own ? OWN_COPY.empty[visit.tab] : visit.tab === "reposts" ? "No reposts yet." : COPY.gridEmpty;
             host.innerHTML = `${tabs}${noteMarkup}${prompt || `<p class="fy-grid-empty">${esc(empty)}</p>`}`;
             return;
@@ -609,9 +672,20 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 <span class="fy-tile-views">Drafts: ${visit.draftCount}</span>
             </button>`);
         }
-        const have = grid.querySelectorAll("[data-fy-tile]").length;
-        grid.insertAdjacentHTML("beforeend", visit.posts.slice(have).map((post, offset) => tileOf(visit, post, have + offset)).join(""));
-        [...grid.querySelectorAll("[data-fy-tile]")].slice(have).forEach((tile) => visit.tileObserver.observe(tile));
+        // The tiles there keep their place; each post without one gets it where the list has it.
+        const drawn = [...grid.querySelectorAll("[data-fy-tile]")];
+        visit.posts.forEach((post, index) => {
+            const tile = drawn[0];
+            if (tile?.dataset.fyTilePost === post.id) { drawn.shift().dataset.fyTile = index; return; }
+            const template = document.createElement("template");
+            template.innerHTML = tileOf(visit, post, index).trim();
+            let made = template.content.firstElementChild;
+            made.dataset.fyTilePost = post.id;
+            grid.insertBefore(made, tile || null);
+            if (visit.waiting) made = visit.waiting.become(post.id, made);
+            visit.tileObserver.observe(made);
+        });
+        visit.waiting?.place(grid);
         visit.replies.sync();
     }
 
@@ -722,12 +796,15 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             }
             if (event.target.closest("[data-fy-profile-menu]")) return profileMenu(visit);
             if (event.target.closest("[data-fy-drafts-tile]")) return showDrafts(visit);
+            const waiting = event.target.closest("[data-fy-waiting]");
+            if (waiting) return visit.waiting.tapped(waiting.dataset.fyWaiting);
             if (event.target.closest("[data-fy-views]")) return toggleViewsNote(visit);
             if (!event.target.closest("[data-fy-views-note]")) visit.screen.querySelector("[data-fy-views-note]")?.remove();
             if (event.target.closest("[data-fy-photo]")) return void openPhoto(visit.profile);
             if (event.target.closest("[data-fy-share-profile]")) return void shareSheet({ profile: { identityId: visit.identityId, handle: visit.profile?.username || "" }, api, chatsEnabled: api.chatsEnabled() });
             if (event.target.closest("[data-fy-school-email]")) return void import("../settings/school-email-badge.js").then(m => m.showSchoolEmailExplanation()).catch(() => null);
             if (event.target.closest("[data-fy-bell]")) return void toggleBell(visit);
+            if (event.target.closest("[data-fy-bell-help]")) return void bellHelp(visit);
             const mention = event.target.closest("[data-fy-mention]");
             if (mention) {
                 mention.dataset.haptic = "selection";
@@ -830,6 +907,13 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (!alert || !open.has(visit) || visit.profile !== profile || profile.post_notifications !== true) return;
         if (alert === "on") bellLine(visit, PROFILE_MORE_COPY.bellOn(profile.username));
         else bellLine(visit, alert === "blocked" ? PROFILE_MORE_COPY.bellBlocked : PROFILE_MORE_COPY.bellNotEnabled, true);
+    }
+
+    /** The steps for this phone; the bell is already on, so once they are allowed it says so. */
+    async function bellHelp(visit) {
+        const { profile } = visit;
+        const answer = await hooks.notifications()?.help?.();
+        if (answer === "granted" && open.has(visit) && visit.profile === profile) bellLine(visit, PROFILE_MORE_COPY.bellOn(profile.username));
     }
 
     async function followAction(visit, button) {
@@ -951,6 +1035,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (visit.postsDirty && open.has(visit)) refreshOwnPosts(visit);
         if (visit.repostsDirty && open.has(visit)) refreshReposts(visit);
         if (visit.likesDirty && open.has(visit)) refreshLikes(visit);
+        if (open.has(visit)) visit.waiting?.readAgain();
         visit.dwell?.move("profile", performance.now());
         screen.remove();
     }

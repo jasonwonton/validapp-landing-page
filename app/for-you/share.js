@@ -129,14 +129,23 @@ export function canSaveVideo(post, viewerId) {
 }
 
 const chatName = (chat) => String(chat.display_name || chat.name || "").trim();
+const isGroup = (chat) => chat.name != null || Number(chat.accepted_count || 0) >= 3;
+
+/** ShareChatNames: names that fit one line, a person's first name (with a last initial when two share it), a group's whole. */
+export function shortNames(chats) {
+    const first = (name) => ([...(name.split(/\s+/)[0] || "")].length > 1 ? name.split(/\s+/)[0] : name);
+    const seen = new Set(), shared = new Set();
+    for (const chat of chats) if (!isGroup(chat)) { const name = first(chatName(chat)); if (seen.has(name)) shared.add(name); seen.add(name); }
+    return (chat) => {
+        const name = chatName(chat), words = name.split(/\s+/);
+        if (isGroup(chat)) return name;
+        return shared.has(first(name)) && words.length > 1 ? `${first(name)} ${[...words.at(-1)][0]}.` : first(name);
+    };
+}
 const isPhone = () => /iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent || "");
 const APP_ART = { snapchat: "snapchat-logo.webp", instagram: "instagram.webp", tiktok: "tiktok-icon-black-square.webp" };
+const glyph = (name) => uiIcon(name, "fy-icon");
 const appArt = (name) => `<img class="fy-share-app-art" src="../assets/app/${APP_ART[name]}" alt="" width="56" height="56" decoding="async">`;
-const ICON_MESSAGE = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5c5.2 0 9.3 3.4 9.3 7.7S17.2 19 12 19c-1 0-2-.1-2.9-.4L4.5 20.5l1.3-3.6C3.9 15.5 2.7 13.5 2.7 11.2 2.7 6.9 6.8 3.5 12 3.5Z" fill="currentColor"/></svg>';
-const ICON_LINK = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
-const ICON_SEARCH = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
-const ICON_PERSON = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8.5" r="4.2" fill="currentColor"/><path d="M4.5 20c1.3-3.6 4.1-5.4 7.5-5.4s6.2 1.8 7.5 5.4" fill="currentColor"/></svg>';
-const ICON_GROUP = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="8.5" cy="9" r="3.4" fill="currentColor"/><circle cx="16" cy="8" r="2.9" fill="currentColor"/><path d="M2.5 19.5c1-3 3.3-4.6 6-4.6s5 1.6 6 4.6M14 14.3c2.6-.4 5.6.8 7.2 4.4" fill="currentColor"/></svg>';
 
 /**
  * Opens the Share sheet. Resolves with "not_interested", "report" or null;
@@ -163,12 +172,12 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
     const canSave = Boolean(post) && api.saveVideo().enabled && canSaveVideo(post, owner);
     const action = (choice, icon, label, destructive = false) => `<button class="fy-share-action${destructive ? " is-destructive" : ""}" type="button" data-fy-choice="${choice}"><span class="fy-share-circle">${icon}</span><span>${label}</span></button>`;
     const app = (name, art, label) => `<button class="fy-share-action" type="button" data-fy-app="${name}"><span class="fy-share-circle${art.startsWith("<img") ? " is-art" : ""} is-${name}">${art}</span><span data-fy-app-label>${label}</span></button>`;
-    const copy = `<button class="fy-share-action" type="button" data-haptic="manual" data-fy-copy><span class="fy-share-circle">${ICON_LINK}</span><span data-fy-copy-label>${SHARE_COPY.copyLink}</span></button>`;
+    const copy = `<button class="fy-share-action" type="button" data-haptic="manual" data-fy-copy><span class="fy-share-circle">${glyph("link")}</span><span data-fy-copy-label>${SHARE_COPY.copyLink}</span></button>`;
     const apps = `${app("snapchat", appArt("snapchat"), "Snapchat")}
                 ${app("instagram", appArt("instagram"), "Instagram")}
                 ${app("tiktok", appArt("tiktok"), "TikTok")}
-                ${app("messages", ICON_MESSAGE, "Messages")}
-                ${app("more", ICONS.more, "More")}`;
+                ${app("messages", glyph("message-fill"), "Messages")}
+                ${app("more", glyph("upload"), "More")}`;
     return openSheet({
         className: "fy-share-sheet",
         label: post ? SHARE_COPY.title : SHARE_COPY.profileTitle,
@@ -176,12 +185,12 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
             <header class="fy-share-header" data-fy-share-header>
                 <h2>${post ? SHARE_COPY.title : SHARE_COPY.profileTitle}</h2>
                 <span class="fy-share-header-buttons">
-                    <button class="fy-share-close" type="button" data-fy-search hidden aria-label="${SHARE_COPY.searchChats}">${ICON_SEARCH}</button>
+                    <button class="fy-share-close" type="button" data-fy-search hidden aria-label="${SHARE_COPY.searchChats}">${ICONS.search}</button>
                     <button class="fy-share-close" type="button" data-fy-choice="" aria-label="${SHARE_COPY.close}">${ICONS.close}</button>
                 </span>
             </header>
             <div class="fy-share-search" data-fy-search-bar hidden>
-                <label class="fy-share-search-field">${ICON_SEARCH}<input type="search" data-fy-query placeholder="${SHARE_COPY.searchChats}" aria-label="${SHARE_COPY.searchChats}" autocomplete="off" enterkeyhint="search"></label>
+                <label class="fy-share-search-field">${ICONS.search}<input type="search" data-fy-query placeholder="${SHARE_COPY.searchChats}" aria-label="${SHARE_COPY.searchChats}" autocomplete="off" enterkeyhint="search"></label>
                 <button class="fy-sheet-text-button" type="button" data-fy-search-cancel>${SHARE_COPY.cancel}</button>
             </div>
             ${story ? `<section class="fy-share-story" data-fy-story>
@@ -199,9 +208,9 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
             <p class="fy-share-line" data-fy-link-failed hidden>${SHARE_COPY.linkFailed}</p>
             ${post ? `<section data-fy-post-actions ${post.owner?.is_mine && !canSave && !story ? "hidden" : ""}>
             ${story ? "" : '<hr class="fy-share-divider">'}
-            <div class="fy-share-row">
+            <div class="fy-share-row${canNotInterested || checkReply ? " is-two-lines" : ""}">
                 ${story ? copy : ""}
-                ${canSave ? `<button class="fy-share-action" type="button" data-fy-save><span class="fy-share-circle">${uiIcon("save-down")}</span><span data-fy-save-label aria-live="polite">${SHARE_COPY.saveVideo}</span></button>` : ""}
+                ${canSave ? `<button class="fy-share-action" type="button" data-fy-save><span class="fy-share-circle">${glyph("save-down")}</span><span data-fy-save-label aria-live="polite">${SHARE_COPY.saveVideo}</span></button>` : ""}
                 ${canNotInterested ? action("not_interested", ICONS.heartSlash, COPY.notInterested) : ""}
                 ${post.owner?.is_mine ? "" : action("report", ICONS.flag, COPY.report, true)}
             </div>
@@ -218,7 +227,7 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
             if (post && checkReply) void checkReply().then(allowed => {
                 if (!allowed || !current() || closing || sends.sending.size) return;
                 const actions = $("[data-fy-post-actions]");
-                actions.querySelector(".fy-share-row").insertAdjacentHTML("afterbegin", action("video_reply", uiIcon("video"), "Reply with video"));
+                actions.querySelector(".fy-share-row").insertAdjacentHTML("afterbegin", action("video_reply", glyph("video-line"), "Reply with video"));
                 actions.hidden = false;
                 renderSendBar();
             }).catch(() => {});
@@ -246,17 +255,16 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
             }
 
             // ---- chats -------------------------------------------------------------
-            function chatMarkup(chat) {
+            function chatMarkup(chat, short) {
                 const status = statusOf(chat.id);
                 const name = chatName(chat);
                 const photo = api.chatPhoto(chat);
-                const caption = status === "sending" ? SHARE_COPY.sending : status === "sent" ? SHARE_COPY.sent : status === "failed" ? SHARE_COPY.retry : name;
+                const caption = status === "sending" ? SHARE_COPY.sending : status === "sent" ? SHARE_COPY.sent : status === "failed" ? SHARE_COPY.retry : short(chat);
                 const state = { idle: "select", selected: "selected", sending: "sending", sent: "sent", failed: "not sent, selected to retry" }[status];
-                const group = chat.name != null || Number(chat.accepted_count || 0) >= 3;
                 const locked = sends.sending.size || status === "sent" || closing;
                 return `<button class="fy-share-chat is-${status}" type="button" data-haptic="selection" data-fy-chat="${esc(chat.id)}" aria-label="${esc(`${name}, ${state}`)}"${locked ? " disabled" : ""}>
-                    <span class="fy-share-chat-photo">${photo ? `<img src="${esc(photo)}" alt="" decoding="async">` : (group ? ICON_GROUP : ICON_PERSON)}</span>
-                    <span class="fy-share-chat-mark" aria-hidden="true">${status === "failed" ? "!" : status === "selected" || status === "sent" ? ICONS.check : ""}</span>
+                    <span class="fy-share-chat-photo">${photo ? `<img src="${esc(photo)}" alt="" decoding="async">` : (isGroup(chat) ? glyph("person-2-fill") : glyph("person-filled"))}</span>
+                    <span class="fy-share-chat-mark" aria-hidden="true">${status === "failed" ? glyph("alert-circle-filled") : status === "selected" || status === "sent" ? glyph("checkmark-circle-filled") : ""}</span>
                     <span class="fy-share-chat-name">${esc(caption)}</span>
                 </button>`;
             }
@@ -266,11 +274,17 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
                 const search = query.trim().toLowerCase();
                 const matching = search ? chats.filter((chat) => chatName(chat).toLowerCase().includes(search)) : chats;
                 $("[data-fy-search]").hidden = chats.length <= 1;
-                if (loadState === "loading") host.innerHTML = `<div class="fy-share-chat-row" aria-label="${SHARE_COPY.loadingChats}" role="status">${'<span class="fy-share-chat-skeleton"><i></i><b></b></span>'.repeat(5)}</div>`;
+                if (loadState === "loading") host.innerHTML = `<div class="fy-share-chat-row" aria-label="${SHARE_COPY.loadingChats}" role="status">${'<span class="fy-share-chat-skeleton"><i></i><b></b></span>'.repeat(6)}</div>`;
                 else if (loadState === "failed") host.innerHTML = `<button class="fy-sheet-text-button fy-share-retry" type="button" data-fy-chats-retry>${SHARE_COPY.chatsFailed}</button>`;
                 else if (!chats.length) host.innerHTML = `<p class="fy-share-line">${SHARE_COPY.noChats}</p>`;
                 else if (!matching.length) host.innerHTML = `<p class="fy-share-line">${SHARE_COPY.noMatches}</p>`;
-                else host.innerHTML = `<div class="fy-share-chat-row">${matching.map(chatMarkup).join("")}</div>`;
+                else {
+                    // A pick or a send draws the row again: it stays where it was scrolled to.
+                    const scrolled = host.querySelector(".fy-share-chat-row")?.scrollLeft || 0;
+                    const short = shortNames(chats);
+                    host.innerHTML = `<div class="fy-share-chat-row">${matching.map((chat) => chatMarkup(chat, short)).join("")}</div>`;
+                    if (!search && scrolled) host.firstElementChild.scrollLeft = scrolled;
+                }
                 renderSendBar();
             }
             async function loadChats() {
@@ -324,7 +338,7 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
                 save.stage = stage;
                 const button = $("[data-fy-save]");
                 button.setAttribute("aria-busy", String(Boolean(stage)));
-                button.querySelector(".fy-share-circle").innerHTML = stage ? '<i class="fy-spinner fy-spinner-dark" aria-hidden="true"></i>' : save.done ? ICONS.check : uiIcon("save-down");
+                button.querySelector(".fy-share-circle").innerHTML = stage ? '<i class="fy-spinner fy-spinner-dark" aria-hidden="true"></i>' : save.done ? ICONS.check : glyph("save-down");
                 button.querySelector("[data-fy-save-label]").textContent = stage || (save.done ? SHARE_COPY.saved : SHARE_COPY.saveVideo);
                 const note = $("[data-fy-save-note]");
                 note.textContent = stage ? SHARE_COPY.keepOpen : save.note;

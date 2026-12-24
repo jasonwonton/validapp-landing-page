@@ -16,7 +16,8 @@ export const PROFILE_MORE_COPY = Object.freeze({
     bellOn: (handle) => `You’ll get a notification when @${handle} posts.`,
     bellOff: (handle) => `You won’t get notifications for @${handle}’s posts.`,
     bellFailed: "Couldn’t update notifications. Please try again.",
-    bellBlocked: "Allow notifications for Valid in your browser settings.",
+    bellBlocked: "Notifications are off.",
+    bellHelp: "How to turn on",
     bellNotEnabled: "Notifications were not enabled.",
     bellLabel: (handle) => `Post notifications for @${handle}`,
     loadFailedTitle: "Couldn't load profile",
@@ -41,7 +42,7 @@ export function favoriteSongMarkup(song) {
     const provider = song.provider === "apple" ? "Apple Music" : "Spotify";
     const link = song.provider === "apple" ? song.url : (song.track_id ? `https://open.spotify.com/track/${encodeURIComponent(song.track_id)}` : song.url);
     if (!link || !/^https:\/\//.test(link)) return "";
-    return `<a class="fy-song" href="${esc(link)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(`${song.title}${song.artist ? `, ${song.artist}` : ""}, ${provider}`)}">
+    return `<a class="fy-song" data-haptic="light" href="${esc(link)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(`${song.title}${song.artist ? `, ${song.artist}` : ""}, ${provider}`)}">
         ${song.artwork_url ? `<img class="fy-song-art" src="${esc(song.artwork_url)}" alt="" width="48" height="48" decoding="async">` : `<span class="fy-song-art"></span>`}
         <span class="fy-song-text"><strong>${esc(song.title)}</strong>${song.artist ? `<small>${esc(song.artist)}</small>` : ""}</span>
         <span class="fy-song-provider">${provider}</span>

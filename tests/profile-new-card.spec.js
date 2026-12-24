@@ -116,7 +116,8 @@ for (const width of [320, 360, 390]) for (const scale of [1, 1.3, 1.5]) for (con
     // Android's text size: every font grows, widths don't.
     const grow = () => strip.evaluate((node, scale) => { node.style.fontSize = `${13 * scale}px`; node.querySelector("button").style.fontSize = `${16 * scale}px`; }, scale);
     await grow();
-    const place = () => strip.evaluate((node) => { const button = node.querySelector("button"); return [node.offsetHeight, button.offsetTop, button.offsetLeft, button.offsetWidth, button.offsetHeight]; });
+    // Inside the strip: while the tab slides in, offsetTop counts from another parent.
+    const place = () => strip.evaluate((node) => { const button = node.querySelector("button"), box = button.getBoundingClientRect(), around = node.getBoundingClientRect(); return [node.offsetHeight, Math.round(box.top - around.top), Math.round(box.left - around.left), button.offsetWidth, button.offsetHeight]; });
     const before = await place();
     await page.evaluate(() => window.plans());
     await expect(strip).toContainText("$9.99/week or $79.99/year");

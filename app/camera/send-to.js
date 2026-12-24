@@ -206,7 +206,7 @@ export function openSendTo({
             </div>
             <footer class="send-to-bar">
                 <p class="send-to-summary" hidden></p>
-                <button type="button" class="send-to-send" data-send-to-confirm disabled><span class="send-to-send-title"></span><span class="send-to-send-disc" aria-hidden="true">${uiIcon("send")}</span></button>
+                <button type="button" class="send-to-send" data-haptic="manual" data-send-to-confirm disabled><span class="send-to-send-title"></span><span class="send-to-send-disc" aria-hidden="true">${uiIcon("send")}</span></button>
                 <p class="send-to-caption" hidden></p>
             </footer>
         </div>`;

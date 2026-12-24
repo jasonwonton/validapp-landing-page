@@ -91,10 +91,10 @@ export function createChatDraft({ screen, api, getUserId, onOpened, onBack, onOp
         const error = draft.error ? `<div class="chat-draft-error" role="alert">${uiIcon("alert-circle-filled")}<span>${escapeChatHTML(draft.error)}</span><button type="button" data-draft-dismiss-error aria-label="Dismiss">${uiIcon("close")}</button></div>` : "";
         const bottom = mode === "message"
             ? `<p class="chat-draft-note">${escapeChatHTML(DRAFT_COPY.seesOnAccept(first))}</p>
-               <form class="chat-draft-composer" data-draft-form><textarea data-draft-text rows="1" maxlength="2000" placeholder="Send a chat" aria-label="Send a chat">${escapeChatHTML(draft.text)}</textarea><button type="submit" class="chat-draft-send" aria-label="Send" ${!draft.text.trim() || draft.sending ? "disabled" : ""}>${draft.sending ? '<span class="friends-spinner" aria-hidden="true"></span>' : uiIcon("send")}</button></form>`
+               <form class="chat-draft-composer" data-draft-form><textarea data-draft-text rows="1" maxlength="2000" placeholder="Send a chat" aria-label="Send a chat">${escapeChatHTML(draft.text)}</textarea><button type="submit" data-haptic="medium" class="chat-draft-send" aria-label="Send" ${!draft.text.trim() || draft.sending ? "disabled" : ""}>${draft.sending ? '<span class="friends-spinner" aria-hidden="true"></span>' : uiIcon("send")}</button></form>`
             : mode === "requestOnly"
             ? `<p class="chat-draft-detail">${escapeChatHTML(DRAFT_COPY.requestOnlyDetail(first))}</p>
-               <button type="button" class="primary-button chat-draft-request" data-draft-request ${draft.sending ? 'disabled aria-busy="true"' : ""}>${draft.sending ? '<span class="friends-spinner" aria-hidden="true"></span>' : escapeChatHTML(DRAFT_COPY.sendFriendRequest)}</button>`
+               <button type="button" class="primary-button chat-draft-request" data-haptic="medium" data-draft-request ${draft.sending ? 'disabled aria-busy="true"' : ""}>${draft.sending ? '<span class="friends-spinner" aria-hidden="true"></span>' : escapeChatHTML(DRAFT_COPY.sendFriendRequest)}</button>`
             : "";
         body.innerHTML = `<div class="chat-draft-intro">
                 <button type="button" class="chat-draft-avatar" data-draft-profile aria-label="${escapeChatHTML(`${name}'s profile`)}">${photo ? `<img src="${escapeChatHTML(photo)}" alt="">` : `<span>${escapeChatHTML(Array.from(name)[0]?.toUpperCase() || "?")}</span>`}</button>

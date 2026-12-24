@@ -100,7 +100,7 @@ export function railLikeMarkup(post, { watchOnly = false } = {}) {
     const liked = Boolean(post.liked_by_me);
     const count = likeCount(post);
     const label = watchOnly ? COPY.likes : liked ? COPY.unlike : COPY.like;
-    return `<button class="fy-rail-button fy-like${liked ? " is-liked" : ""}" type="button" data-fy-action="like" aria-pressed="${liked}" aria-label="${label}" aria-description="${esc(spokenCount(count, "like"))}"${watchOnly ? " disabled" : ""}>${ICONS.heart}<span class="fy-rail-count" data-fy-like-count>${formatShort(count)}</span></button>`;
+    return `<button class="fy-rail-button fy-like${liked ? " is-liked" : ""}" type="button" data-fy-action="like" data-haptic="manual" aria-pressed="${liked}" aria-label="${label}" aria-description="${esc(spokenCount(count, "like"))}"${watchOnly ? " disabled" : ""}>${ICONS.heart}<span class="fy-rail-count"><span data-fy-like-count>${formatShort(count)}</span></span></button>`;
 }
 
 export function followBadgeMarkup(post) {
@@ -197,7 +197,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
                 <span data-fy-progress></span>
                 <div class="fy-seek-time" aria-hidden="true"><small></small><b></b></div>
             </div>` : ""}
-        <span class="fy-burst" data-fy-burst aria-hidden="true">${ICONS.heart}</span>
+        <span class="fy-burst" data-fy-burst aria-hidden="true"></span>
     </article>`;
 }
 

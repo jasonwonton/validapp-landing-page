@@ -1494,6 +1494,7 @@ function openDetailScreen(screen, { historyMode = "push" } = {}) {
     else if (historyMode !== "none" && history.state?.detail !== screen.id) writeNavigationState(historyMode, screen.id);
     requestAnimationFrame(() => screen.classList.remove("detail-screen-opening"));
     screen.querySelector("[aria-label='Close'], [data-focus-on-open]")?.focus({ preventScroll: true, focusVisible: false });
+    window.dispatchEvent(new Event("valid:screens"));
 }
 
 function closeDetailScreen(screen, { fromHistory = false } = {}) {
@@ -1510,6 +1511,7 @@ function closeDetailScreen(screen, { fromHistory = false } = {}) {
     }
     state.detailReturnFocus?.focus?.({ preventScroll: true });
     state.detailReturnFocus = null;
+    window.dispatchEvent(new Event("valid:screens"));
     if (!fromHistory && history.state?.detail === screen.id) {
         // A sheet opened over this screen (e.g. a report) may still own the top
         // entry if it closed in the same task: pop both, or the landing entry
@@ -2182,7 +2184,7 @@ async function showPushForThisAccount(payload) {
 
 // iOS shows chat pushes as an in-app banner while the app is open; the worker
 // hands them here instead of showing a second, system notification.
-function showInAppPushBanner({ title = "Valid", body = "", url = "", forYouChatId } = {}) {
+function showInAppPushBanner({ title = "Valid", body = "", type = "", url = "", forYouChatId } = {}) {
     if (!document.body.classList.contains("authenticated")) return;
     // Never for the For You room on screen, which already shows the message.
     if (forYouChatId && $$(".detail-screen:not(.hidden)").at(-1)?.dataset.forYouChat === forYouChatId) return;
@@ -2210,6 +2212,11 @@ function showInAppPushBanner({ title = "Valid", body = "", url = "", forYouChatI
     try { banner.showPopover?.(); } catch (_) { /* The fixed banner still shows. */ }
     clearTimeout(state.inAppPushTimer);
     state.inAppPushTimer = setTimeout(hideInAppPushBanner, 4_000);
+    // ChatForegroundNotificationPolicy: chat only, and a burst (each within 3 s of the last) is felt once.
+    if (!String(type).startsWith("chat_")) return;
+    const last = state.inAppPushFeltAt ?? -Infinity;
+    state.inAppPushFeltAt = performance.now();
+    if (state.inAppPushFeltAt - last >= 3_000) softHaptic();
 }
 
 function hideInAppPushBanner() {
@@ -3036,6 +3043,7 @@ function activityInbox() {
         notifications: {
             permission: () => ((demoMode && new URLSearchParams(location.search).has("reprompt") && demoNotificationBridge()) || chatNotificationBridge).permission(),
             enable: () => ((demoMode && demoNotificationBridge()) || chatNotificationBridge).enable(),
+            help: openNotificationHelp,
             categories: async () => { await loadNotificationCategories(); return notificationCategoryStoreFor(api.user.id).values; },
             canShow: () => state.activePanel === "feed" && !state.postAuthSheetsRunning && !$(".detail-screen:not(.hidden)"),
             openSettings: () => openNotificationSettings(),
@@ -4065,6 +4073,7 @@ function openAuraSpend(kind, target = null) {
     $("#auraSpendCost").textContent = `${cost.toLocaleString()} aura`;
     $("#auraSpendRemaining").textContent = `${Math.max(0, aura - cost).toLocaleString()} aura`;
     const confirmButton = $("#confirmAuraSpend");
+    confirmButton.dataset.haptic = kind === "nominate" ? "medium" : "light";
     confirmButton.dataset.label = `Spend ${cost.toLocaleString()} aura`;
     confirmButton.innerHTML = `<span>Spend ${cost.toLocaleString()} aura</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">`;
     $("#auraSpendStatus").textContent = "";
@@ -4092,7 +4101,8 @@ async function confirmAuraSpend() {
         else await api.purchaseTargetedBoost(api.user.id, purchase.target.user_id);
         if (purchase.kind !== "nominate") clearOptimisticEarnedProfile();
         $("#auraSpendDialog").close();
-        successHaptic();
+        // A nomination is a vote: felt once, at the tap (PlayViewModel.submitNomination).
+        if (purchase.kind !== "nominate") successHaptic();
         state.pendingAuraPurchase = null;
         if (!["reveal", "tbh", "nominate"].includes(purchase.kind)) await refreshProfile();
         if (purchase.kind === "tbh") {
@@ -4358,6 +4368,8 @@ function renderClassmateProfile() {
     const askURL = token && "../a/" + encodeURIComponent(token);
     const firstName = escapeHTML(profile.first_name || displayName(profile));
     const avatar = profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url]);
+    // The whole profile is drawn over the row's name and photo: the button in focus keeps it.
+    const held = [...document.activeElement?.closest("#classmateProfileCard button")?.attributes || []].find(({ name }) => name.startsWith("data-"));
     $("#classmateProfileCard").innerHTML = `<article class="full-profile-card classmate-profile-card">
         ${redesigned ? `<span class="visitor-tag">Main profile</span><button type="button" class="full-profile-avatar" data-enlarge-photo aria-label="${escapeHTML(`${displayName(profile)}'s profile photo`)}">${avatar}</button>`
         : `<span class="full-profile-avatar">${avatar}</span>`}
@@ -4401,8 +4413,14 @@ function renderClassmateProfile() {
         const slot = $("#classmateProfileCard [data-school-email-badge]");
         void import("./settings/school-email-badge.js").then((badge) => badge.mountBadge(slot)).catch(() => null);
     }
-    if (friendsMayShow()) void friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), { ...profile, blocked_by_viewer: blocked })).catch(() => null);
-    if (pokesMayShow()) void pokes().then((module) => module.renderProfile($("#classmateProfileDialog"), { ...profile, blocked_by_viewer: blocked })).catch(() => null);
+    const drawn = [
+        friendsMayShow() && friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), { ...profile, blocked_by_viewer: blocked })),
+        pokesMayShow() && pokes().then((module) => module.renderProfile($("#classmateProfileDialog"), { ...profile, blocked_by_viewer: blocked })),
+    ];
+    void Promise.allSettled(drawn).then(() => {
+        if (!held || state.selectedClassmateProfile !== profile || document.activeElement !== document.body) return;
+        $(`#classmateProfileCard [${held.name}="${held.value}"]`)?.focus({ preventScroll: true });
+    });
 }
 
 // UserProfileModel.loadBudgetSeconds: another person's profile answers a
@@ -4546,6 +4564,7 @@ async function moderateSelectedClassmate(action) {
         // Back where the profile was opened from, as iOS (ClassmatesListView stays under the profile):
         // a profile opened from Classmates puts the sheet back, so its history entry is real again.
         backToClassmates();
+        successHaptic();
         // The web's own line from before the categories: a visible sign it went (iOS gives a haptic).
         showToast("Report sent. Thank you for helping keep Valid safe.");
         return;
@@ -4557,8 +4576,10 @@ async function moderateSelectedClassmate(action) {
         try {
             await api.unblockUser(api.user.id, profile.user_id);
             if (state.selectedClassmateProfile?.user_id !== profile.user_id || $("#classmateProfileDialog").classList.contains("hidden")) return;
+            successHaptic();
             void openClassmateProfile(profile.user_id, { ...profile, blocked_by_viewer: false }, { fromDirectory: state.directorySelection != null });
         } catch (error) {
+            haptic("error");
             $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, "The user could not be unblocked. Please try again.");
         }
         return;
@@ -4571,8 +4592,10 @@ async function moderateSelectedClassmate(action) {
         void friendsPromise?.then((people) => people.forget(profile.user_id)).catch(() => null);
         state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
         backToClassmates();
+        successHaptic();
         showToast("Profile blocked");
     } catch (error) {
+        haptic("error");
         $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, "Could not block this profile.");
     }
 }
@@ -4768,7 +4791,6 @@ function showSignedOutRoot({ signIn = false, message = "" } = {}) {
     showAuthView();
     hideSessionRecovery();
     if (!$("#signupDialog").open) openSignupDialog();
-    offerChromeCard();
     if (signIn) openSignInSheet({ message });
 }
 
@@ -5218,6 +5240,33 @@ function showAuthBrowserHelp(error, signup) {
     }
 }
 
+// Where a phone makes a new account: Android in Chrome, an iPhone in the app
+// (Jason, 12-24). Null: here. Log in stays, and a sign-up under way goes on.
+function signupElsewhere() {
+    // A Smartest School score played as a guest is held by this tab alone: leaving would lose it.
+    try { if (sessionStorage.getItem("valid:quiz-claim")) return null; } catch (_) { /* Nothing held. */ }
+    if (!isAppleTouchDevice()) return otherAndroidBrowser() ? "chrome" : null;
+    // The app needs iOS 18.2: an older iPhone has only the web. (An iPad can say it is a Mac, with no version.)
+    const [, major, minor] = navigator.userAgent.match(/ OS (\d+)_(\d+)/) || [];
+    return Number(major) * 100 + Number(minor) < 1802 ? null : "app";
+}
+
+function renderSignupElsewhere() {
+    const place = signupElsewhere();
+    $(".signup-age-step").classList.toggle("is-elsewhere", Boolean(place));
+    $("#signupElsewhere").classList.toggle("hidden", !place);
+    $("#signupElsewhere strong").hidden = place !== "chrome";
+    if (place !== "chrome") return;
+    const link = $("#signupElsewhere a");
+    link.textContent = "Open in Chrome";
+    link.href = authBrowserURL({ signup: true });
+    // The invite or shared link they came with goes along, as it is when they tap.
+    void import("./contacts/chrome.js").then(({ currentChromeLink }) => {
+        link.onclick = () => { link.href = currentChromeLink({ inviteToken: state.inviteToken, hangout: pendingPlanInvite }); };
+        link.onclick();
+    }).catch(() => null);
+}
+
 // Opens the age screen, the signed-out root. The passkey environment is checked
 // when "Get Started!" is tapped, so the root always shows.
 function openSignupDialog() {
@@ -5280,6 +5329,7 @@ function openSignupDialog() {
     signupParity?.reset();
     resetParentApproval();
     renderSignupGradeOptions();
+    renderSignupElsewhere();
     setSignupStep(SIGNUP_STEP.age);
     $("#signupDialog").showModal();
     // The dialog focuses its first link (Terms); iOS shows no focus here.
@@ -5963,6 +6013,7 @@ async function advanceSignup(button) {
         if (invalid) return invalid.reportValidity();
     }
     if (stepIndex === SIGNUP_STEP.age) {
+        if (signupElsewhere()) return;
         if (!demoMode) {
             try {
                 await checkPasskeyEnvironment();
@@ -6945,7 +6996,7 @@ function openReactionPicker(target, anchor) {
         const top = preferredTop >= 8 ? preferredTop : Math.min(window.innerHeight - pickerRect.height - 8, anchorRect.bottom + 8);
         setRuntimeStyles(dialog, { left: `${left}px`, top: `${Math.max(8, top)}px` });
     }
-    softHaptic();
+    softHaptic("medium");
 }
 
 let showReactions;
@@ -7412,12 +7463,11 @@ function renderFeedNotificationPrompt() {
     const cardState = feedNotificationCardState();
     const copy = {
         install: ["Vote alerts", "Add Valid to your Home Screen to know when someone picks you.", "Add to Home Screen"],
-        blocked: ["Notifications are blocked", "Allow notifications for Valid in your browser settings to know when someone picks you.", "How to turn on"],
+        blocked: ["Notifications are off", "Turn them on to know when someone picks you.", "How to turn on"],
         error: ["Vote alerts", "Know right away when someone picks you.", "Retry notifications"],
         syncing: ["Vote alerts", "Know right away when someone picks you.", "Finishing setup…"],
         ask: ["Vote alerts", "Know right away when someone picks you.", "Turn on"],
     }[cardState] || null;
-    if (cardState === "ask") void preloadNotificationSoftPrompt();
     // iOS has no card on the unlocked Feed; only the vote lock carries one.
     const banner = $("#feedNotificationPrompt");
     if (banner) banner.classList.toggle("hidden", !copy);
@@ -7440,27 +7490,16 @@ function renderFeedNotificationPrompt() {
     }
 }
 
-// The card is a tap: the soft prompt (or the browser, as a fallback) is
-// asked from inside it.
+// The card is a tap on "Turn on": the browser is asked from inside it.
 function handleFeedNotificationCard() {
     const cardState = feedNotificationCardState();
     if (cardState === "install") return openIOSInstall();
-    if (cardState === "blocked") {
-        void import("./chat/notification-nudge.js")
-            .then(({ openNotificationHelpSheet }) => openNotificationHelpSheet())
-            .catch(() => showToast("Allow notifications for Valid in your browser settings."));
-        return;
-    }
+    if (cardState === "blocked") return void openNotificationHelp();
     if (cardState === "error" || state.webPushBusy) return toggleWebPush();
-    if (notificationSoftPrompt) {
-        void Promise.resolve(notificationSoftPrompt.askForNotifications({ reason: "feed" }))
-            .catch(() => enableWebPushFromPrompt())
-            .finally(renderWebPushStatus);
-        return;
-    }
     void enableWebPushFromPrompt().then((result) => {
-        if (result?.subscribed) showToast("Notifications are on");
-        else if (result?.permission === "denied") showToast("Notifications were not enabled.");
+        if (result.prompted && result.permission !== "default") void api.recordNotificationPreferencesAction(result.permission === "granted" ? "official_accepted" : "official_declined").catch(() => null);
+        if (result.subscribed) showToast("Notifications are on");
+        else if (result.permission === "denied" && !state.notificationHelp) showToast("Notifications were not enabled.");
     });
 }
 
@@ -7740,6 +7779,7 @@ async function shareAnonymousAnswer(platform) {
     const question = selectedAnonymousQuestion();
     const share = asksView?.messageShare;
     if (!question || !share || askAccessRestricted()) return;
+    haptic("medium");
     const draft = anonymousDraft();
     const saving = Promise.resolve(!draft || draft === question.answer_text || saveAnonymousAnswer());
     const linkCopy = share.copyForShare(platform, saving);
@@ -7805,6 +7845,7 @@ async function saveAnonymousAnswer() {
         }
         renderAnonymousInbox();
         renderAnonymousQuestionDialog();
+        successHaptic();
         const confirmationButton = $("#anonymousAnswerButton");
         confirmationButton.innerHTML = `${uiIcon("checkmark-circle-filled")}Reply sent`;
         clearTimeout(saveAnonymousAnswer.confirmationTimer);
@@ -7816,6 +7857,7 @@ async function saveAnonymousAnswer() {
         return true;
     } catch (error) {
         setButtonLoading(button, false);
+        haptic("error");
         $("#anonymousAnswerStatus").textContent = userMessage(error, "Could not answer this question.");
         return false;
     } finally {
@@ -10508,15 +10550,13 @@ function openContactsScreen() {
     void contacts().then((flow) => flow.openScreen()).catch(contactsUnavailable);
 }
 
-/** Any Android browser but Chrome: "Valid works best in Chrome", on the age screen or, signed in (`current`), once. */
-function offerChromeCard(current = null) {
+/** Any Android browser but Chrome, signed in: "Valid works best in Chrome", once. New accounts: signupElsewhere. */
+function offerChromeCard(current) {
     if (!otherAndroidBrowser()) return;
-    void import("./contacts/chrome.js").then(({ currentChromeLink, showSignedOutCard, offerSignedInCard }) => (current
-        ? offerSignedInCard({
-            current, link: () => currentChromeLink({ signedIn: true }),
-            quiet: () => state.activePanel !== "chats" && !document.hidden && !state.postAuthSheetsRunning && !document.querySelector("dialog[open], .detail-screen:not(.hidden)"),
-        })
-        : showSignedOutCard({ step: $(".signup-age-step"), link: () => currentChromeLink({ inviteToken: state.inviteToken, hangout: pendingPlanInvite }) }))).catch(() => null);
+    void import("./contacts/chrome.js").then(({ currentChromeLink, offerSignedInCard }) => offerSignedInCard({
+        current, link: () => currentChromeLink({ signedIn: true }),
+        quiet: () => state.activePanel !== "chats" && !document.hidden && !state.postAuthSheetsRunning && !document.querySelector("dialog[open], .detail-screen:not(.hidden)"),
+    })).catch(() => null);
 }
 
 // InformationEditSheet.swift "Delete account" → SettingsView: discard pending
@@ -11916,8 +11956,7 @@ async function toggleWebPush() {
     const button = $("#notificationButton");
     if (state.webPushBusy || !webPushSupported()) return;
     if (Notification.permission === "denied") {
-        showToast("Allow notifications for Valid in your browser settings.");
-        return;
+        return openNotificationHelp();
     }
 
     state.webPushBusy = true;
@@ -11927,7 +11966,7 @@ async function toggleWebPush() {
         // Permission requests must begin in the original tap task. Awaiting the
         // service worker first can consume transient user activation on mobile.
         const permissionPromise = Notification.permission === "default"
-            ? Notification.requestPermission()
+            ? askNotificationPermission()
             : Promise.resolve(Notification.permission);
         const registration = await readyServiceWorker();
         if (!registration) throw new Error("Notification setup is not ready. Try again in a moment.");
@@ -11954,7 +11993,7 @@ async function toggleWebPush() {
         const [permission, config] = await Promise.all([permissionPromise, configPromise]);
         if (permission !== "granted") {
             renderWebPushStatus();
-            showToast("Notifications were not enabled.");
+            if (!state.notificationHelp) showToast("Notifications were not enabled.");
             return;
         }
         setWebPushTurnedOff(api.user?.id, false);
@@ -12052,6 +12091,7 @@ function resubscribeWebPushQuietly(source = null) {
                 return false;
             }
             await subscribeWebPush(registration, config);
+            if (!state.notificationHelp && followedNotificationHelp()) showToast("Notifications are on");
             void api.recordNotificationPreferencesAction("web_resubscribed", source).catch(() => null);
             return true;
         } catch (_) {
@@ -12066,13 +12106,53 @@ function resubscribeWebPushQuietly(source = null) {
     return attempt.running;
 }
 
+// "Turn on notifications", the steps for this phone. Resolves "granted" once
+// they are on. Tapping for the steps undoes an earlier "off" chosen here; after
+// a poll set (`message`) they show by themselves and undo nothing.
+function openNotificationHelp(options = {}) {
+    if (!options.message) setWebPushTurnedOff(api?.user?.id, false);
+    return state.notificationHelp ||= import("./notification-help.js")
+        .then(({ openNotificationHelpSheet }) => openNotificationHelpSheet({
+            notifications: (demoMode && demoNotificationBridge()) || chatNotificationBridge,
+            otherAndroid: otherAndroidBrowser(), ...options,
+        }))
+        .catch(() => { showToast("Notifications are off"); return "denied"; })
+        .finally(() => { state.notificationHelp = null; });
+}
+
+// They read the steps a few minutes ago, then closed Valid and opened it again.
+function followedNotificationHelp() {
+    try { return Date.now() - Number(localStorage.getItem("valid:notification-help:at")) < 10 * 60_000; }
+    catch (_) { return false; }
+}
+
+// The browser's own question. Chrome sometimes keeps it to itself: for a week
+// after it was closed three times, or as a small bell by the address. An answer
+// faster than any tap, or none at all, means nobody was really asked, so the
+// steps open. A real "Block" or a closed question opens nothing.
+function askNotificationPermission() {
+    const askedAt = Date.now();
+    const tab = isAndroidDevice() && !isStandaloneApp();
+    // A question on screen takes the page's focus; a quiet one doesn't.
+    const unanswered = new Promise((resolve) => {
+        if (tab) setTimeout(() => { if (document.hasFocus()) resolve(Notification.permission); }, 12_000);
+    });
+    return Promise.race([Notification.requestPermission(), unanswered]).then((permission) => {
+        const took = Date.now() - askedAt;
+        // Chrome takes its question away after 10 seconds.
+        const missed = took < 400 || (tab && permission === "default" && took > 9_500);
+        if (permission !== "granted" && missed) void openNotificationHelp({ quiet: permission === "default" });
+        return permission;
+    });
+}
+
 // The chat card's "Notify me". The browser is asked first, synchronously
 // inside the tap: mobile Chrome needs the user gesture, and awaiting the
 // service worker first can consume it.
 function enableWebPushFromPrompt() {
     if (!webPushSupported()) return Promise.resolve({ permission: "unsupported", prompted: false, subscribed: false });
     const prompted = Notification.permission === "default";
-    const permissionPromise = prompted ? Notification.requestPermission() : Promise.resolve(Notification.permission);
+    const permissionPromise = prompted ? askNotificationPermission() : Promise.resolve(Notification.permission);
     return finishWebPushFromPrompt(prompted, permissionPromise);
 }
 
@@ -12126,6 +12206,7 @@ const chatNotificationBridge = {
     },
     install: () => openIOSInstall(),
     enable: enableWebPushFromPrompt,
+    help: openNotificationHelp,
     ensureSubscribed: (source) => resubscribeWebPushQuietly(source),
     subscribed: () => Boolean(state.webPushSubscription) && !webPushTurnedOff(api.user?.id),
     record: (action, source) => api.recordNotificationPreferencesAction(action, source),
@@ -12145,6 +12226,7 @@ function demoNotificationBridge() {
             if (prompted) permission = ["granted", "denied", "default"].includes(params.get("pushanswer")) ? params.get("pushanswer") : "granted";
             return new Promise((resolve) => setTimeout(() => resolve({ permission, prompted, subscribed: permission === "granted" }), 150));
         },
+        help: openNotificationHelp,
         ensureSubscribed: () => Promise.resolve(false),
         subscribed: () => permission === "granted",
         record: () => Promise.resolve(null),
@@ -12857,6 +12939,9 @@ function bindEvents() {
     $("#retrySessionButton").addEventListener("click", restoreOrStartAuthFlow);
     addEventListener("focus", checkStripeCheckout);
     addEventListener("focus", () => refreshWebPushStatus({ sync: webPushResyncDue() }));
+    // Turned on or off in Chrome's Site controls, which open over the page.
+    void navigator.permissions?.query({ name: "notifications" })
+        .then((status) => status.addEventListener("change", () => refreshWebPushStatus()), () => null);
     document.addEventListener("visibilitychange", () => {
         clearInterval(state.playLockTimer);
         state.playLockTimer = null;

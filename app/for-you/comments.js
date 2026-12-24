@@ -22,6 +22,7 @@ import {
     CommentsModel, FlaggedModel, GIFS, IMAGES, MAX_CHARACTERS, NOTICES, NUDGE, commentActions, commentLinks, deleteMessage, graphemeCount,
     handleOf, insertMention, isMine, isProfileAuthor, isReply, reviewLine, rowId, threadToggleText, typedHandle,
 } from "./comments-model.js";
+import { likeHeart, likeTick, rollCount } from "./heart-motion.js";
 import { compactTime, formatShort } from "./model.js";
 import { PROFILES_CHANGED, requireForYouProfile } from "./profile-gate.js";
 import { onReplyAccess, replyNow } from "./reply-access.js";
@@ -220,6 +221,7 @@ export async function openForYouComments({
 
     // ---- drawing ------------------------------------------------------------------
     let frame = 0;
+    let ownLike = null;
     function schedule() {
         if (frame || closing) return;
         frame = requestAnimationFrame(() => { frame = 0; render(); });
@@ -414,7 +416,7 @@ export async function openForYouComments({
                 ${held}
                 ${canTextReply ? `<button class="fy-c-reply" type="button" data-c-reply="${esc(comment.id)}"${comment._pending ? " disabled" : ""}>Reply</button>` : ""}
             </div>
-            <button class="fy-c-like${liked ? " is-liked" : ""}" type="button" data-c-like="${esc(comment.id)}" aria-label="${likeLabel}" aria-description="${likeCount} likes"${comment.held || comment._pending || !canInteract() ? " disabled" : ""}>${liked ? ICONS.heart : GLYPHS.heartLine}${likeCount > 0 ? `<span>${formatShort(likeCount)}</span>` : ""}</button>
+            <button class="fy-c-like${liked ? " is-liked" : ""}" type="button" data-haptic="manual" data-c-like="${esc(comment.id)}" aria-label="${likeLabel}" aria-description="${likeCount} likes"${comment.held || comment._pending || !canInteract() ? " disabled" : ""}>${liked ? ICONS.heart : GLYPHS.heartLine}${likeCount > 0 ? `<span class="fy-c-count"><span>${formatShort(likeCount)}</span></span>` : ""}</button>
         </article>`;
     }
 
@@ -710,6 +712,7 @@ export async function openForYouComments({
         renderFocusNotice();
         renderVideos();
         renderList();
+        playOwnLike();
         renderFlagged();
         renderStatus();
         renderToast();
@@ -1048,7 +1051,25 @@ export async function openForYouComments({
         // A comment like needs a For You profile too (setup, then like).
         if (requiresProfile() && !(await requireForYouProfile("comment_like"))) return;
         const comment = model.find(commentId);
-        if (comment) void model.toggleLike(comment);
+        if (!comment) return;
+        const before = { id: String(comment.id), liked: Boolean(comment.liked), was: likeButton(comment.id)?.querySelector(".fy-c-count")?.textContent || "" };
+        likeTick();
+        void model.toggleLike(comment);
+        ownLike = before;
+    }
+
+    const likeButton = id => listHost.querySelector(`[data-c-like="${CSS.escape(String(id))}"]`);
+
+    /** The viewer's own like, on the heart its row was just drawn with. */
+    function playOwnLike() {
+        const like = ownLike;
+        ownLike = null;
+        const comment = like && model.find(like.id);
+        const button = comment && Boolean(comment.liked) !== like.liked && likeButton(like.id);
+        if (!button) return;
+        likeHeart(button.querySelector(".fy-icon"), !like.liked, { dots: 5, was: "var(--fy-c-tertiary)" });
+        const count = button.querySelector(".fy-c-count > span");
+        if (count) rollCount(count, like.was, !like.liked);
     }
 
     // A deliberate hold on a comment's text or attachment opens its menu (and a right-click).

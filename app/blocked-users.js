@@ -57,6 +57,7 @@ export function openBlockedUsers({ api, userId, backLabel = 'Back to profile', h
                 try {
                     await api.unblockUser(userId, profile.user_id);
                     if (!current()) return;
+                    window.ValidPreferences?.haptic?.('success');
                     profiles = profiles.filter(p => p.user_id !== profile.user_id);
                     pending = false; render(); action.textContent = '';
                 } catch (_) { if (current()) { pending = false; render(); action.textContent = 'Couldn’t unblock this person. Please try again.'; } }

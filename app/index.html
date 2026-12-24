@@ -100,7 +100,7 @@
                                     <textarea id="anonymousAnswerText" minlength="1" maxlength="500" required placeholder="Type your answer, or share straight to your Story…"></textarea>
                                     <button id="copyAnonymousAskLink" class="anonymous-copy-link" type="button"></button>
                                     <p id="anonymousAnswerStatus" class="status-message" role="status"></p>
-                                    <button id="anonymousAnswerButton" class="primary-button" type="submit">Send reply</button>
+                                    <button id="anonymousAnswerButton" class="primary-button" type="submit" data-haptic="medium">Send reply</button>
                                 </div>
                                 <div id="anonymousAnswerShare" class="anonymous-share-bar">
                                     <p id="anonymousShareTip">On Snapchat or Instagram, paste your link on the Story so friends can reply.</p>
@@ -483,6 +483,7 @@
                     <input id="signupAge" type="hidden" value="0">
                 </div>
                 <button class="primary-button" type="button" data-signup-next disabled>Get Started!</button>
+                <div id="signupElsewhere" class="signup-elsewhere hidden"><strong>Valid works best in Chrome</strong><a class="primary-button" href="https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062">Download on the App Store</a></div>
                 <button class="text-button signup-login-button" type="button" data-signup-login>Already have an account? <span>Log in</span></button>
             </fieldset>
             <fieldset class="signup-step signup-contacts-step hidden" data-signup-step="1">

@@ -487,7 +487,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                 <p data-sticker-maker-status role="status"></p>
                 <div class="chat-sticker-maker-actions">
                     <button type="button" data-reset-sticker-cut disabled>Reset to center cut</button>
-                    <button class="primary-button" type="submit" data-save-sticker disabled>Save and send</button>
+                    <button class="primary-button" type="submit" data-haptic="medium" data-save-sticker disabled>Save and send</button>
                 </div>
             </form>
         </dialog>
@@ -885,7 +885,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                 },
                 queued: (chatId) => {
                     if (store.state.activeChatId === chatId) renderMessages(true);
-                    successHaptic?.();
                 },
                 sendOne: (photo, current) => { photoPaste.hold(photo, current); return photoPaste.submit(); },
                 async sent(chatId, caption) {
@@ -1410,6 +1409,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     }
     root.addEventListener('pointerdown', event => {
         const target = event.target.closest('[data-replay]');
+        if (target) delete target.dataset.haptic;
         if (!target || target.disabled || viewOnceStates.get(target.dataset.openViewOnce)?.armed) return;
         replaySuppressClick = false; replayHoldTarget = target;
         replayHoldTimer = setTimeout(() => {
@@ -1417,7 +1417,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             viewOnceStates.set(target.dataset.openViewOnce, { armed: true });
             target.classList.add('armed'); target.querySelector('strong').textContent = 'Tap to replay';
             target.setAttribute('aria-label', `${target.classList.contains('video') ? 'Video' : 'Photo'} · Tap to replay`);
-            replaySuppressClick = true; softHaptic?.();
+            // The release opens nothing, so its click adds no tick.
+            replaySuppressClick = true; target.dataset.haptic = 'manual'; feedback('heavy');
         }, 450);
     });
     for (const event of ['pointerup', 'pointercancel', 'pointerleave']) root.addEventListener(event, () => {
@@ -2174,7 +2175,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             if (current.get('demo') === '1') url.searchParams.set('demo', '1');
             url.searchParams.set('tab', 'chats');
             url.searchParams.set('chat', chat.id);
-            const html = `<a class="chat-recent-link ${attentionPriority(chat) > 1 ? "attention" : ""}" aria-describedby="chat-presence-${escapeChatHTML(chat.id)}" data-presence-watch="${escapeChatHTML(chat.id)}" data-list-key="${escapeChatHTML(chat.id)}" data-open-chat="${escapeChatHTML(chat.id)}" href="${escapeChatHTML(url.pathname + url.search)}" aria-label="${escapeChatHTML(chat.display_name)}${hint ? `, ${escapeChatHTML(hint)}` : ""}"><span class="chat-recent-avatar">${conversationAvatarMarkup(chat)}<i class="chat-presence-dot" role="img" data-presence-dot="${escapeChatHTML(chat.id)}" aria-label="Active now" hidden></i>${unread ? '<i class="chat-recent-unread" aria-hidden="true"></i>' : ''}</span><span class="chat-recent-name">${escapeChatHTML(name)}</span><small id="chat-presence-${escapeChatHTML(chat.id)}" class="chat-presence-label" data-presence-label="${escapeChatHTML(chat.id)}" hidden></small></a>`;
+            const html = `<a data-haptic="light" class="chat-recent-link ${attentionPriority(chat) > 1 ? "attention" : ""}" aria-describedby="chat-presence-${escapeChatHTML(chat.id)}" data-presence-watch="${escapeChatHTML(chat.id)}" data-list-key="${escapeChatHTML(chat.id)}" data-open-chat="${escapeChatHTML(chat.id)}" href="${escapeChatHTML(url.pathname + url.search)}" aria-label="${escapeChatHTML(chat.display_name)}${hint ? `, ${escapeChatHTML(hint)}` : ""}"><span class="chat-recent-avatar">${conversationAvatarMarkup(chat)}<i class="chat-presence-dot" role="img" data-presence-dot="${escapeChatHTML(chat.id)}" aria-label="Active now" hidden></i>${unread ? '<i class="chat-recent-unread" aria-hidden="true"></i>' : ''}</span><span class="chat-recent-name">${escapeChatHTML(name)}</span><small id="chat-presence-${escapeChatHTML(chat.id)}" class="chat-presence-label" data-presence-label="${escapeChatHTML(chat.id)}" hidden></small></a>`;
             return { key: chat.id, html };
         });
         reconcileKeyedElements($(".chat-recent-rail"), [...down,...entries]);
@@ -3596,6 +3597,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             body = textarea.value.trim();
             dailyEntryId = sharedMementoDraft?.entryId || null;
             if ((!body && !dailyEntryId) || !chatId) return;
+            // One light, at the tap (ChatComposerInputBar.send): with the button's own tick, not a second one after the save.
+            softHaptic?.();
             replyToMessageId = store.state.replyToMessageId;
             draftImageURL = sharedMementoDraft?.imageURL || null;
             // Typed here, so the server may warn about a phone number first.
@@ -3644,7 +3647,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             delivery_state: "sending",
         });
         store.updateMessage(chatId, optimistic);
-        if (!automatic) softHaptic?.();
         if (store.state.activeChatId === chatId) renderMessages(!automatic);
         try {
             const message = await api.sendChatMessage(owner, chatId, {
@@ -3666,7 +3668,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             if (!current()) return;
             store.updateMessage(chatId, { ...message, delivery_state: "sent" });
             if (store.state.activeChatId === chatId) renderMessages(!automatic);
-            if (!automatic) successHaptic?.();
             if (!automatic && store.state.activeChatId === chatId) notificationNudge.sendConfirmed();
             scheduleChatRowRefresh(chatId);
         } catch (error) {
@@ -3713,6 +3714,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             const reason = userMessage(error, "Not delivered.");
             store.updateMessage(chatId, { ...optimistic, delivery_state: "failed", error_message: reason, refused_reason: !keep && chatTextSendIsRefused(error) ? reason : null });
             if (store.state.activeChatId === chatId) renderMessages(false);
+            if (!automatic) feedback("error");
             if (!automatic && chatTextSendIsRetryable(error)) scheduleOutboxRetry(await listChatTextOutbox(owner).catch(() => []), session);
         }
     }
@@ -3763,12 +3765,12 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     async function discardFailedMessage(clientRequestId) {
         if (!clientRequestId) return;
         closeMessageActions();
+        feedback('medium');
         const chatId = store.state.activeChatId;
         await removeChatTextOutbox(userId(), clientRequestId).catch(() => null);
         if (!chatId) return;
         store.replaceMessages(chatId, store.messages(chatId).filter((message) => message.client_request_id !== clientRequestId || !String(message.id).startsWith('pending:')), store.state.messagePageByChat.get(String(chatId)) || {});
         renderMessages(false, { preservePosition: true });
-        feedback('medium');
     }
 
     async function markRoomRead() {
@@ -4076,7 +4078,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         }
         if (step === 'people' && creationSendsSeparately()) {
             const draft = bar.querySelector('[data-separate-message]')?.value ?? creation.message;
-            bar.innerHTML = `${results}${summary}<label class="chat-separate-message"><span class="visually-hidden">Message each of them</span><textarea rows="1" maxlength="2000" placeholder="${escapeChatHTML(SEPARATE_MESSAGE_PLACEHOLDER)}" data-separate-message ${working ? "readonly" : ""}>${escapeChatHTML(draft)}</textarea></label><button type="button" class="send-pill chat-create-start" data-create-send ${working ? 'disabled' : ''}><span class="send-pill-title">${working ? 'Sending…' : names.length === 1 ? `Send to ${escapeChatHTML(names[0])}` : `Send to ${names.length}`}</span>${uiIcon('send')}</button>`;
+            bar.innerHTML = `${results}${summary}<label class="chat-separate-message"><span class="visually-hidden">Message each of them</span><textarea rows="1" maxlength="2000" placeholder="${escapeChatHTML(SEPARATE_MESSAGE_PLACEHOLDER)}" data-separate-message ${working ? "readonly" : ""}>${escapeChatHTML(draft)}</textarea></label><button type="button" class="send-pill chat-create-start" data-haptic="medium" data-create-send ${working ? 'disabled' : ''}><span class="send-pill-title">${working ? 'Sending…' : names.length === 1 ? `Send to ${escapeChatHTML(names[0])}` : `Send to ${names.length}`}</span>${uiIcon('send')}</button>`;
             renderCreationQuota();
             renderMakeGroup();
             return;
@@ -4090,7 +4092,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         else title = `Chat with ${selectedCreationPeople()[0]?.first || 'them'}`;
         if (existing && !soleGroup) icon = 'next';
         const workingTitle = step === 'details' ? 'Creating group…' : 'Starting chat…';
-        bar.innerHTML = `${summary}<button type="button" class="send-pill chat-create-start" data-create-start ${working || !enabled ? 'disabled' : ''}><span class="send-pill-title">${escapeChatHTML(working ? workingTitle : title)}</span>${uiIcon(icon)}</button>`;
+        bar.innerHTML = `${summary}<button type="button" class="send-pill chat-create-start" data-haptic="medium" data-create-start ${working || !enabled ? 'disabled' : ''}><span class="send-pill-title">${escapeChatHTML(working ? workingTitle : title)}</span>${uiIcon(icon)}</button>`;
     }
 
     function togglePerson(id) {
@@ -4933,6 +4935,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     // ReviewSendTitle.toChat: "Send to Crew" from a chat, "Send" without a name.
     function renderMementoAudience() {
         $("[data-memento-more]").hidden = Boolean(mementoFromTab);
+        // Sending is felt at the tap. From the Camera tab it opens Send to, whose own Send is.
+        $(".memento-publish").dataset.haptic = mementoFromTab ? "light" : "success";
         // The Camera tab has no home chat: "Send" opens Send to (MementoReviewFlow).
         if (mementoFromTab) {
             $(".memento-publish .send-pill-title").textContent = mementoPublishing ? "Sending…" : "Send";
@@ -5067,7 +5071,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const chatId = record.chat_id, chatIds = record.chat_ids, pendingId = pendingMediaId(record);
         store.updateMessage(chatId, mediaBubble(record));
         for (const id of chatIds) mementoSentToday.set(id, localLedgerDate());
-        successHaptic?.();
         bumpSending(chatIds, 1);
         if (store.state.activeChatId === chatId) { renderDailyRow(); renderMessages(true); }
         deliveringRecordIds.add(record.id);
@@ -5145,7 +5148,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         mementoRequestId = null;
         mementoPublishing = false;
         $("[data-memento-dialog]").close();
-        successHaptic?.();
         deliveringRecordIds.add(record.id);
         try {
             await deliverMediaRecord(record);
@@ -5155,6 +5157,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         } catch (error) {
             if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id).catch(() => null);
             else if (!await dropRefusedMedia(record)) for (const chatId of chatIds) mementoSentToday.delete(chatId);
+            feedback('error');
             showToast?.(chatTextSendIsRetryable(error) ? "Memento didn't send. It will retry while Valid is open." : userMessage(error, "Memento didn't send"));
         } finally {
             deliveringRecordIds.delete(record.id);
@@ -5313,6 +5316,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const message = store.messages(chatId).find(item => item.id === pendingId);
         if (message) store.updateMessage(chatId, { ...message, delivery_state: "failed", error_message: text, retry_media: retry });
         if (store.state.activeChatId === chatId) renderMessages(false);
+        feedback('error');
         showToast?.(text);
     }
 
@@ -5570,7 +5574,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                 renderMessages(true);
                 notificationNudge.sendConfirmed();
             }
-            successHaptic?.();
             scheduleChatRowRefresh(chatId);
         } catch (error) {
             if (chatId !== store.state.activeChatId) {
@@ -5948,7 +5951,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const { queueCapture, queueFailureMessage } = await loadCaptureQueue();
         const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.story && reviewEditor ? reviewEditor.storyTags(choice.tags) : choice.tags, chatIds: choice.chatIds, viewOnce: chatViewOnce, showToast });
         chatMediaPublishing = false;
-        if (choice.chatIds.length) successHaptic?.();
         if (failed.story || failed.chats) {
             const { alertSheet } = await import("../ui-dialogs.js");
             await alertSheet({ title: "Couldn't send", message: queueFailureMessage(failed), confirmLabel: "Close" });
@@ -6099,7 +6101,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         if (!retried && store.state.replyToMessageId === replyId) store.state.replyToMessageId = null;
         renderReplyDraft();
         renderMessages(true);
-        successHaptic?.();
         bumpSending(chatId, 1);
         deliveringRecordIds.add(record.id);
         try {
@@ -6663,6 +6664,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         } catch (error) {
             if (!current()) return;
             closeMediaViewer();
+            feedback('error');
             showToast?.(userMessage(error, 'That view-once media is no longer available.'));
         }
     }
@@ -6910,6 +6912,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const current = () => uid === userId() && revision === api.sessionRevision && generation === roomGeneration && chatId === store.state.activeChatId;
         const button = $(`[data-save-message="${CSS.escape(messageId)}"]`);
         if (button?.disabled || savingMessages.get(messageId)?.current()) return;
+        feedback('light');
         const pending = { saved: !message.saved_in_chat, current };
         savingMessages.set(messageId, pending);
         const source = viewerSave?.id === messageId ? viewerSave : null;
@@ -7191,6 +7194,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const field = $(".chat-composer textarea");
         if (!message || message.status !== "active" || message.delivery_state !== "sent" || message.kind === "system"
             || !historyVisible(message) || field.disabled || field.closest(".hidden")) return;
+        feedback('light');
         closeMessageActions();
         store.state.replyToMessageId = id;
         renderReplyDraft();
@@ -7635,7 +7639,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             if (!event.target.closest(".chat-message-actions")) closeMessageActions();
             // A failed message's own bubble retries it, not just the line under it.
             const failed = !event.target.closest("a") && event.target.closest(".chat-message.failed [data-message-bubble]")?.parentElement.querySelector("[data-retry-message]");
-            if (failed) await sendMessage(null, failed.dataset.retryMessage);
+            if (failed) { softHaptic?.(); await sendMessage(null, failed.dataset.retryMessage); }
             return;
         }
         if (!target.matches("[data-message-menu]")) closeMessageActions();
@@ -7690,6 +7694,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         if (target.dataset.returnMissedCall) {
             const chat = store.state.chats.find(item => item.id === target.dataset.returnMissedCall);
             if (!chat) return;
+            feedback('medium');
             const callId = chat.unacknowledged_missed_call_id;
             // Web calls are voice calls.
             const mediaType = 'audio';
@@ -7759,6 +7764,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             if (!photoStickerMode) return sendSticker(target.dataset.sendSticker);
             const url = target.querySelector('img')?.src;
             if (url) {
+                feedback('medium');
                 target.disabled = true;
                 return photoStickers.add(url).then(() => $('[data-sticker-library-dialog]').close())
                     .catch(error => { $('.chat-sticker-status').textContent = userMessage(error, "Could not add that sticker."); }).finally(() => { target.disabled = false; });
@@ -7824,6 +7830,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         if (target.dataset.discardMessage) return discardFailedMessage(target.dataset.discardMessage);
         if (target.dataset.retryMedia) return retryPendingMedia(target.dataset.retryMedia);
         if (target.dataset.retryPhotoGroup) return photoGroups?.retry(target.dataset.retryPhotoGroup);
+        if (target.dataset.discardPhotoGroup || target.dataset.discardPending) feedback('medium');
         if (target.dataset.discardPhotoGroup) return photoGroups?.discard(target.dataset.discardPhotoGroup);
         if (target.dataset.discardPending) return discardPendingMedia(store.state.activeChatId, target.dataset.discardPending);
         if (target.dataset.scrollMessage) return openQuote(target.dataset.scrollMessage);

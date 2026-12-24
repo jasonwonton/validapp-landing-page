@@ -1,7 +1,8 @@
 // Posts to For You that survive a reload, as the iPhone's queue keeps them
 // (six7 ios Services/Feed/ForYouPostQueue.swift, ForYouPostQueue+Job.swift,
 // ForYouPostPublisher.swift) and the pill over every tab that shows them
-// (Views/Feed/ForYou/ForYouPostStatusBanner.swift).
+// (Views/Feed/ForYou/ForYouPostStatusBanner.swift). Your own profile's grid
+// shows them too (waiting-tiles.js), until the server's list has them.
 //
 // A job is written to this browser's storage (IndexedDB, keyed by the
 // account) before anything is uploaded, and removed once the post is made.
@@ -29,6 +30,10 @@ const STORE = "jobs";
 const DRAFTS = "drafts";
 const PAUSES_MS = [2000, 5000, 10_000, 20_000, 40_000];
 const POSTED_VISIBLE_MS = 4000;
+// A post that went out and still isn't listed after both is given up on
+// (ForYouPostQueue+Tiles.swift): it was taken down before any list had it.
+const UNLISTED_READS = 5;
+const UNLISTED_MS = 60_000;
 
 // ---- storage -------------------------------------------------------------------
 let dbPromise = null;
@@ -200,6 +205,13 @@ let generation = 0;
 let banner = null;
 let turn = null;
 let limitTimer = 0;
+/** Posts the server took whose own list hasn't been read with them in it yet. */
+let sent = [];
+/** When Post was tapped for each that went out from here: where the next one goes in the grid. */
+const tappedAt = new Map();
+const watchers = new Set();
+/** The waiting tiles on screen now, by grid. */
+const shownTiles = new Map();
 
 const mine = () => jobs.filter((job) => job.userId === host?.getUserId());
 
@@ -229,6 +241,8 @@ export async function resetPostQueue() {
     generation += 1;
     for (const job of jobs) job.controller?.abort();
     jobs = [];
+    sent = [];
+    tappedAt.clear();
     posted = null;
     turn = null;
     clearTimeout(postedTimer);
@@ -236,6 +250,7 @@ export async function resetPostQueue() {
     banner?.remove();
     banner = null;
     host = null;
+    render();
     // Cleared (it opens the database unless sign-out already closed it), then closed for good.
     await clearJobs();
     closed = true;
@@ -279,9 +294,11 @@ export async function enqueuePost({ userId, identityId, kind, media, body, picke
     return true;
 }
 
-/** Retry on the pill: failed and held posts go again. */
-export function retryFailed() {
-    for (const job of mine()) if (job.state === "failed" || job.state === "limit") Object.assign(job, { state: "waiting", tapOnly: false });
+const stuck = (job) => job.state === "failed" || job.state === "limit";
+
+/** Retry on the pill: failed and held posts go again. `only`: that one, from its own tile. */
+export function retryFailed(only = null) {
+    for (const job of mine()) if (stuck(job) && (!only || job.id === only)) Object.assign(job, { state: "waiting", tapOnly: false });
     render();
     resume({ tapped: true });
 }
@@ -289,8 +306,8 @@ export function retryFailed() {
 /** For the sign-out sheet (settings/sign-out-sheet.js): the account's posts not made yet. */
 export const unsentPosts = () => mine().map((job) => ({ sending: Boolean(turn) && ["posting", "waiting"].includes(job.state) }));
 
-export function discardFailed() {
-    for (const job of mine().filter((item) => item.state === "failed" || item.state === "limit")) {
+export function discardFailed(only = null) {
+    for (const job of mine().filter((item) => stuck(item) && (!only || item.id === only))) {
         jobs = jobs.filter((item) => item !== job);
         void removeJob(job.id);
     }
@@ -342,8 +359,11 @@ async function run(job, mark) {
         if (mark !== generation) return true;
         jobs = jobs.filter((item) => item !== job);
         void removeJob(job.id);
-        if (job.userId === host?.getUserId()) window.ValidPreferences?.haptic?.("success");
-        showPosted(job.droppedSound ? SOUND_DROPPED : postedNote(job.pickedAudience, post?.audience, job.setting), false);
+        tappedAt.set(job.id, job.createdAt);
+        sent.push({ id: job.id, userId: job.userId, identityId: job.identityId, createdAt: job.createdAt, stack: isStack(job), cover: coverOf(job), sentAt: Date.now(), reads: 0 });
+        const note = job.droppedSound ? SOUND_DROPPED : postedNote(job.pickedAudience, post?.audience, job.setting);
+        // Its own tile, on screen, says as much by turning into the post.
+        if (note !== POST_COPY.postedToForYou || !tileShown(job.id)) showPosted(note, false);
         return false;
     } catch (error) {
         if (mark !== generation) return true;
@@ -514,6 +534,75 @@ export function postStatus() {
     return null;
 }
 
+// ---- the grid's waiting tiles (ForYouPostQueue+Tiles.swift) ---------------------------
+const isStack = (job) => job.kind === "carousel" && job.media.length > 1;
+/** The post's own cover, a Blob: the video's poster, or the first photo. */
+const coverOf = (job) => asBlob(job.kind === "video" ? job.media[0]?.poster : job.media[0]?.blob) || null;
+
+/** `run` after every change of the queue; returns its off switch. */
+export function watchPosts(run) {
+    watchers.add(run);
+    return () => watchers.delete(run);
+}
+
+/**
+ * The signed-in account's posts on their way to that For You profile, newest
+ * first, from the tap on Post until the server's list has them (`postsListed`):
+ * `state` is "sending", "failed" or "limit"; `sent`: the server took it.
+ */
+export function sendingPosts(identityId) {
+    const owner = host?.getUserId();
+    const to = (post) => post.userId === owner && String(post.identityId) === String(identityId);
+    return [
+        ...mine().filter(to).map((job) => ({
+            id: job.id, createdAt: job.createdAt, stack: isStack(job), cover: () => coverOf(job),
+            state: stuck(job) ? job.state : "sending", resetsAt: job.resetsAt, sent: false,
+        })),
+        ...sent.filter(to).map((post) => ({ id: post.id, createdAt: post.createdAt, stack: post.stack, cover: () => post.cover, state: "sending", resetsAt: null, sent: true })),
+    ].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** When Post was tapped for a post that went out from here; undefined for any other. */
+export const postTappedAt = (id) => tappedAt.get(id);
+
+/**
+ * The server's own list for that profile, read: `ids`, `first` for its first
+ * page, `askedAt` when it was asked. A listed post is no longer waiting. One
+ * that didn't go through but is listed did go out: it is never sent again.
+ */
+export function postsListed(identityId, ids, { first = false, askedAt = 0 } = {}) {
+    const listed = new Set(ids);
+    const owner = host?.getUserId();
+    const to = (post) => post.userId === owner && String(post.identityId) === String(identityId);
+    const before = jobs.length + sent.length;
+    for (const job of jobs.filter((item) => to(item) && !item.controller && listed.has(item.id))) {
+        jobs = jobs.filter((item) => item !== job);
+        tappedAt.set(job.id, job.createdAt);
+        void removeJob(job.id);
+    }
+    sent = sent.filter((post) => {
+        if (!to(post)) return true;
+        if (listed.has(post.id)) return false;
+        if (first && askedAt >= post.sentAt) post.reads += 1;
+        return post.reads < UNLISTED_READS || Date.now() - post.sentAt < UNLISTED_MS;
+    });
+    if (jobs.length + sent.length !== before) render();
+}
+
+/** Which waiting tiles `grid` has on screen: the pill leaves those posts to them. */
+export function tilesOnScreen(grid, ids) {
+    if (ids.length) shownTiles.set(grid, new Set(ids)); else shownTiles.delete(grid);
+    drawPill();
+}
+const tileShown = (id) => [...shownTiles.values()].some((ids) => ids.has(id));
+
+/** `postStatus`, unless every post it is about has its own tile on screen. */
+function pillStatus() {
+    const status = postStatus();
+    if (!["posting", "failed", "dailyLimit"].includes(status?.kind)) return status;
+    return mine().filter((job) => stuck(job) === (status.kind !== "posting")).every((job) => tileShown(job.id)) ? null : status;
+}
+
 // ---- the pill -----------------------------------------------------------------------
 function mountBanner() {
     if (banner?.isConnected) return;
@@ -528,14 +617,21 @@ function mountBanner() {
         if (!status) return;
         if (action === "retry") return retryFailed();
         if (!offersRetry(status)) { posted = null; render(); return; }
-        const choice = await actionSheet({
-            title: status.kind === "dailyLimit" ? POST_COPY.dailyLimitTitle : POST_COPY.didntGoThrough,
-            actions: [{ label: POST_COPY.tryAgain, value: "retry", role: "primary", icon: ICONS.retry }, { label: POST_COPY.discard, value: "discard", role: "destructive", icon: ICONS.trash }],
-        });
-        if (choice === "retry") retryFailed();
-        if (choice === "discard") discardFailed();
+        await offerRetry(status);
     });
     document.body.append(banner);
+}
+
+/** Try again or Discard: every post that didn't go through (the pill), or `only` that one (its tile). */
+export async function offerRetry(status, only = null) {
+    const choice = await actionSheet({
+        title: status.kind === "dailyLimit" ? POST_COPY.dailyLimitTitle : POST_COPY.didntGoThrough,
+        // The pill already says when; a tile has only its sign.
+        message: only ? bannerDetail(status) || "" : "",
+        actions: [{ label: POST_COPY.tryAgain, value: "retry", role: "primary", icon: ICONS.retry }, { label: POST_COPY.discard, value: "discard", role: "destructive", icon: ICONS.trash }],
+    });
+    if (choice === "retry") retryFailed(only);
+    if (choice === "discard") discardFailed(only);
 }
 
 function icon(status) {
@@ -547,9 +643,15 @@ function icon(status) {
     }
 }
 
+/** The grids first: a tile just put on screen keeps the pill away. */
 function render() {
+    for (const run of [...watchers]) run();
+    drawPill();
+}
+
+function drawPill() {
     if (!banner) return;
-    const status = host ? postStatus() : null;
+    const status = host ? pillStatus() : null;
     const key = status ? JSON.stringify(status) : "";
     if (banner.dataset.key === key) return;
     banner.dataset.key = key;
@@ -578,7 +680,7 @@ if (typeof window !== "undefined") {
 
 /** Demo-only test hooks. */
 export function postQueueDebug() {
-    return { jobs: jobs.map((job) => ({ id: job.id, state: job.state, assets: job.media.map((item) => item.assetId) })), status: postStatus() };
+    return { jobs: jobs.map((job) => ({ id: job.id, state: job.state, assets: job.media.map((item) => item.assetId) })), sent: sent.map((post) => post.id), status: postStatus() };
 }
 
 export { errorCode };
