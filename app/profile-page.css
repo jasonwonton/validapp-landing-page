@@ -53,7 +53,6 @@
 .profile-v4 #profileNew progress { width: 100%; margin: 10px 0; accent-color: var(--dark-teal); }
 .profile-v4 .profile-unread { display: flex; gap: 10px; align-items: center; border: none; width: 100%; min-height: 44px; background: transparent; color: var(--ink); }
 .profile-unread span { margin-left: auto; font-size: 26px; }
-.profile-unread svg { width: 20px; height: 20px; }
 .profile-v4 #inviteFriendsSection { margin-top: 0; }
 .profile-v4 #inviteFriendsHeading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .profile-v4 #inviteFriendsSection .settings-section-heading { margin: 0; padding: 0; min-height: 0; }

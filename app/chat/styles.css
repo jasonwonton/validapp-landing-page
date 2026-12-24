@@ -203,7 +203,6 @@
 .chat-daily-row { display: grid; gap: 10px; margin-bottom: 10px; }
 .chat-daily-row > button { justify-self: center; width: 210px; max-width: 100%; min-height: 46px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 12px; border: 3px solid #000; border-radius: 999px; background: var(--peach); color: var(--on-peach); box-shadow: 4px 5px 0 #000; font-size: 16px; font-weight: 700; text-align: center; }
 .chat-daily-row > button:active { transform: translate(3px, 4px); box-shadow: 1px 1px 0 #000; }
-.chat-daily-icon { width: 24px; height: 24px; display: grid; place-items: center; background: transparent; }
 .chat-daily-row.is-gate { flex: 0 1 auto; width: min(400px, calc(100% - 32px)); align-self: center; margin: auto; padding: 24px; gap: 20px; overflow-y: auto; border: 3px solid var(--outline); border-radius: 28px; background: var(--white); box-shadow: 0 8px 16px rgba(0,0,0,.14); text-align: center; }
 .memento-gate-heading { display: grid; justify-items: center; gap: 8px; }
 .memento-gate-icon { width: 64px; height: 64px; display: grid; place-items: center; margin-bottom: 12px; border-radius: 50%; background: rgba(255,177,94,.3); }
@@ -436,7 +435,6 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 /* StickerGlyph: the picture drawn four more times, .45px out each way, to match the other icons' weight. */
 .native-sticker-icon { --sticker: url("../../assets/app/sticker-icon.webp"); display: inline-block; width: 24px; height: 24px; flex: 0 0 auto; background: currentColor; -webkit-mask: var(--sticker) -.45px 0 / 100% 100% no-repeat, var(--sticker) .45px 0 / 100% 100% no-repeat, var(--sticker) 0 -.45px / 100% 100% no-repeat, var(--sticker) 0 .45px / 100% 100% no-repeat; mask: var(--sticker) -.45px 0 / 100% 100% no-repeat, var(--sticker) .45px 0 / 100% 100% no-repeat, var(--sticker) 0 -.45px / 100% 100% no-repeat, var(--sticker) 0 .45px / 100% 100% no-repeat; }
 .chat-action-list button { display: inline-flex; align-items: center; gap: 5px; }
-.chat-action-list .ui-icon { width: 18px; height: 18px; }
 .chat-sticker-library > div { display: flex; gap: 8px; min-height: 54px; overflow-x: auto; }
 .chat-sticker-item { flex: 0 0 62px; width: 62px; display: grid; gap: 4px; }
 .chat-sticker-item [data-send-sticker] { width: 58px; height: 58px; padding: 3px; border: 1px solid var(--outline); border-radius: 13px; background: var(--white); }
@@ -491,7 +489,6 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-media-viewer p { margin: 10px 0 0; text-align: center; }
 .chat-viewer-actions { position: absolute; z-index: 3; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); width: max-content; max-width: calc(100% - 24px); display: flex; gap: 8px; padding: 2px; overflow-x: auto; transform: translateX(-50%); scrollbar-width: none; }
 .chat-memento-retry { position: absolute; inset: 58px 0 112px; display: grid; place-content: center; justify-items: center; gap: 12px; color: #fff; }
-.chat-memento-retry .ui-icon { width: 40px; height: 40px; opacity: .75; }
 .chat-media-viewer .chat-memento-retry button { position: static; width: auto; padding: 0 24px; border-radius: 24px; font-size: 16px; }
 .chat-viewer-actions::-webkit-scrollbar { display: none; }
 .chat-viewer-actions button { position: static; width: auto; height: 44px; padding: 0 14px; border-radius: 999px; font-size: .82rem; white-space: nowrap; }
@@ -590,9 +587,6 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-media-option:has(input:checked) { background: var(--peach); color: var(--on-peach); }
 .chat-camera-sheet .chat-media-option { display: flex; align-items: center; gap: 8px; line-height: 1; }
 .chat-camera-sheet .chat-media-option input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
-.chat-media-option .ui-icon { display: block; flex: 0 0 24px; width: 24px; height: 24px; }
-.chat-media-option [data-ui-icon="view-once"], .chat-media-option:has(input:checked) [data-ui-icon="infinity"] { display: none; }
-.chat-media-option:has(input:checked) [data-ui-icon="view-once"] { display: block; }
 .chat-media-option:has(input:focus-visible) { outline: 3px solid #fff; outline-offset: 3px; }
 .chat-camera-sheet .chat-media-review-actions { position: absolute; right: 12px; bottom: 16px; z-index: 4; display: block; }
 .chat-media-review-actions .chat-media-publish { width: 58px; height: 58px; padding: 12px; min-height: 58px; border: 3px solid #fff; background: var(--peach); color: var(--on-peach); border-radius: 50%; font-size: 11px; }
@@ -627,7 +621,6 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-recent-avatar > span .ui-icon { width: 30px; height: 30px; --weight: 10.5; }
 .chat-recent-camera, .chat-recent-unread { position: absolute; top: 0; right: 0; border: 2px solid var(--aqua); border-radius: 50%; background: var(--peach); color: var(--on-peach); }
 .chat-recent-camera { display: grid; place-items: center; width: 23px; height: 23px; color: #000; }
-.chat-recent-camera .ui-icon { width: 13px; height: 13px; }
 .chat-recent-unread { width: 14px; height: 14px; margin: 2px; }
 .chat-moment-streak .ui-icon { color: var(--streak); }
 :root[data-theme="dark"] .chat-moment-streak { color: var(--muted); }
@@ -664,7 +657,6 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-row-trailing { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; min-width: 42px; min-height: 52px; }
 .chat-row-trailing time { font-size: 12px; color: var(--text-quiet); margin-top: auto; }
 .chat-needs-memento { margin: auto 0; color: var(--ink); }
-.chat-needs-memento .ui-icon { width: 24px; height: 24px; }
 .chat-row.has-inbox-action .chat-row-trailing { min-width: 76px; }
 .chat-row:not(.has-inbox-action) .chat-row-trailing:empty { min-width: 0; }
 .chat-inbox-action { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 11px; border: 2px solid var(--outline); border-radius: 99px; background: var(--white); color: var(--ink); font-size: 14px; cursor: pointer; }

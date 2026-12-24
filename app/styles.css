@@ -92,7 +92,6 @@
 .photo-edit-badge [data-ui-icon="edit"] { width: 17.5px; height: 17.5px; }
 .profile-streak .ui-icon { width: 16.25px; height: 16.25px; }
 .play-streak-chip .ui-icon { width: 22.5px; height: 22.5px; }
-.feed-notification-icon { object-fit: contain; }
 .feed-nomination-icon { display: inline-block; vertical-align: middle; object-fit: contain; }
 .signup-photo-benefit .ui-icon { width: 20px; height: 20px; }
 .signup-gender-option > span > .ui-icon { width: 40px; height: 40px; }
@@ -271,9 +270,6 @@ h3 { font-size: 1.45rem; }
     box-shadow: none;
     text-align: center;
 }
-
-.passkey-face-icon { width: 112px; height: 112px; display: grid; place-items: center; margin-bottom: 10px; border: 3px solid var(--outline); border-radius: 50%; background: rgba(var(--surface-rgb),.72); }
-.passkey-face-icon svg { width: 72px; height: 72px; fill: none; stroke: var(--ink); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
 .passkey-copy { display: grid; gap: 8px; margin-bottom: 10px; }
 .passkey-copy h1 { margin: 0; font-size: clamp(2.5rem, 12vw, 3.8rem); }
 .passkey-copy p { max-width: 310px; margin: 0; color: var(--muted); font-size: 1.05rem; }
@@ -327,7 +323,6 @@ h3 { font-size: 1.45rem; }
     border-radius: 999px;
     background: var(--white);
 }
-.aura-icon { width: 22px; height: 24px; object-fit: contain; }
 
 .panel { min-height: calc(100vh - 195px); }
 .panel-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
@@ -437,8 +432,6 @@ h3 { font-size: 1.45rem; }
 .feed-lock-alerts-chevron svg { width: 18.75px; height: 18.75px; --weight: 10.5; }
 :root[data-theme="dark"] .feed-gate-votes-cast { background: rgba(255,255,255,.08); }
 .feed-notification-prompt { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-bottom: 15px; padding: 13px; border: 2px solid var(--outline); border-radius: 17px; background: var(--white); box-shadow: 0 4px 0 rgba(0,0,0,.12); }
-.feed-notification-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 13px; background: var(--peach); color: var(--on-peach); }
-.feed-notification-icon svg { width: 25px; height: 25px; }
 .feed-notification-prompt > span:nth-child(2) { min-width: 0; display: grid; gap: 2px; text-align: left; }
 .feed-notification-prompt small { color: var(--muted); }
 .feed-notification-prompt .secondary-button { width: auto; min-height: 44px; padding: 0 14px; white-space: nowrap; }
@@ -901,9 +894,7 @@ h3 { font-size: 1.45rem; }
 .settings-row:disabled { cursor: not-allowed; }
 .profile-actions a.settings-row { color: inherit; text-decoration: none; }
 .settings-row > img, .settings-icon { width: 42px; height: 42px; display: grid; place-items: center; object-fit: contain; font-size: 1.5rem; }
-.notification-settings-icon, .passkey-settings-icon { border: 2px solid var(--outline); border-radius: 50%; background: var(--aqua); }
 .settings-icon svg { width: 22.5px; height: 22.5px; }
-.feedback-settings-icon { border: 2px solid var(--outline); border-radius: 50%; background: var(--peach); color: var(--on-peach); }
 .settings-row > span:nth-child(2) { display: grid; gap: 2px; }
 .settings-row small { color: var(--muted); }
 .settings-row > span:last-child { font-size: 2rem; }
@@ -921,7 +912,6 @@ h3 { font-size: 1.45rem; }
 .god-mode-title { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 /* GodModeCard: SF crown.fill in the highlight yellow; "✨ Active" in green. */
 .god-mode-title > .god-mode-crown { width: 42px; height: 42px; display: grid; place-items: center; color: #ffcc00; }
-.god-mode-crown svg { width: 25px; height: 25px; }
 :root[data-theme="dark"] .god-mode-crown { color: #ffd166; }
 .valid-team-label { display: inline-flex; align-items: center; gap: 4px; color: var(--dark-teal); --seal-check-mark: var(--white); }
 .valid-team-label svg { width: 15px; height: 15px; }
@@ -1841,7 +1831,6 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     .classmate-picker-shell { height: min(86dvh, 760px); min-height: 0; padding: 0 14px calc(14px + env(safe-area-inset-bottom)); }
     .reactor-list-dialog { inset: auto 0 0; width: 100%; max-width: none; margin: 0; border-radius: 28px 28px 0 0; transform: none; }
     .feed-notification-prompt { grid-template-columns: 40px minmax(0, 1fr); }
-    .feed-notification-icon { width: 40px; height: 40px; }
     .feed-notification-prompt .secondary-button { grid-column: 1 / -1; width: 100%; }
     .signup-flow form { width: calc(100% - 26px); gap: 11px; padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
     .signup-flow-controls .icon-button, .signup-back-button { width: 44px; height: 44px; }
@@ -2103,7 +2092,6 @@ button.classmate-picker-row:active { background: #fff8ef; }
 :root[data-theme="dark"],
 :root[data-theme="dark"] body { background: var(--aqua); }
 :root[data-theme="dark"] .topbar { background: rgba(7, 24, 26, .94); border-bottom-color: rgba(255,255,255,.14); }
-:root[data-theme="dark"] .passkey-face-icon,
 :root[data-theme="dark"] .school-feed-controls button,
 :root[data-theme="dark"] .reaction-control,
 :root[data-theme="dark"] .comment-count-button,
@@ -2157,7 +2145,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 :root[data-theme="dark"] .nav-item { color: var(--ink); }
 :root[data-theme="dark"] .nav-item.active { color: var(--ink); }
 /* Six7Theme.six7BrandArtwork() in dark mode; share logos stay exact. */
-:root[data-theme="dark"] :is(img[src*="assets/app/"]:not([src$=".svg"], [src*="snapchat"], .share-platform-art, .camera-tab-icon *), img[src*="valid_logo"], .aura-icon),
+:root[data-theme="dark"] :is(img[src*="assets/app/"]:not([src$=".svg"], [src*="snapchat"], .share-platform-art, .camera-tab-icon *), img[src*="valid_logo"]),
 :root[data-theme="dark"] .reveal-sender-button::before { filter: saturate(.86) brightness(.84) contrast(.94); }
 @media (prefers-contrast: more) {
     :root[data-theme="dark"] { --outline: #8aadb0; --control-border: #add1d1; }

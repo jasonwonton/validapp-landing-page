@@ -157,7 +157,7 @@ test("no letter or symbol stands in for an icon", async () => {
 test("no stylesheet repaints a drawing", async () => {
     // A size, a color and a --weight are a screen's to set. A fill or a line of
     // its own blanks the parts of a drawing it was not written for.
-    const pictures = /voice-wave|inbox-glyph|chat-media-marker|school-email|theme-preview|review-sound|streak-hourglass|sign-in-(face|button)-icon|passkey-face-icon/;
+    const pictures = /voice-wave|inbox-glyph|chat-media-marker|school-email|theme-preview|review-sound|streak-hourglass|sign-in-(face|button)-icon/;
     const found = (await rules()).filter(({ selector, body }) => /(^|[;\s])(fill|stroke(-width)?):/.test(body)
         && !/^\[data-ui-icon\]( \.(w\d|pen))?$/.test(selector) && !pictures.test(selector));
     expect(found.map(({ file, selector }) => `${file}: ${selector}`)).toEqual([]);
