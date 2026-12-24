@@ -56,7 +56,7 @@ const INFO = svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.4v.2"/
 const BELL = svg('<path d="M6 17V10.5a6 6 0 0 1 12 0V17l1.5 1.5h-15ZM10 21h4"/>');
 const VALID = '<img src="../assets/pwa/icon-192.png" alt="" width="24" height="24" decoding="async">';
 const SWITCH = '<i class="notification-help-switch"></i>';
-const tile = (icon, label, { spot = false, end = "" } = {}) => `<span class="notification-help-tile${spot ? " is-spot" : ""}">${icon}<b>${label}</b>${end}</span>`;
+const tile = (icon, label, { spot = false } = {}) => `<span class="notification-help-tile${spot ? " is-spot" : ""}">${icon}<b>${label}</b></span>`;
 const address = (spot = "") => `<span class="notification-help-address">${spot === "icon" ? `<i class="is-spot">${SLIDERS}</i>` : ""}<b>${siteName()}</b><i${spot === "menu" ? ' class="is-spot"' : ""}>${spot === "icon" ? "" : DOTS}</i></span>`;
 const THEN = `<i class="notification-help-then">${uiIcon("next")}</i>`;
 const switchRow = (label) => `<span class="notification-help-row">${label === "Valid" ? VALID : BELL}<b>${label}</b>${SWITCH}</span>`;

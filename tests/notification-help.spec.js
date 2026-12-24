@@ -61,6 +61,8 @@ async function openHelp(page, { ua, platform, touch = 5, standalone = false, and
         if (before) localStorage.setItem("valid:notification-help:at", String(Date.now() - before));
     }, { ua, platform, touch, standalone, android, before });
     await page.goto("/app/?demo=1&signin=1");
+    // The sign-in sheet opens a moment after the page: closed too early, it comes back on top.
+    await expect(page.locator("#signInDialog")).toBeVisible();
     await page.evaluate(async ({ otherAndroid, options }) => {
         document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
         const { openNotificationHelpSheet } = await import("/app/notification-help.js");

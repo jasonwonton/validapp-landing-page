@@ -5,14 +5,14 @@
 .notification-help .ui-sheet-message { margin-top: -6px; }
 .notification-help-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; text-align: left; counter-reset: step; }
 .notification-help-steps li { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: center; gap: 10px; padding: 12px 10px; border-radius: 18px; background: rgba(0,63,66,.07); counter-increment: step; }
-.notification-help-steps li::before { content: counter(step); width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--dark-teal); color: var(--white); font-size: 15px; line-height: 1; }
-.notification-help-line { font-size: 17px; line-height: 1.25; text-wrap: balance; }
+.notification-help-steps li::before { content: counter(step); width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--dark-teal); color: var(--white); font-size: 15px; }
+.notification-help-line { font-size: 17px; text-wrap: balance; }
 .notification-help-line strong, .notification-help-last strong { font-weight: 700; }
-.notification-help-steps small { grid-column: 2; color: var(--muted); font-size: 14px; line-height: 1.3; }
-.notification-help-last { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.35; text-wrap: balance; }
+.notification-help-steps small { grid-column: 2; color: var(--muted); font-size: 14px; }
+.notification-help-last { margin: 0; color: var(--muted); font-size: 15px; text-wrap: balance; }
 
 /* The drawings: pieces of the phone's own screens, so they use a plain system font. */
-.notification-help-drawing { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 3px; color: var(--ink); font-family: system-ui, sans-serif; font-size: 14px; line-height: 1.1; }
+.notification-help-drawing { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 3px; color: var(--ink); font-family: system-ui, sans-serif; font-size: 14px; }
 .notification-help-drawing b { font-weight: 500; }
 .notification-help-drawing i { font-style: normal; }
 .notification-help-drawing svg { flex: 0 0 auto; width: 18px; height: 18px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

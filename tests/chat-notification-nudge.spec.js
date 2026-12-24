@@ -6,6 +6,8 @@ import { expect, test } from "@playwright/test";
 
 async function mountNudge(page, { permission = "default", storage = true } = {}) {
     await page.goto("/app/?demo=1&signin=1");
+    // It opens a moment after the page: closed too early, it comes back over the card.
+    await expect(page.locator("#signInDialog")).toBeVisible();
     await page.evaluate(async ({ permission, storage }) => {
         // The signed-out root (age screen and sign-in sheet) is modal.
         document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
