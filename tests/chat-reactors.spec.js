@@ -44,7 +44,7 @@ test("chat reactors show avatars, times and open the right person's profile", as
     const list = sheet(page);
     const row = list.getByRole("button", { name: /^Maya Chen/ });
     await expect(row).toContainText("3m");
-    await expect(list.locator(".chat-reactor-row").filter({ hasText: "Maya Chen" }).locator("b img")).toHaveAttribute("alt", "😂");
+    await expect(list.locator(".chat-reactor-row").filter({ hasText: "Maya Chen" }).locator("b")).toHaveText("😂");
     await expect.poll(() => row.locator(".chat-avatar img").evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
     await expect(list.getByRole("button", { name: /^Noah Williams/ })).toContainText("2h");
     await expect(list.getByRole("button", { name: /^Ava Patel/ })).toContainText("1d");

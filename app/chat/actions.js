@@ -18,7 +18,7 @@ export function messageActionsMarkup(message, { mine, olderReaders, hasLink }) {
         saved ? 'bookmark-slash' : 'bookmark',
         `class="chat-save-action" aria-label="${saved ? 'Unsave' : 'Save in chat'}" aria-description="${saved ? 'Use this chat’s clearing setting' : 'Keep for everyone in this chat'}"`) : '';
     return `<dialog class="chat-message-actions" aria-label="Message actions">
-        ${sent ? `<div class="chat-reaction-picker">${CHAT_REACTIONS.map(([type]) => `<button type="button" aria-label="React ${type}" aria-pressed="${reacted === type}" data-react-message="${id}" data-reaction="${type}" class="${reacted === type ? 'active' : ''}">${reactionMark(type, 36)}</button>`).join('')}</div>` : ''}
+        ${sent ? `<div class="chat-reaction-picker">${CHAT_REACTIONS.map(([type]) => `<button type="button" aria-label="React ${type}" aria-pressed="${reacted === type}" data-react-message="${id}" data-reaction="${type}" class="${reacted === type ? 'active' : ''}">${reactionMark(type)}</button>`).join('')}</div>` : ''}
         ${sent ? '<hr>' : ''}
         ${prominent ? save : ''}
         ${copy || sent ? `<div class="chat-action-pair">${copy ? button('copy', 'Copy', 'copy') : ''}${sent ? button('reply', 'Reply', 'reply') : ''}${prominent ? '' : save}</div>` : ''}
