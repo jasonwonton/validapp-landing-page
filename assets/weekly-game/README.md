@@ -87,6 +87,9 @@ found both hands itself (`scripts/weekly-game/slow-phone.js`). On a test machine
 slowed to a cheap phone's pace, Berry Catch went from 0 to 7 points. One-hand games
 keep the hand reader: the body reader can't follow a single raised hand.
 
+Air Circle is hidden (`BROKEN_PACKAGES` in `compat.js`): its published file names
+drawings with capital letters, which the iPhone and the web both refuse.
+
 A camera game this player can't run still appears in the Feed, opening a friendly
 "play it in the Valid app" state with the school leaderboard. Web rounds are
 practice. Challenges have no ranking anywhere; a player's best stays on their device.
