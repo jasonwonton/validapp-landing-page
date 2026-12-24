@@ -2148,6 +2148,9 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .question-history-card { border-radius: 12px; }
 .detail-engagement-row .detail-send-button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid rgba(0,0,0,.18); border-radius: 999px; background: var(--peach); color: var(--on-peach); font-size: 14px; }
 .detail-send-button .ui-icon { width: 18px; height: 18px; }
+/* OpensPersonProfile: a photo and name look the same and open that person's profile. */
+.person-link { position: relative; min-width: 0; display: flex; align-items: center; gap: inherit; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.person-link::after { content: ""; position: absolute; inset: -4px -6px -10px; }
 .poll-submitter-row { display: flex; align-items: center; gap: 10px; margin: 0 12px; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; }
 .poll-submitter-row > span { display: grid; gap: 2px; }
 .poll-submitter-row small { font-size: 12px; color: var(--muted); }

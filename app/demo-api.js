@@ -981,11 +981,13 @@ export class DemoAPI {
         const item = this.personalFeed.find((candidate) => candidate.question_answer_id === answerId);
         if (!this.demoGodMode || !item) throw new Error("God Mode subscription required for reveals.");
         item.voter_name = "Maya Chen";
+        item.voter_id = "classmate-1";
         item.voter_profile_picture_url = "../assets/app/anonymous.webp";
         if (this.profile.remaining_reveals > 0) this.profile.remaining_reveals -= 1;
         else this.profile.aura_points -= 1000;
         return {
             question_answer_id: answerId,
+            voter_user_id: item.voter_id,
             full_name: item.voter_name,
             profile_picture_url: item.voter_profile_picture_url,
             remaining_reveals: this.profile.remaining_reveals,

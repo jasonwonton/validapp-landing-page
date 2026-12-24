@@ -87,6 +87,15 @@ export function createFeedView(context) {
             ? `<button class="feed-profile-button" type="button" data-feed-profile="${escapeHTML(item.contact_user_id)}" aria-label="Open ${escapeHTML(schoolName(item))}’s profile.">${avatar}</button>`
             : `<span class="feed-profile-button">${avatar}</span>`;
     };
+    // FeedItemRow.revealedVoterProfileId: "by …" opens the voter in the Inbox, and
+    // only once they are revealed to you. School's line is never a button.
+    const voterLine = (item) => {
+        const detail = context.formatVoterHint(item);
+        if (!detail) return "<span></span>";
+        const line = `<span class="feed-answer">${escapeHTML(detail)}</span>`;
+        return state.feedType === "personal" && item.voter_name && !item.current_user_voted
+            ? context.personLink({ id: item.voter_id, name: item.voter_name, picture: item.voter_profile_picture_url }, line) : line;
+    };
     const crown = `<img class="feed-nomination-icon" src="../assets/app/crown.webp" alt="" width="22" height="22" decoding="async"> `;
 
     function pendingTbhRows() {
@@ -257,8 +266,7 @@ export function createFeedView(context) {
                 : item.contact_user_id ? `<button class="feed-profile-name" type="button" data-feed-profile="${escapeHTML(item.contact_user_id)}">${escapeHTML(schoolName(item))}</button>`
                 : `<strong>${escapeHTML(schoolName(item))}</strong>`;
             const title = `${item.is_nomination ? crown : ""}${name} got ${item.is_nomination ? "nominated" : "voted"}`;
-            const detail = context.formatVoterHint(item);
-            return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row" data-answer-id="${item.question_answer_id}" data-feed-detail="${item.question_answer_id}">${cardOpenButton(`Open poll details: ${item.question_text}`)}${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${title}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${detail ? `<span class="feed-answer">${escapeHTML(detail)}</span>` : "<span></span>"}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div>${reactionControlMarkup(item, "poll", item.question_answer_id)}</article>` };
+            return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row" data-answer-id="${item.question_answer_id}" data-feed-detail="${item.question_answer_id}">${cardOpenButton(`Open poll details: ${item.question_text}`)}${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${title}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${voterLine(item)}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div>${reactionControlMarkup(item, "poll", item.question_answer_id)}</article>` };
         });
         const rows = [...anonymousRows, ...personalTbhRows, ...schoolTbhRows, ...posts, ...voteRows, ...searchRows];
         const sortedRows = rows.sort((left, right) => state.feedType === "school" && state.schoolFeedSort === "hottest" ? schoolHotScore(right) - schoolHotScore(left) : (Date.parse(right.timestamp) || 0) - (Date.parse(left.timestamp) || 0));
@@ -317,9 +325,8 @@ export function createFeedView(context) {
 
     function searchPollRow(item) {
         normalizeReactionState(item);
-        const detail = context.formatVoterHint(item);
         const subject = state.feedType === "personal" ? "<strong>You</strong>" : `<strong>${escapeHTML(schoolName(item))}</strong>`;
-        return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row search-result-row" data-search-result="poll" data-search-key="${escapeHTML(item.question_answer_id)}"><button class="feed-card-open" type="button" aria-label="${escapeHTML(`Open poll details: ${item.question_text}`)}"></button>${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${item.is_nomination ? crown : ""}${subject} got ${item.is_nomination ? "nominated" : "voted"}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${detail ? `<span class="feed-answer">${escapeHTML(detail)}</span>` : "<span></span>"}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div></article>` };
+        return { key: `poll:${item.question_answer_id}`, timestamp: item.timestamp, item, html: `<article class="feed-card vote-feed-row search-result-row" data-search-result="poll" data-search-key="${escapeHTML(item.question_answer_id)}"><button class="feed-card-open" type="button" aria-label="${escapeHTML(`Open poll details: ${item.question_text}`)}"></button>${feedAvatar(item)}<div class="feed-body"><div class="feed-meta"><span>${item.is_nomination ? crown : ""}${subject} got ${item.is_nomination ? "nominated" : "voted"}</span></div><div class="feed-question">${escapeHTML(item.question_text)}</div><div class="feed-detail-row">${voterLine(item)}<time>${escapeHTML(relativeTime(item.timestamp))}</time></div></div></article>` };
     }
 
     function searchContentRow(item) {

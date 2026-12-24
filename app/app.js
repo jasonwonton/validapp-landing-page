@@ -6679,7 +6679,7 @@ function prepareFeedView() {
                 reactionByType: REACTION_BY_TYPE,
                 avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: shortRelativeTime,
                 normalizeReactionState, dominantReaction, promptForKey, tbhAuthorLine,
-                tbhRequestsEnabled, renderTabBadges, formatVoterHint, showToast,
+                tbhRequestsEnabled, renderTabBadges, formatVoterHint, personLink, showToast,
                 commentControlMarkup, personalInboxUnreadCounts,
                 askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
@@ -7051,7 +7051,8 @@ function renderFeedDetail() {
     revealButton.classList.toggle("hidden", !canRevealThisVote);
     const revealedSender = $("#feedDetailRevealedSender");
     revealedSender.classList.toggle("hidden", !(personalVote && item.voter_name));
-    revealedSender.innerHTML = personalVote && item.voter_name ? `${avatarMarkup({ first_name: item.voter_name, profile_picture_url: item.voter_profile_picture_url }, "row-avatar")}<strong>Sent by ${escapeHTML(item.voter_name)}</strong>` : "";
+    revealedSender.innerHTML = personalVote && item.voter_name ? personLink({ id: item.voter_id, name: item.voter_name, picture: item.voter_profile_picture_url },
+        `${avatarMarkup({ first_name: item.voter_name, profile_picture_url: item.voter_profile_picture_url }, "row-avatar")}<strong>Sent by ${escapeHTML(item.voter_name)}</strong>`) : "";
     if (canRevealThisVote) {
         const remaining = Math.max(0, Number(state.profile?.remaining_reveals || 0));
         const auraCost = Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST));
@@ -7248,6 +7249,7 @@ async function revealFeedSender() {
 
 function applyFeedSenderReveal(item, result) {
     item.voter_name = result.full_name;
+    item.voter_id = result.voter_user_id ?? item.voter_id;
     item.voter_profile_picture_url = result.profile_picture_url;
     clearOptimisticEarnedProfile();
     if (state.profile) {
@@ -7953,6 +7955,19 @@ async function openFeedRowProfile(userId, rowPreview = null) {
     const row = state.feedItems.find((item) => String(item.contact_user_id) === String(userId));
     const preview = { user_id: userId, first_name: row?.voted_for_name || row?.contact_name || "", last_name: "", profile_picture_url: row?.voted_for_profile_picture_url || null, ...(rowPreview || {}), rowPreview: true };
     await openClassmateProfile(userId, preview, { unavailableToast: true });
+}
+
+// OpensPersonProfile: a name or photo that opens the person's profile. Callers
+// pass only someone already shown by name; yourself, or a name the server sent
+// without an account, stays as it was.
+function personLink({ id, name, picture }, content) {
+    if (!id || String(id) === String(api.user?.id)) return content;
+    return `<button class="person-link" type="button" data-opens-person="${escapeHTML(id)}" data-person-name="${escapeHTML(name)}" data-person-picture="${escapeHTML(picture || "")}" aria-description="Opens their profile">${content}</button>`;
+}
+
+function openPersonLink({ opensPerson, personName, personPicture }) {
+    softHaptic();
+    void openFeedRowProfile(opensPerson, { first_name: personName, profile_picture_url: personPicture || null });
 }
 
 // The blocked list is one account's: kept with that account's cached rows
@@ -13134,6 +13149,8 @@ function bindEvents() {
         if (event.target.closest("[data-give-tbh]")) return openGiveTbhSheet();
         const feedProfile = event.target.closest("[data-feed-profile]");
         if (feedProfile) return void openFeedRowProfile(feedProfile.dataset.feedProfile);
+        const person = event.target.closest("[data-opens-person]");
+        if (person) return openPersonLink(person.dataset);
         const tbhRequest = event.target.closest("[data-tbh-request]");
         const tbhDismiss = event.target.closest("[data-tbh-dismiss]");
         const tbhSuppress = event.target.closest("[data-tbh-suppress]");
@@ -13159,6 +13176,8 @@ function bindEvents() {
             closeDetailScreen($("#feedDetailDialog"));
         }
         if (event.target.closest("#revealFeedSenderButton")) revealFeedSender();
+        const person = event.target.closest("[data-opens-person]");
+        if (person) openPersonLink(person.dataset);
         const share = event.target.closest("[data-share-feed-platform]");
         if (share) shareFeedItem(share.dataset.shareFeedPlatform);
         if (event.target.closest("[data-report-feed-item]")) {
