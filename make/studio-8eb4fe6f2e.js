@@ -658,7 +658,7 @@ async function askTries(says) { if (!BUILT.tries || making) return; try { const 
 const allGone = says => { free = madeId = null; showWays(`${says} Or paste it into any AI chat, then copy its answer.`); };
 /** One way at a time: a free try, or their own AI. */
 function showWays(says) {
-  const can = !!free && (!free.signed_in || free.left > 0), mine = !can || ownWay || !!like; $('free').hidden = mine; $('own').hidden = !mine; $('way').hidden = !can || !!like; $('ways').style.visibility = making ? 'hidden' : ''; $('way').textContent = mine ? 'Use a free try instead' : 'Use my own AI instead';
+  const can = !!free && (!free.signed_in || free.left > 0), mine = !can || ownWay || !!like; $('free').hidden = mine; $('own').hidden = !mine; $('way').hidden = !can || !!like; $('ways').style.visibility = making ? 'hidden' : ''; $('way').textContent = mine ? 'Use a free try instead' : 'Use my own AI';
   $('make').disabled = making; $('make').textContent = making ? 'Making it…' : free && !free.signed_in ? 'Sign in to make it' : 'Make it'; $('copyProblem').textContent = madeId ? 'Fix it for free' : 'Copy this for your AI';
   $('copyNote').textContent = says ?? (LOCAL ? 'Paste it into your coding tool, and watch it here.' : making ? 'This takes about a minute.' : mine ? `${free && !can ? 'You’ve used your free tries. ' : ''}Paste it into any AI chat, then copy its answer.` : free.signed_in ? `${count(free.left)} left. One that doesn’t work doesn’t count.` : `Free with your Valid account. You get ${free.free} tries.`);
 }

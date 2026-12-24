@@ -364,8 +364,8 @@ h1 { font-size: clamp(38px, 3.6vw, 54px); line-height: 1.04; letter-spacing: -.0
 .picture.many { flex-basis: 172px; width: 172px; height: auto; align-items: stretch; }
 .many textarea { width: 100%; height: 112px; padding: 4px 6px; border: 0; background: transparent; color: inherit; resize: vertical; font: 400 15px/1.45 var(--display); }
 /* A video of a filter to copy. */
-#ways { display: flex; flex-wrap: wrap; column-gap: 20px; }
-#likeAdd, #way, #sdk, #versus { min-height: 34px; font-size: 15px; color: var(--peach); }
+#ways { display: flex; flex-wrap: wrap; column-gap: 16px; }
+#likeAdd, #way, #sdk, #versus { min-height: 34px; font-size: 14px; color: var(--peach); }
 #likeAdd:hover, #way:hover, #sdk:hover, #versus:hover { text-decoration: underline; }
 #like { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; margin: 8px 0; padding: 10px; border: 1px solid #504840; border-radius: 14px; background: #211d1a; }
 #like b { font: 400 17px/1.2 var(--display); }
