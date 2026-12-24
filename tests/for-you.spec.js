@@ -549,7 +549,7 @@ test("the header row: a slot each side of the switch; with all three buttons in 
     await expect.poll(async () => Math.abs((await page.locator(".fy-switch-host .fy-mode-switch").boundingBox()).x - after.x)).toBeLessThan(1.5);
 });
 
-test("double-tap to like gives one medium pulse, never a generic pair or a watch-only like pulse", async ({ page }) => {
+test("double-tap to like gives one light pulse at the pop, never a generic pair or a watch-only like pulse", async ({ page }) => {
     await page.addInitScript(() => {
         Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android test browser" });
         window.pulses = [];
@@ -561,7 +561,8 @@ test("double-tap to like gives one medium pulse, never a generic pair or a watch
         await page.waitForTimeout(100);
         await page.evaluate(() => { window.pulses = []; });
         await post.locator("[data-fy-tap]").dblclick();
-        expect(await page.evaluate(() => window.pulses)).toEqual(mode === "1" ? [[22]] : []);
+        await page.waitForTimeout(200);
+        expect(await page.evaluate(() => window.pulses)).toEqual(mode === "1" ? [[15]] : []);
     }
 });
 

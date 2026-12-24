@@ -3,7 +3,6 @@
 // ChatMessageBubble+Content's storyContent). A message row only holds an empty
 // box of the card's full size; this fills it when the row comes near, so a row
 // never moves or rebuilds when the data arrives.
-import { formatShort } from "../for-you/model.js";
 import { isCovered, needsAccess, onReplyAccess } from "../for-you/reply-access.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { uiIcon } from "../ui-icons.js";
@@ -16,7 +15,7 @@ const FACES = {
     poll: { eyebrow: "Poll", title: "A poll on Valid", emoji: "🗳️" },
     tbh: { eyebrow: "TBH", title: "Someone got a TBH", emoji: "💌" },
     ask: { eyebrow: "Ask Me", title: "Send an anonymous message on Valid", emoji: "💬" },
-    add: { eyebrow: "Add me", title: "Add me on Valid", emoji: "👋" },
+    add: { eyebrow: "Main profile", title: "Add me on my main", emoji: "👋" },
 };
 const glyph = (body) => `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 const LINK = glyph('<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6L11.8 5.8M14 10a4.5 4.5 0 0 0-6.4 0l-3 3A4.5 4.5 0 0 0 11 19.4l1.2-1.2"/>');
@@ -54,21 +53,38 @@ function postFace(data) {
         label: `For You post${by ? ` by ${by}` : ""}. ${post.caption || ""}`.trim(),
         html: `${image ? picture(image) : ""}${post.kind === "carousel" && post.media.length > 1 ? `<span class="chat-post-stack">${STACK}</span>` : ""}
             ${post.kind === "video" ? `<span class="chat-post-play">${uiIcon("play")}</span>` : ""}
-            <span class="chat-post-words"><b>${esc(by)}</b>${post.caption ? `<span>${esc(post.caption)}</span>` : ""}</span>
-            <span class="chat-post-views">${uiIcon("play")}${formatShort(Number(post.counts?.views) || 0)}</span>`,
+            <span class="chat-post-words"><b>${esc(by)}</b>${post.caption ? `<span>${esc(post.caption)}</span>` : ""}</span>`,
+    };
+}
+
+// A card's words stand in the middle of the room its kind keeps (link-cards.css), whatever they
+// say: a card is as tall while it loads as when it has loaded, isn't available or can't be read.
+function words({ eyebrow, title, detail, waiting }) {
+    return `<small>${esc(eyebrow)}</small><b>${esc(title)}</b>${detail || waiting ? `<span class="chat-card-detail">${esc(detail)}</span>` : ""}`;
+}
+const pill = (text) => `<span class="chat-card-pill">${esc(text)}</span>`;
+
+// ChatPersonLinkCardFace: a main profile (an Add link) and a For You profile are one card, told apart by the label.
+function personFace({ off, photo, action, ...copy }) {
+    return {
+        off,
+        html: `<span class="chat-person-words"><span class="chat-person-photo" aria-hidden="true">${off ? LINK : photo}</span>${words(copy)}</span>${pill(off ? "Not available" : action)}`,
     };
 }
 
 function profileFace(data) {
     const off = data === null;
     const profile = data?.profile;
-    const detail = off ? "This profile isn't available" : data?.failed ? "On Valid" : !profile ? ""
-        : profile.bio?.trim() || (profile.is_private ? "Private For You profile" : "For You profile on Valid");
-    const handle = profile?.username ? `@${profile.username}` : "For You profile";
+    const waiting = data === undefined;
+    const handle = profile?.username ? `@${profile.username}` : "";
+    const detail = profile?.bio?.trim() || (profile?.is_private ? "Private For You profile" : "");
+    const title = off ? "This profile isn't available" : handle || "On Valid";
     return {
-        off, label: `${handle}. ${detail}`,
-        html: `<span class="chat-profile-photo">${profile?.avatar_url && data.shows ? picture(profile.avatar_url) : uiIcon("person")}</span>
-            <b>${esc(handle)}</b><span class="chat-card-detail">${esc(detail)}</span><span class="chat-card-pill">${off ? "Not available" : "View profile"}</span>`,
+        label: handle ? `For You profile ${handle}${detail ? `. ${detail}` : ""}` : waiting ? "For You profile" : `For You profile. ${title}`,
+        ...personFace({
+            off, waiting, eyebrow: "For You profile", title, detail, action: "View profile",
+            photo: profile?.avatar_url && data.shows ? picture(profile.avatar_url) : uiIcon("person"),
+        }),
     };
 }
 
@@ -77,17 +93,21 @@ function linkFace(kind, data, api) {
     const off = data?.available === false;
     const loaded = data?.title && !data.failed;
     const title = loaded ? data.title : face.title;
-    const subtitle = loaded ? data.subtitle || "" : "";
+    const detail = loaded ? data.subtitle || "" : "";
     const image = loaded && !off ? safeMediaURL(data.image_url, api) : "";
     const style = loaded ? data.image_style : "emoji";
     const emoji = (loaded && data.emoji) || face.emoji;
+    const action = loaded && data.action || "Open in Valid";
+    const copy = { eyebrow: face.eyebrow, title, detail, waiting: data === undefined };
+    const label = [face.eyebrow, title, detail].filter(Boolean).join(". ");
+    if (kind === "add") return { label, ...personFace({ ...copy, off, action, photo: image ? picture(image) : esc(loaded && data.initial || emoji) }) };
     const art = off ? LINK
         : style === "avatar" ? `<span class="chat-card-avatar">${image ? picture(image) : esc(data.initial || emoji)}</span>`
         : image ? picture(image) : esc(emoji);
     return {
-        off, label: `${face.eyebrow}. ${title}. ${subtitle}`,
+        off, label,
         html: `<span class="chat-card-picture ${off ? "is-off" : style === "avatar" ? "is-avatar" : image && style === "photo" ? "is-photo" : ""}" aria-hidden="true">${art}</span>
-            <span class="chat-card-words"><small>${face.eyebrow}</small><b>${esc(title)}</b><span class="chat-card-detail">${esc(subtitle)}</span><span class="chat-card-pill">${esc(off ? "Not available" : loaded && data.action || "Open in Valid")}</span></span>`,
+            <span class="chat-card-words">${words(copy)}</span>${pill(off ? "Not available" : action)}`,
     };
 }
 
