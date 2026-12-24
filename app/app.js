@@ -4899,7 +4899,7 @@ const sharedComputer = () => onComputer() && computerSheet?.sharedComputer() ===
 async function prepareComputerSheet() {
     if (!onComputer() || !await loadSignedOutConfig() || !computerSheetOffered()) return;
     await (computerSheetLoad ||= import("./computer-sign-in/laptop.js").then(({ createComputerSheet }) => createComputerSheet({
-        dialog: $("#signInDialog"), getAPI: () => api, config: state.config,
+        dialog: $("#signInDialog"), signUpStep: $("#signupPasskeyExplainer"), getAPI: () => api, config: state.config,
         textCodeOn: phoneSignInEnabled, passkeysOn: demoMode || passkeysSupported(), signOutPending, show: showSignInSection,
         robotCheck: async (slot) => {
             try { return await getSignupTurnstileToken(slot); }
@@ -6415,11 +6415,13 @@ async function createAccount(event) {
         return;
     }
     const profilePicture = state.signupPhotoFile;
+    // On a shared computer the account is made without a passkey.
+    const shared = onComputer() && computerSheet?.sharedAtSignUp() === true;
     let credential = null;
     let credentialMadeAt = 0;
     const submitButtons = [...form.querySelectorAll("button[type=submit]")];
     submitButtons.forEach((candidate) => { candidate.disabled = true; });
-    setButtonLoading(button, true, "Creating passkey...");
+    setButtonLoading(button, true, shared ? "Creating account..." : "Creating passkey...");
     $("#signupStatus").textContent = "";
     try {
         const profile = {
@@ -6453,11 +6455,11 @@ async function createAccount(event) {
             });
             // The passkey saved before the approval ran out is sent again: no
             // second passkey prompt, and no unused passkey left on the phone.
-            const held = takeHeldSignupCredential(username);
-            credential = held?.credential || await createSignupPasskey(api, username);
+            const held = shared ? null : takeHeldSignupCredential(username);
+            credential = held?.credential || (shared ? null : await createSignupPasskey(api, username));
             credentialMadeAt = held?.madeAt || Date.now();
             try {
-                await authorize(() => complete(credential));
+                await authorize(() => complete(shared ? { shared_computer: true } : credential));
             } catch (error) {
                 if (!held || error.code !== "passkey_challenge_invalid") throw error;
                 // Its challenge ran out (5 minutes): the next tap makes a new passkey.
@@ -6466,6 +6468,7 @@ async function createAccount(event) {
             }
         }
         state.signupAccountCreated = true;
+        if (shared) rememberGuestAccount(true);
         // A phone can discard this tab between passkey success and Let's Go.
         // Only this entry resumes Play. Navigation replaces it and no signup draft survives.
         try { history.replaceState({ ...history.state, signupPlayFor: api.user.id }, ""); }
@@ -6485,10 +6488,11 @@ async function createAccount(event) {
             ? api.uploadProfilePicture(api.user.id, profilePicture).then(() => true, () => false)
             : Promise.resolve(true);
         state.signupContactUpload = startSignupContactUpload();
+        successHaptic();
+        if (shared) return setSignupStep(SIGNUP_STEP.welcome);
         $("#signupPasskeyExplainer").classList.add("hidden");
         $("#signupPasskeyDone").classList.remove("hidden");
         $(".signup-back-button").classList.add("hidden");
-        successHaptic();
         setTimeout(() => {
             if (state.signupAccountCreated && state.signupStep === SIGNUP_STEP.passkey) setSignupStep(SIGNUP_STEP.welcome);
         }, 1500);

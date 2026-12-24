@@ -14,6 +14,8 @@ export const COPY = Object.freeze({
     qrLabel: "QR code. Scan it with your phone to sign in.",
     newCodeIn: (seconds) => `New code in ${seconds}s`,
     shared: "Shared computer: sign me out after 12 hours",
+    createAccount: "Create account",
+    nextTime: "Next time, sign in with a text code.",
     textMe: "Text me a code",
     passkey: "Passkey on this computer",
     signingIn: "Signing in...",
@@ -74,11 +76,35 @@ const markup = `<div id="computerSignIn" class="sign-in-section computer-sign-in
 
 const sharedMarkup = `<label class="computer-shared"><input type="checkbox"><span>${COPY.shared}</span></label>`;
 
+/**
+ * The same box on sign-up's last step. Ticked, the account is made without a
+ * passkey, and the step says so.
+ * @param {HTMLElement} panel the passkey step
+ * @returns {() => boolean} whether it is ticked
+ */
+function addSignUpBox(panel) {
+    const button = panel.querySelector("[type=submit]");
+    const about = panel.querySelector(".signup-passkey-copy");
+    const words = [button, about].map((element) => element.textContent);
+    button.insertAdjacentHTML("beforebegin", sharedMarkup);
+    const box = panel.querySelector(".computer-shared input");
+    const draw = () => {
+        panel.classList.toggle("is-shared", box.checked);
+        [button.textContent, about.textContent] = box.checked ? [COPY.createAccount, COPY.nextTime] : words;
+        button.dataset.label = button.textContent;
+    };
+    box.addEventListener("change", draw);
+    // The form is emptied after an account is made: the fields change once the event is over.
+    panel.closest("form").addEventListener("reset", () => queueMicrotask(draw));
+    return () => box.checked;
+}
+
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * @param {object} options
  * @param {HTMLDialogElement} options.dialog the sign-in sheet
+ * @param {HTMLElement} options.signUpStep sign-up's last step, where the passkey is made
  * @param {() => object} options.getAPI
  * @param {object} options.config
  * @param {() => boolean} options.textCodeOn text-code sign-in is offered
@@ -91,7 +117,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {(error: Error) => string} options.passkeyMessage
  * @param {(error: Error) => string} options.message what text-code sign-in says for the same answer
  */
-export async function createComputerSheet({ dialog, getAPI, config, textCodeOn, passkeysOn, signOutPending, show, robotCheck, signIn, passkeySignIn, passkeyMessage, message }) {
+export async function createComputerSheet({ dialog, signUpStep, getAPI, config, textCodeOn, passkeysOn, signOutPending, show, robotCheck, signIn, passkeySignIn, passkeyMessage, message }) {
     await loadStyles();
     dialog.querySelector(".sign-in-content").insertAdjacentHTML("afterbegin", markup);
     const root = dialog.querySelector("#computerSignIn");
@@ -104,6 +130,8 @@ export async function createComputerSheet({ dialog, getAPI, config, textCodeOn, 
         else dialog.querySelector("#signInPhoneOption").insertAdjacentHTML("beforebegin", sharedMarkup);
     }
     const box = dialog.querySelector(".computer-shared input");
+    // Without a passkey a text code is the only way back in.
+    const sharedAtSignUp = sharedOn && textCodeOn() ? addSignUpBox(signUpStep) : () => false;
     if (codeOn) dialog.querySelector("#signInPhoneSection [data-sign-in-passkey]").textContent = COPY.back;
     if (!passkeysOn) find("passkey").classList.add("hidden");
 
@@ -303,6 +331,7 @@ export async function createComputerSheet({ dialog, getAPI, config, textCodeOn, 
 
     return {
         sharedComputer,
+        sharedAtSignUp,
         /** This part of the sheet is on screen (or another one is, and no code is asked for). */
         visible(on) {
             root.classList.toggle("hidden", !on);

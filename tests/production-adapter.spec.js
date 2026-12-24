@@ -1225,6 +1225,96 @@ for (const sessionAvailable of [true, false]) test(`signup connection loss resto
     expect(completions).toBe(1);
 });
 
+const SHARED = "Shared computer: sign me out after 12 hours";
+const SHARED_CONFIG = { turnstile_site_key: "public-site-key", web_shared_computer_hours: 12, enable_web_phone_login: true };
+
+/** Up to sign-up's last step, on a computer the server offers the box. */
+async function signUpToTheLastStep(page, config = SHARED_CONFIG) {
+    await installCredentialStub(page, "create");
+    await installTurnstileStub(page);
+    const requests = await interceptProductionAPI(page, { signup: true });
+    await page.route(`${API_ORIGIN}/api/v1/config`, (route) => route.fulfill({ json: config }));
+    const dialog = await startProductionSignup(page);
+    await fillProductionSignup(dialog);
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(dialog.getByRole("heading", { name: "Keep your account" })).toBeVisible();
+    return { dialog, requests, sent: (path) => requests.filter((request) => request.path === `/api/v1/auth/passkey/signup/${path}`) };
+}
+
+test.describe("signing up on a computer", () => {
+    test.skip(({ isMobile }) => isMobile, "computers only");
+
+    test("a shared one makes no passkey and says how to come back", async ({ page }) => {
+        const { dialog, sent } = await signUpToTheLastStep(page);
+        const box = dialog.getByRole("checkbox", { name: SHARED });
+        await expect(box).not.toBeChecked();
+        await expect(dialog).toContainText("Create a passkey so you can always sign back in");
+        await box.check();
+        await expect(dialog).toContainText("Next time, sign in with a text code.");
+        for (const words of ["Create a passkey", "Your face stays private", "Required to finish setup"]) await expect(dialog.getByText(words)).toBeHidden();
+        await box.uncheck();
+        await expect(dialog.getByRole("button", { name: "Create passkey", exact: true })).toBeVisible();
+        await expect(dialog.getByText("Your face stays private")).toBeVisible();
+        await box.check();
+        await dialog.getByRole("button", { name: "Create account", exact: true }).click();
+        await expect(dialog.getByRole("heading", { name: "Welcome to Valid!" })).toBeVisible();
+        await expect(dialog.getByRole("heading", { name: "Your account is secured" })).toBeHidden();
+        expect(sent("challenge")).toEqual([]);
+        const [{ body }] = sent("complete");
+        expect(body).toMatchObject({ shared_computer: true, phoneNumber: "4155550123", profile: { username: "taylor_j" } });
+        for (const field of ["userId", "credentialId", "publicKey", "attestationObject", "clientDataJSON"]) expect(body).not.toHaveProperty(field);
+        await dialog.getByRole("button", { name: "Let's Go!" }).click();
+        await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
+        // Nor is one offered afterwards.
+        expect(await page.evaluate(() => localStorage.getItem("valid:signed-in-by-phone"))).toBe(USER_ID);
+        await page.waitForTimeout(1_200);
+        await expect(page.locator("#passkeyEnrollmentDialog")).toBeHidden();
+    });
+
+    test("without the tick it is as before", async ({ page }) => {
+        const { dialog, sent } = await signUpToTheLastStep(page);
+        await dialog.getByRole("button", { name: "Create passkey", exact: true }).click();
+        await expect(dialog.getByRole("heading", { name: "Your account is secured" })).toBeVisible();
+        const [{ body }] = sent("complete");
+        expect(body).not.toHaveProperty("shared_computer");
+        expect(body.credentialId).toBeTruthy();
+    });
+
+    for (const [name, change] of [["other hours", { web_shared_computer_hours: 24 }], ["no text-code sign-in", { enable_web_phone_login: false }]]) {
+        test(`no box with ${name}`, async ({ page }) => {
+            const { dialog } = await signUpToTheLastStep(page, { ...SHARED_CONFIG, ...change });
+            await expect(dialog.getByRole("button", { name: "Create passkey", exact: true })).toBeVisible();
+            await expect(dialog.getByRole("checkbox", { name: SHARED })).toHaveCount(0);
+        });
+    }
+
+    for (const [name, madeAgo] of [["the account was made", 0], ["another account is signed in", 3_600_000], ["nothing was made", null]]) {
+        test(`a lost answer when ${name}`, async ({ page }) => {
+            const { dialog } = await signUpToTheLastStep(page);
+            const bodies = [];
+            await page.route(`${API_ORIGIN}/api/v1/auth/passkey/signup/complete`, (route) => {
+                bodies.push(route.request().postDataJSON());
+                if (bodies.length === 1) return route.abort("failed");
+                return route.fulfill({ status: 409, json: { detail: "An account already exists for this phone number. Sign in instead." } });
+            });
+            await page.route(`${API_ORIGIN}/api/v1/auth/session`, (route) => madeAgo === null || !bodies.length
+                ? route.fulfill({ status: 401, headers: { "WWW-Authenticate": "Bearer", "Access-Control-Expose-Headers": "WWW-Authenticate" }, json: { detail: "Authentication required" } })
+                : route.fulfill({ json: { user: { id: USER_ID, subscribed_user: false, created_at: new Date(Date.now() - madeAgo).toISOString() } } }));
+            await dialog.getByRole("checkbox", { name: SHARED }).check();
+            const create = dialog.getByRole("button", { name: "Create account", exact: true });
+            await create.click();
+            if (madeAgo === 0) return expect(dialog.getByRole("heading", { name: "Welcome to Valid!" })).toBeVisible();
+            // Nothing about a passkey that was never made; the next tap is safe.
+            await expect(page.locator("#signupStatus")).not.toBeEmpty();
+            await expect(page.locator("#signupStatus")).not.toContainText("passkey");
+            await expect(page.locator("#signupRecoverAccount")).toBeHidden();
+            await create.click();
+            await expect(page.locator("#signupStatus")).toHaveText("An account already exists for this phone number. Sign in instead.");
+            expect(bodies.map((body) => body.shared_computer)).toEqual([true, true]);
+        });
+    }
+});
+
 // Android discards a background tab while the person reads the text (and Back
 // leaves the page): the reload comes back to the code step, not the age screen.
 test("signup resumes at the code step after a reload", async ({ page }) => {

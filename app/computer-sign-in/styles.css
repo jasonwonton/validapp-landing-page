@@ -22,11 +22,12 @@
 .computer-qr .feed-load-more-spinner { width: 30px; height: 30px; border-width: 3px; }
 .computer-countdown { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 .computer-text-first { display: grid; place-items: center; min-height: 150px; }
-.sign-in-section .computer-shared { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); font-size: 1rem; line-height: 1.25; text-align: start; cursor: pointer; }
-.sign-in-section .computer-shared span { color: var(--ink); }
+:is(.sign-in-section, .signup-passkey-panel) .computer-shared { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); font-size: 1rem; line-height: 1.25; text-align: start; cursor: pointer; }
+:is(.sign-in-section, .signup-passkey-panel) .computer-shared span { color: var(--ink); }
 .computer-shared input { appearance: none; flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin: 0; border: 2.5px solid var(--outline); border-radius: 8px; background: var(--white); cursor: pointer; }
 .computer-shared input:checked { background: var(--peach); }
 .computer-shared input:checked::after { content: ""; width: 6px; height: 11px; margin-top: -3px; border: solid var(--on-peach); border-width: 0 3px 3px 0; transform: rotate(45deg); }
+.signup-passkey-panel.is-shared :is(.onboarding-privacy-card, .signup-passkey-fine, .signup-passkey-key) { display: none; }
 .computer-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 22px; }
 .computer-sign-in .text-button, .computer-scan .text-button { min-height: 44px; color: var(--muted); text-decoration: none; }
 .computer-links .computer-small-link { font-size: .94rem; }

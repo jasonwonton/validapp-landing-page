@@ -78,6 +78,9 @@ export async function retryPasskeySetup(operation, wait = ms => new Promise(reso
     }
 }
 
+/** An account made without a passkey has no id until it exists. */
+const justMade = (user) => Boolean(user?.id) && Math.abs(Date.now() - Date.parse(user.created_at)) < 120_000;
+
 export async function completeSignupSafely(api, payload) {
     try {
         const result = await api.completeWebSignup(payload);
@@ -95,8 +98,10 @@ export async function completeSignupSafely(api, payload) {
         // was lost. A read is safe; replaying a consumed attestation is not.
         try {
             const session = await api.restoreSession();
-            if (session?.user?.id === payload.userId) return session;
+            if (payload.userId ? session?.user?.id === payload.userId : justMade(session?.user)) return session;
         } catch (_) { /* Offer an explicit sign-in ceremony below. */ }
+        // Without a passkey the next try is safe: it makes the account, or says there is one.
+        if (!payload.userId) throw error;
         throw authError('signup_result_unknown', 'Your connection dropped while finishing signup. Your account may already exist. Sign in with the passkey you just saved before trying signup again.', 'signup_complete');
     }
 }
