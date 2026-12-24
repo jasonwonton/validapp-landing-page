@@ -41,6 +41,8 @@ const paths = {
     send: '<path d="M12 20V4m-7 7 7-7 7 7"/>',
     down: '<path d="M12 4v16m-7-7 7 7 7-7"/>',
     lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+    // A pin standing in its ellipse (mappin.and.ellipse): a plan's place.
+    'map-pin': '<circle cx="12" cy="6" r="4" fill="currentColor"/><path d="M12 10v8M8 14.6c-3 .5-5 1.6-5 3 0 2 4 3.4 9 3.4s9-1.4 9-3.4c0-1.4-2-2.5-5-3"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>',
     phone: '<path d="m7 3 3 5-3 3c2 3 3 4 6 6l3-3 5 3-1 4C10 22 2 14 3 4z"/>',
     video: '<rect x="2" y="5" width="13" height="14" rx="3"/><path d="m15 9 7-4v14l-7-4"/>',

@@ -75,7 +75,7 @@ export function planCardMarkup(card, api) {
         ${invite ? `<button type="button" data-chat-plan-action="invite" aria-label="Invite friends">${uiIcon("plus")}</button>` : ""}</header>`;
     const confirm = proposal && owner;
     return start + title + `<span>${uiIcon("clock")}${esc(whenText(plan.when))}${plan.when?.confirmed ? " · set" : ""}</span>
-        ${plan.where ? `<span><span aria-hidden="true">📍</span>${esc(plan.where)}</span>` : ""}
+        ${plan.where ? `<span>${uiIcon("map-pin")}${esc(plan.where)}</span>` : ""}
         ${proposal ? `<small>${esc(proposal.first_name || "Someone")} suggested ${esc(whenText(proposal.when))}?</small>` : ""}
         <button type="button" data-chat-plan-action="${confirm ? "confirm" : "time"}">${confirm ? "Sounds good" : plan.when?.confirmed ? "Change time" : "Figure out when"}</button></div>`;
 }
