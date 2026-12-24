@@ -60,7 +60,8 @@ test("Chats lazy-loads its feature bundle and shows unread conversations and inv
     await expect(page.locator("[data-open-requests]")).toContainText("Requests");
     await expect(page.locator(".chat-list").getByText("Maya Chen invited you · 6 people")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
-    await expect(page.locator("#chatsTabBadge")).toHaveText("2");
+    // Two unread messages and the two invitations.
+    await expect(page.locator("#chatsTabBadge")).toHaveText("4");
     for (const source of ["routes/chats.js", "chat/index.js", "chat/appearance.js", "chat/sticker-maker.js", "chat/message-window.js"]) {
         await expect.poll(chatResources).toContain(modulePath(source));
     }
