@@ -113,6 +113,12 @@ test("the effect studio opens on both paths, with its own rules, and every file 
         assert.ok(cards.length > 10);
         for (const card of cards) assert.equal((await fetch(origin + card)).status, 200, card);
     }
+    const link = await fetch(origin + "/make/sdk.txt"), words = await link.text();
+    assert.equal(link.headers.get("content-type"), "text/plain; charset=utf-8");
+    assert.match(words, /Valid Game SDK/);
+    const sdk = await fetch(origin + new URL(words.match(/https:\/\/validapp\.lol\/make\/[a-z-]+\.mjs/)[0]).pathname);
+    assert.equal(sdk.status, 200);
+    assert.match(await sdk.text(), /^\/\/ Valid Game SDK/);
     for (const name of ["hand_landmarker.task", "face_landmarker.task", "vision_bundle.mjs"]) {
         assert.equal((await fetch(`${origin}/assets/weekly-game/mediapipe-0.10.32/${name}`)).status, 200, name);
     }

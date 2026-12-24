@@ -4,25 +4,37 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Valid effect studio</title>
+  <title>Valid Game SDK</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self' blob: data:; font-src data:; img-src 'self' blob: data:; media-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src blob:">
-  <link rel="stylesheet" href="/make/studio-601f3fea75.css">
+  <link rel="stylesheet" href="/make/studio-858855b06d.css">
 </head>
 <body>
   <main class="studio">
     <section class="preview" aria-label="Effect preview">
       <div class="camera">
-        <div id="stage">
-          <canvas id="screen" width="720" height="1280" aria-label="Live effect preview"></canvas>
-          <p id="rival" aria-live="polite" hidden></p>
-          <div id="drop" aria-hidden="true">Drop it here</div>
-          <div id="cover" hidden>
-            <p id="coverText">Preview the effect on yourself.</p>
-            <button id="openCamera" type="button">Use my camera</button>
-          </div>
+        <div id="screens">
+          <figure>
+            <div class="stage" id="stage">
+              <canvas id="screen" width="720" height="1280" aria-label="Live effect preview"></canvas>
+              <p class="rival" id="rival" aria-live="polite" hidden></p>
+              <div id="drop" aria-hidden="true">Drop it here</div>
+              <div id="cover" hidden>
+                <p id="coverText">Preview the effect on yourself.</p>
+                <button id="openCamera" type="button">Use my camera</button>
+              </div>
+            </div>
+            <figcaption>You</figcaption>
+          </figure>
+          <figure id="friend" hidden>
+            <div class="stage">
+              <canvas id="friendScreen" width="720" height="1280" aria-label="What your friend sees"></canvas>
+              <p class="rival" id="friendRival" hidden></p>
+            </div>
+            <figcaption>Friend</figcaption>
+          </figure>
         </div>
         <div class="camera-controls">
-          <div id="who" role="group" aria-label="Preview subject">
+          <div class="pick" id="who" role="group" aria-label="Preview subject">
             <button type="button" data-who="camera" aria-pressed="false">Me</button>
             <button type="button" data-who="photo" aria-pressed="true">Sample person</button>
             <button type="button" data-who="clip" aria-pressed="false">My video</button>
@@ -39,6 +51,10 @@
           <p id="rank"></p>
           <button type="button" id="versus" hidden></button>
         </header>
+        <div class="pick" id="kind" role="group" aria-label="What to make">
+          <button type="button" data-players="1" aria-pressed="true">Video filter</button>
+          <button type="button" data-players="2" aria-pressed="false">Multiplayer game</button>
+        </div>
         <div class="composer">
           <textarea id="idea" rows="3" aria-label="Describe your effect" placeholder="Butterflies land on me when I smile"></textarea>
           <div class="ask" id="free" hidden>
@@ -57,6 +73,7 @@
           <div id="ways">
             <button type="button" id="way" hidden></button>
             <button type="button" id="likeAdd">Copy a filter from a video</button>
+            <button type="button" id="sdk" hidden>Use a coding tool</button>
           </div>
           <input type="file" id="clipFile" accept="video/*" hidden>
           <div class="status-row">
@@ -87,6 +104,6 @@
     </div>
   </main>
   <div id="toast" role="status" hidden></div>
-  <script src="/make/studio-c3ab2b1df4.js"></script>
+  <script src="/make/studio-6897529f7b.js"></script>
 </body>
 </html>
