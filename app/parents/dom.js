@@ -10,7 +10,7 @@ import { ROW_ICONS, TIER_ICONS } from "../safety/privacy-view.js";
 import { imageCandidates } from "../media-url.js";
 
 const ICONS = {
-    chats: ROW_ICONS.message, hand: ROW_ICONS.hand, flag: ACTION_ICONS.flag, parent: PRIVACY_ICONS.parent, lock: PRIVACY_ICONS.lock,
+    chats: ROW_ICONS.message, hand: uiIcon("hand", "privacy-glyph"), flag: ACTION_ICONS["flag-line"], parent: PRIVACY_ICONS.parent, lock: PRIVACY_ICONS.lock,
     back: ROW_ICONS.back, chevron: ROW_ICONS.chevron, check: ROW_ICONS.check, username: ROW_ICONS.username,
     friendReach: ROW_ICONS.add, messageRequests: ROW_ICONS.message, contentAudience: ROW_ICONS.posts, commentAudience: ROW_ICONS.comments,
     pollParticipation: ROW_ICONS.polls, activityStatus: ROW_ICONS.activity,

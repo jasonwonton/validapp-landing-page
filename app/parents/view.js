@@ -233,7 +233,7 @@ export async function openParentView({ api, client, session, feedVoterLine, onSi
             title: COPY.title, message: shown ? COPY.childValid(shown.first_name) : "", cancelLabel: COPY.cancel,
             actions: [
                 { value: "refresh", label: COPY.refresh },
-                ...(managesPermission(shown) ? [{ value: "manage", label: COPY.manage, icon: "block" }] : []),
+                ...(managesPermission(shown) ? [{ value: "manage", label: COPY.manage, icon: "block-line" }] : []),
                 { value: "sign-out", label: COPY.signOut, destructive: true },
             ],
         });

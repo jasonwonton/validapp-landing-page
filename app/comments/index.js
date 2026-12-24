@@ -567,9 +567,9 @@ export function createCommentsView(context) {
         return [
             ...(restrictionActive() ? [] : [{ value: "reply", label: "Reply", icon: "reply" }]),
             ...(String(comment.body || "") ? [{ value: "copy", label: "Copy text", icon: "copy" }] : []),
-            ...(mine ? [] : [{ value: "report", label: "Report…", icon: "flag", destructive: true }]),
+            ...(mine ? [] : [{ value: "report", label: "Report…", icon: "flag-line", destructive: true }]),
             ...(comment.viewer_can_delete || mine ? [{ value: "delete", label: "Delete comment", icon: "trash", destructive: true }] : []),
-            ...(mine || !firstName ? [] : [{ value: "block", label: `Block ${firstName}`, icon: "block", destructive: true }]),
+            ...(mine || !firstName ? [] : [{ value: "block", label: `Block ${firstName}`, icon: "block-line", destructive: true }]),
         ];
     }
 

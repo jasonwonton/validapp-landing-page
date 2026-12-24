@@ -828,7 +828,7 @@ export async function openForYouComments({
         try {
             const flows = await safetyFlows(notify);
             if (!flows || !dialog.open) return;
-            const icons = { reply: "reply", videoReply: "video", copy: "copy", report: "flag", delete: "trash", block: "block" };
+            const icons = { reply: "reply", videoReply: "video", copy: "copy", report: "flag-line", delete: "trash", block: "block-line" };
             const body = String(comment.body || "");
             const choice = await flows.actionSheet({
                 title: handleOf(comment.author),
@@ -869,7 +869,7 @@ export async function openForYouComments({
         } else if (action === "block") {
             const yes = await flows.actionSheet({
                 title: `Block ${handleOf(comment.author)}?`, message: BLOCK_MESSAGE,
-                actions: [{ value: "block", label: "Block", icon: "block", destructive: true }],
+                actions: [{ value: "block", label: "Block", icon: "block-line", destructive: true }],
             });
             if (yes === "block") await model.blockAuthor(comment);
         }

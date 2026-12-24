@@ -251,7 +251,7 @@ function inbox(context, folder, select, find, openGroup) {
         <div data-list></div>
         <span class="fy-spinner fy-spinner-dark dm-loading" role="img" aria-label="Loading" data-paging hidden></span>
         <p role="status"></p><button class="fy-follow-button" data-more hidden></button>
-        ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.hand}Blocked profiles${ICONS.back}</button>`}
+        ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.handFilled}Blocked profiles${ICONS.back}</button>`}
     </div>`;
     const account = context.host.getAPI();
     let activity = rowActivity.get(account);

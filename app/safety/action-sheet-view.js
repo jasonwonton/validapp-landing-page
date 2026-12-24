@@ -6,6 +6,9 @@ const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character
 })[character]);
 
 export const ACTION_ICONS = {
+    // Outlined in the comment, plan and parent menus, filled in the rest.
+    "flag-line": uiIcon("flag", "report-glyph"),
+    "block-line": uiIcon("hand", "report-glyph"),
     flag: uiIcon("flag-filled", "report-glyph"),
     block: uiIcon("hand-filled", "report-glyph"),
     unblock: uiIcon("hand-slash-filled", "report-glyph"),

@@ -66,8 +66,8 @@
     background: var(--peach); color: var(--on-peach); font-size: 12px; font-style: normal;
 }
 .fy-dm .dm-scroll button[data-dm-blocks] { width: 100%; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 15px; }
-.fy-dm [data-dm-blocks] svg { width: 18px; height: 18px; }
-.fy-dm [data-dm-blocks] svg:last-child { margin-left: auto; transform: rotate(180deg); }
+.fy-dm [data-dm-blocks] svg { width: 18.75px; height: 18.75px; --weight: 6.4; }
+.fy-dm [data-dm-blocks] svg:last-child { margin-left: auto; transform: rotate(180deg); width: 16.25px; height: 16.25px; --weight: 8.8; }
 .fy-dm .dm-entry button[data-row-menu] { display: grid; place-items: center; padding: 0; color: var(--muted); }
 .fy-dm .dm-entry button:active { background: var(--aqua); }
 .fy-dm .dm-entry button > svg { flex: none; width: 20px; height: 20px; }

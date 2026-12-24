@@ -1006,7 +1006,7 @@ export function createStoryViewer({
             avatar: own ? "" : avatar ? mediaImageMarkup(avatar, { initials: initial, loading: "eager" }) : `<span>${escapeHTML(initial)}</span>`,
             groups: own
                 ? [[...send, { value: "delete", label: "Delete Story", icon: "trash", destructive: true }]]
-                : [[...send, { value: "report-story", label: "Report this Story", icon: "flag", destructive: true }], PERSON_ROWS],
+                : [[...send, { value: "report-story", label: "Report this Story", icon: "flag-line", destructive: true }], PERSON_ROWS],
             escapeHTML, signal: request.signal,
         })).catch(() => null);
         if (optionsOpen === request) optionsOpen = null;

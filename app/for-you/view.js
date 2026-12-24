@@ -27,7 +27,8 @@ export const ICONS = {
     eye: shared("eye"),
     flag: shared("flag"),
     heartSlash: shared("heart-slash"),
-    hand: shared("tap"),
+    hand: shared("hand"),
+    handFilled: shared("hand-filled"),
     grid: shared("grid"),
     stack: shared("stack"),
     // music.note (ForYouCarouselParts.swift).

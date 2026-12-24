@@ -382,7 +382,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-sheet-subtitle { margin: 4px 0 0; color: var(--muted); font-size: 15px; line-height: 1.4; }
 .fy-report-reasons { display: grid; }
 .fy-report-reason { justify-content: space-between; padding-inline: 0; min-height: clamp(44px, 6.3dvh, 56px); border-top: 1px solid var(--fy-divider); border-radius: 0; }
-.fy-report-reason span { overflow-wrap: anywhere; }
+.fy-report-reason span { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: start; }
 .fy-report-reason > .ui-icon { flex: none; width: 21.25px; height: 21.25px; margin-right: 12px; color: var(--dark-teal); --weight: 8.8; }
 .fy-report-reason > .ui-icon:last-child { width: 16.25px; height: 16.25px; margin: 0; color: var(--muted); --weight: 10.5; }
 .fy-report-reason.is-sending > .ui-icon:last-child { display: none; }

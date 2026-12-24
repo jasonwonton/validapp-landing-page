@@ -291,7 +291,7 @@ export async function openManageProfiles({ startsCreating = false, onImport = nu
                     <span class="fy-requests-chevron" aria-hidden="true">${ICONS.back}</span>
                 </button>` : ""}
                 <button class="fy-manage-link" type="button" data-manage="blocks">
-                    <span class="fy-requests-icon" aria-hidden="true">${ICONS.hand}</span>
+                    <span class="fy-requests-icon" aria-hidden="true">${ICONS.handFilled}</span>
                     <span class="fy-manage-link-text"><span>${esc(MANAGE_COPY.blockedTitle)}</span><small>${esc(MANAGE_COPY.blockedDetail)}</small></span>
                     <span class="fy-requests-chevron" aria-hidden="true">${ICONS.back}</span>
                 </button>
