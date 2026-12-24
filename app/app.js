@@ -4172,7 +4172,7 @@ function openAuraSpend(kind, target = null) {
     const aura = Math.max(0, Number(state.profile?.aura_points || 0));
     if (aura < cost) return showToast(`You need ${cost.toLocaleString()} aura.`);
     const details = kind === "tbh"
-        ? [`Request a TBH from ${target.first_name}?`, "If they answer, your name and their TBH will be public in School. Their name stays private."]
+        ? [`Request a TBH from ${target.first_name}?`, "They'll see that you requested it. If they answer, your name and their TBH will be public in School for classmates to see and react to. Their name stays private."]
         : kind === "global"
         ? ["Get Boosted", "Jump to the top of your classmates' polls for 5 days or until you get voted 10 times."]
         : kind === "reveal"
