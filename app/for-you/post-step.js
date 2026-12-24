@@ -637,9 +637,9 @@ export function createPostStep(flow, { model, back }) {
                 // The cover picked, else the first poster drawn.
                 const poster = video.coverSeconds === null ? video.poster : await frameAt(video.video, video.coverSeconds).catch(() => video.poster);
                 const ingest = model.videoPath === "ingest";
-                // The ingest takes the original (WebM, MP4, QuickTime) and makes its own poster.
+                // The ingest takes the original (WebM, MP4, QuickTime) and makes its own poster; ours is for the waiting tile.
                 media.push(ingest
-                    ? { blob: video.file, contentType: video.file.type || "video/mp4", requestId: crypto.randomUUID(), durationMs: video.durationMs, path: "ingest" }
+                    ? { blob: video.file, contentType: video.file.type || "video/mp4", requestId: crypto.randomUUID(), durationMs: video.durationMs, poster, path: "ingest" }
                     : { blob: video.file, contentType: "video/mp4", requestId: crypto.randomUUID(), durationMs: video.durationMs, poster, path: "direct" });
             }
             for (const photo of model.photos) {

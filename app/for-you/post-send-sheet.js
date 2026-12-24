@@ -316,7 +316,7 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
                 if (!direct && !(ingestAnnounced(config()) && api.ingestUsable())) return false;
                 media = [direct
                     ? { blob, contentType: "video/mp4", requestId: crypto.randomUUID(), durationMs, poster, path: "direct" }
-                    : { blob, contentType: blob.type || "video/mp4", requestId: crypto.randomUUID(), durationMs, path: "ingest" }];
+                    : { blob, contentType: blob.type || "video/mp4", requestId: crypto.randomUUID(), durationMs, poster, path: "ingest" }];
             } else {
                 // A captured photo is already the app's JPEG; a canvas redraw keeps no metadata.
                 const { renderCapturedPhoto } = await import("./post-render.js");
