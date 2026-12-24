@@ -150,6 +150,29 @@ test("pin survives speech, silence and layout changes but never a departure",asy
     await expect(pin(page,"Unpin Theo")).toHaveCount(0);
 });
 
+test("the people list pins and unpins the large tile, and only when there is one",async({page},info)=>{
+    await call(page,7);
+    await layout(page,"strip");
+    const people = page.locator(".call-roster");
+    const open = () => page.locator("[data-call-people]").click();
+    await open();
+    await expect(people.getByRole("button",{name:/^Pin /})).toHaveCount(6);
+    await people.getByRole("button",{name:"Pin Theo",exact:true}).click();
+    await expect(people.getByRole("button",{name:"Unpin Theo",exact:true})).toBeFocused();
+    await page.screenshot({path:info.outputPath("people-pin.png"),scale:"css",animations:"disabled"});
+    await people.getByRole("button",{name:"Done"}).click();
+    await page.evaluate(()=>speak(3));
+    await expect(stage(page)).toContainText("Theo");
+    await open();
+    await people.getByRole("button",{name:"Unpin Theo",exact:true}).click();
+    await expect(people.getByRole("button",{name:/^Unpin /})).toHaveCount(0);
+    await page.evaluate(()=>leave(6));
+    await expect(people.getByRole("button",{name:/^Pin /})).toHaveCount(0);
+    await people.getByRole("button",{name:"Done"}).click();
+    await expect(stage(page)).toHaveCount(0);
+    expect(await page.evaluate(()=>audioLog.filter(([,id])=>id!==6))).toEqual([]);
+});
+
 test("pages move six at a time while stage stays put and shrink on leave",async({page})=>{
     await call(page,14,"light",320);
     await layout(page,"pages");

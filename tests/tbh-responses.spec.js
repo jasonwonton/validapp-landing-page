@@ -107,14 +107,17 @@ test("the next request starts with a clean send button after success", async ({ 
     await expect(send(page)).toBeDisabled();
 });
 
+const menuRow = (page, value) => page.locator(`dialog.safety-action-sheet [data-sheet-action="${value}"]`);
+async function openMenu(page, n) {
+    await request(page, n).locator("..").locator("[data-tbh-menu]").click();
+    await expect(menuRow(page, "dismiss")).toBeVisible();
+}
 async function remove(page, n, suppress = false) {
-    const row = request(page, n).locator("..");
-    await row.locator("summary").click();
+    await openMenu(page, n);
     if (n === 1) {
-        await row.evaluate(node => node.scrollIntoView({ block: "center" }));
         await page.screenshot({ path: test.info().outputPath("tbh-responses-menu-" + (suppress ? "dark" : "light") + ".png"), scale: "css", animations: "disabled" });
     }
-    await row.locator(suppress ? "[data-tbh-suppress]" : "[data-tbh-dismiss]").click();
+    await menuRow(page, suppress ? "suppress" : "dismiss").click();
     await expect(request(page, n)).toHaveCount(0);
 }
 for (const method of ["dismissTbhRequest", "suppressTbhRequester"]) test(method + " failure cannot restore another dismissed request", async ({ page }) => {
@@ -310,9 +313,8 @@ test("TBH preservation keeps a pending send from racing a dismissal of the same 
     });
     await sendFirst(page);
     await page.goBack();
-    const row = request(page, 1).locator("..");
-    await row.locator("summary").click();
-    await row.locator("[data-tbh-dismiss]").click();
+    await openMenu(page, 1);
+    await menuRow(page, "dismiss").click();
     expect(await page.evaluate(() => window.dismissals)).toBe(0);
     await finish(page, true);
     await expect(request(page, 1)).toHaveCount(0);

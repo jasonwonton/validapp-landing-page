@@ -6,6 +6,7 @@
 // The server decides every rule (age, parent, block, reach); this module only
 // shows its answers, in the iOS words.
 
+import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { createFeatureRequest } from "../feature-request.js";
 import { userMessage } from "../user-message.js";
 import { createFlows } from "./flows.js";
@@ -128,6 +129,12 @@ export function createFriends({
 
     // MARK: - Changes
 
+    // Unblocked anywhere: their next card and relation are the server's again.
+    window.addEventListener(BLOCK_CHANGE_EVENT, ({ detail }) => {
+        if (detail?.blocked !== false || !detail.personId || !sameId(detail.viewerId, getUserId())) return;
+        store.restore(detail.personId);
+        if (sameId(profile.person?.user_id, detail.personId)) profile.person = null;
+    });
     store.events.addEventListener("change", () => {
         // Cancelled, removed, blocked or reported while their toast is up: it goes.
         const waving = wave.nudge?.request.personId;
@@ -166,7 +173,7 @@ export function createFriends({
         const count = enabled() ? store.incoming().length : 0;
         for (const button of headerButtons) {
             if (!button.isConnected) { headerButtons.delete(button); continue; }
-            button.hidden = !enabled();
+            button.hidden = !enabled() || (button.matches(".camera-friends") && !store.canAddPeople());
             button.setAttribute("aria-label", headerLabel(count));
             const badge = button.querySelector("[data-friends-badge]");
             const text = badgeText(count);
@@ -217,10 +224,30 @@ export function createFriends({
         headerObserver.observe(root, { childList: true, subtree: true });
     }
 
-    async function openPage({ opensAllSuggestions = false, section = null } = {}) {
+    async function openPage({ opensAllSuggestions = false, section = null, onClosed = null } = {}) {
         if (!enabled() || !getUserId()) return;
         await ensureStylesheet();
-        pages.open({ opensAllSuggestions, section });
+        pages.open({ opensAllSuggestions, section, onClosed });
+    }
+
+    /**
+     * The same button and count on a Camera tab camera (MainTabCamera
+     * CameraAddFriendsButton), once per camera. Its look is camera.css's.
+     */
+    async function mountCamera(sheet, onTap) {
+        if (!getUserId()) return;
+        await ensureStylesheet();
+        let button = sheet.querySelector(".camera-friends");
+        if (!button) {
+            sheet.insertAdjacentHTML("beforeend", headerButtonMarkup({ label: headerLabel(0), count: 0 }));
+            button = sheet.lastElementChild;
+            button.className = "camera-friends";
+            delete button.dataset.openFriends;
+            button.addEventListener("click", onTap);
+        }
+        headerButtons.add(button);
+        renderHeader();
+        void store.loadRequests();
     }
 
     // MARK: - Quick Add (QuickAddStrip, ChatListView placement)
@@ -541,7 +568,7 @@ export function createFriends({
             if (!enabled() || !getUserId()) return null;
             return (store.state.friends || await store.loadFriends())?.total;
         },
-        start, mountChats, open: openPage, renderProfileAction, reset, enabled, offerWave, styled: ensureStylesheet,
+        start, mountChats, mountCamera, open: openPage, renderProfileAction, reset, enabled, offerWave, styled: ensureStylesheet,
         setRequestReviewer(review) { reviewRequest = review; },
         /** Chats' invitations for the page's top, and where an answer to one goes (chat/index.js). */
         setRequestSource: pages.setRequestSource,

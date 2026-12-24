@@ -7,7 +7,7 @@ import { actionSheetMarkup } from "./action-sheet-view.js";
 import { ensureSafetyStylesheet } from "./report.js";
 
 /**
- * @param {{ title: string, message?: string, actions: { value: string, label: string, destructive?: boolean, icon?: string }[], cancelLabel?: string, className?: string, signal?: AbortSignal }} options
+ * @param {{ title: string, message?: string, actions: { value: string, label: string, destructive?: boolean, icon?: string, divider?: boolean }[], cancelLabel?: string, className?: string, signal?: AbortSignal }} options
  * @returns {Promise<string|null>}
  */
 export async function actionSheet({ title, message = "", actions = [], cancelLabel = "Cancel", className = "", signal }) {

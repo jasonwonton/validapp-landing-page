@@ -97,18 +97,18 @@ test("a closed poll ends the vote, with its reason and nothing left to send", as
     expect(box.sent.length).toBe(1);
 });
 
-test("the Sign out button warns, then deletes the waiting vote", async ({ page, context }) => {
+test("the Sign out button lists the waiting vote, then deletes it", async ({ page, context }) => {
     const box = await server(context);
     await openApp(page);
     await voteOffline(page, box);
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.locator("#profileSignOutButton").click();
-    const passkey = page.getByRole("button", { name: "Sign Out Anyway" });
-    const unsent = page.getByText("You have 1 unsent item that will be discarded.");
+    const passkey = page.getByRole("button", { name: "Sign Out Anyway", exact: true });
+    const unsent = page.getByText("1 Play vote didn't send");
     await expect(passkey.or(unsent).first()).toBeVisible();
     if (await passkey.isVisible()) await passkey.click();
     await expect(unsent).toBeVisible();
-    await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "Sign Out", exact: true }).click()]);
+    await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "Sign out anyway", exact: true }).click()]);
     await expect(page.locator("body")).not.toHaveClass(/authenticated/);
     await expect.poll(() => waiting(page)).toBe(0);
     expect(await page.evaluate(() => localStorage.getItem("valid:playVotesWaiting"))).toBe(null);

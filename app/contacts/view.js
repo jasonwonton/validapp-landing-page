@@ -66,7 +66,7 @@ export function picksFrameMarkup() {
     </div>`;
 }
 
-/** `message` is the server's daily limit: trying again today can't work, so it has no button. */
+/** `message` is the server's (the daily limit, a suspended or paused account): trying again can't work, so it has no button. */
 export function statusMarkup({ phase, message = "" }) {
     if (phase === "checking") return `<p class="contacts-checking"><span class="contacts-spinner" aria-hidden="true"></span>${escapeHTML(COPY.checking)}</p>`;
     if (phase === "failed") return `<div class="contacts-failed"><p>${escapeHTML(message || COPY.failed)}</p>${message ? "" : action("retry", "primary-button", COPY.tryAgain)}</div>`;

@@ -149,7 +149,9 @@ test("a video that can't be made keeps every take: the camera says so, and Next 
     // Speed goes with the take; the last clip can go.
     await page.getByRole("button", { name: "Speed, 1×" }).click();
     await expect(page.getByRole("button", { name: "Speed, 2×" })).toBeVisible();
+    const started = Date.now();
     await take(page, 2400);
+    const longest = Date.now() - started;
     await take(page, 700);
     await expect(page.locator("[data-fy-rec-tick]")).toHaveCount(2);
     await page.getByRole("button", { name: "Delete last clip" }).click();
@@ -193,9 +195,9 @@ test("a video that can't be made keeps every take: the camera says so, and Next 
     await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 3000 });
     await post(page);
     const ingest = (await demo(page)).requests.find((request) => request.path.endsWith("/media-ingests"));
-    // About 2.4 s at twice the speed.
+    // At least 2.4 s, at twice the speed. A busy computer stops the take later, so its own time is the most it can be.
     expect(ingest.body.duration_ms).toBeGreaterThan(1000);
-    expect(ingest.body.duration_ms).toBeLessThan(1700);
+    expect(ingest.body.duration_ms).toBeLessThan(longest / 2 + 200);
 });
 
 test("Use this sound from its page: the take ends with it, the made video carries it, and the post names it", async ({ page, browserName }) => {

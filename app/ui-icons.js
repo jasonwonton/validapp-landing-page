@@ -30,6 +30,7 @@ const paths = {
     hand: '<path d="M7.5 12V5.5a1.4 1.4 0 0 1 2.8 0V11m0-1V3.6a1.4 1.4 0 0 1 2.8 0V11m0-6.2a1.4 1.4 0 0 1 2.8 0V12m0-4.4a1.4 1.4 0 0 1 2.8 0v7.6c0 4-2.700 6.600-6.300 6.600-3 0-4.700-1.300-6.200-3.800l-2.900-4.800c-1-1.700 1.200-3 2.400-1.600L7.500 14"/>',
     'grid-filled': '<g fill="currentColor" stroke="none"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></g>',
     flip: '<path d="M4 9a8 8 0 0 1 13-4l3 3M20 3v5h-5M20 15a8 8 0 0 1-13 4l-3-3M4 21v-5h5"/>',
+    link: '<path d="M9.5 14.5 14.5 9M8 17H6.5a4.5 4.5 0 0 1 0-9H10M16 7h1.5a4.5 4.5 0 0 1 0 9H14"/>',
     chat: '<path d="M4 4h16v12H9l-5 4z"/><path d="M8 8h8M8 12h5"/>',
     compose: '<path d="M10 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6M10 14l1-4L19 2l3 3-8 8Z"/>',
     search: '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>',
@@ -54,6 +55,8 @@ const paths = {
     // Play and the weekly game (PlayLockedView, InviteFriendsView, NominationSearchView, EasterEggGameView).
     // SF message.fill: a filled round speech bubble with its tail at the lower left.
     'message-fill': '<path fill="currentColor" stroke="none" d="M12 3.2c5.4 0 9.8 3.6 9.8 8.1s-4.4 8.1-9.8 8.1c-1 0-2-.1-2.9-.4-1.4 1.1-3.3 1.8-5.5 1.8.9-.9 1.6-2 1.8-3.4C3.3 16 2.2 13.8 2.2 11.3c0-4.5 4.4-8.1 9.8-8.1Z"/>',
+    // SF person.crop.circle.badge.xmark.
+    'person-circle-x': '<circle cx="11" cy="11" r="8.5"/><circle cx="11" cy="9" r="3"/><path d="M5.4 17.2c1.3-2 3.2-3 5.6-3 1.1 0 2.1.2 3 .6"/><path d="m17.5 17.5 4 4m0-4-4 4"/>',
     // SF person.2.fill: two filled people, the back one smaller.
     'person-2-fill': '<g fill="currentColor" stroke="none"><circle cx="9" cy="7.5" r="3.6"/><path d="M2 19.5c0-3.6 3.1-6.2 7-6.2s7 2.6 7 6.2c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1Z"/><circle cx="17" cy="8.5" r="2.8"/><path d="M17.6 12.9c2.6.3 4.4 2.3 4.4 4.9 0 .5-.4.9-.9.9h-3.3c-.1-2.3-1.1-4.3-2.8-5.6.8-.2 1.7-.3 2.6-.2Z"/></g>',
     'person-slash': '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 13-6.2M3 3l18 18"/>',
@@ -105,6 +108,7 @@ const paths = {
     'tab-profile-filled': '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4.15 18.2A10 10 0 1 1 19.85 18.2C18.4 15.9 15.5 14.6 12 14.6S5.6 15.9 4.15 18.2ZM15.4 9.4a3.4 3.4 0 1 0-6.8 0 3.4 3.4 0 0 0 6.8 0Z"/>',
     // SF Symbols lock.fill (FeedVoteLockedView).
     'lock-filled': '<path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" stroke-width="2.4"/><rect x="4.5" y="10" width="15" height="12" rx="2.6" fill="currentColor" stroke="none"/>',
+    ellipsis: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g>',
     // SF Symbols ellipsis.circle (QuestionDetailToolbar).
     'ellipsis-circle': '<circle cx="12" cy="12" r="9.5"/><circle cx="7.6" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="16.4" cy="12" r="1.2" fill="currentColor" stroke="none"/>',
     // SF Symbols checkmark.seal.fill ("Valid team", BoostFeedbackSheet.swift).

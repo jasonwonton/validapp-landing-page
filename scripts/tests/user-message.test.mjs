@@ -70,7 +70,10 @@ test("the generic api sentence yields to the caller's more specific fallback", (
 
 test("app surfaces never show a raw error.message", async () => {
     const { readFile } = await import("node:fs/promises");
-    const files = ["app/app.js", "app/chat/index.js", "app/chat/room-tools.js", "app/chat/sticker-maker.js", "app/calls/index.js", "app/stories/index.js", "app/api.js"];
+    const files = ["app/app.js", "app/chat/index.js", "app/chat/invitation.js", "app/chat/room-tools.js", "app/chat/sticker-maker.js", "app/calls/index.js", "app/stories/index.js", "app/api.js"];
+    // The screens app.js loads on demand, with its own code.
+    const app = await readFile(new URL("../../app/app.js", import.meta.url), "utf8");
+    files.push(...[...app.matchAll(/= lazyScreen\([^\n]*import\("\.\/([^"]+)"\)/g)].map(([, file]) => `app/${file}`));
     for (const file of files) {
         const source = await readFile(new URL(`../../${file}`, import.meta.url), "utf8");
         const raw = source.split("\n").map((line, index) => [index + 1, line])

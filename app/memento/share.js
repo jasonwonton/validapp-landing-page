@@ -98,7 +98,7 @@ function ensureStylesheets() {
 
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>'"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[c]);
 
-async function loadImage(url) {
+export async function loadImage(url) {
     if (!url) return null;
     try {
         const response = await fetch(url, { credentials: "omit", mode: "cors" });
@@ -241,8 +241,8 @@ function drawBadge(context, logo, handle, { right, centerY, light = false }) {
     }
 }
 
-/** MementoShareCardRenderer.render: 1080×1920, the photo, "Memento", its time and the badge. */
-export function drawCard(photo, { detail, handle, logo }) {
+/** MementoShareCardRenderer.render: 1080×1920, the photo, "Memento" (or a Hangout's title), its time and the badge. */
+export function drawCard(photo, { title: words = "Memento", detail, handle, logo }) {
     const canvas = canvasOf(CARD.width, CARD.height);
     const context = canvas.getContext("2d");
     context.fillStyle = DEEP_TEAL;
@@ -267,7 +267,7 @@ export function drawCard(photo, { detail, handle, logo }) {
     context.drawImage(photo, x, y, width, height);
     context.restore();
     const title = detail ? CARD.title : { ...CARD.title, y: CARD.title.y + 19 };
-    drawLine(context, "Memento", 58, "#fff", title);
+    drawLine(context, words, 58, "#fff", title);
     if (detail) drawLine(context, detail, 36, APRICOT, CARD.detail);
     drawBadge(context, logo, handle, { right: CARD.badge.x + CARD.badge.width, centerY: CARD.badge.y + CARD.badge.height / 2 });
     return canvas;
@@ -286,11 +286,11 @@ function stampedPhoto(photo, { handle, logo }) {
     return canvas;
 }
 
-const canvasFile = (canvas, name) => new Promise((resolve, reject) => canvas.toBlob((blob) => (blob
+export const canvasFile = (canvas, name) => new Promise((resolve, reject) => canvas.toBlob((blob) => (blob
     ? resolve(new File([blob], name, { type: "image/jpeg" }))
     : reject(new Error("Couldn't prepare this Memento. Try again."))), "image/jpeg", 0.9));
 
-function download(file) {
+export function download(file) {
     const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;

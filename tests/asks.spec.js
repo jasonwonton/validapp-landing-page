@@ -148,6 +148,9 @@ test("Hidden askers list, unblock with confirmation, and the report-made row", a
     const dialog = await openBlocked(page, "&askers=1");
     const section = dialog.locator("[data-hidden-askers]");
     await expect(section.getByRole("heading", { name: "Hidden askers" })).toBeVisible();
+    // The title is centred, as on every Settings screen.
+    const middle = (box) => box.x + box.width / 2;
+    expect(Math.abs(middle(await dialog.getByRole("heading", { name: "Blocked", exact: true }).boundingBox()) - middle(await dialog.boundingBox()))).toBeLessThan(1);
     await expect(dialog.getByText("No one blocked")).toBeHidden();
     const rows = section.locator("[data-hidden-asker]");
     await expect(rows).toHaveCount(3);

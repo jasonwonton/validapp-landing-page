@@ -139,8 +139,8 @@ test("dismissal during a pending read invalidates the old page and adjusts the q
     await bottom(page);
     await page.waitForFunction(() => window.finishPage);
     const row = page.locator('[data-tbh-request="older-20"]').locator("..");
-    await row.locator("summary").click();
-    await row.locator("[data-tbh-dismiss]").click();
+    await row.locator("[data-tbh-menu]").click();
+    await page.locator('dialog.safety-action-sheet [data-sheet-action="dismiss"]').click();
     await expect(row).toHaveCount(0);
     await page.evaluate(() => { window.finishPage(); window.finishPage = null; });
     const more = page.locator("[data-tbh-more]");
