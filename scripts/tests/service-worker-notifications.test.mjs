@@ -366,6 +366,17 @@ test("a friend request opens Friends; its accept opens the chat, quiet while tha
     assert.equal(page.messages[0].type, "VALID_PUSH_IN_ACTIVE_CHAT");
 });
 
+test("a made filter that is ready opens the list that says so, over the Feed the server's link names", async () => {
+    const worker = harness();
+    const ready = { title: "Disco ball is ready ✨", body: "It's saved in My Filters.", type: "camera_filter_ready",
+        url: "/app/?signin=1&notification=feed&tab=feed&r=0123456789ab", data: { type: "camera_filter_ready", filter_id: "filter-1", filter_name: "Disco ball" } };
+    await worker.push(ready);
+    assert.equal(worker.shown[0].data.url, `${ORIGIN}/app/?signin=1&tab=feed&r=0123456789ab&open=activity`);
+    // One that failed has no row there: it stays as the server sent it.
+    await worker.push({ ...ready, type: "camera_filter_failed" });
+    assert.equal(worker.shown[1].data.url, ORIGIN + ready.url);
+});
+
 test("a broadcast's screen the link doesn't name is named here; one it names, or an unknown one, is left alone", async () => {
     const worker = harness();
     const link = async (destination, url) => {

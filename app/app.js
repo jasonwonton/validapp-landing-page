@@ -2106,6 +2106,8 @@ async function handleOpenLink() {
         api, state, demoMode, contactsHost, current, chatsOn, showToast, switchPanel, votesAreIn, openCamera, openQuestionDialog, openChatFromElsewhere,
         openDetailScreen, closeDetailScreen, openInbox: openProfileInbox, friends: () => friendsMayShow() ? friends() : null,
         forYou: () => forYouMayShow() ? forYouPromise : null,
+        // The demo's Activity switch is its own (activity/demo.js).
+        activity: () => chatsOn() && (demoMode || state.config?.activity_log_enabled === true) ? activityInbox() : null,
     })).catch(() => null);
 }
 
@@ -2955,10 +2957,12 @@ function renderTabBadges() {
         const totalUnread = unread + Number(state.chatUnreadCount || 0);
         const badgePromise = totalUnread > 0 ? navigator.setAppBadge(totalUnread) : navigator.clearAppBadge?.();
         Promise.resolve(badgePromise).catch(() => null);
-        // The worker counts pushes on top of what the page last showed.
-        if (state.syncedBadgeCount !== totalUnread) {
-            state.syncedBadgeCount = totalUnread;
-            navigator.serviceWorker?.controller?.postMessage({ type: "VALID_BADGE_SYNC", count: totalUnread });
+        // The worker counts pushes on top of what the page last showed, and takes
+        // the chats' part off when one is read from its notification.
+        const synced = `${totalUnread}:${state.chatUnreadCount}`;
+        if (state.syncedBadgeCount !== synced) {
+            state.syncedBadgeCount = synced;
+            navigator.serviceWorker?.controller?.postMessage({ type: "VALID_BADGE_SYNC", count: totalUnread, chats: state.chatUnreadCount });
         }
     }
     // ProfileTabBadge.needsProfilePicture: "!" only while there is no photo (or the default one).
