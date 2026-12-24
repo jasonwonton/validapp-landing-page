@@ -114,6 +114,7 @@ const APP_SHELL = [
     "./play-votes/sender.js",
     "./play-votes/store.js",
     "./question-attribution.js",
+    "./questions/index.js",
     "./notification-soft-prompt.js",
     "./chat/outbox.js",
     "./chat/unsent.js",

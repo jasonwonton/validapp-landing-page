@@ -30,7 +30,7 @@ const OWN = {
     camera: (params, app) => app.openCamera(),
     submit_question: (params, app) => {
         if (app.state.activePanel !== "profile") app.switchPanel("profile", { historyMode: "replace", restoreScroll: false });
-        app.openQuestionDialog();
+        return app.openQuestionDialog();
     },
     friend_requests: async (params, app) => (await app.friends())?.open(),
 };
