@@ -1,0 +1,2 @@
+var _=8;function l({query:i,scope:u,types:t,cursorType:n=null,cursor:e=null,timezone:o}){let r={q:i,scope:u,types:t,limit_per_type:8,timezone:o||"UTC"};return n&&e&&Object.assign(r,{cursor_type:n,cursor:e}),r}function c(i,u,t){let n=i?.[t]||{items:[]},e=u?.[t]||{items:[]},o=s=>t==="polls"?String(s.question_answer_id):`${s.result_type}:${s.id}`,r=new Set(n.items.map(o));return{...i,[t]:{items:[...n.items,...e.items.filter(s=>!r.has(o(s)))],next_cursor:e.next_cursor||null}}}export{_ as a,l as b,c};
+//# sourceMappingURL=chunk-JWTSO43P.js.map
