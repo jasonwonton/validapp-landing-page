@@ -39,7 +39,9 @@ test("the profile's action and words follow release/1.6072-2: Add, Add back, Req
     assert.equal(profileAction({ ...base, relation: "added_you" }), "accept");
     assert.equal(profileAction({ ...base, relation: "added" }), "friends");
     assert.equal(profileAction({ ...base, relation: "none", canAdd: false }), "unavailable");
-    assert.equal(profileAction({ ...base, relation: "none", blockedByViewer: true }), "none");
+    // Their block wins over every relation: Unblock in place of Add and Chat.
+    for (const relation of ["none", "added", "requested", "added_you"]) assert.equal(profileAction({ ...base, relation, blockedByViewer: true }), "unblock");
+    assert.equal(profileAction({ ...base, relation: "self", blockedByViewer: true }), "none");
     assert.equal(profileAction({ ...base, relation: "self" }), "none");
     // Under 13 with Friends on: Add and Add back still show (mayAnswer).
     assert.equal(profileAction({ ...base, relation: "none", canAddPeople: false }), "add");

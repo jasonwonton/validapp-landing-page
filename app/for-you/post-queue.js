@@ -286,6 +286,9 @@ export function retryFailed() {
     resume({ tapped: true });
 }
 
+/** For the sign-out sheet (settings/sign-out-sheet.js): the account's posts not made yet. */
+export const unsentPosts = () => mine().map((job) => ({ sending: Boolean(turn) && ["posting", "waiting"].includes(job.state) }));
+
 export function discardFailed() {
     for (const job of mine().filter((item) => item.state === "failed" || item.state === "limit")) {
         jobs = jobs.filter((item) => item !== job);

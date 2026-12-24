@@ -1,0 +1,383 @@
+{
+ "_comment": "What six7 answers at d3d7316a8, printed by its own code (_message, get_message_reactors, _http_error, publish_chat_event and the Pydantic models) from synthetic rows. A null reaction_stickers or sticker is left out, as there.",
+ "chat": {
+  "chat": {
+   "history_mode": "save",
+   "id": "00000004-0000-4000-8000-000000000000",
+   "display_name": "Robin Vale",
+   "name": null,
+   "status": "active",
+   "owner_user_id": "00000002-0000-4000-8000-000000000000",
+   "membership_id": "00000001-0000-4000-8000-000000000010",
+   "membership_status": "accepted",
+   "role": "member",
+   "accepted_count": 2,
+   "pending_count": 0,
+   "moment_streak": 0,
+   "moment_streak_at_risk": false,
+   "moment_streak_broken": false,
+   "today_memento_count": 0,
+   "today_memento_eligible_count": 0,
+   "has_posted_today_memento": false,
+   "has_skipped_today_memento": false,
+   "is_memento_eligible_today": true,
+   "member_cap": 50,
+   "unread_count": 0,
+   "regular_unread_count": 0,
+   "marked_unread": false,
+   "last_room_sequence": 12,
+   "last_read_sequence": 12,
+   "notification_level": "all",
+   "pair_profile_picture_url": null,
+   "pair_display_name": "Robin Vale",
+   "pair_school_email_verified": null,
+   "chat_photo_url": null,
+   "member_previews": [
+    {
+     "user_id": "00000002-0000-4000-8000-000000000000",
+     "first_name": "Robin",
+     "last_name": "Vale",
+     "username": null,
+     "profile_picture_url": null,
+     "is_blocked_by_viewer": false,
+     "school_email_verified": false
+    }
+   ],
+   "has_viewer_blocked_member": false,
+   "invited_by_first_name": null,
+   "invited_by_last_name": null,
+   "invited_by_username": null,
+   "invited_by_school_email_verified": null,
+   "invitation_story_context": null,
+   "invitation_preview": null,
+   "people_request": null,
+   "people_request_messages_held": false,
+   "people_request_messages_left": null,
+   "friendship": null,
+   "friend_request": null,
+   "read_only": false,
+   "friend_chat": null,
+   "last_message_body": null,
+   "last_message_kind": null,
+   "last_message_photo_count": null,
+   "last_message_sender_first_name": null,
+   "last_message_is_mine": false,
+   "last_message_at": "2026-12-24T09:00:00Z",
+   "last_regular_message_body": null,
+   "last_regular_message_kind": null,
+   "last_regular_message_photo_count": null,
+   "last_regular_message_sender_first_name": null,
+   "last_regular_message_is_mine": false,
+   "last_regular_message_at": null,
+   "last_regular_message_room_sequence": null,
+   "last_regular_message_view_once": null,
+   "last_regular_message_opened_count": null,
+   "last_regular_message_audience_count": null,
+   "newest_unread_message_kind": null,
+   "active_call_id": null,
+   "active_call_media_type": null,
+   "active_call_expires_at": null,
+   "unacknowledged_missed_call_id": null,
+   "unacknowledged_missed_call_media_type": null,
+   "unacknowledged_missed_call_caller_name": null,
+   "unacknowledged_missed_call_at": null,
+   "hangout": null,
+   "unopened_view_once_count": 0,
+   "unopened_view_once_recording_count": null,
+   "next_view_once_room_sequence": null,
+   "next_view_once_kind": null,
+   "next_view_once_sender_first_name": null,
+   "invitation_expires_at": null,
+   "joined_at": null,
+   "created_at": "2026-12-24T09:00:00Z",
+   "updated_at": "2026-12-24T09:00:00Z"
+  },
+  "members": [
+   {
+    "membership_id": "00000001-0000-4000-8000-000000000010",
+    "user_id": "00000001-0000-4000-8000-000000000000",
+    "role": "member",
+    "status": "accepted",
+    "first_name": "Sam",
+    "last_name": "Lane",
+    "username": null,
+    "profile_picture_url": null,
+    "is_blocked_by_viewer": false,
+    "last_read_sequence": 12,
+    "joined_at": "2026-12-24T09:00:00Z",
+    "invitation_expires_at": null,
+    "memento_eligible_from": null,
+    "school_email_verified": false
+   },
+   {
+    "membership_id": "00000002-0000-4000-8000-000000000010",
+    "user_id": "00000002-0000-4000-8000-000000000000",
+    "role": "member",
+    "status": "accepted",
+    "first_name": "Robin",
+    "last_name": "Vale",
+    "username": null,
+    "profile_picture_url": null,
+    "is_blocked_by_viewer": false,
+    "last_read_sequence": 12,
+    "joined_at": "2026-12-24T09:00:00Z",
+    "invitation_expires_at": null,
+    "memento_eligible_from": null,
+    "school_email_verified": false
+   }
+  ],
+  "daily_row": null,
+  "active_call": null,
+  "included": null
+ },
+ "message": {
+  "history_cleared_at": null,
+  "history_expires_at": null,
+  "saved_in_chat": false,
+  "saved_by": null,
+  "id": "00000005-0000-4000-8000-000000000000",
+  "client_request_id": "00000008-0000-4000-8000-000000000000",
+  "chat_id": "00000004-0000-4000-8000-000000000000",
+  "room_sequence": 12,
+  "sender_user_id": "00000002-0000-4000-8000-000000000000",
+  "sender_first_name": "Robin",
+  "sender_last_name": "Vale",
+  "sender_profile_picture_url": null,
+  "kind": "text",
+  "body": "See you there",
+  "call_id": null,
+  "call_media_type": null,
+  "call_state": null,
+  "call_initiated_by_user_id": null,
+  "call_viewer_state": null,
+  "call_answered_at": null,
+  "call_ended_at": null,
+  "call_viewer_answered_at": null,
+  "call_viewer_left_at": null,
+  "daily_entry_id": null,
+  "memento_image_url": null,
+  "memento_swapped_image_url": null,
+  "memento_ledger_date": null,
+  "photo_image_url": null,
+  "photo_thumbnail_url": null,
+  "memento_thumbnail_url": null,
+  "preview_hash": null,
+  "sticker_id": null,
+  "sticker_image_url": null,
+  "video_url": null,
+  "video_thumbnail_url": null,
+  "video_duration_ms": null,
+  "audio_url": null,
+  "audio_duration_ms": null,
+  "view_once": false,
+  "view_once_available": true,
+  "view_once_consumed": false,
+  "view_once_remaining_views": 0,
+  "view_once_opened_count": 0,
+  "view_once_recipient_count": 0,
+  "view_once_first_opener_first_name": null,
+  "view_once_opened_at": null,
+  "view_once_opened_by": [],
+  "media_text_overlay": null,
+  "story_id": null,
+  "story_share_context": null,
+  "story_is_available": false,
+  "story_owner_user_id": null,
+  "story_owner_first_name": null,
+  "story_owner_username": null,
+  "story_owner_profile_picture_url": null,
+  "story_media_type": null,
+  "story_media_url": null,
+  "story_thumbnail_url": null,
+  "story_video_duration_ms": null,
+  "story_text_overlay": null,
+  "story_text_overlay_x": null,
+  "story_text_overlay_y": null,
+  "story_text_overlays": null,
+  "story_published_at": null,
+  "story_expires_at": null,
+  "reply_to_message_id": null,
+  "status": "active",
+  "viewer_is_sender": false,
+  "reaction_count": 0,
+  "reaction_summary": {},
+  "current_user_reaction": null,
+  "created_at": "2026-12-24T09:00:00Z",
+  "updated_at": "2026-12-24T09:00:00Z",
+  "deleted_at": null
+ },
+ "photo": {
+  "kind": "photo",
+  "body": null,
+  "photo_image_url": "https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com/six7-private-media/chat-attachments/00000002-0000-4000-8000-000000000000/00000009-0000-4000-8000-000000000000/photo.jpg?X-Amz-Expires=900&X-Amz-Signature=synthetic"
+ },
+ "video_processing": {
+  "kind": "video",
+  "body": null,
+  "video_state": "processing",
+  "video_duration_ms": 4000
+ },
+ "video_ready": {
+  "kind": "video",
+  "body": null,
+  "video_url": "https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com/six7-private-media/web-renditions/00000010-0000-4000-8000-000000000000/video.mp4?X-Amz-Expires=900&X-Amz-Signature=synthetic",
+  "video_state": "ready",
+  "video_duration_ms": 4000
+ },
+ "reactions": {
+  "none": {
+   "reaction_count": 0,
+   "reaction_summary": {},
+   "current_user_reaction": null
+  },
+  "mine": {
+   "reaction_count": 1,
+   "reaction_summary": {
+    "love": 1
+   },
+   "current_user_reaction": "love",
+   "reaction_stickers": {
+    "count": 1,
+    "newest": [
+     {
+      "sticker_id": "00000006-0000-4000-8000-000000000000",
+      "image_url": "https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com/six7-private-media/stickers/00000006-0000-4000-8000-000000000000/sticker.webp?X-Amz-Expires=900&X-Amz-Signature=synthetic"
+     }
+    ],
+    "mine": {
+     "sticker_id": "00000006-0000-4000-8000-000000000000",
+     "image_url": "https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com/six7-private-media/stickers/00000006-0000-4000-8000-000000000000/sticker.webp?X-Amz-Expires=900&X-Amz-Signature=synthetic"
+    }
+   }
+  },
+  "heart": {
+   "reaction_count": 1,
+   "reaction_summary": {
+    "love": 1
+   },
+   "current_user_reaction": "love"
+  },
+  "friend": {
+   "reaction_count": 1,
+   "reaction_summary": {
+    "love": 1
+   },
+   "current_user_reaction": null,
+   "reaction_stickers": {
+    "count": 1,
+    "newest": [
+     {
+      "sticker_id": "00000007-0000-4000-8000-000000000000",
+      "image_url": "https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com/six7-private-media/stickers/00000007-0000-4000-8000-000000000000/sticker.webp?X-Amz-Expires=900&X-Amz-Signature=synthetic"
+     }
+    ],
+    "mine": null
+   }
+  },
+  "fire": {
+   "reaction_count": 1,
+   "reaction_summary": {
+    "fire": 1
+   },
+   "current_user_reaction": null
+  },
+  "my_fire": {
+   "reaction_count": 1,
+   "reaction_summary": {
+    "fire": 1
+   },
+   "current_user_reaction": "fire"
+  }
+ },
+ "library": {
+  "stickers": [
+   {
+    "id": "00000006-0000-4000-8000-000000000000",
+    "image_url": "https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com/six7-private-media/stickers/00000006-0000-4000-8000-000000000000/sticker.webp",
+    "pixel_width": 512,
+    "pixel_height": 480,
+    "created_at": "2026-12-24T09:00:00Z"
+   }
+  ]
+ },
+ "reactors": [
+  {
+   "user_id": "00000002-0000-4000-8000-000000000000",
+   "first_name": "Robin",
+   "last_name": "Vale",
+   "profile_picture_url": "https://validappcdn.com/profile-pictures/default.png",
+   "reaction_type": "love",
+   "sticker": {
+    "sticker_id": "00000007-0000-4000-8000-000000000000",
+    "image_url": "https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com/six7-private-media/stickers/00000007-0000-4000-8000-000000000000/sticker.webp?X-Amz-Expires=900&X-Amz-Signature=synthetic"
+   },
+   "reacted_at": "2026-12-24T09:00:00Z"
+  },
+  {
+   "user_id": "00000003-0000-4000-8000-000000000000",
+   "first_name": "",
+   "last_name": "",
+   "profile_picture_url": "https://validappcdn.com/profile-pictures/default.png",
+   "reaction_type": "love",
+   "reacted_at": "2026-12-24T09:00:00Z"
+  }
+ ],
+ "event": {
+  "id": "00000004-0000-4000-8000-000000000000:12",
+  "type": "message_reaction_changed",
+  "chat_id": "00000004-0000-4000-8000-000000000000",
+  "room_sequence": 12,
+  "message_id": "00000005-0000-4000-8000-000000000000",
+  "message_kind": null,
+  "view_once": null,
+  "actor_user_id": "00000002-0000-4000-8000-000000000000",
+  "read_through_sequence": null,
+  "sent_at": "2026-12-24T09:24:41.230140+00:00"
+ },
+ "event_from_admin": {
+  "id": "00000004-0000-4000-8000-000000000000:12",
+  "type": "message_reaction_changed",
+  "chat_id": "00000004-0000-4000-8000-000000000000",
+  "room_sequence": 12,
+  "message_id": "00000005-0000-4000-8000-000000000000",
+  "message_kind": null,
+  "view_once": null,
+  "actor_user_id": null,
+  "read_through_sequence": null,
+  "sent_at": "2026-12-24T09:24:41.230213+00:00"
+ },
+ "refusals": {
+  "deleted_sticker": {
+   "status": 400,
+   "body": {
+    "detail": {
+     "code": "chat_invalid",
+     "message": "Sticker is unavailable"
+    }
+   },
+   "headers": {}
+  },
+  "held": {
+   "status": 403,
+   "body": {
+    "detail": {
+     "code": "chat_awaiting_acceptance",
+     "message": "You can send photos and videos once they accept your request."
+    }
+   },
+   "headers": {}
+  },
+  "overloaded": {
+   "status": 503,
+   "body": {
+    "detail": "Busy. Try again shortly."
+   },
+   "headers": {
+    "content-type": "application/json",
+    "retry-after": "30",
+    "cache-control": "no-store",
+    "x-load-shed": "saturated"
+   }
+  }
+ }
+}

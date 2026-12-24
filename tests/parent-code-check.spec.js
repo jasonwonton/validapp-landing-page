@@ -49,7 +49,7 @@ async function server(page, { signedIn = false, siteKey = "test-site-key" } = {}
 }
 
 async function parentSignIn(page) {
-    await page.goto("/app/?signin=1");
+    await page.goto("/app/?signin=1&parents=1");
     await page.getByRole("button", { name: "Sign in as a parent" }).click();
     const dialog = page.locator("#parentSignInDialog");
     await dialog.getByLabel("Phone number").fill("4155550142");

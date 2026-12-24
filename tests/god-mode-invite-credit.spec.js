@@ -48,6 +48,9 @@ async function openEarn(page) {
     await page.locator('[data-earn-option="invite"]').click();
     const sheet = page.locator("#earnGodModeDialog");
     await expect(sheet).toContainText("Invites: 1/5");
+    // ProfileInviteTracker.countsRule, the same line as the card behind it.
+    await expect(sheet).toContainText("A friend counts after 3 days on Valid");
+    await expect(sheet).not.toContainText("get verified");
     return sheet;
 }
 

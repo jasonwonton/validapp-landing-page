@@ -267,7 +267,17 @@ for (const width of [360, 390, 412]) {
         await page.evaluate(() => { for (const link of document.querySelectorAll("link[data-for-you-switcher-styles]")) link.disabled = true; });
         await page.waitForTimeout(200);
         const b = await page.screenshot({ clip, animations: "disabled", mask: [page.locator("video, .fy-poster, .fy-photo")] });
-        expect(Buffer.compare(a, b)).toBe(0);
+        // Drawn twice, a few edge pixels can round to the next shade; anything that moves differs by far more.
+        const mostShades = await page.evaluate(async (shots) => {
+            const [first, second] = await Promise.all(shots.map(async (shot) => {
+                const image = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), (c) => c.charCodeAt(0))]));
+                const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+                context.drawImage(image, 0, 0);
+                return context.getImageData(0, 0, image.width, image.height).data;
+            }));
+            return first.length === second.length ? first.reduce((most, value, at) => Math.max(most, Math.abs(value - second[at])), 0) : Infinity;
+        }, [a, b].map((shot) => shot.toString("base64")));
+        expect(mostShades).toBeLessThanOrEqual(2);
         expect(shotWith.length).toBeGreaterThan(0);
     });
 }

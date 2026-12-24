@@ -193,7 +193,7 @@ for (const [width, height] of [[412, 839], [320, 480], [375, 667]]) for (const t
             await target.scrollIntoViewIfNeeded();
             await page.waitForTimeout(150);
             const visible = await target.boundingBox();
-            await hand.down({ boundingBox: async () => ({ x: visible.x, width: visible.width, y: Math.max(visible.y, 110), height: 24 }) });
+            await hand.down({ boundingBox: async () => ({ x: visible.x, width: visible.width, y: Math.min(Math.max(visible.y, 110), visible.y + visible.height - 24), height: 24 }) });
             await expect(menu(page)).toBeVisible();
             await settled(page);
             await hand.up();

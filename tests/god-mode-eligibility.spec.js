@@ -54,13 +54,27 @@ test("weekly-only profile and pitch agree on the server price", async ({ page })
     await expect(pitch(page)).toContainText("$8.99 per week");
 });
 
-test("a failed web payment offers only the authorized portal", async ({ page }) => {
-    const card = await profile(page, { ...blocked("stripe_billing"), stripe_status: "past_due", manage: "stripe_portal" });
+// GodModePitchView.fixWebPayment: any web subscription that still bills without
+// giving God Mode, even while the App Store retries its own (webBillingBlocksPurchase).
+for (const [status, reason] of [["past_due", "stripe_billing"], ["unpaid", "stripe_billing"], ["incomplete", "stripe_billing"], ["paused", "stripe_billing"], ["past_due", "apple_renewing"]])
+    test(`a ${status} web payment (${reason}) says to fix the card and opens only the authorized portal`, async ({ page }) => {
+        const card = await profile(page, { ...blocked(reason), stripe_status: status, manage: "stripe_portal" });
+        await card.locator("button").click();
+        const dialog = pitch(page);
+        const fix = dialog.locator("[data-manage-billing]");
+        await expect(fix.locator("strong")).toHaveText("Fix your card", { timeout: 2000 });
+        await expect(fix.locator("small")).toHaveText("Your web God Mode payment didn't go through. Update it in Stripe to turn God Mode back on.");
+        await expect(dialog.locator("[data-start-god-mode]")).toHaveCount(0);
+        await expect(dialog).not.toContainText("managed through Apple");
+        await fix.click();
+        await expect.poll(() => page.evaluate(() => opened)).toEqual(["https://billing.stripe.com/demo"]);
+    });
+
+test("a web subscription whose payment went through is never told to fix the card", async ({ page }) => {
+    const card = await profile(page, { ...blocked("stripe_billing"), stripe_status: "active", manage: "stripe_portal" });
     await card.locator("button").click();
-    const dialog = pitch(page);
-    await expect(dialog.locator("[data-start-god-mode]")).toHaveCount(0, { timeout: 2000 });
-    await dialog.getByRole("button", { name: /Manage billing/ }).click();
-    await expect.poll(() => page.evaluate(() => opened)).toEqual(["https://billing.stripe.com/demo"]);
+    await expect(pitch(page).getByRole("button", { name: "Manage billing" })).toBeVisible();
+    await expect(pitch(page)).not.toContainText("Fix your card");
 });
 
 test("an Apple denial during yearly checkout never suggests trying weekly", async ({ page }) => {

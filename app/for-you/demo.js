@@ -143,6 +143,8 @@ export function createDemoBackend({ getUserId }) {
     const blocked = new Set();
     const bells = new Map();
     const savedSounds = new Set();
+    // The signed-in person's own sound, not named yet.
+    const mySound = { id: "e1000000-0000-4000-8000-000000000004", title: "original sound", owner_username: "demo.creates", posts_count: 3, duration_ms: 11000, is_mine: true };
     const removedSaves = new Set();
     let failSave = params.get("fysave") === "fail";
     // ?fysuggest=1 | empty | none: People to follow (the server names people once a session); ?fysuggestfollow=fail | gone.
@@ -160,6 +162,28 @@ export function createDemoBackend({ getUserId }) {
     const delay = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
     const chatDemo = createChatDemo(CREATORS, params, error);
     const commentsDemo = createCommentsDemo({ posts, selection: () => selection, error });
+    // ?fyreply=chip | card | comment | fixed: the first post is a video reply (reply-source.js).
+    const answers = params.get("fyreply");
+    if (["chip", "card"].includes(answers)) {
+        const original = posts[answers === "chip" ? 2 : 3];
+        posts[0].reply_to = { post_id: original.id, username: original.owner.username, identity_id: original.owner.user_id, kind: original.kind,
+            ...(answers === "card" && { native_sticker: true, sticker_placement: { x: .2, y: .3, scale: 1.1 } }) };
+    } else if (["comment", "fixed"].includes(answers)) {
+        commentsDemo.controls.scenario(posts[1].id, { count: 8 });
+        const { id, post_id, body, author } = commentsDemo.controls.thread(posts[1].id)[6];
+        posts[0].reply_to_comment = {
+            comment_id: id, post_id, root_comment_id: null, body, author: { user_id: author.user_id, username: author.username },
+            native_sticker: answers === "comment", sticker_placement: answers === "comment" ? { x: 12 / 402, y: 160 / 874, scale: 1 } : null,
+        };
+    }
+    // The minute the server gives a video reply (alt_presenter.py), from each read.
+    // ?fyreplyttl=3: that many seconds. ?fyreplysave=0: what it answers says no to a saved copy.
+    const replySeconds = Number(params.get("fyreplyttl")) || 60;
+    if (answers) Object.defineProperties(posts[0], {
+        requires_online_access: { value: true, enumerable: true },
+        reply_source_allows_export: { value: params.get("fyreplysave") !== "0", enumerable: true },
+        reply_access_expires_at: { get: () => Date.now() / 1000 + replySeconds, enumerable: true },
+    });
     const ownerDemo = createOwnerDemo({ posts, params, commentsDemo, error });
 
     async function request(path, { method = "GET", body, headers = {} } = {}) {
@@ -206,6 +230,8 @@ export function createDemoBackend({ getUserId }) {
                 ({id, username, is_private, creator_badge, friend_first_name: i ? "Priya" : "Maya"}));
             return { suggestions, next_cursor: null };
         }
+        const alerts = ownerDemo.alerts(p, method, body);
+        if (alerts) return alerts;
         if (ownerDemo.write(p, method, body)) return null;
         const answered = await setupDemo.request(p, url, { method, body });
         if (answered !== NOT_MINE) {
@@ -237,7 +263,8 @@ export function createDemoBackend({ getUserId }) {
             // The next pages fail (a 503 asking for 30 s), the first one works.
             if (state === "failmore" && url.searchParams.get("cursor")) throw Object.assign(error(503, "Recommendations are temporarily unavailable. Please retry.", "Recommendations are temporarily unavailable. Please retry."), { retryAfterSeconds: 30 });
             const start = Number(url.searchParams.get("cursor") || 0);
-            const all = visible();
+            // As the server: a client that doesn't promise to keep their minute gets no video replies.
+            const all = visible().filter((post) => !post.requires_online_access || headers["X-Valid-Online-Replies"] === "1");
             const size = state === "short" ? all.length : PAGE_SIZE;
             const page = all.slice(start, start + size).map((post) => structuredClone(post));
             if (params.get("fycards") === "popular") for (const post of page) post.feed_source = "global";
@@ -250,6 +277,7 @@ export function createDemoBackend({ getUserId }) {
         }
         if (p.endsWith("/for-you-profile-posts/refresh")) {
             if (failRefresh) { failRefresh = false; throw error(503, "Unavailable"); }
+            if (navigator.onLine === false) throw error(0, null, "Offline");
             return { posts: visible().filter((post) => post.owner.identity_kind === "alt" && body?.post_ids?.includes(post.id)).map((post) => structuredClone(post)) };
         }
         if (p.endsWith("/post-shares")) {
@@ -361,9 +389,18 @@ export function createDemoBackend({ getUserId }) {
         }
         if ((match = p.match(/\/sounds\/([^/]+)\/posts$/))) return { posts: visible().slice(0, 4).map((post) => structuredClone(post)), next_cursor: null };
         if ((match = p.match(/\/sounds\/([^/]+)$/))) {
-            const found = sounds.find((item) => item.id === match[1]);
+            const found = [...sounds, mySound].find((item) => item.id === match[1]);
             if (!found) throw error(404, { code: "sound_unavailable" });
-            return { ...found, status: "live", audio_url: null, audio_request_headers: {}, saved: savedSounds.has(found.id), is_mine: false };
+            if (method === "PATCH") {
+                if (!found.is_mine) throw error(404, "Not found");
+                const refuse = (code, message) => { throw error(422, { code, message }, message); };
+                const title = String(body?.title || "").trim();
+                if (!title) refuse("sound_title_empty", "Give your sound a name.");
+                if (/refused/i.test(title)) refuse("sound_title_not_allowed", "Try a different name.");
+                found.title = title;
+                return { id: found.id, title };
+            }
+            return { is_mine: false, ...found, status: "live", audio_url: null, audio_request_headers: {}, saved: savedSounds.has(found.id) };
         }
         if ((match = p.match(/\/saved-sounds\/([^/]+)$/))) {
             if (method === "PUT") savedSounds.add(match[1]); else savedSounds.delete(match[1]);

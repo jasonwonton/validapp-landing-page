@@ -1,6 +1,7 @@
 import { callIcon, createCallLayout, createCallTile } from "./layout.js";
 import { createCallFaces } from "./faces.js";
 import { createCallFloat } from "./float.js";
+import { createSystemWindow } from "./system-window.js";
 import { uiIcon } from '../ui-icons.js';
 import { userMessage } from '../user-message.js';
 import { confirmSheet } from '../ui-dialogs.js';
@@ -71,7 +72,7 @@ function permissionMessage(error, mediaType) {
     return userMessage(error, "This device could not start the call.");
 }
 
-export function createCallsController({ api, getUser, getConfig, showToast, onCallChanged }) {
+export function createCallsController({ api, getUser, getConfig, getFriends, showToast, onCallChanged }) {
     // History refresh is independent of media cleanup and cannot fail a call.
     function notifyHistory(call) {
         if (call?.chat_id) void Promise.resolve().then(() => onCallChanged?.(call)).catch(() => {});
@@ -185,6 +186,19 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     document.body.append(compactBar);
 
     const callFloat = createCallFloat({ onReturn: () => restoreCall() });
+    const callCard = dialog.querySelector(".call-card");
+    const systemWindow = createSystemWindow({
+        getVideo: () => callFloat.video() || pictured()?.[1] || null,
+        onOpen() {
+            if (minimized) showMinimized();
+            void resumeCamera();
+        },
+        onClose({ tapped }) {
+            // CallOverlayWindowController.didStopPictureInPicture: back to the call screen.
+            if (minimized) (tapped ? restoreCall : showMinimized)();
+            if (document.hidden) void handleVisibility();
+        },
+    });
     const deadlineNotice = dialog.querySelector("[data-call-deadline]");
     const countdown = deadlineNotice.querySelector('[role="timer"]');
     const compactStatus = compactBar.querySelector("[data-call-compact-status]");
@@ -309,15 +323,23 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (!currentCall || currentCall.viewer_invitation_state === 'invited') return;
         minimized = true;
         showMinimized();
+        systemWindow.leaveScreen(callCard);
         if (dialog.open) dialog.close();
+        systemWindow.openOnTap();
+    }
+
+    // CallPictureInPictureVideoPolicy: the large picture, else anyone's, else your own.
+    function pictured() {
+        const live = [...tiles.values()].filter(tile => tile.avatar.hidden);
+        const tile = live.find(item => item.card.classList.contains('is-stage')) || live.find(item => !item.isLocal) || live[0];
+        return tile && [...tile.tracks].find(([track, element]) => track.kind === 'video' && !element.hidden);
     }
 
     function showMinimized() {
-        const live = [...tiles.values()].filter(tile => tile.avatar.hidden);
-        const tile = live.find(item => item.card.classList.contains('is-stage')) || live.find(item => !item.isLocal) || live[0];
-        const video = tile && [...tile.tracks].find(([track, element]) => track.kind === 'video' && !element.hidden);
+        const video = pictured();
         if (video) callFloat.show(video[0], { mirrored: video[1].classList.contains('mirrored'), title: callTitle });
         else callFloat.hide();
+        callFloat.away(systemWindow.isOpen());
         compactBar.querySelector('[data-call-compact-title]').textContent = callTitle;
         faces.paint(compactBar.querySelector('.call-participant-avatar'), primaryPerson(), callTitle);
         if (deadlineNotice.hidden) compactStatus.textContent = statusNode.textContent;
@@ -328,6 +350,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
 
     function hideCompactBar() {
         minimized = false;
+        systemWindow.close();
         callFloat.hide();
         compactBar.hidden = true;
         document.body.classList.remove('call-minimized');
@@ -336,6 +359,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     function restoreCall() {
         hideCompactBar();
         showDialog();
+        if (pictured()) systemWindow.fillScreen(callCard);
     }
 
     // Deadlines are instants on the server's clock: read them through
@@ -607,6 +631,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         for (const key of [...tiles.keys()]) removeTile(key);
         for (const element of [...attachedMedia.keys()]) detachElement(element);
         mediaNode.replaceChildren();
+        systemWindow.follow();
     }
 
     function attachTrack(track, card, mutedElement = false) {
@@ -678,7 +703,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             && viewer && userId() === viewer && api.sessionRevision === revision;
         if (!current()) return;
         participantSheet = openConnectedPeople({
-            api, viewer, callId, room, current, getConfig, faces,
+            api, viewer, callId, room, current, getConfig, getFriends, faces, pins: layout.pins,
+            isPoor: person => POOR_CONNECTION.has(person.connectionQuality),
             onClose: sheet => { if (participantSheet?.sheet === sheet) participantSheet = null; },
             canRemove: () => currentCall?.initiated_by_user_id === viewer,
             leave: () => { if (current()) void finish(); },
@@ -699,7 +725,6 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             title.textContent = connectedTitle([...room.remoteParticipants.values()]);
             count.textContent = `${total} connected`;
             peopleButton.setAttribute("aria-label", `Participants, ${total} connected`);
-            participantSheet?.refresh();
         }
         if (currentCall?.state === 'active' || room?.remoteParticipants.size > 0) ringbackFinished = true;
         if (outgoing && currentCall && mediaReady && !reconnecting && !ending && !ringbackFinished && !TERMINAL_STATES.has(currentCall.state)) ringback.play();
@@ -723,6 +748,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             for (const key of [...tiles.keys()]) if (!keys.has(key)) removeTile(key);
             layout.sync(order);
         }
+        // After the tiles: a seventh person brings the pins, a pinned one may have left.
+        if (!peopleButton.hidden) participantSheet?.refresh();
         renderIdentity(order, count);
         if (room || outgoing) setStatus(connectionStatus);
         const network = !room || !mediaReady || ending ? null : reconnecting ? 'Reconnecting…'
@@ -733,6 +760,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             networkNode.innerHTML = network ? `${callIcon(reconnecting ? 'reconnect' : 'poor')}${network}` : '';
         }
         if (minimized) showMinimized();
+        systemWindow.follow();
     }
 
     // ActiveCallView.callContent: a call with no camera on is one large
@@ -977,6 +1005,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                 if (!isCurrent(token)) return;
                 layout.speakers(active);
                 participantSheet?.refresh();
+                if (systemWindow.isOpen()) {
+                    if (minimized) showMinimized();
+                    systemWindow.follow();
+                }
             });
         }
         room.on(liveKit.RoomEvent.ParticipantConnected, rerender);
@@ -1158,6 +1190,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         const token = ++generation, callerId = userId();
         setTitle(chat.display_name || 'Call');
         setStatus('Connecting…'); setIncomingMode(false); renderParticipants(); showDialog();
+        if (mediaType === 'video') systemWindow.fillScreen(callCard);
         void acquireWakeLock();
         const key = `${chat.id}:${mediaType}`;
         const requestId = startRequestIds.get(key) || crypto.randomUUID();
@@ -1426,11 +1459,20 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         }
     }
 
+    async function resumeCamera() {
+        if (!cameraPausedForBackground || !room) return;
+        cameraPausedForBackground = false;
+        try { await room.localParticipant.setCameraEnabled(true, { facingMode }); } catch (_) { /* Permission revoked meanwhile. */ }
+        renderParticipants();
+    }
+
     // A hidden page cannot keep the camera running on most phones; release it
     // (keeping the server's video slot) and bring it back on return.
     async function handleVisibility() {
         if (!currentCall) return;
         if (document.hidden) {
+            // In the system's window the call is still in sight, and the camera stays on as on the iPhone.
+            if (systemWindow.mayCover() && (await systemWindow.covers() || !document.hidden || !currentCall)) return;
             if (cameraEnabled && room && !operationInFlight) {
                 cameraPausedForBackground = true;
                 audioHealth?.cameraPaused();
@@ -1444,11 +1486,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             if (!currentCall || ending) return;
         }
         if (wantWakeLock) void acquireWakeLock();
-        if (cameraPausedForBackground && room) {
-            cameraPausedForBackground = false;
-            try { await room.localParticipant.setCameraEnabled(true, { facingMode }); } catch (_) { /* Permission revoked meanwhile. */ }
-            renderParticipants();
-        }
+        await resumeCamera();
         if (room) void enableAudioPlayback();
     }
     document.addEventListener('visibilitychange', () => { void handleVisibility(); });
@@ -1546,6 +1584,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         stopIncomingAlert();
         releaseWakeLock();
         hideCompactBar();
+        systemWindow.leaveScreen(callCard);
         facingMode = 'user';
         cameraPausedForBackground = false;
         ringback.dispose(); outgoing = false; ringbackFinished = false;
@@ -1654,6 +1693,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (button.matches('[data-call-minimize]')) { minimizeCall(); return; }
         if (button.matches('[data-call-flip]')) { void flipCamera(); return; }
         if (button.matches("[data-call-accept]")) audioUnlock.prime();
+        if (button.matches("[data-call-accept]") && currentCall?.media_type === "video" || button.matches("[data-call-video]") && !cameraEnabled) systemWindow.fillScreen(callCard);
         void enableAudioPlayback();
         if (button.matches("[data-call-accept]")) void accept();
         if (button.matches("[data-call-decline]")) void decline();

@@ -31,7 +31,11 @@ test('interface source has no decorative emoji; product reactions remain intact'
                 '["🎬", "Movie"]', '["🛍️", "Mall"]', '["🎮", "Play games"]', '["📚", "Study"]',
                 '["🏈", "Football game"]', '["🏀", "Basketball game"]', '["⚾", "Baseball game"]',
                 '["🏟️", "Sports game"]', '["✨", "Other"]',
+                // HangoutStoryShare.swift's title for typed words.
+                '"📸 Hangout"',
             ],
+            // HangoutStoryShare.swift's message to a friend.
+            'plans/story.js': ['"my pic from our hangout on Valid 📸"'],
             // WhosDownStripViews.swift:101–102 uses the exact HangoutPage.swift:239 photo-count badge.
             'plans/strip.js': ['card.hangout ? "📸 "+(card.hangout.pics || 0)'],
             // PlansCopy.swift's two steps, and PlanModels.swift's symbol for "other".
@@ -87,6 +91,11 @@ test('interface source has no decorative emoji; product reactions remain intact'
             ],
             // ValidChatLink's symbol for a link without a picture.
             'chat/link-cards.js': ['emoji: "🗳️"', 'emoji: "💌"', 'emoji: "💬"', 'emoji: "👋"'],
+            // NotificationRepromptSheet's bell, and a plan whose activity has no emoji of its own.
+            'activity/reprompt.js': ['<span class="notification-reprompt-bell" aria-hidden="true">🔔</span>'],
+            'chat/plan-recap-card.js': ['plan.activity.emoji || "✨"'],
+            // PlansCopy.swift's cardHangoutLine.
+            'chat/plan-card.js': ["<small>📸 Add your pic to the Hangout when you're there</small>"],
             // BoostSentimentModal's first answer.
             'feedback/index.js': ['Loving it 😍'],
             // TargetBackSheet: the sheet's title and NeedsMoreAuraCard's artwork.

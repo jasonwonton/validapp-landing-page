@@ -3,7 +3,8 @@ import { modulePath } from "./fixtures/app-modules.js";
 
 // A photo from the library, or pasted, stays in the chat; one just taken with
 // the camera opens once. Videos keep opening once (CaptureReviewItem.startsViewOnce).
-test.use({ launchOptions: async ({ browserName }, use) => use(browserName === "chromium" ? { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : {}) });
+// Added to the project's own options: the DGX names a browser there that plays MP4.
+test.use({ launchOptions: async ({ launchOptions, browserName }, use) => use(browserName === "chromium" ? { ...launchOptions, args: [...(launchOptions.args || []), "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : launchOptions) });
 test.skip(({ browserName }) => browserName !== "chromium", "Synthetic hardware capture is Chromium-only.");
 
 const PHOTO = "assets/AppIconV2.png";
@@ -161,7 +162,7 @@ test("without our camera, a photo just taken in the phone's own menu opens once 
         navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("denied", "NotAllowedError"); };
     });
     await room(page);
-    const library = camera(page).getByRole("button", { name: "Photo library", exact: true });
+    const library = camera(page).locator("[data-camera-library]");
     const choose = async (age) => {
         await expect(camera(page).getByRole("button", { name: /try camera again/i })).toBeVisible();
         const chooser = page.waitForEvent("filechooser");

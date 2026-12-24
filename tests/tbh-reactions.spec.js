@@ -43,6 +43,8 @@ test("Settings purchases a TBH with an angle and authoritative aura balance", as
     await flow.getByRole("button", { name: /What vibe do I give off/ }).click();
     await flow.getByRole("button", { name: "Continue · 100 aura" }).click();
     const confirmation = page.getByRole("dialog", { name: "Request a TBH from Maya?" });
+    // TbhRequestPurchaseSheet: asking isn't anonymous, and it says so first.
+    await expect(confirmation.locator("#auraSpendMessage")).toHaveText("They'll see that you requested it. If they answer, your name and their TBH will be public in School for classmates to see and react to. Their name stays private.");
     await expect(confirmation.getByText("100 aura").first()).toBeVisible();
     await expect(confirmation.getByText("1,180 aura")).toBeVisible();
     await confirmation.getByRole("button", { name: "Spend 100 aura" }).click();
@@ -83,6 +85,7 @@ test("Inbox filters match iOS All, Polls, TBHs, and Ask Me sections", async ({ p
 
     await filters.getByRole("button", { name: /TBHs/ }).click();
     await expect(page.locator("#personalInboxDescription")).toHaveText("Honest notes, requests, and TBHs you sent.");
+    await expect(page.locator("[data-tbh-detail^='sent:'] .tbh-feed-title")).toHaveText("You sent Eli Brooks a TBH");
     await expect(page.locator("[data-tbh-request]")).toHaveCount(1);
     await expect(page.locator("[data-tbh-detail^='received:'], [data-tbh-detail^='sent:']")).toHaveCount(2);
     await expect(page.locator("[data-feed-detail], [data-anonymous-question], [data-ask-sent-row]")).toHaveCount(0);

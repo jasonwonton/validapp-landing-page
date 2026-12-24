@@ -80,8 +80,9 @@ test("new users can complete passkey-only school onboarding", async ({ page }) =
     await expect(page.locator("#appView")).toBeVisible();
     const friends = page.locator("#friendsClassmatesDialog");
     await friends.getByRole("button", { name: "Continue" }).click();
+    // "Get Started!" is the last step, as on iOS.
     await friends.getByRole("button", { name: "Get Started!" }).click();
-    await friends.getByRole("button", { name: "Done" }).click();
+    await expect(friends).toBeHidden();
     await expect(page.getByRole("button", { name: "Profile", exact: true })).toBeVisible();
 });
 
@@ -154,12 +155,8 @@ test("signup school search lists, filters, and falls back from 50 nearby schools
     await expect(dialog.locator("[data-signup-school]")).toHaveCount(50);
     await dialog.getByPlaceholder("School, city, or ZIP").fill("Central High School 2 Beverly Hills");
     await expect(dialog.locator("[data-signup-school]")).toHaveCount(1);
+    // After a ZIP the list ends with adding the school (iOS canAddSchool).
     await dialog.getByRole("button", { name: /Can't find your school\?/ }).click();
-    await expect(dialog.getByText("One more way to find it")).toBeVisible();
-    await dialog.getByLabel("ZIP code").fill("90211");
-    await expect(dialog.locator("[data-signup-school]")).toHaveCount(50);
-    // After a second ZIP the list ends with "Add a school".
-    await dialog.getByRole("button", { name: /Add a school/ }).click();
     await expect(page.getByRole("dialog", { name: "Add Your School" }).getByLabel("School Name")).toBeVisible();
 });
 
@@ -666,7 +663,7 @@ test("non-subscribers can reach God Mode from a received vote", async ({ page })
     await page.locator("[data-feed-detail='9001']").click();
     await page.getByRole("button", { name: "Get God Mode to Reveal who sent this" }).click();
     const pitch = page.getByRole("dialog", { name: "God Mode", exact: true });
-    await expect(pitch.getByText("See who likes you with")).toBeVisible();
+    await expect(pitch.getByText("See who likes you with").first()).toBeVisible();
     await expect(pitch.getByText("2 Reveals / Week")).toBeVisible();
     await expect(pitch.getByRole("button", { name: /Invite friends to earn God Mode/ })).toBeVisible();
     await expect(pitch.getByRole("button", { name: /Start God Mode/ })).toBeVisible();
@@ -996,7 +993,7 @@ test("God Mode subscribers can unsubscribe from edit profile details", async ({ 
     await expect(offer.getByRole("heading", { name: "Stay for a free week?" })).toBeVisible();
     await offer.getByRole("button", { name: "Unsubscribe anyway" }).click();
     await expect(informationDialog.getByText(/Unsubscribed\. God Mode ends/)).toBeVisible();
-    await expect(informationDialog.getByRole("button", { name: /^God Mode ends/ })).toBeDisabled();
+    await expect(informationDialog.getByRole("button", { name: /^God Mode ends/ })).toBeEnabled();
 });
 
 test("God Mode subscribers can take one free week instead of unsubscribing", async ({ page }) => {
@@ -1040,14 +1037,14 @@ test("God Mode subscribers can take one free week instead of unsubscribing", asy
     await expect(informationDialog.getByText(/Unsubscribed\. God Mode ends/)).toBeVisible();
 });
 
-test("App Store God Mode subscribers get no unsubscribe button", async ({ page }) => {
+test("App Store God Mode subscribers get Manage God Mode above Delete account", async ({ page }) => {
     await page.goto("/app/?demo=1&godmode=1&godmodeprovider=apple");
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     await page.getByRole("button", { name: "Profile information" }).click();
     const informationDialog = page.getByRole("dialog");
     await expect(informationDialog.getByRole("button", { name: "Delete account" })).toBeVisible();
-    await expect(informationDialog.getByRole("button", { name: /Manage God Mode/ })).toHaveCount(0);
+    await expect(informationDialog.getByRole("button", { name: "Manage God Mode" })).toBeVisible();
 });
 
 test("settings removes the Find classmates shortcut", async ({ page }) => {

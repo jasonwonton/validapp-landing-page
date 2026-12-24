@@ -88,6 +88,8 @@ test('a camera game the web cannot run yet shows a friendly iOS-app state with t
 });
 
 test('the Feed shows this week’s Scuba Challenge with its artwork',async({page})=>{
+    // Its picture lives on the CDN; without a connection the app would rightly show a blank instead.
+    await page.route(release.artwork_url,route=>route.fulfill({status:200,contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'},body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')}));
     await page.goto('/app/?demo=1&signin=1&weeklygame=scuba');await page.getByRole('button',{name:/^sign in$/i}).click();
     // FeedView+PersonalInbox: "Game of the Week" / "‹title› · #rank" as the Inbox's first row.
     const entry=page.locator('#weeklyGameRoot [data-weekly-game-open]');await expect(entry).toBeVisible();await expect(entry).toContainText('Game of the Week');await expect(entry).toContainText('Scuba Challenge · #4');

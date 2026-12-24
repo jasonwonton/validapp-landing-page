@@ -212,7 +212,8 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
             void viewfinder.started(lens).then(() => { if (mark === starting && canvas) viewfinder.fit(canvas); });
             attachSkin(video);
             render();
-            showMessage(null);
+            // What it said about the camera goes; a note about the sound's length stays.
+            if (message !== model.lengthNote()) showMessage(null);
             const capabilities = stream.getVideoTracks()[0]?.getCapabilities?.() || {};
             const flash = root.querySelector("[data-fy-rec-flash]");
             torch = false;
