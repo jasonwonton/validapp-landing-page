@@ -7163,15 +7163,18 @@ function downloadShareFile(file) {
 
 function shareFeedItem(platform = "other") {
     const item = selectedFeedItem();
-    if (item) return shareDetailImage(platform, item, false);
+    if (item) return shareDetailImage(platform, item);
 }
 
 // Instagram and TikTok accept the PNG alone. A slow artwork fetch can outlive
 // Safari's user activation, so a retry must hand off the same File on the tap.
-async function shareDetailImage(platform, item, reply) {
+// `reply`: an Ask Me message's share (shareAnonymousAnswer), else a poll's.
+async function shareDetailImage(platform, item, reply = null) {
     const label = { snapchat: "Snapchat", instagram: "Instagram", tiktok: "TikTok" }[platform] || "your app";
     const imageOnly = POLL_SHARE_COPIES_LINK.has(platform);
     const button = $(reply ? `[data-share-anonymous="${platform}"]` : `[data-share-feed-platform="${platform}"]`);
+    // One Ask Me share at a time, as on iPhone.
+    const buttons = reply ? $$("[data-share-anonymous]") : [button];
     const status = $(reply ? "#anonymousAnswerStatus" : "#feedDetailStatus");
     const screen = status.closest(".detail-screen");
     const account = accountScope();
@@ -7186,7 +7189,7 @@ async function shareDetailImage(platform, item, reply) {
         && (reply ? selectedAnonymousQuestion() === item && item.answer_text === answer : selectedFeedItem() === item);
     const busy = (on) => {
         if (!button) return;
-        button.disabled = on;
+        buttons.forEach((each) => { each.disabled = on; });
         if (on) button.setAttribute("aria-busy", "true");
         else button.removeAttribute("aria-busy");
     };
@@ -7194,12 +7197,12 @@ async function shareDetailImage(platform, item, reply) {
         status.classList.remove("share-progress");
         status.textContent = text;
     };
-    status.classList.toggle("share-progress", reply);
+    status.classList.toggle("share-progress", Boolean(reply));
     status.replaceChildren(message);
-    message.textContent = reply ? `Creating your reply image for ${label}…` : `Creating poll photo for ${label}…`;
+    message.textContent = !reply ? `Creating poll photo for ${label}…` : reply.answer ? `Creating your reply image for ${label}…` : "Creating story…";
     busy(true);
     // Clipboard access must start within the original tap.
-    const linkCopy = !reply && imageOnly ? copyShareLink(POLL_SHARE_URL) : null;
+    const linkCopy = reply ? reply.linkCopy : imageOnly ? copyShareLink(POLL_SHARE_URL) : null;
     try {
         const cards = await shareCards();
         if (!current()) return;
@@ -7209,9 +7212,9 @@ async function shareDetailImage(platform, item, reply) {
             { copyShareLink, downloadShareFile },
         );
     } catch (error) {
-        if (current()) finish(error.name === "AbortError" ? "" : reply
-            ? "Could not create the reply image. Please try again."
-            : "Could not create the poll photo. Please try again.");
+        if (current()) finish(error.name === "AbortError" ? "" : !reply
+            ? "Could not create the poll photo. Please try again."
+            : reply.answer ? "Could not create the reply image. Please try again." : "Could not create the story image.");
     } finally {
         busy(false);
     }
@@ -7527,6 +7530,7 @@ function asks() {
         drawStory: async (prompt, scale) => (await shareCards()).askStoryCanvas("instagram", prompt, scale),
         copyText: copyShareLink,
         onLinkChange: (link) => { state.askLink = link; renderAskLink(); },
+        getLink: () => state.askLink, haptic: softHaptic,
         openLinkSettings: openAskLinkSettings,
         shareIconMarkup,
     }))).catch((error) => {
@@ -7694,7 +7698,8 @@ function renderAnonymousQuestionDialog() {
     $("#anonymousAnswerButton").dataset.label = answered ? "Update reply" : "Send reply";
     $("#anonymousAnswerButton").textContent = $("#anonymousAnswerButton").dataset.label;
     updateAnonymousAnswerButton();
-    $("#anonymousAnswerShare").classList.toggle("hidden", !answered);
+    $("#copyAnonymousAskLink").classList.toggle("hidden", restricted);
+    $("#anonymousAnswerShare").classList.toggle("hidden", restricted);
     $("#anonymousAnswerStatus").textContent = "";
     $("#anonymousAnswerStatus").classList.remove("share-progress");
 }
@@ -7705,15 +7710,40 @@ function updateAnonymousAnswerButton() {
     button.disabled = !$("#anonymousAnswerText").value.trim();
 }
 
-function shareAnonymousAnswer(platform) {
+function anonymousDraft() {
+    return $("#anonymousAnswerText").value.trim().split(/\s+/).join(" ");
+}
+
+// AskInboxModel.shareStory: words not saved yet are saved first, and an empty
+// box shares the question alone, to answer on the Story.
+async function shareAnonymousAnswer(platform) {
     const question = selectedAnonymousQuestion();
-    if (question?.answer_text) return shareDetailImage(platform, question, true);
+    const share = asksView?.messageShare;
+    if (!question || !share || askAccessRestricted()) return;
+    const draft = anonymousDraft();
+    const saving = Promise.resolve(!draft || draft === question.answer_text || saveAnonymousAnswer());
+    const linkCopy = share.copyForShare(platform, saving);
+    if (!await saving || selectedAnonymousQuestion() !== question) return;
+    const handedOff = share.record(question, platform);
+    return shareDetailImage(platform, question, {
+        answer: draft && question.answer_text,
+        linkCopy,
+        linkCopied: () => share.linkCopied(platform),
+        handedOff: (copied, file) => {
+            handedOff();
+            if (platform !== "snapchat") return;
+            // Then the posting steps, over the picture just saved.
+            Object.assign(state, { pendingAskStoryPlatform: platform, askStoryFile: file, askStoryShareURL: share.url() });
+            openAskStoryInstructions(platform, copied, true);
+        },
+    });
 }
 
 async function openAnonymousQuestionDialog(questionId) {
     state.selectedAnonymousQuestionId = questionId;
     renderAnonymousQuestionDialog();
     openDetailScreen($("#anonymousQuestionDialog"));
+    asksView?.messageShare.open();
     const question = selectedAnonymousQuestion();
     if (!question || question.opened_at) return;
     try {
@@ -7726,14 +7756,15 @@ async function openAnonymousQuestionDialog(questionId) {
     }
 }
 
-async function answerAnonymousQuestion(event) {
-    event.preventDefault();
+/** Saves the reply in the box; true once the server has it. */
+async function saveAnonymousAnswer() {
     const question = selectedAnonymousQuestion();
-    if (!question) return;
-    const answerText = $("#anonymousAnswerText").value.trim().split(/\s+/).join(" ");
-    if (!answerText) return;
+    const answerText = anonymousDraft();
     const button = $("#anonymousAnswerButton");
+    const shares = $$("[data-share-anonymous]");
+    if (!question || !answerText || shares.some((share) => share.disabled)) return false;
     setButtonLoading(button, true, "Sending reply…");
+    shares.forEach((share) => { share.disabled = true; });
     $("#anonymousAnswerStatus").textContent = "";
     try {
         const updated = await api.answerAnonymousQuestion(api.user.id, question.id, answerText);
@@ -7752,15 +7783,19 @@ async function answerAnonymousQuestion(event) {
         renderAnonymousQuestionDialog();
         const confirmationButton = $("#anonymousAnswerButton");
         confirmationButton.textContent = "✓ Reply sent";
-        clearTimeout(answerAnonymousQuestion.confirmationTimer);
-        answerAnonymousQuestion.confirmationTimer = setTimeout(() => {
+        clearTimeout(saveAnonymousAnswer.confirmationTimer);
+        saveAnonymousAnswer.confirmationTimer = setTimeout(() => {
             if (String(state.selectedAnonymousQuestionId) !== String(question.id)) return;
             confirmationButton.textContent = "Update reply";
         }, 1200);
         refreshProfile();
+        return true;
     } catch (error) {
+        setButtonLoading(button, false);
         $("#anonymousAnswerStatus").textContent = userMessage(error, "Could not answer this question.");
+        return false;
     } finally {
+        shares.forEach((share) => { share.disabled = false; });
         updateAnonymousAnswerButton();
     }
 }
@@ -13209,7 +13244,10 @@ function bindEvents() {
         if (event.target.closest("[data-vote-to-unlock]")) switchPanel("play");
         if (event.target.closest("[data-enable-feed-notifications]")) handleFeedNotificationCard();
     });
-    $("#anonymousAnswerForm").addEventListener("submit", answerAnonymousQuestion);
+    $("#anonymousAnswerForm").addEventListener("submit", (event) => {
+        event.preventDefault();
+        void saveAnonymousAnswer();
+    });
     $("#anonymousAnswerText").addEventListener("input", updateAnonymousAnswerButton);
     $("#acknowledgeAskSafetyNotice").addEventListener("click", acknowledgeAskSafetyNotice);
     $("#askSafetyNoticeDialog").addEventListener("cancel", (event) => event.preventDefault());
@@ -13227,6 +13265,7 @@ function bindEvents() {
             handleAnonymousSafetyAction(action.dataset.anonymousAction);
         }
         if (share) shareAnonymousAnswer(share.dataset.shareAnonymous);
+        if (event.target.closest("#copyAnonymousAskLink")) void asksView?.messageShare.copyLink();
     });
     document.addEventListener("click", (event) => {
         if (!event.target.closest(".detail-overflow")) closeDetailActionMenus();

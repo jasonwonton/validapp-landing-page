@@ -2023,6 +2023,8 @@ export class DemoAPI {
         return { ...question };
     }
 
+    async recordAnonymousReplyShare() {}
+
     async answerAnonymousQuestion(_userId, questionId, answerText) {
         const question = this.anonymousInbox.questions.find((item) => item.id === questionId);
         if (!question) throw new Error("Question not found");

@@ -1078,8 +1078,6 @@ h3 { font-size: 1.45rem; }
 .share-platform-button[aria-busy="true"], .share-platform-button:disabled { opacity: .6; cursor: wait; }
 .share-platform-button[aria-busy="true"] > .share-platform-art { opacity: .25; }
 .share-platform-button:not([aria-busy="true"]):active { opacity: .95; }
-.anonymous-share-section { display: grid; gap: 12px; padding: 0; border: 0; background: transparent; text-align: left; }
-.anonymous-share-section > strong { font-size: 1.1rem; }
 .detail-share-row { width: 100%; gap: 10px; }
 .detail-share-row > .share-platform-button:not(.expanded) { width: 58px; height: 58px; }
 .classmate-picker-dialog { overflow: hidden; }
