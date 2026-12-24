@@ -171,12 +171,13 @@ export function createCommentsDemo({ posts, selection, error }) {
             }
             const start = Number(url.searchParams.get("cursor") || 0);
             const rows = repliesFor(source.id);
-            return { posts: rows.slice(start, start + 2).map(p => ({ ...structuredClone(p), reply_to })),
+            return { posts: rows.slice(start, start + 2).map(p => ({ ...structuredClone(p), reply_to, requires_online_access: true, reply_source_allows_export: true, reply_access_expires_at: Date.now() / 1000 + 60 })),
                 next_cursor: start + 2 < rows.length ? String(start + 2) : null, can_reply_with_video: Boolean(source.can_reply_with_video) };
         }
         if (method === "GET" && (match = path.match(/\/users\/[^/]+\/posts\/([^/]+)$/))) {
+            if (navigator.onLine === false) throw error(0, null, "Offline");
             const post = posts.find((item) => item.id === decodeURIComponent(match[1]));
-            if (!post) throw error(404, { code: "post_unavailable", message: "This post isn't available." });
+            if (!post || post.deleted) throw error(404, { code: "post_unavailable", message: "This post isn't available." });
             return structuredClone(post);
         }
         if ((match = path.match(/\/for-you-gifs\/(trending|search|terms)$/))) {
@@ -347,6 +348,8 @@ export function createCommentsDemo({ posts, selection, error }) {
             const source = posts.find(p => p.id === postId);
             if (source && options.videoCount != null) source.can_reply_with_video = options.canReplyToPost !== false;
         },
+        /** The server stops giving this post out (what a video reply answers was deleted, blocked or made private). */
+        withdraw(postId) { posts.find(p => p.id === postId).deleted = true; },
         /** The next call matching `path` (a RegExp source) and `method` fails with `error`. */
         failNext(path, failure, method = null) { failures.push({ path: new RegExp(path), method, error: failure }); },
         requests: () => requests.slice(),

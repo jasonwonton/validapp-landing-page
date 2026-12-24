@@ -23,6 +23,7 @@ import {
 } from "./comments-model.js";
 import { compactTime, formatShort } from "./model.js";
 import { PROFILES_CHANGED, requireForYouProfile } from "./profile-gate.js";
+import { onReplyAccess, replyNow } from "./reply-access.js";
 import { showSupportCard } from "./support.js";
 import { CREATOR_MARK, ICONS, SCHOOL_MARK, avatarMarkup, esc } from "./view.js";
 
@@ -254,7 +255,7 @@ export async function openForYouComments({
     }, { signal: alive.signal });
     addEventListener("valid:config-refreshed", schedule, { signal: alive.signal });
     const postRepliesOn = () => currentProfile() && videoRepliesEnabled({ post, selection, config });
-    const videos = { posts: [], seen: new Set(), cursor: null, loading: false, failed: false, allowed: false };
+    const videos = { posts: [], seen: new Set(), cursor: null, loading: false, failed: false, allowed: false, left: false };
     let expiryTimer, posting, opening = false;
     const postCamera = () => posting && postRepliesOn() && videos.allowed && model.canComment;
     function videoReplyOn(comment) {
@@ -314,14 +315,27 @@ export async function openForYouComments({
             schedule();
         }
     }
+    onReplyAccess((fresh) => {
+        expireVideos();
+        // Back in the app: the strip it left is read again.
+        if (!fresh || !videos.left || document.hidden) return;
+        videos.left = false;
+        void loadVideos();
+    }, { signal: alive.signal });
     function expireVideos() {
         clearTimeout(expiryTimer);
         if (closing) return;
-        const now = Date.now();
-        videos.posts = videos.posts.filter(item => !item.expires || item.expires > now);
+        const now = document.hidden ? Infinity : replyNow();
+        const live = videos.posts.filter(item => !item.expires || item.expires > now);
+        if (live.length !== videos.posts.length) {
+            videos.left ||= document.hidden;
+            videos.posts = live;
+            // Now, not in the next frame: a page out of sight has none.
+            renderVideos();
+        }
         const until = Math.min(...videos.posts.map(item => item.expires || Infinity));
-        if (Number.isFinite(until)) expiryTimer = setTimeout(expireVideos, Math.min(until - now, 2147483647));
-        schedule();
+        // Once a second: a computer that slept runs its timers late.
+        if (Number.isFinite(until)) expiryTimer = setTimeout(expireVideos, Math.min(until - now, 1000));
     }
     function renderVideos() {
         const host = $("[data-c-videos]");
@@ -1004,7 +1018,7 @@ export async function openForYouComments({
             const tile = fromStrip && videos.posts.find(p => p.id === id);
             if (fromStrip && !tile) return;
             const authorized = () => currentProfile() && !postContext.hooks.denies?.(tile || { id })
-                && (!tile || (postRepliesOn() && (!tile.expires || tile.expires > Date.now())));
+                && (!tile || (postRepliesOn() && (!tile.expires || tile.expires > replyNow())));
             if (authorized()) return void overComments(() => authorized() && postContext.hooks.openPost(id, { reply: { current: authorized, expires: tile?.expires } }));
             return schedule();
         }

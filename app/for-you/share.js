@@ -17,6 +17,7 @@ import { alertSheet } from "../ui-dialogs.js";
 import { COPY } from "./model.js";
 import { ICONS, esc } from "./view.js";
 import { openSheet } from "./sheets.js";
+import { needsAccess, replyNow } from "./reply-access.js";
 
 const HOST = "validapp.lol";
 const TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -114,18 +115,17 @@ export function sendableChats(chats) {
 }
 
 /**
- * ForYouVideoDownload.allowed: anyone's public video, and your own unless it
- * answers someone else's post or comment and that source says no. An unknown
- * audience fails closed. `main` owners are matched by account id: the server
- * marks `is_mine` on For You profiles only.
+ * ForYouVideoDownload.allowed: anyone's public video, and your own. A video
+ * that answers a post or comment also needs that source's yes, whoever may see
+ * it (the server names it on every one). An unknown audience fails closed.
+ * `main` owners are matched by account id: the server marks `is_mine` on For
+ * You profiles only.
  */
 export function canSaveVideo(post, viewerId) {
-    if (post?.kind !== "video") return false;
+    if (post?.kind !== "video" || (needsAccess(post) && post.reply_source_allows_export !== true)) return false;
     if (post.audience === "everyone") return true;
     const owner = post.owner || {};
-    const mine = owner.is_mine === true || (owner.identity_kind !== "alt" && Boolean(viewerId) && owner.user_id === viewerId);
-    return mine && (post.reply_source_allows_export === true
-        || !(post.requires_online_access || post.reply_to_comment || post.reply_to));
+    return owner.is_mine === true || (owner.identity_kind !== "alt" && Boolean(viewerId) && owner.user_id === viewerId);
 }
 
 const chatName = (chat) => String(chat.display_name || chat.name || "").trim();
@@ -229,7 +229,7 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
             let closing = false;
             // ForYouShareSends: picked, sending, sent, failed, and one request id per chat across retries.
             const sends = { selected: new Set(), sending: new Set(), sent: new Set(), failed: new Set(), requestIds: new Map() };
-            const save = { stage: null, done: false, note: "", file: null, handOver: null, cancel: new AbortController() };
+            const save = { stage: null, done: false, note: "", file: null, until: Infinity, handOver: null, cancel: new AbortController() };
             // Close, sign-out and a profile change all end here: the save stops and its file goes.
             dialog.addEventListener("close", () => { save.cancel.abort(); save.file = null; }, { once: true });
             const statusOf = (id) => (sends.sending.has(id) ? "sending" : sends.sent.has(id) ? "sent" : sends.failed.has(id) ? "failed" : sends.selected.has(id) ? "selected" : "idle");
@@ -334,6 +334,8 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
             async function saveVideo() {
                 if (save.stage || save.done) return;
                 const { signal } = save.cancel;
+                // A video reply's file waits for a second tap no longer than its minute.
+                if (save.until <= replyNow()) save.file = null;
                 // A file kept from an earlier tap goes over inside this one, with
                 // nothing awaited first: a browser opens its sheet only for a fresh tap.
                 const fresh = Boolean(save.file);
@@ -342,10 +344,11 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
                 try {
                     if (!fresh) {
                         renderSave(SHARE_COPY.downloading);
-                        const { fetchSavedVideo, handOver } = await import("./save-video.js");
+                        const { checkReplyAgain, fetchSavedVideo, handOver } = await import("./save-video.js");
                         const file = await fetchSavedVideo({ api, postId: post.id, signal });
+                        const until = needsAccess(post) ? await checkReplyAgain({ api, post, signal, allowed: (card) => canSaveVideo(card, owner) }) : Infinity;
                         if (!current()) return done(null);
-                        Object.assign(save, { file, handOver });
+                        Object.assign(save, { file, until, handOver });
                     }
                     renderSave(SHARE_COPY.saving);
                     outcome = await save.handOver(save.file, { fresh });

@@ -10,6 +10,7 @@ import { ICONS, esc } from "./view.js";
 import { createPostPlayer } from "./controller.js";
 import { isWebOff } from "./contract.js";
 import { screenElement, whenHidden } from "./profile.js";
+import { needsAccess } from "./reply-access.js";
 
 export const POST_ROUTE_COPY = Object.freeze({
     loading: "Loading post",
@@ -78,6 +79,19 @@ export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hook
             replyChecks.add(current);
             document.addEventListener("visibilitychange", current, { signal: read.signal });
             window.addEventListener("valid:config-refreshed", current, { signal: read.signal });
+        } else replyChecks.add(gone);
+        // A video reply that isn't given again when its minute ends says so here.
+        function gone() {
+            if (current() && needsAccess(card) && hooks.denies(card)) showMissing({ status: 404 });
+        }
+        function showMissing(error) {
+            const missing = postMissing(error);
+            state.innerHTML = `<div class="fy-post-route-message" role="status">
+                <span class="fy-post-route-icon">${missing.icon}</span>
+                <strong>${esc(missing.title)}</strong>
+                ${missing.detail ? `<p>${esc(missing.detail)}</p>` : ""}
+                ${missing.retry ? `<button class="fy-state-button" type="button" data-fy-route-retry>${POST_ROUTE_COPY.tryAgain}</button>` : ""}
+            </div>`;
         }
         async function load() {
             if (!current()) return;
@@ -101,13 +115,7 @@ export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hook
             } catch (error) {
                 if (!current() || error?.staleAccount) return;
                 if (isWebOff(error)) { hooks.turnOff(); closeScreen(screen); return; }
-                const missing = postMissing(error);
-                state.innerHTML = `<div class="fy-post-route-message" role="status">
-                    <span class="fy-post-route-icon">${missing.icon}</span>
-                    <strong>${esc(missing.title)}</strong>
-                    ${missing.detail ? `<p>${esc(missing.detail)}</p>` : ""}
-                    ${missing.retry ? `<button class="fy-state-button" type="button" data-fy-route-retry>${POST_ROUTE_COPY.tryAgain}</button>` : ""}
-                </div>`;
+                showMissing(error);
             }
         }
         screen.addEventListener("click", (event) => {
@@ -119,6 +127,7 @@ export function createPostRoute({ api, mediaKeys, outbox, selection, sound, hook
         void load();
         await closed;
         replyChecks.delete(current);
+        replyChecks.delete(gone);
         clearTimeout(expiryTimer);
         live.delete(player);
         read.abort();
