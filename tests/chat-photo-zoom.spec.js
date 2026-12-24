@@ -2,6 +2,10 @@
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
+// The fingers' places below are a phone's: on a wide screen a photo narrower than
+// it moves to the middle as it grows, and the spot under them with it.
+test.use({ viewport: { width: 412, height: 839 } });
+
 const viewer = page => page.locator("[data-chat-media-viewer]");
 const photo = page => viewer(page).locator(".chat-viewer-media > img:not(.chat-viewer-placeholder)");
 const box = locator => locator.evaluate(node => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
