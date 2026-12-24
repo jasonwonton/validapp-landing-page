@@ -109,7 +109,10 @@ async function pastePhoto(page) {
         const clipboardData = new DataTransfer();
         const blob = await (await fetch("/assets/AppIconV2.png")).blob();
         clipboardData.items.add(new File([blob], "photo.png", { type: "image/png" }));
-        field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, cancelable: true, bubbles: true }));
+        // Firefox gives a made-up paste an empty clipboard; a real one has the files.
+        const paste = new ClipboardEvent("paste", { clipboardData, cancelable: true, bubbles: true });
+        if (!paste.clipboardData?.files.length) Object.defineProperty(paste, "clipboardData", { value: clipboardData });
+        field.dispatchEvent(paste);
     });
     await expect(page.getByRole("button", { name: "Preview selected photo" })).toBeVisible();
     await page.getByRole("button", { name: "Send message", exact: true }).click();
@@ -154,10 +157,11 @@ for (const inFlight of [false, true]) test("Delete takes an unsent photo back fo
 
 test("a refused text says why instead of offering a retry; one that can still go offers it", async ({ page }) => {
     await room(page);
-    await page.evaluate(async (path) => {
-        const { APIError } = await import(path);
-        viewer.sendChatMessage = async (owner, chatId, { body }) => { throw new APIError("You can't message this person.", body === "refused" ? 403 : 503); };
-    }, modulePath("api.js"));
+    await page.evaluate(() => {
+        viewer.sendChatMessage = async (owner, chatId, { body }) => {
+            throw Object.assign(new Error("You can't message this person."), { name: "APIError", status: body === "refused" ? 403 : 503 });
+        };
+    });
     for (const text of ["refused", "try later"]) {
         await composer(page).fill(text);
         await page.getByRole("button", { name: "Send message", exact: true }).click();

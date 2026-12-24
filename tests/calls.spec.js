@@ -1627,6 +1627,29 @@ test("active deadline belongs to a joined call and still cuts off stalled join c
     expect(await page.evaluate(() => __callLog.filter(([op]) => ["connect","microphone","leave","end"].includes(op)))).toEqual([]);
 });
 
+for (const told of [true, false]) test("a group call others answered stops ringing here once it is missed, " + (told ? "when the server says so" : "with no event"), async ({ page }) => {
+    await installCallHarness(page);
+    await page.clock.install({ time: new Date("2026-12-23T17:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-12-23T17:00:10Z"));
+    await measureClock(page, 0);
+    await page.evaluate(async () => {
+        window.__group = { id:"group", chat_id:"chat-1", initiated_by_user_id:"user-2", media_type:"audio", state:"active", caller_name:"Maya",
+            viewer_invitation_state:"invited", ringing_expires_at:new Date(__serverNow() + 20_000).toISOString(), max_ends_at:new Date(__serverNow() + 14_400_000).toISOString() };
+        __callAPI.getCall = async () => ({ ...__group });
+        await __calls.open("group");
+    });
+    await expect(page.locator("[data-call-accept]")).toBeVisible();
+    // Still ringing before its time is up, though others are talking.
+    await page.clock.fastForward(10_000);
+    await expect(page.locator("[data-call-accept]")).toBeVisible();
+    await page.evaluate(() => { __group.viewer_invitation_state = "missed"; });
+    if (told) await page.evaluate(() => __calls.handleRealtimeEvent({ type:"call_invitation_missed", call_id:"group" }));
+    else await page.clock.fastForward(11_000);
+    await expect.poll(() => page.evaluate(() => __calls.isActive())).toBe(false);
+    await expect(page.locator("[data-call-accept]")).toBeHidden();
+    expect(await page.evaluate(() => __callLog.filter(([op]) => ["accept","decline","leave","end"].includes(op)))).toEqual([]);
+});
+
 test("active deadline survives a delayed ringing snapshot after a realtime answer", async ({ page }) => {
     await installCallHarness(page);
     await page.clock.install();

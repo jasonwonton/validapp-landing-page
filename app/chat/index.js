@@ -778,6 +778,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         composer: $(".chat-composer"), scope: pasteScope, getConfig, showToast,
         preview: url => showMediaViewer(url, { label: "Preview selected photo" }),
         publish: sendPastedPhoto, sendText: () => !store.state.replyToMessageId && sendMessage(),
+        keepText: () => {
+            const owner = userId(), chatId = store.state.activeChatId;
+            return text => {
+                if (userId() === owner && store.state.activeChatId !== chatId && !drafts.get(owner, chatId)?.text) drafts.set(owner, chatId, { text });
+            };
+        },
         claim: file => Boolean(photoGroups?.active()) && (void photoGroups.add([file]), true),
     });
 
@@ -1716,10 +1722,11 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         if (!pageButton.disabled && !pages.failed && !pages.manual) moreObserver.observe(pageButton);
     }
 
-    function sameInbox() {
+    // `anyTab`: the list also feeds the tab's unread number, so a reconnect refreshes it from another tab.
+    function sameInbox({ anyTab = false } = {}) {
         const generation = listGeneration, viewer = userId(), revision = api.sessionRevision;
         return () => viewer && viewer === userId() && String(viewer) === viewUserId && generation === listGeneration &&
-            revision === api.sessionRevision && activation?.isCurrent() && chatsEnabled();
+            revision === api.sessionRevision && activation && (anyTab || activation.isCurrent()) && chatsEnabled();
     }
 
     function loadHead(rows) {
@@ -1821,7 +1828,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (reconcile) reconcileAfterLoad = true;
             return;
         }
-        const current = sameInbox();
+        const current = sameInbox({ anyTab: true });
         if (!current()) return;
         const generation = listGeneration;
         store.state.loadingList = true;

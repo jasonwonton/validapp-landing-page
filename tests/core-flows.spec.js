@@ -794,7 +794,8 @@ test("play supports shuffle and paid classmate nominations", async ({ page }) =>
     await candidate.click();
     await expect(page.locator("#auraSpendTitle")).toHaveText(`Nominate ${name}?`);
     await page.locator("#confirmAuraSpend").click();
-    await expect(dialog).toBeHidden();
+    // The confirmation and the list under it both close.
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
     await expect(page.getByText("Who should plan the senior trip?")).toBeVisible();
 });
 

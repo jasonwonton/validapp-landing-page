@@ -97,7 +97,10 @@ test("a pasted photo stays in the chat", async ({ page }) => {
     await page.locator(".chat-composer textarea").evaluate(async (input) => {
         const blob = await (await fetch("/assets/AppIconV2.png")).blob(), data = new DataTransfer();
         data.items.add(new File([blob], "photo.png", { type: "image/png" }));
-        input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+        // Firefox gives a made-up paste an empty clipboard; a real one has the files.
+        const paste = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+        if (!paste.clipboardData?.files.length) Object.defineProperty(paste, "clipboardData", { value: data });
+        input.dispatchEvent(paste);
     });
     await page.locator(".chat-send-button").click();
     await expect.poll(() => sends(page)).toEqual([{ once: false, reply: null }]);

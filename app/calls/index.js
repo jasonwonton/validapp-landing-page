@@ -434,10 +434,17 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     // every 15 s; an incoming ringer closes after this many.
     const STATUS_RETRY_MS = 15_000, MAX_STATUS_FAILURES = 4;
 
+    // Still ringing here, but the server has marked this person's invitation
+    // missed: a group call goes on without them, so the ringer closes.
+    const missedHere = (call) => currentCall?.viewer_invitation_state === "invited" && !operationInFlight
+        && call.viewer_invitation_state === "missed" && !TERMINAL_STATES.has(call.state);
+
     function scheduleLifecycleCheck(call, { failures = 0 } = {}) {
         clearTimeout(lifecycleTimer);
         lifecycleTimer = null;
-        const deadline = call?.state === "active" ? call.max_ends_at : call?.ringing_expires_at;
+        // Others may have answered a group call that still rings here: the ring ends on its own time.
+        const stillInvited = call?.viewer_invitation_state === "invited" && call.ringing_expires_at;
+        const deadline = call?.state === "active" && !stillInvited ? call.max_ends_at : call?.ringing_expires_at;
         const deadlineTime = Date.parse(deadline || "");
         if (call?.state === "active" && call.viewer_invitation_state === "accepted" && Number.isFinite(deadlineTime)) {
             return scheduleDurationLimit(call, deadlineTime);
@@ -484,6 +491,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                 const refreshed = await api.getCall(userId(), call.id);
                 if (!isCurrent(token) || currentCall !== call || predatesAnswer(refreshed)) return;
                 if (rejoinRevoked(refreshed)) return finish({ notifyBackend: false });
+                if (missedHere(refreshed)) return finish({ notifyBackend: false, outcome: callOutcome("missed") });
                 currentCall = refreshed;
                 if (TERMINAL_STATES.has(refreshed.state)) await finish({ notifyBackend: false, outcome: callOutcome(refreshed.state) });
                 else { scheduleLifecycleCheck(refreshed); renderParticipants(); }
@@ -1617,6 +1625,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             if (ringingHere && ["accepted", "declined"].includes(call.viewer_invitation_state)) {
                 return finish({ notifyBackend: false, outcome: call.viewer_invitation_state === "accepted" ? "Answered on another device" : "Call declined" });
             }
+            if (missedHere(call)) return finish({ notifyBackend: false, outcome: callOutcome("missed") });
             if (predatesAnswer(call)) return;
             if (rejoinRevoked(call)) return finish({ notifyBackend: false });
             currentCall = call;

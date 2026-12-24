@@ -184,5 +184,7 @@ test("signing out forgets the account's controls before the next person signs in
     expect(fine.forB).toBeNull();
     expect(fine.afterForget).toBeNull();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    // Sign-out ends on the signed-out page. Reading or closing this page before that races it.
+    await page.waitForURL((url) => !url.searchParams.has("demo") && url.searchParams.get("signin") === "1");
     await expect(page.locator(".settings-fine-controls")).toHaveCount(0);
 });

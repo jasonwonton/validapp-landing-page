@@ -1,5 +1,5 @@
 import { mediaImageMarkup } from './media-url.js';
-import { mount } from '../quiz/game.js';
+import { count, mount } from '../quiz/game.js';
 
 export function openQuiz({api, profile, destination, challenge}) {
     const dialog = document.createElement('dialog');
@@ -26,6 +26,7 @@ export async function claimGuestElo(api, created = false) {
     if (!user) return;
     try {
         const pending = JSON.parse(sessionStorage.getItem(slot));
+        if (created) count('account', pending?.link === true);
         if (!/^[a-f0-9]{64}$/.test(pending?.key || '')) return;
         if (!pending.user && created) {
             pending.user = user;

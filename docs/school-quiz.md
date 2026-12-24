@@ -1,24 +1,67 @@
 # Smartest School on the web
 
-The public entry is https://validapp.lol/quiz/. The link with ?c=<uuid> starts
-the same five questions against the sender’s recorded answers and is unranked.
-It does not open a live room. A seven-day challenge contains no name, school,
-login credential or client-supplied score. The public challenge contains only a score and link. Share my rank and Share school rank preview a 1080 × 1920 PNG with
-the selected comparison group, school name, rank and Elo. Personal cards
-omit the student’s identity and game count. File sharing opens the system
-menu. Save image downloads the card. Copy link uses the general play URL.
+The public entry is https://validapp.lol/quiz/. A challenge link is
+https://validapp.lol/quiz/c/<uuid>, a small server page with a picture that
+sends people to /quiz/?c=<uuid>. Older ?c= links keep working. A challenge
+starts the same five questions against the sender's recorded answers. It is
+for bragging: it never changes a rating or a school score. The link contains
+no name, school, login credential or client-supplied score.
 
-Guest results lead with Rep my school.
-School selection and registration are optional. Only future eligible matches
-affect school standings. Signed-in results lead with Challenge a friend.
-The link icon beside the challenge copies its URL. Only a tap on Challenge a friend
-or Copy link creates the replay. The first action opens the share sheet.
-The second copies the URL even if sharing is supported. Cancel leaves the clipboard alone. Without native
+## The weekly school score
+
+A school's score is the best live game this week from each of its five best
+students, added up. The server owns every number. The page asks for it in
+four places, and each one falls back when the server is older or weekly
+scores are off:
+
+- Home (member): GET /standing. Play never waits for it. Fallback: Your Elo.
+- Live result (member): GET /standing?match=. The title, scores and buttons
+  draw at once and the card's space is reserved. Fallback: the Elo card.
+- Rep my school (guest): GET /guest-standing?school=, with the guest header.
+  Fallback: the earlier sign-up text.
+- Rankings: weekly=true. An answer without `weekly` draws the Elo board.
+
+The rank card is the hero of a live result. The card opens Rankings on the
+board it describes. Its share button makes the school picture from the
+numbers already on screen. A member with a hidden school gets no claim about
+the school. A rank picture may name other schools, never another student.
+
+## Challenges
+
+The challenge home reads the score to beat, and for members the sender's
+name. A failed or slow read shows Beat my score and can still be played.
+Guests never see a name. Your challenge lists who played your link. It opens
+from the home line, or from an alert at /app/?quiz=results&c=<uuid>. An alert
+may replace an open quiz, but never a question on the clock. Sharing from
+this list sends the same link again. Without `link` in the answer the page
+shares the older ?c= form.
+
+Only a tap on Challenge a friend, Send yours back or Copy link creates the
+replay. The first two open the share sheet. Copy link copies the URL even if
+sharing is supported. Cancel leaves the clipboard alone. Without native
 sharing, copy the URL alone. If both APIs are unavailable, select the link
-for manual copying. Play again starts an unrelated match.
+for manual copying.
+
+## Practice round
+
+quiz/practice.js runs one round in the browser from quiz/instant.json. It is
+downloaded only after a live start is refused with 429 or 503, or cannot
+reach the server, and one retry has failed. The one-minute limit skips the
+retry. It answers with the server's own snapshot shapes, so game.js draws it
+unchanged. It is labelled, never sent, never rated and cannot be shared. A
+challenge never becomes practice: it retries twice, then offers Try again.
+
+## Counting
+
+POST /count sends one word, the surface and whether a challenge link was
+open. It carries no identity, uses keepalive and ignores every error: open,
+link_open, join_tap, account, card_share, link_share, practice_start,
+practice_finish.
+
+## Guest identity and sign-up
 
 The guest credential is 32 random bytes in browser storage. It is sent only
-to guest play and the signed-in signup claim. Completing registration in the
+to guest play, guest standings and the signed-in signup claim. Completing registration in the
 same tab transfers unexpired guest Elo once, including losses. Existing accounts
 keep their own ratings. The current rating counts after a transfer, without creating a historical interschool result. A school hint can prefill
 the signup picker when the directory confirms the same school. The account
@@ -52,11 +95,13 @@ unlock decision and uses the existing profile viewer.
    keep the same games and order in both variants.
    No new paid calls. Static assets use the existing web origin.
 
-Within 50 mi and State request average=true and window=all. Rank schools by
-the mean of current students’ personal Elo after one student completes one
-ranked game. Display the server minimum on empty boards. Omit counts and
-accuracy. An older response or SCHOOL_QUIZ_AVERAGE_MIN_PLAYERS=0 restores
-the interschool standings. Keep individual profiles within My school.
+Rankings request average=true, window=all and weekly=true. A weekly answer
+shows points, open spots, last week's place and Top 5 count under the fifth
+counting player. When Classmates is locked, My school holds only your own
+row, which you can still share. An older answer ranks schools by the mean of
+current students' personal Elo. Display its server minimum on empty boards.
+SCHOOL_QUIZ_AVERAGE_MIN_PLAYERS=0 restores the interschool standings. Keep
+individual profiles within My school.
 
 For a legacy counted match, show personal Elo and the 50-mile school position in
 separate rows. The rank opens the nearby board. Hide it for guests, replays,
@@ -67,17 +112,23 @@ use the local crest so third-party logos cannot break PNG export.
 ## Copy for Jason
 
 - Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Represent your school in Trivia!
-- Your Elo {rating} / Guest Elo {rating} / Beat my score / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
+- {school} is #{rank} this week / Take the first spot for {school} / {n} played your challenge / Someone played your challenge / Your Elo {rating} / Rating {rating} / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
+- Beat {name}’s {score} / Beat this {score} / Beat {name}’s score / Beat my score / {name} will see your score. / They’ll see your score. / Play
 - Finding a rival… / Cancel / VS / Rival answered / You / Rival / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts / 100 base + {bonus} speed / Time’s up · {answer} / Incorrect · {answer}
 - {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Your Elo / Guest Elo / {n} of 5 correct
-- You won! 🎉 / Draw / You lost / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / {n} of 5 correct · {rating} / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
-- Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Keep your {rating} Elo when you sign up. / Future matches can raise your school’s rank. / Open Valid / Change school
-- My school / Within 50 mi / State / You / {rating} Elo / #{rank} / #{before} → #{after} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Classmates / Take the first spot / Play a ranked match to get on your school’s board. / No schools ranked nearby yet / No schools ranked in your state yet / Average Elo / Schools rank by average Elo once 1 student plays. / Schools rank by average Elo once {n} students play. / Share school rank
-- I got {score} in Smartest School 🧠 Think you can beat me? / Link copied! / Challenge link / Game link / Couldn’t share. Try again.
-- Loading rankings… / Share my rank / Share rank / Share image / Save image / Back to rankings / Save the image to share it. / Couldn’t create image. Try again.
-- Smartest School / I’m ranked / We’re ranked / #{rank} / at {school} / in 1v1 trivia / within 50 miles / in the state / {rating} Elo / validapp.lol/quiz
-- I’m #{rank} at {school} · {rating} Elo / {school} is #{rank} [within 50 miles or in the state] · {rating} Elo
+- You won! 🎉 / So close / You lost / Draw / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
+- #{rank} / {school} / High schools within 50 mi / Middle schools within 50 mi / High schools in your state / Middle schools in your state / Up from #{rank}. You added {n}. / You added {n}. / Your best this week is {score}. / {n} points behind {school} / Top of the board / {n} spots open. Bring a friend. / Take the first spot / Share school rank / Rating {rating} ({change})
+- You beat {name}! / {name} still has it / You beat it! / Still standing / Dead even / Challenges are for bragging. Live games count for your school. / Play one for {school} / Play one for your school / Send yours back
+- Practice round / Live games are full. / Couldn’t connect. / Play a quick practice round. / Play / Computer / Practice doesn’t count for your school. / Try a live game / Practice again
+- Lots of players. Retrying… / Live games are full. / Try again in a minute. / Try again / Cancel
+- Your challenge / {n} played / {n} couldn’t beat your {score} / Your score: {score} / Someone / Beat you / You won / Tied / Loading…
+- Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Keep your {rating} Elo when you sign up. / Future matches can raise your school’s rank. / Your {score} puts {school} at #{rank} / Your {score} helps {school} / {school} is #{rank} this week / Join Valid to make it count. / Join Valid to play for your school. / Join Valid / Change school
+- My school / Within 50 mi / State / #{rank} this week / You’re #{rank} this week / Last week #{rank} / New week in {n} days / New week tonight / Points / {n} spots open / Top 5 count / Live games count for your school. / You / {rating} Elo / #{rank} / #{before} → #{after} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Classmates / Take the first spot / No games yet this week / Play a ranked match to get on your school’s board. / No schools ranked nearby yet / No schools ranked in your state yet / Average Elo / Schools rank by average Elo once 1 student plays. / Schools rank by average Elo once {n} students play. / Share school rank
+- I got {score} out of 600 in Smartest School 🧠 Beat me? / Link copied! / Challenge link / Game link / Couldn’t share. Try again.
+- Loading rankings… / Share my rank / Share rank / Share image / Save image / Back / Back to rankings / Save the image to share it. / Couldn’t create image. Try again.
+- Smartest School / I’m ranked / We’re ranked / #{rank} / at {school} / in 1v1 trivia / within 50 miles / in the state / High schools within 50 miles / Middle schools within 50 miles / High schools in the state / Middle schools in the state / This week / {rating} Elo / validapp.lol/quiz
+- I’m #{rank} at {school} · {rating} Elo / {school} is #{rank} [within 50 miles or in the state] · {rating} Elo / … · {score} points this week
 - Match in progress / Resume match / Quiz unavailable / Join a school to play / Couldn’t connect / New match / Try again / Could not open Smartest School.
 
 Questions, answer options, school names, first names, dynamic badges and
@@ -128,8 +179,12 @@ guest label when appropriate. With older responses or the switch off,
 retain the existing result summary. Unranked games have no Elo movement.
 
 
-The start screen fetches only the current player's Elo without delaying
-Play. An expired or new guest starts at 1200. An initial lookup does not
-persist a guest identity. Friend challenges skip the read. A late response
-cannot update a later screen. With SCHOOL_QUIZ_MATCHUP off, an old API or
-a failed lookup the number stays hidden.
+The start screen never delays Play. A brand-new guest has no saved key, so
+nothing is read. A returning guest sees Rating, without creating a new
+identity. A late response cannot update a later screen. A failed lookup
+leaves the line empty.
+
+The last three seconds turn the time bar red with a gentle pulse. Each reveal
+gives one short vibration where the browser and the app's haptics setting
+allow it. A rank that improved counts up once. Reduced motion stops the
+pulse and the count. There is no sound.
