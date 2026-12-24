@@ -80,14 +80,20 @@ for (const layout of ["classic", "redesign"]) test(`notification targets show th
     });
     await openNotification(page, query + "tab=profile&notification=aura_gifted");
     await expect(page.locator("[data-profile-stat='aura']")).toBeFocused();
-    const aura = await ring(page.locator("[data-profile-stat='aura']"));
-    expect(aura).toMatchObject({ animation: "question-target", inset: aura.border });
+    // The fresh profile replaces the element, and its ring, once more.
+    let aura, purchases;
+    await expect(async () => {
+        aura = await ring(page.locator("[data-profile-stat='aura']"));
+        expect(aura).toMatchObject({ animation: "question-target", inset: aura.border });
+    }).toPass({ timeout: 3000 });
     expect(aura.shadow).toMatch(/0px 0px 0px 5px$/);
 
     await openNotification(page, query + "tab=profile&notification=boost_expired&boost_type=targeted");
     await expect(page.locator("#purchasesSection")).toBeFocused();
-    const purchases = await ring(page.locator("#purchasesSection"));
-    expect(purchases).toMatchObject({ animation: "question-target", inset: purchases.border });
+    await expect(async () => {
+        purchases = await ring(page.locator("#purchasesSection"));
+        expect(purchases).toMatchObject({ animation: "question-target", inset: purchases.border });
+    }).toPass({ timeout: 3000 });
     expect(purchases.shadow).toMatch(/0px 0px 0px 5px$/);
 });
 
