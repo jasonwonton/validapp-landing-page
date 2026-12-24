@@ -690,6 +690,15 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-sound-glyph .fy-icon { width: 24px; height: 24px; }
 .fy-sound-summary { display: grid; min-width: 0; padding-top: 4px; gap: 8px; overflow-wrap: anywhere; }
 .fy-sound-summary h2 { font-size: clamp(20px, 6vw, 24px); line-height: 1.16; }
+/* SoundHeaderCard.info: a pencil beside your sound's name, or Name your sound under it (Six7CompactButtonStyle). */
+.fy-sound-name { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.fy-sound-named { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
+.fy-sound-named h2 { min-width: 0; }
+.fy-sound-rename { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-top: -2px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.fy-sound-rename::after { content: ""; position: absolute; inset: -6px; }
+.fy-sound-rename .ui-icon { width: 17px; height: 17px; stroke-width: 2.6; }
+.fy-sound-name-it { max-width: 100%; min-height: 44px; padding: 0 14px; border: 2px solid var(--outline); border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 16px; line-height: 1.1; cursor: pointer; }
+.ui-sheet-reason-field.fy-sound-name-field { height: 48px; font-family: inherit; }
 .fy-sound-summary .fy-bio-mention { justify-self: start; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
 .fy-sound-actions { grid-column: 1 / -1; display: flex; gap: 10px; }
 .fy-sound-actions button { display: flex; align-items: center; justify-content: center; height: 56px; padding: 0; border: 2px solid var(--outline); border-radius: 28px; background: var(--white); color: var(--ink); font: inherit; cursor: pointer; }

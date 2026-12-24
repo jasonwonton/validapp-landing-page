@@ -422,3 +422,10 @@ body.fy-showing .bottom-nav.floating-tabs { background: #000; }
 [data-app-font="mono"] { --app-font: ui-monospace, "SFMono-Regular", Consolas, monospace; }
 :root[data-app-font] :is(.chat-room-screen,[data-chat-settings-dialog])[data-chat-color="teal"] { --chat-appearance-color: var(--app-bubble,#003f42); }
 :root[data-app-font] a:not([class]) { color: var(--app-link, revert); }
+
+/* Someone whose profile isn't available (iOS ProfileUnavailableMessage). */
+#classmateProfileDialog.is-unavailable :is(.detail-overflow, .profile-polls-section) { display: none; }
+.profile-unavailable { display: grid; align-content: center; justify-items: center; gap: 12px; min-height: 65vh; padding: 28px; text-align: center; }
+.profile-unavailable .ui-icon { width: 44px; height: 44px; margin-bottom: 4px; color: var(--muted); }
+.profile-unavailable h2 { margin: 0; font-size: 22px; font-weight: 400; line-height: 1.2; }
+.profile-unavailable p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.35; }

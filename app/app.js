@@ -1032,6 +1032,11 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     if (state.signedInUserId) forgetSharedLink();
     void creatorProgramPromise?.then((program) => program.reset()).catch(() => null);
     clearCachedAppState(userId);
+    // Unsent messages, drafts and a question being written go as with Sign out,
+    // also when another device logged this one out (Privacy > Devices). Play's
+    // unsent votes wait for the same account (iOS handleSessionInvalidation).
+    if (userId) void import("./chat/outbox.js").then(({ clearChatOutboxes }) => clearChatOutboxes(userId)).catch(() => null);
+    clearQuestionSubmissionState();
     inboxSearchModule?.observeSearchPager(null);
     pausePlayVotes();
     forgetForYouOutboxes();
@@ -2139,6 +2144,8 @@ async function handleOpenLink() {
         api, state, demoMode, contactsHost, current, chatsOn, showToast, switchPanel, votesAreIn, openCamera, openQuestionDialog, openChatFromElsewhere,
         openDetailScreen, closeDetailScreen, openInbox: openProfileInbox, friends: () => friendsMayShow() ? friends() : null,
         forYou: () => forYouMayShow() ? forYouPromise : null,
+        // The demo's Activity switch is its own (activity/demo.js).
+        activity: () => chatsOn() && (demoMode || state.config?.activity_log_enabled === true) ? activityInbox() : null,
     })).catch(() => null);
 }
 
@@ -2988,10 +2995,12 @@ function renderTabBadges() {
         const totalUnread = unread + Number(state.chatUnreadCount || 0);
         const badgePromise = totalUnread > 0 ? navigator.setAppBadge(totalUnread) : navigator.clearAppBadge?.();
         Promise.resolve(badgePromise).catch(() => null);
-        // The worker counts pushes on top of what the page last showed.
-        if (state.syncedBadgeCount !== totalUnread) {
-            state.syncedBadgeCount = totalUnread;
-            navigator.serviceWorker?.controller?.postMessage({ type: "VALID_BADGE_SYNC", count: totalUnread });
+        // The worker counts pushes on top of what the page last showed, and takes
+        // the chats' part off when one is read from its notification.
+        const synced = `${totalUnread}:${state.chatUnreadCount}`;
+        if (state.syncedBadgeCount !== synced) {
+            state.syncedBadgeCount = synced;
+            navigator.serviceWorker?.controller?.postMessage({ type: "VALID_BADGE_SYNC", count: totalUnread, chats: state.chatUnreadCount });
         }
     }
     // ProfileTabBadge.needsProfilePicture: "!" only while there is no photo (or the default one).
@@ -4163,7 +4172,7 @@ async function openSchoolRoster({ targeted = false, targetBack = false, restore 
             vote: () => { dialog.close(); switchPanel("play"); },
             invite: button => shareProfileInvite(button, "imessage"),
             select(person) {
-                if (!targeted) return openClassmateProfile(person.user_id, person, { fromDirectory: true, unavailableToast: true });
+                if (!targeted) return openClassmateProfile(person.user_id, person, { fromDirectory: true });
                 dialog.close();
                 openAuraSpend("targeted", person);
                 if (targetBack && state.pendingAuraPurchase?.kind === "targeted") state.pendingAuraPurchase.targetBack = true;
@@ -4420,7 +4429,7 @@ function classmateOnTop(open) {
     });
 }
 
-async function openClassmateProfile(userId, fallbackPreview = null, { unavailableToast = false, fromDirectory = false } = {}) {
+async function openClassmateProfile(userId, fallbackPreview = null, { fromDirectory = false } = {}) {
     const preview = fromDirectory ? fallbackPreview : [...(state.classmateDirectory || []), ...(state.classmates || [])]
         .find((classmate) => String(classmate.user_id) === String(userId)) || fallbackPreview;
     if (!preview) return;
@@ -4431,6 +4440,7 @@ async function openClassmateProfile(userId, fallbackPreview = null, { unavailabl
     state.selectedClassmateAskTarget = null;
     state.selectedClassmateTopQuestionsWeekly = null;
     state.selectedClassmateTopQuestionsAllTime = null;
+    $("#classmateProfileDialog").classList.remove("is-unavailable");
     renderClassmateProfile();
     $("#classmateProfileStatus").textContent = "Loading profile...";
     openDetailScreen($("#classmateProfileDialog"));
@@ -4442,15 +4452,7 @@ async function openClassmateProfile(userId, fallbackPreview = null, { unavailabl
         api.getProfileAskTarget(userId),
     ]);
     if (generation !== state.classmateProfileGeneration) return;
-    // A feed row's person the server won't show this account (gone, or a block
-    // either way: a content refusal): closed again with the feed's own line.
-    if (unavailableToast && requests[0].status === "rejected" && isContentRefusal(requests[0].reason)) {
-        if (!$("#classmateProfileDialog").classList.contains("hidden")) {
-            closeDetailScreen($("#classmateProfileDialog"));
-            showToast("This person doesn’t have an available profile yet.");
-        }
-        return;
-    }
+    if (requests[0].status === "rejected" && requests[0].reason?.status === 404) return renderUnavailableProfile();
     if (requests[0].status === "fulfilled") state.selectedClassmateProfile = requests[0].value;
     if (requests[1].status === "fulfilled") state.selectedClassmateTopQuestionsWeekly = requests[1].value;
     else state.selectedClassmateTopQuestionsWeekly = [];
@@ -4467,6 +4469,20 @@ async function openClassmateProfile(userId, fallbackPreview = null, { unavailabl
         ? readFailureMessage(requests[0].reason, "Could not load this profile.")
         : "";
     renderClassmateProfile();
+}
+
+// PersonProfileLayout.unavailable: the server has no profile for this account
+// (gone, hidden, or they blocked it). It never says which, and nothing of
+// theirs stays: no name, photo, polls, Add or menu.
+function renderUnavailableProfile() {
+    ensureProfileStyles();
+    closeDetailActionMenus();
+    state.selectedClassmateProfile = null;
+    $("#classmateProfileDialog").classList.add("is-unavailable");
+    $("#classmateProfileStatus").textContent = "";
+    $("#classmateProfileCard").innerHTML = `<div class="profile-unavailable" role="status">${uiIcon("person-circle-x")}<h2>This account isn't available</h2><p>You can't see this profile right now.</p></div>`;
+    $("#classmateWeeklyPolls").replaceChildren();
+    $("#classmateAllTimePolls").replaceChildren();
 }
 
 function backToClassmates() {
@@ -7885,7 +7901,7 @@ function openGiveTbhSheet() {
 async function openFeedRowProfile(userId, rowPreview = null) {
     const row = state.feedItems.find((item) => String(item.contact_user_id) === String(userId));
     const preview = { user_id: userId, first_name: row?.voted_for_name || row?.contact_name || "", last_name: "", profile_picture_url: row?.voted_for_profile_picture_url || null, ...(rowPreview || {}), rowPreview: true };
-    await openClassmateProfile(userId, preview, { unavailableToast: true });
+    await openClassmateProfile(userId, preview);
 }
 
 // OpensPersonProfile: a name or photo that opens the person's profile. Callers
@@ -10334,7 +10350,7 @@ const contactsHost = {
     offerAdds, loadBlocks: () => loadBlockedPeople(),
     blockedIds: () => state.playBlockedUserIds || [], assetURL: (path) => api.assetURL(path),
     openScreen: (screen) => openDetailScreen(screen), closeScreen: (screen, options) => closeDetailScreen(screen, options),
-    openProfile: (person) => openClassmateProfile(person.user_id, person, { unavailableToast: true }),
+    openProfile: (person) => openClassmateProfile(person.user_id, person),
     createTrackedInvite, inviteStatus: () => state.inviteStatus, refreshInviteStatus,
     shareInvite: ({ surface, button }) => sharePlayInvite({ surface, button, available: accountScope() }),
     invited: (contact) => { if (contact.invite_suggested) recordPlayInvited(contact); },
@@ -10682,7 +10698,7 @@ function chatsRouteContext() {
         isBlocked: repeatPartnerBlocked, ensureBlocks: loadBlockedPeople,
         // Chats → Requests: the Friends store's add requests beside the invitations.
         getFriends: () => (friendsMayShow() ? friends() : null), offerAdds,
-        openProfile: (person, options) => openClassmateProfile(person.user_id, person, options), safety: safetyFlows,
+        openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
         onPlay: async () => {
             if (!state.profile?.school_id) return showToast('Join a school to play the Game of the Week.');
             await openWeeklyGame({ launch: true });
@@ -12662,7 +12678,7 @@ function bindEvents() {
         void forgetPlayVotes();
         void waitForSignOut();
     });
-    addEventListener("valid:session-expired", () => showSignedOut("Your session expired. Sign in with your passkey again."));
+    addEventListener("valid:session-expired", () => showSignedOut("You were signed out. Log in again."));
     addEventListener("popstate", handleAppPopState);
     addEventListener("offline", updateNetworkStatus);
     addEventListener("online", updateNetworkStatus);

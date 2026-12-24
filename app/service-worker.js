@@ -89,6 +89,7 @@ const APP_SHELL = [
     "./chat/notification-nudge.js",
     "./chat/store.js",
     "./chat/media.js",
+    "./chat/memento-side.js",
     "./chat/photo-paste.js",
     "./chat/photo-groups.js",
     "./chat/photo-group-send.js",
@@ -447,9 +448,11 @@ self.addEventListener("message", (event) => {
         event.waitUntil(closeCallNotifications(callId).catch(() => null));
     } else if (event.data?.type === "VALID_BADGE_SYNC") {
         event.waitUntil(writeBadgeCount(Math.max(0, Number(event.data.count) || 0)));
+        event.waitUntil(writeChatBadge(Number.isInteger(event.data.chats) ? event.data.chats : null));
     } else if (event.data?.type === "VALID_SIGNED_OUT" || event.data?.type === "VALID_SIGNED_IN") {
         event.waitUntil(writeSignedOut(event.data.type === "VALID_SIGNED_OUT"));
         if (event.data.type === "VALID_SIGNED_OUT") event.waitUntil(clearMediaKeys());
+        if (event.data.type === "VALID_SIGNED_OUT") event.waitUntil(clearNotifications().catch(() => null));
     } else if (event.data?.type === "VALID_TAKE_CALL_ANSWER" && fromThisApp(event.source)) {
         event.waitUntil(takeCallAnswer(event.data.callId).then((answer) => event.ports?.[0]?.postMessage(answer)));
     } else if (event.data?.type === "VALID_PUSH_OWNER") {
@@ -483,6 +486,13 @@ const writeBadgeCount = (count) => badgeStore("readwrite", (store) => store.put(
 // shown without its sender or text, and does not count on the badge.
 const readSignedOut = () => badgeStore("readonly", (store) => store.get("signedOut")).then((value) => value === true).catch(() => false);
 const writeSignedOut = (value) => badgeStore("readwrite", (store) => store.put(value, "signedOut")).catch(() => null);
+// SignOutHygiene on the iPhone: what the account that left was shown doesn't
+// stay on the lock screen, where the next one could still tap it.
+async function clearNotifications() {
+    for (const shown of await self.registration.getNotifications()) {
+        if (shown.data?.type !== "signed_out") shown.close();
+    }
+}
 
 // Answer on a call notification with no app open: the page that opens for it
 // asks here, once and within a minute.
@@ -502,8 +512,30 @@ async function updateAppBadge(payload) {
     // last reported its own badge (VALID_BADGE_SYNC).
     const explicit = Number(payload.badge ?? payload.data?.badge ?? payload.data?.badge_count);
     const count = Number.isFinite(explicit) && explicit >= 0 ? explicit : await readBadgeCount() + 1;
+    // The server's chat count holds friend requests too.
+    if (/^(chat_|people_request$)/.test(notificationType(payload))) {
+        const chats = await readChatBadge();
+        if (chats !== null) await writeChatBadge(chats + 1);
+    }
+    await showAppBadge(count);
+}
+
+async function showAppBadge(count) {
     await writeBadgeCount(count);
     await Promise.resolve(count > 0 ? self.navigator.setAppBadge(count) : self.navigator.clearAppBadge?.()).catch(() => null);
+}
+
+// How much of the badge is chats, as the page last said plus the chat pushes
+// since; null until a page says. Reading a chat from its notification then
+// takes only its messages off, as opening the chat does.
+const readChatBadge = () => badgeStore("readonly", (store) => store.get("chatBadge")).then((value) => Number.isInteger(value) ? value : null).catch(() => null);
+const writeChatBadge = (count) => badgeStore("readwrite", (store) => store.put(count, "chatBadge")).catch(() => null);
+async function chatsUnreadNow(unread) {
+    if (!self.navigator || !("setAppBadge" in self.navigator)) return;
+    const [total, chats] = [await readBadgeCount(), await readChatBadge()];
+    if (chats === null) return;
+    await writeChatBadge(unread);
+    await showAppBadge(Math.max(0, total - chats) + unread);
 }
 
 function notificationType(payload) {
@@ -606,8 +638,41 @@ async function presentCallEnded(payload, url) {
     });
 }
 
+// What a chat notification does without opening Valid, named as on the iPhone
+// (AppDelegate.registerChatNotificationCategories). Only where the browser
+// draws buttons, and Reply only where it takes a typed answer: elsewhere the
+// notification stays as it was. The push must say whose chat it is and how far
+// it was read; one cut to size (web_push.py) doesn't. An invitation's chat
+// takes neither until it is accepted. A friend request has Add back when the
+// push says it may (friend_request_push.py: someone they may know).
+function notificationActions({ type, chatId, recipientId, sequence, requesterId }) {
+    const most = Number(self.Notification?.maxActions) || 0;
+    if (most && requesterId && recipientId) return [{ action: "add_back", title: "Add back" }];
+    if (!most || !type.startsWith("chat_") || type === "chat_invitation" || !chatId || !recipientId) return [];
+    const actions = [];
+    if ("reply" in (self.NotificationEvent?.prototype || {})) actions.push({ action: "reply", type: "text", title: "Reply", placeholder: "Message" });
+    if (sequence) actions.push({ action: "mark_read", title: "Mark as Read" });
+    return actions.slice(0, most);
+}
+
+const actionID = (value) => /^[\w-]{1,64}$/.test(String(value ?? "")) ? String(value).toLowerCase() : null;
+
+/** What the actions need to know about a push; never its words. */
+function actionData(payload, type) {
+    if (type === "people_request" && payload.data?.add_back === true) {
+        return { requesterId: actionID(payload.data.user_id), recipientId: actionID(payload.data.recipient_user_id) };
+    }
+    if (!type.startsWith("chat_")) return {};
+    const { chat_id, message_id, recipient_user_id, room_sequence } = payload.data || {};
+    return {
+        chatId: actionID(chat_id), messageId: actionID(message_id), recipientId: actionID(recipient_user_id),
+        sequence: Number.isSafeInteger(room_sequence) && room_sequence > 0 ? room_sequence : null,
+    };
+}
+
 const OPENS = new Map(Object.entries({
     people_request: ["friend_requests", "chats"], inbox: ["inbox", "feed"], camera: ["camera", "feed"], submit_question: ["submit_question", "profile"],
+    camera_filter_ready: ["activity", "feed"],
 }));
 
 async function presentPush(payload) {
@@ -633,7 +698,7 @@ async function presentPush(payload) {
         url.searchParams.set("notification", "pokes");
     }
     // Screens the iPhone opens that the server's link doesn't name yet (routes/push-links.js).
-    const [open, tab] = OPENS.get(type === "people_request" && !url.searchParams.has("chat") ? type : payload.data?.destination) || [];
+    const [open, tab] = OPENS.get(type === "camera_filter_ready" || (type === "people_request" && !url.searchParams.has("chat")) ? type : payload.data?.destination) || [];
     if (open && !url.searchParams.has("open")) {
         url.searchParams.delete("notification");
         url.searchParams.set("tab", tab);
@@ -672,6 +737,9 @@ async function presentPush(payload) {
         timestamp: Number(payload.timestamp) || Date.now(),
         data,
     };
+    const about = { ...data, ...actionData(payload, type) };
+    const actions = notificationActions(about);
+    if (actions.length) Object.assign(options, { actions, data: about });
     if (type === "incoming_call") {
         const callId = String(payload.data?.call_id || url.searchParams.get("call") || "");
         const chatId = String(payload.data?.chat_id || url.searchParams.get("chat") || "");
@@ -761,6 +829,136 @@ async function declineCall(data) {
     }).catch(() => null);
 }
 
+// A notification's own request to the server, with the first-party session
+// cookie as declineCall's. While the connection or the server fails it goes
+// again with the same body, so a message keeps its one client_request_id and
+// is never sent twice. A request gives up within a minute and a half, a whole
+// reply within about three: the browser ends a worker that takes five.
+const ACTION_TIMEOUT_MS = 15_000;
+const ACTION_WAITS_MS = [2_000, 6_000, 15_000];
+const mayPass = (status) => !status || status === 408 || status === 425 || status >= 500;
+
+async function actionRequest(path, body = null, waits = ACTION_WAITS_MS) {
+    for (let attempt = 0; ; attempt++) {
+        const answer = { status: 0, data: null };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), ACTION_TIMEOUT_MS);
+        try {
+            const response = await fetch(path, {
+                credentials: "include", cache: "no-store", signal: controller.signal,
+                ...(body ? { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(body) }
+                    : { headers: { Accept: "application/json" } }),
+            });
+            answer.status = response.status;
+            answer.data = await response.json().catch(() => null);
+        } catch (_) {
+            // No connection, or no answer in time.
+        } finally {
+            clearTimeout(timer);
+        }
+        if (!mayPass(answer.status) || attempt >= waits.length) return answer;
+        await pause(waits[attempt]);
+        // Signing out drops what hasn't gone out yet, here too.
+        if (await readSignedOut()) return { status: 401, data: null };
+    }
+}
+
+/** Who this browser is signed in as now: "" for nobody, null when that can't be told. */
+async function signedInAccount() {
+    if (await readSignedOut()) return "";
+    const { status, data } = await actionRequest("/api/v1/auth/session");
+    if (status === 401) return "";
+    return actionID(data?.user?.id);
+}
+
+// Paths name the account the push was for, so the server refuses them too if
+// another one signs in after the check.
+const chatPath = ({ recipientId, chatId }) => `/api/v1/users/${encodeURIComponent(recipientId)}/chats/${encodeURIComponent(chatId)}`;
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+/** Reads through the message the notification showed; anything newer stays unread. */
+async function readChat(data, waits) {
+    const { data: read } = await actionRequest(`${chatPath(data)}/read?include_unread_count=true`, { through_sequence: data.sequence, timezone: timeZone() }, waits);
+    if (Number.isInteger(read?.unread_count)) await chatsUnreadNow(read.unread_count);
+}
+
+async function markReadFromNotification(data) {
+    if (data.sequence && await signedInAccount() === data.recipientId) await readChat(data);
+}
+
+/** Closes the notification that was answered, not a newer message that took its place. */
+async function closeAnswered({ tag, data }) {
+    for (const shown of await self.registration.getNotifications({ tag })) {
+        if (shown.data?.chatId === data.chatId && shown.data?.messageId === data.messageId) shown.close();
+    }
+}
+
+// ChatDraftModel.sendFailed. The iPhone's own Reply says nothing when it fails.
+const REPLY_FAILED = "Couldn't send. Try again.";
+
+// Reply (PushNotificationManager.replyToChatNotification). The words go to the
+// server and nowhere else: they are never stored or logged, so a reply that
+// can't go out has to be typed again, and the notice says so.
+async function replyFromNotification(notification, text) {
+    const { data, title } = notification;
+    const message = { body: text, client_request_id: crypto.randomUUID(), timezone: timeZone() };
+    let account = await signedInAccount();
+    let status = 0;
+    if (account === data.recipientId) {
+        // Replying reads what the notification showed. A failed read doesn't stop the reply.
+        if (data.sequence) await readChat(data, []);
+        ({ status } = await actionRequest(`${chatPath(data)}/messages`, message));
+    }
+    if (status >= 200 && status < 300) return closeAnswered(notification);
+    // Its own tag: a newer message in this chat keeps its notification.
+    const tag = `valid-reply-failed-${data.chatId}`;
+    await showActionFailed({ title, data }, { body: REPLY_FAILED, tag, status, account });
+    // Answering this notice itself and failing again only replaced it.
+    if (notification.tag !== tag) await closeAnswered(notification);
+}
+
+/** An action that didn't go through, said in a notice a tap opens the same screen from. */
+async function showActionFailed({ title, data }, { body, tag, status, account }) {
+    // Signed out, or another account in, while it was on its way?
+    if (status === 401 || status === 403 || await readSignedOut()) account = await signedInAccount();
+    // Then whoever has the phone now isn't told who it was about.
+    const forAnother = account !== null && account !== data.recipientId;
+    await self.registration.showNotification(forAnother ? "Valid" : title, {
+        body,
+        icon: "/assets/pwa/icon-192.png",
+        badge: "/assets/pwa/badge-96.png",
+        tag,
+        renotify: true,
+        timestamp: Date.now(),
+        // The server's no (blocked, removed, a paused account) stays a no: the
+        // tap opens the chat or the requests, which say why.
+        actions: !forAnother && (mayPass(status) || status === 429) ? notificationActions(data) : [],
+        data: forAnother ? { url: new URL("/app/?signin=1", self.location.origin).href, type: "signed_out" } : data,
+    });
+}
+
+// FriendRequestPushCopy.failure.
+const ADD_BACK_FAILED = "Couldn't add them back. Tap to try again.";
+
+// Add back (PushNotificationManager.addBackFriend): the accept the app's own
+// button sends. The server answers a second one with the same friendship.
+async function addBackFromNotification({ title, tag, data }) {
+    const account = await signedInAccount();
+    const user = `/api/v1/users/${encodeURIComponent(data.recipientId)}`;
+    let status = 0;
+    if (account === data.recipientId) {
+        const zone = new URLSearchParams({ timezone: timeZone() });
+        ({ status } = await actionRequest(`${user}/people/requests/${encodeURIComponent(data.requesterId)}/accept?${zone}`, {}));
+    }
+    if (status >= 200 && status < 300) {
+        const { data: chats } = await actionRequest(`${user}/chats-unread-count`, null, []);
+        if (Number.isInteger(chats?.unread_count)) await chatsUnreadNow(chats.unread_count);
+        return;
+    }
+    // The request's own tag: its accept or a newer request replaces the notice.
+    await showActionFailed({ title, data }, { body: ADD_BACK_FAILED, tag, status, account });
+}
+
 async function openNotificationTarget(url, call = null) {
     const [client] = await appWindows();
     if (client) {
@@ -782,8 +980,23 @@ self.addEventListener("notificationclose", (event) => {
 });
 
 self.addEventListener("notificationclick", (event) => {
-    event.notification.close();
     const data = event.notification.data || {};
+    const reply = event.action === "reply" ? String(event.reply || "").trim() : "";
+    if (reply) {
+        // Closed once the reply is out: if the phone stops this worker first,
+        // the notification is still there and nobody thinks it was sent.
+        event.waitUntil(replyFromNotification(event.notification, reply));
+        return;
+    }
+    event.notification.close();
+    if (event.action === "mark_read") {
+        event.waitUntil(markReadFromNotification(data));
+        return;
+    }
+    if (event.action === "add_back") {
+        event.waitUntil(addBackFromNotification(event.notification));
+        return;
+    }
     if (data.callId) stoppedRings.add(String(data.callId));
     if (event.action === "decline") {
         event.waitUntil(declineCall(data));

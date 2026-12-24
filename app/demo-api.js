@@ -1097,6 +1097,10 @@ export class DemoAPI {
             return (await import("./plans/demo.js")).demoPlansRequest(this, path, options);
         // Privacy → Parent access (the under-13 approval keeps its own fixtures).
         if (path === "/parent-approvals/my-status" || path.startsWith("/parent-links/")) return (await import("./parents/demo.js")).demoLinkRequest(this, path, options);
+        if (path.startsWith("/auth/devices")) {
+            this.devices ||= (await import("./safety/devices-demo.js")).createDemo();
+            return this.devices.request(path, options);
+        }
         if (path.includes("/repeat-picks/")) {
             this.repeatDemo ||= (await import("./repeat-picks/demo.js")).createRepeatPickDemo();
             return this.repeatDemo(path, options);
@@ -1121,6 +1125,8 @@ export class DemoAPI {
             ...(query.has("ownreactions") && { chat_sticker_reactions_enabled: true }),
             // ?fyreply=: the first For You post is a video reply (for-you/demo.js).
             ...(query.has("fyreply") && { for_you_video_replies_enabled: true }),
+            // ?devices=: Privacy > Devices; the states are in safety/devices-demo.js.
+            ...(query.has("devices") && { devices_page_enabled: true }),
             // ?photogroups=1: several photos sent together (chat/photo-groups.js).
             ...(query.get("photogroups") === "1" && { chat_photo_groups_enabled: true }),
             contacts_upload_disclosure_text: CONTACTS_COPY.note,
@@ -1336,7 +1342,7 @@ export class DemoAPI {
         return { mode: this.chats.find(chat => chat.id === chatId)?.history_mode || 'save', next_after_sequence: null,
             items: (this.chatMessages[chatId] || []).filter(message => message.kind !== 'memento' && (message.saved_in_chat || message.history_expires_at || message.history_cleared_at)).map(message => ({
                 room_sequence: message.room_sequence, saved_in_chat: !!message.saved_in_chat, saved_by: message.saved_by,
-                history_expires_at: message.history_expires_at || null, cleared: !!message.history_cleared_at,
+                history_expires_at: message.history_expires_at || null, cleared: !!message.history_cleared_at, created_at: message.created_at,
             })) };
     }
     async setChatHistory(userId, chatId, mode) { this.chats.find(chat => chat.id === chatId).history_mode = mode; return this.getChatHistory(userId, chatId); }

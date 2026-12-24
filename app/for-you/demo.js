@@ -143,6 +143,8 @@ export function createDemoBackend({ getUserId }) {
     const blocked = new Set();
     const bells = new Map();
     const savedSounds = new Set();
+    // The signed-in person's own sound, not named yet.
+    const mySound = { id: "e1000000-0000-4000-8000-000000000004", title: "original sound", owner_username: "demo.creates", posts_count: 3, duration_ms: 11000, is_mine: true };
     const removedSaves = new Set();
     let failSave = params.get("fysave") === "fail";
     // ?fysuggest=1 | empty | none: People to follow (the server names people once a session); ?fysuggestfollow=fail | gone.
@@ -377,9 +379,18 @@ export function createDemoBackend({ getUserId }) {
         }
         if ((match = p.match(/\/sounds\/([^/]+)\/posts$/))) return { posts: visible().slice(0, 4).map((post) => structuredClone(post)), next_cursor: null };
         if ((match = p.match(/\/sounds\/([^/]+)$/))) {
-            const found = sounds.find((item) => item.id === match[1]);
+            const found = [...sounds, mySound].find((item) => item.id === match[1]);
             if (!found) throw error(404, { code: "sound_unavailable" });
-            return { ...found, status: "live", audio_url: null, audio_request_headers: {}, saved: savedSounds.has(found.id), is_mine: false };
+            if (method === "PATCH") {
+                if (!found.is_mine) throw error(404, "Not found");
+                const refuse = (code, message) => { throw error(422, { code, message }, message); };
+                const title = String(body?.title || "").trim();
+                if (!title) refuse("sound_title_empty", "Give your sound a name.");
+                if (/refused/i.test(title)) refuse("sound_title_not_allowed", "Try a different name.");
+                found.title = title;
+                return { id: found.id, title };
+            }
+            return { is_mine: false, ...found, status: "live", audio_url: null, audio_request_headers: {}, saved: savedSounds.has(found.id) };
         }
         if ((match = p.match(/\/saved-sounds\/([^/]+)$/))) {
             if (method === "PUT") savedSounds.add(match[1]); else savedSounds.delete(match[1]);

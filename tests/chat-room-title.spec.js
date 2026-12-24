@@ -43,6 +43,7 @@ async function openRoom(page, mode = "normal") {
         DemoAPI.prototype.getProfile = async function (id) {
             if (id && id !== "demo-user") titleLookups.push(id);
             if (id === "unknown-classmate") throw {status:503};
+            if (mode === "gone" && id === "classmate-2") throw {status:404};
             return lookup.call(this, id);
         };
     }, {path: modulePath("demo-api.js"), mode});
@@ -88,6 +89,17 @@ for (const mode of ["offline", "blocked-list"]) test("title protects an unavaila
     await expect(page.locator("#toast.visible")).toHaveText(mode === "offline" ? "Couldn’t load the profile. Try again." : "Profile unavailable");
     await expect(profile(page)).toBeHidden();
     expect(await page.evaluate(() => titleLookups)).toEqual([]);
+});
+
+test("a title whose person is gone, or blocked this account, opens This account isn't available", async ({page}) => {
+    await openRoom(page, "gone");
+    await title(page).click();
+    await expect(profile(page).getByRole("heading", {name:"This account isn't available"})).toBeVisible();
+    await expect(profile(page)).not.toContainText("Noah");
+    await expect(profile(page).getByRole("button", {name:"More profile actions"})).toBeHidden();
+    await page.goBack();
+    await expect(profile(page)).toBeHidden();
+    await expect(title(page)).toBeVisible();
 });
 
 test("leaving the room while checking blocks cancels the profile", async ({page}) => {
