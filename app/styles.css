@@ -256,7 +256,6 @@ h1, h2, h3, p { margin-top: 0; }
 h1 { margin-bottom: 14px; font-size: clamp(3rem, 14vw, 5.5rem); line-height: .94; }
 h2 { margin-bottom: 0; font-size: clamp(2rem, 9vw, 3rem); line-height: 1; }
 h3 { font-size: 1.45rem; }
-.auth-copy p { max-width: 560px; margin: 0; color: var(--muted); font-size: 1.18rem; }
 
 .passkey-card {
     width: min(420px, 100%);
@@ -314,18 +313,8 @@ h3 { font-size: 1.45rem; }
 .status-message { min-height: 20px; margin: 0; color: var(--danger-text); text-align: center; }
 .status-message.is-neutral { color: var(--muted); }
 
-.aura-pill, .counter-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 7px 11px;
-    border: 2px solid var(--outline);
-    border-radius: 999px;
-    background: var(--white);
-}
 
 .panel { min-height: calc(100vh - 195px); }
-.panel-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .round-button { width: 48px; height: 48px; padding: 0; border: 3px solid var(--outline); border-radius: 50%; background: var(--peach); color: var(--on-peach); box-shadow: none; font-size: 1.8rem; }
 .round-button:active { transform: none; background: var(--peach-pressed); opacity: var(--button-pressed-opacity); }
 /* Six7SegmentedControl: 54 tall with the outline, 38 segments whose targets reach the edge. */
@@ -351,7 +340,6 @@ h3 { font-size: 1.45rem; }
     #feedList > .feed-card .feed-detail-row, #feedList > .feed-card .tbh-feed-meta { flex-wrap: wrap; margin-right: 0; }
 }
 #loadMoreFeed { margin: 24px 0 30px; }
-.feed-section-heading { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .8rem; letter-spacing: .09em; }
 .feed-classmate-results { display: grid; gap: 7px; margin: 10px 0 14px; }
 .feed-search-section-heading { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .8rem; letter-spacing: .09em; }
 .feed-search-section-heading small { min-width: 21px; padding: 2px 6px; border-radius: 999px; background: var(--white); text-align: center; }
@@ -431,10 +419,6 @@ h3 { font-size: 1.45rem; }
 .feed-lock-alerts-chevron { color: rgba(0,0,0,.6); }
 .feed-lock-alerts-chevron svg { width: 18.75px; height: 18.75px; --weight: 10.5; }
 :root[data-theme="dark"] .feed-gate-votes-cast { background: rgba(255,255,255,.08); }
-.feed-notification-prompt { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-bottom: 15px; padding: 13px; border: 2px solid var(--outline); border-radius: 17px; background: var(--white); box-shadow: 0 4px 0 rgba(0,0,0,.12); }
-.feed-notification-prompt > span:nth-child(2) { min-width: 0; display: grid; gap: 2px; text-align: left; }
-.feed-notification-prompt small { color: var(--muted); }
-.feed-notification-prompt .secondary-button { width: auto; min-height: 44px; padding: 0 14px; white-space: nowrap; }
 
 .feed-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 8px; }
 .feed-search { min-height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: var(--line); border-radius: 12px; background: rgba(var(--surface-rgb),.82); }
@@ -500,7 +484,6 @@ h3 { font-size: 1.45rem; }
 .play-status-bar .play-aura-chip { justify-self: end; }
 .play-progress { color: var(--text-quiet); font-size: 1.125rem; text-align: center; white-space: nowrap; }
 #playPanel.play-header-hidden .play-status-bar { display: none; }
-.play-live-stats { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .play-streak-chip, .play-aura-chip { min-height: 36px; display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border: 2px solid var(--outline); border-radius: 16px; background: rgba(var(--surface-rgb),.95); box-shadow: 0 2px 8px rgba(0,0,0,.1); }
 /* StreakCounterView and AuraCounterView: one pill. */
 :is(.play-streak-chip, .play-aura-chip) strong { color: var(--ink); font-size: 18px; font-weight: 400; line-height: 1; }
@@ -697,7 +680,6 @@ h3 { font-size: 1.45rem; }
 .ask-url-icon { color: var(--peach-pressed); }
 .ask-url > span:nth-child(2) { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .ask-url > strong { margin: 0; color: #b55218; font-size: .88rem; }
-.button-row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .mini-button { min-height: var(--button-height-small); padding: 9px 14px; border: 2px solid var(--outline); border-radius: var(--button-radius-small); background: var(--white); cursor: pointer; transition: background-color .12s ease, opacity .12s ease; }
 .mini-button:active { background: rgba(var(--surface-rgb),.85); opacity: var(--button-pressed-opacity); }
 .empty-card { padding: 28px; color: var(--muted); text-align: center; box-shadow: none; border-style: dashed; }
@@ -742,8 +724,6 @@ h3 { font-size: 1.45rem; }
 .feed-profile-button { position: relative; display: block; width: 60px; height: 60px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .feed-profile-button .row-avatar { width: 100%; height: 100%; }
 .feed-profile-name { display: inline; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; font-weight: inherit; }
-.locked-card strong { color: var(--ink); font-size: 1.25rem; }
-.locked-card span { font-size: .9rem; }
 
 .full-profile-card {
     display: grid;
@@ -852,7 +832,6 @@ h3 { font-size: 1.45rem; }
 .profile-poll-copy span { color: var(--muted); font-size: 14px; }
 .profile-poll-chevron { display: grid; color: var(--muted); }
 .profile-poll-empty { padding: 18px; color: var(--muted); text-align: center; }
-.profile-actions { display: grid; gap: 9px; margin-top: 20px; }
 .school-card { display: grid; gap: 12px; padding: 16px; border: var(--line); border-radius: 18px; background: rgba(var(--surface-rgb),.75); }
 .school-card-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px; }
 .school-card-heading strong { font-size: 22px; font-weight: 400; }
@@ -873,7 +852,6 @@ h3 { font-size: 1.45rem; }
 .profile-share-button img, .profile-share-button > span:first-child { width: 30px; height: 30px; display: grid; place-items: center; object-fit: contain; border-radius: 50%; }
 .profile-share-button.snapchat { background: #fffc00; }
 .profile-share-button.messages { background: #fff; }
-.profile-share-button .messages-symbol { width: 30px; height: 30px; color: #1a73e8; }
 .profile-share-button:active { opacity: .95; }
 .profile-sign-out { width: 100%; min-height: 54px; margin: 22px 0 8px; border: 2px solid #d73535; border-radius: 15px; background: rgba(var(--surface-rgb),.82); color: var(--danger-text); cursor: pointer; font-size: 1.05rem; }
 .school-leaderboard { display: flex; gap: 12px; overflow-x: auto; padding: 4px 2px 10px; scroll-snap-type: x proximity; scrollbar-width: none; }
@@ -892,7 +870,6 @@ h3 { font-size: 1.45rem; }
 .school-rank-card > small svg { width: 13.75px; height: 13.75px; }
 .settings-row { width: 100%; display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 13px; border: var(--line); border-radius: 15px; background: rgba(var(--surface-rgb),.9); cursor: pointer; text-align: left; }
 .settings-row:disabled { cursor: not-allowed; }
-.profile-actions a.settings-row { color: inherit; text-decoration: none; }
 .settings-row > img, .settings-icon { width: 42px; height: 42px; display: grid; place-items: center; object-fit: contain; font-size: 1.5rem; }
 .settings-icon svg { width: 22.5px; height: 22.5px; }
 .settings-row > span:nth-child(2) { display: grid; gap: 2px; }
@@ -903,16 +880,12 @@ h3 { font-size: 1.45rem; }
 /* On, it is the app's orange, as every Toggle on the iPhone (dark teal in For You's own pages and on the Ask Me card). */
 :is([aria-checked="true"], #notificationButton.on) .settings-switch { background: var(--switch-on, var(--peach)); }
 :is([aria-checked="true"], #notificationButton.on) .settings-switch > span { background: var(--on-switch, var(--on-peach)); transform: translateX(18px); }
-.danger-row { color: var(--danger-text); }
-.danger-row small { color: #8a5962; }
 .god-mode-card { display: grid; gap: 12px; padding: 16px; border: 2px solid var(--outline); border-radius: 18px; background: rgba(var(--surface-rgb),.95); }
 .god-mode-card.active { background: rgba(var(--surface-rgb),.9); }
 #godModeCard.attention .god-mode-card { position: relative; animation: god-mode-attention .8s ease 2; }
 #godModeCard.attention .god-mode-card::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; box-shadow: 0 0 0 5px rgba(255,177,94,.75); opacity: 0; pointer-events: none; animation: god-mode-attention-ring .8s ease 2; }
 .god-mode-title { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 /* GodModeCard: SF crown.fill in the highlight yellow; "✨ Active" in green. */
-.god-mode-title > .god-mode-crown { width: 42px; height: 42px; display: grid; place-items: center; color: #ffcc00; }
-:root[data-theme="dark"] .god-mode-crown { color: #ffd166; }
 .valid-team-label { display: inline-flex; align-items: center; gap: 4px; color: var(--dark-teal); --seal-check-mark: var(--white); }
 .valid-team-label svg { width: 15px; height: 15px; }
 .god-mode-title > div { display: grid; gap: 2px; }
@@ -1096,7 +1069,6 @@ h3 { font-size: 1.45rem; }
 .aura-spend-actions button { padding: 8px 10px; font-size: 16px; white-space: nowrap; }
 .aura-spend-actions .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .reveal-sender-button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
-.reveal-sender-crown { width: 32px; height: 32px; flex: 0 0 auto; object-fit: contain; }
 .dialog-button-row { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .poll-summary-content { display: grid; gap: 16px; padding: 22px; }
 .poll-summary-card { display: grid; justify-items: center; gap: 16px; text-align: center; }
@@ -1301,8 +1273,6 @@ h2 + .ui-sheet-message { margin-top: -10px; }
 }
 .modal-heading { display: flex; justify-content: space-between; align-items: start; }
 .modal-heading .icon-button { position: relative; z-index: 2; flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; margin: 0 0 0 8px; }
-.modal-title-row { display: flex; align-items: center; gap: 10px; }
-.modal-art { width: 44px; height: 44px; object-fit: contain; }
 .modal-heading h2 { font-size: 2rem; }
 .icon-button { font-size: 2rem; line-height: 1; }
 .icon-button .ui-icon { width: 21.25px; height: 21.25px; }
@@ -1399,7 +1369,6 @@ h2 + .ui-sheet-message { margin-top: -10px; }
 .signup-flow input:not([type="file"]):not([type="checkbox"]), .signup-flow select { width: 100%; min-height: 56px; padding: 12px 14px; border: var(--line); border-radius: 14px; background: var(--white); font-size: 16px; }
 .signup-flow .status-message { align-self: end; }
 #signupStatus:has(+ #signupCopyInvite:not(.hidden)) { color: var(--dark-teal); }
-.check-row { display: flex; align-items: center; gap: 8px; }
 .question-page { overflow: hidden; grid-template-rows: auto auto minmax(0, 1fr); }
 .question-page:not(.hidden) { display: grid; }
 .question-page-header { grid-template-columns: minmax(90px, 1fr) auto minmax(90px, 1fr); }
@@ -1520,9 +1489,8 @@ h2 + .ui-sheet-message { margin-top: -10px; }
 .question-cost-row > span { display: grid; gap: 4px; padding: 12px 14px; border: 2px solid var(--outline); border-radius: 13px; background: var(--white); }
 .question-cost-row small { color: var(--muted); font-size: 12px; }
 .question-cost-row strong { font-size: 18px; }
-.question-aura-value, .question-aura-inline { display: inline-flex; align-items: center; gap: 5px; }
-.question-aura-value img, .question-aura-inline img { width: 18px; height: 20px; object-fit: contain; }
-.question-aura-inline { vertical-align: middle; }
+.question-aura-value { display: inline-flex; align-items: center; gap: 5px; }
+.question-aura-value img { width: 18px; height: 20px; object-fit: contain; }
 #questionConfirmDialog { width: min(500px, calc(var(--visual-viewport-width, 100%) - 64px)); border: 3px solid var(--outline); border-radius: 28px; background: var(--white); }
 .aura-confirm-content { display: grid; justify-items: center; gap: 18px; padding: 22.5px; font-size: 16px; text-align: center; }
 .aura-confirm-content h2, .aura-confirm-content p { margin: 0; }
@@ -1555,10 +1523,8 @@ h2 + .ui-sheet-message { margin-top: -10px; }
 .signup-school-step > :nth-child(2) { grid-row: 2; }
 #signupSchoolPicker, #signupSchoolFallback { grid-row: 3; }
 #signupSchoolContinue { grid-row: 4; align-self: end; }
-.signup-zip-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.signup-zip-row label, .signup-school-picker > label, .signup-school-fallback > label, .signup-school-fallback .two-field-row label { display: grid; gap: 7px; }
+.signup-school-picker > label { display: grid; gap: 7px; }
 .signup-school-picker { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px; overflow: hidden; }
-.signup-school-fallback { min-width: 0; min-height: 0; display: grid; align-content: start; gap: 12px; overflow-y: auto; }
 .signup-school-results { min-height: 0; display: grid; align-content: start; gap: 8px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px 10px; scroll-padding-block: 8px; }
 .signup-school-result { width: 100%; min-height: 66px; display: grid; grid-template-columns: 44px minmax(0, 1fr) 24px; align-items: center; gap: 12px; padding: 9px 11px; border: 2px solid var(--outline); border-radius: 13px; background: var(--white); cursor: pointer; text-align: left; }
 .signup-school-result.selected { background: #fff0d8; box-shadow: 0 0 0 2px var(--peach); }
@@ -1570,7 +1536,6 @@ h2 + .ui-sheet-message { margin-top: -10px; }
 .signup-school-check { display: grid; place-items: center; justify-self: end; font-size: 1.3rem; }
 .signup-school-check .ui-icon { --weight: 8.8; }
 .signup-school-check [data-ui-icon="checkmark-circle-filled"] { width: 27.5px; height: 27.5px; }
-.signup-school-fallback-link { justify-self: center; min-height: 40px; }
 .signup-school-empty { margin: 0; padding: 18px; border: 2px dashed rgba(0,0,0,.35); border-radius: 15px; color: var(--muted); text-align: center; }
 .signup-age-picker { width: min(100%, 420px); display: grid; justify-items: center; gap: 12px; }
 .signup-age-step { justify-items: center; text-align: center; }
@@ -1613,7 +1578,6 @@ h2 + .ui-sheet-message { margin-top: -10px; }
 .signup-code-step .form-hint { font-size: 18px; }
 .signup-code-step input { border-radius: 21.5px !important; text-align: center; font-size: 26px !important; }
 .signup-code-step .signup-resend-code { justify-self: center; margin-top: 0; }
-.signup-button-row { display: grid; grid-template-columns: .65fr 1.35fr; gap: 10px; margin-top: 4px; }
 .signup-gender-step { justify-items: center; text-align: center; }
 .signup-gender-step h2 { margin-block: 9px; font-size: 26px; }
 .signup-gender-options { width: calc(100% - 52px); max-width: 440px; display: grid; gap: 12px; }
@@ -1647,9 +1611,6 @@ h2 + .ui-sheet-message { margin-top: -10px; }
 .anonymous-question-detail blockquote { order: 2; margin: 0; padding: 8px 12px; border: 0; background: transparent; font-size: clamp(1.8rem, 8vw, 2.2rem); }
 .anonymous-question-detail > div { order: 1; display: grid; gap: 3px; color: var(--muted); }
 .anonymous-question-detail span { color: var(--muted); font-size: .82rem; }
-.deletion-warning { padding: 16px; border: 2px solid #a3293c; border-radius: 15px; background: #fff0f2; }
-.deletion-warning strong { display: block; margin-bottom: 6px; color: var(--danger-text); font-size: 1.12rem; }
-.deletion-warning p { margin: 0; color: #5d4045; font-size: .86rem; }
 .danger-button, .primary-button.danger-button { background: var(--destructive); color: #fff; }
 .danger-button:not(:disabled):active { opacity: var(--button-pressed-opacity); }
 /* DeleteAccountModal.swift: a centred card, the switch row, [Cancel] [Delete account]. */
@@ -1714,7 +1675,6 @@ html:not([data-contacts-offered]) [data-choose-friends] { display: none; }
 .feed-detail-selection-indicator { position: absolute; left: 50%; bottom: -15px; z-index: 2; font: 30px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; transform: translateX(-50%); filter: drop-shadow(2px 0 0 #000) drop-shadow(-2px 0 0 #000) drop-shadow(0 2px 0 #000) drop-shadow(0 -2px 0 #000); }
 .feed-detail-legacy-selection { display: grid; gap: 9px; margin: 0 16px; padding: 16px; border: 3px solid var(--outline); border-radius: 12px; background: rgba(var(--surface-rgb),.8); text-align: center; }
 .feed-detail-legacy-selection small { color: var(--muted); }
-.feed-detail-first-letter-hint { margin: -2px 16px 0; color: var(--dark-teal); font-size: 1rem; text-align: center; }
 .feed-detail-actions { display: grid; gap: 16px; }
 #feedDetailRevealedSender strong { font-size: 20px; font-weight: 400; }
 #feedDetailDialog .feed-detail-back { font-size: 0; }
@@ -1830,15 +1790,12 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     dialog.classmate-picker-dialog { transform: translateY(var(--sheet-drag, 0px)); }
     .classmate-picker-shell { height: min(86dvh, 760px); min-height: 0; padding: 0 14px calc(14px + env(safe-area-inset-bottom)); }
     .reactor-list-dialog { inset: auto 0 0; width: 100%; max-width: none; margin: 0; border-radius: 28px 28px 0 0; transform: none; }
-    .feed-notification-prompt { grid-template-columns: 40px minmax(0, 1fr); }
-    .feed-notification-prompt .secondary-button { grid-column: 1 / -1; width: 100%; }
     .signup-flow form { width: calc(100% - 26px); gap: 11px; padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
     .signup-flow-controls .icon-button, .signup-back-button { width: 44px; height: 44px; }
     .signup-step { gap: 12px; padding: 58px 1px 12px; }
     .signup-entry-step { padding: clamp(92px, 20vh, 170px) 1px 12px; }
     .signup-step .primary-button { margin-top: 4px; }
     .signup-school-step:not(.hidden) { gap: 9px; }
-    .signup-zip-row { grid-template-columns: 1fr; gap: 8px; }
     .signup-school-picker { gap: 8px; }
     .signup-age-picker { width: calc(100% - 18px); gap: 9px; }
     .feed-search { padding-inline: 10px; }
@@ -1854,7 +1811,6 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
     .purchases-section { padding: 14px; }
     .question-image-picker { width: min(100%, 430px); justify-self: center; }
     .two-field-row { grid-template-columns: 1fr; }
-    .safety-actions { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2122,10 +2078,9 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .profile-share-button.snapchat, .profile-share-button.messages { color: #000; }
 .device-preferences { display: grid; gap: 12px; margin-top: 28px; padding: 18px; border: var(--line); border-radius: 18px; background: var(--white); }
 .device-preferences h3, .device-preferences p { margin: 0; }
-.appearance-control, .haptics-control { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 8px 0; color: var(--ink); }
-.appearance-control span, .haptics-control > span:first-child { display: grid; gap: 5px; text-align: left; }
-.appearance-control small, .haptics-control small { color: var(--muted); font-size: .8rem; }
-.appearance-control select { min-height: 48px; padding: 8px; border: 2px solid var(--outline); border-radius: 12px; background: var(--white); color: var(--ink); }
+.haptics-control { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 8px 0; color: var(--ink); }
+.haptics-control > span:first-child { display: grid; gap: 5px; text-align: left; }
+.haptics-control small { color: var(--muted); font-size: .8rem; }
 .haptics-control { border: 0; background: transparent; }
 .haptics-control .settings-switch { flex: 0 0 auto; }
 :root[data-theme="dark"] .anonymous-response-card.reply,
@@ -2138,7 +2093,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 :root[data-theme="dark"] :focus-visible { outline-color: #ffc58f; }
 
 /* Match Six7Theme's paired surfaces, including native dark-mode artwork treatment. */
-.secondary-button, .appearance-control select { border-color: var(--control-border); }
+.secondary-button { border-color: var(--control-border); }
 .profile-stat-card .heart .ui-icon { width: 50px; height: 50px; margin: -5px; }
 :root[data-theme="dark"] .play-action-button.nominate { color: var(--ink); }
 :root[data-theme="dark"] .play-action-button.nominate:active { background: #63334d; }
@@ -2306,10 +2261,6 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .weekly-game-recovery strong { font-weight: 600; }
 .weekly-game-recovery .ui-icon { width: 16.25px; height: 16.25px; --weight: 6.4; }
 
-.profile-actions { padding: 16px; border: 3px solid var(--outline); border-radius: 18px; background: var(--white); gap: 0; }
-.profile-actions h3 { margin: 0 0 10px; font-size: 22px; }
-.profile-actions .settings-row { border: 0; border-radius: 0; background: transparent; padding: 12px 0; }
-.profile-actions .settings-row + .settings-row { border-top: 1px solid color-mix(in srgb, var(--outline) 15%, transparent); }
 /* WebKit can reposition content-visibility:auto cards between pointerdown and
    pointerup after scrolling. Keep feed hit targets stable on Apple browsers. */
 @supports (-webkit-touch-callout: none) or (background: -webkit-named-image(i)) {
@@ -2527,7 +2478,6 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .profile-photo-button.photo-failed .full-profile-avatar img { opacity: .45; }
 .profile-photo-button.photo-failed .photo-edit-badge { background: var(--danger-text); color: #fff; }
 .photo-upload-spinner { position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px; border: 3px solid rgba(255,255,255,.55); border-top-color: var(--peach); border-radius: 50%; animation: play-gear-spin .8s linear infinite; }
-.settings-row small.settings-row-warning { color: var(--danger-text); }
 #profileEditorHub:has(> .profile-delete-account-button:not(.hidden)) { padding-bottom: 4px; }
 #profileEditorHub > .profile-delete-account-button { margin-top: -16px; }
 

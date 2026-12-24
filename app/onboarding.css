@@ -212,9 +212,6 @@
 /* FeedVoteLockedView "Turn on vote alerts" */
 .feed-gate-notification { width: min(100%, 390px); display: grid; grid-template-columns: 44px minmax(0, 1fr) 14px; align-items: center; gap: 12px; margin-top: 10px; padding: 14px 16px; border: 3px solid var(--outline); border-radius: 22px; background: var(--peach); box-shadow: 0 3px 6px rgba(0, 0, 0, .1); color: var(--on-peach); cursor: pointer; font: inherit; text-align: left; }
 .feed-gate-notification:disabled { opacity: var(--button-disabled-opacity); cursor: default; }
-.feed-gate-notification-copy { min-width: 0; display: grid; gap: 3px; }
-.feed-gate-notification-copy strong { color: var(--on-peach); font-size: 1.1rem; }
-.feed-gate-notification-copy small { color: rgba(0, 0, 0, .75); font-size: .88rem; }
 .feed-gate-notification[data-state="blocked"] { background: var(--white); color: var(--ink); }
 .feed-gate-notification[data-state="blocked"] strong { color: var(--ink); }
 .feed-gate-notification[data-state="blocked"] small { color: var(--muted); }
