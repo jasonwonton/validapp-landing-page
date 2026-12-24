@@ -521,8 +521,8 @@ h3 { font-size: 1.45rem; }
 .play-action-button:disabled { opacity: .6; cursor: not-allowed; }
 .nomination-modal { min-width: min(520px, calc(100vw - 42px)); padding: 22px; }
 .nomination-search { min-height: 50px; margin: 15px 0; padding-inline: 14px; border-width: 2px; border-radius: 20px; background: var(--white); }
-.nomination-list { max-height: min(52vh, 480px); display: grid; gap: 14px; overflow-y: auto; padding: 2px 2px 7px; }
-.nomination-row { width: 100%; display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 16px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); color: var(--ink); cursor: pointer; text-align: left; }
+.nomination-list { max-height: min(52vh, 480px); display: grid; gap: 12px; overflow-y: auto; padding: 2px 2px 7px; }
+.nomination-row { width: 100%; display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 15px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); color: var(--ink); cursor: pointer; text-align: left; }
 .nomination-row .choice-avatar { width: 46px; height: 46px; }
 .nomination-row-copy { min-width: 0; display: grid; gap: 3px; }
 .nomination-row-copy strong, .nomination-row-copy small { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
@@ -1131,9 +1131,9 @@ h3 { font-size: 1.45rem; }
 .classmate-picker-note { flex: 0 0 auto; margin: 12px 6px; color: var(--muted); font-size: 1rem; }
 .classmate-picker-shell > .status-message:empty { display: none; }
 .classmate-directory-search { margin: 0; }
-.classmate-directory-list { min-height: 0; }
-div.classmate-directory-row { display: flex; gap: 10px; padding: 0 14px 0 0; cursor: default; }
-.classmate-directory-person { flex: 1; min-width: 0; min-height: 70px; display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: center; gap: 12px; padding: 12px 0 12px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.classmate-directory-list.classmate-directory-list { gap: 10px; }
+div.classmate-directory-row { display: flex; gap: 10px; padding: 0 15px 0 0; cursor: default; }
+.classmate-directory-person { flex: 1; min-width: 0; min-height: 68px; display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: center; gap: 12px; padding: 11px 0 11px 15px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .classmate-directory-line { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
 .classmate-directory-line > small { min-width: 0; overflow: hidden; overflow: clip visible; text-overflow: ellipsis; }
 .classmate-row-meta { display: flex; align-items: center; gap: 4px; color: var(--ink); font-size: .875rem; }
@@ -1847,7 +1847,7 @@ body:has(dialog.ui-sheet[open]) .toast[popover] { top: calc(env(safe-area-inset-
 @keyframes skeleton-shimmer { to { background-position: -220% 0; } }
 
 .classmate-picker-list { min-height: 0; display: grid; align-content: start; flex: 1 1 auto; gap: 12px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px calc(12px + env(safe-area-inset-bottom)); }
-.classmate-picker-row { width: 100%; min-height: 72px; display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 16px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); color: var(--ink); cursor: pointer; text-align: left; font: inherit; box-shadow: none; }
+.classmate-picker-row { width: 100%; min-height: 72px; display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 15px; border: 2px solid var(--outline); border-radius: 20px; background: var(--white); color: var(--ink); cursor: pointer; text-align: left; font: inherit; box-shadow: none; }
 button.classmate-picker-row:active { background: #fff8ef; }
 .classmate-picker-row:disabled { cursor: default; opacity: .55; }
 #tbhTargetList .classmate-picker-row:disabled { opacity: 1; background: transparent; color: var(--muted); }
@@ -1937,7 +1937,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 #tbhRequestBody { min-height: 0; flex: 1 1 auto; overflow-y: auto; }
 .tbh-flow-content.classmate-picker-page { width: min(100%, 560px); display: flex; flex-direction: column; gap: 0; overflow: hidden; padding: 12px 20px calc(20px + env(safe-area-inset-bottom)); }
 .tbh-flow-content.classmate-picker-page > .classmate-picker-note { margin: 0 0 12px; color: var(--muted); font-size: 1rem; }
-.tbh-flow-content.classmate-picker-page > .classmate-picker-list { gap: 14px; overflow-y: auto; padding-inline: 2px; }
+.tbh-flow-content.classmate-picker-page > .classmate-picker-list { gap: 12px; overflow-y: auto; padding-inline: 2px; }
 .tbh-target-list, .tbh-prompt-list { display: grid; gap: 10px; }
 .tbh-target-row, .tbh-prompt-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); text-align: left; font: inherit; }
 .tbh-target-row:disabled { opacity: .55; }

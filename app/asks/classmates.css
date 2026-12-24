@@ -173,7 +173,7 @@
     cursor: pointer;
 }
 /* As iPhone's row: whoever is there, one to four, shares the full width evenly. */
-.ask-preview-people { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.ask-preview-people { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; }
 .ask-preview-person {
     min-width: 0;
     display: grid;

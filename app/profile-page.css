@@ -124,7 +124,7 @@
 .visitor-v4 .visitor-actions .poke-profile-row > .poke-round-button { flex: 1; }
 
 .profile-v4 .school-card-actions { order: 1; }
-.profile-v4 [data-profile-ask] { order: 2; min-height: 46px; font-size: 16px; justify-self: start; padding-inline: 14px; background: var(--white); border: 2px solid var(--outline); color: var(--ink); box-shadow: none; width: auto; }
+.profile-v4 .school-card [data-profile-ask] { order: 2; min-height: 44px; padding-block: 0; border: 0; background: none; box-shadow: none; color: var(--dark-teal); font-size: 16px; }
 .visitor-v4 .classmate-profile-card { display: grid; grid-template-columns: 1fr; justify-items: center; align-content: start; gap: 5px; padding: 14px; border: 2px solid var(--outline); border-radius: 20px; box-shadow: none; background: color-mix(in srgb,var(--white) 64%,var(--mint)); }
 .visitor-v4 .classmate-profile-card .full-profile-avatar { width: 84px; height: 84px; }
 .visitor-v4 .classmate-profile-card h3 { font-size: 24px; overflow-wrap: anywhere; }
@@ -159,7 +159,7 @@
 .profile-v4 .school-card { gap: 12px; }
 .profile-v4 .school-card-heading { gap: 12px; }
 .profile-v4 .school-card-heading small { color: var(--dark-teal); font-size: 14px; }
-.profile-v4 .school-card :is(.secondary-button,[data-profile-ask]) { min-height: 46px; font-size: 16px; }
+.profile-v4 .school-card .secondary-button { min-height: 46px; font-size: 16px; }
 
 .profile-v4 #profileCard .full-profile-card { grid-template-columns: 96px minmax(0,1fr); row-gap: 4px; }
 .profile-v4 .full-profile-avatar { width: 96px; height: 96px; border-width: 3px; font-size: 32px; }
