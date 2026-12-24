@@ -1645,7 +1645,8 @@ html:not([data-contacts-offered]) [data-choose-friends] { display: none; }
 #feedDetailDialog .detail-overflow-button { width: 44px; height: 44px; border: 0; }
 .detail-overflow { position: relative; justify-self: end; align-self: end; }
 .detail-overflow-button { width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 2px solid var(--outline); border-radius: 50%; background: transparent; color: var(--ink); cursor: pointer; font-size: 0; letter-spacing: 0; }
-.detail-overflow-button::before { content: "•••"; font: 700 1rem/1 system-ui, sans-serif; letter-spacing: -1px; transform: translateY(-2px); }
+/* Drawn, not typed: each phone's font puts typed dots at another height. */
+.detail-overflow-button::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; box-shadow: -7px 0, 7px 0; }
 .detail-overflow-menu { position: absolute; z-index: 8; top: calc(100% + 8px); right: 0; min-width: 190px; overflow: hidden; border: 2px solid var(--outline); border-radius: 15px; background: var(--white); box-shadow: 0 8px 24px rgba(0,0,0,.2); }
 .detail-overflow-menu button { width: 100%; min-height: 46px; display: block; padding: 10px 14px; border: 0; border-bottom: 1px solid rgba(0,0,0,.12); background: var(--white); color: var(--danger-text); cursor: pointer; font-family: var(--app-font); font-size: .95rem; font-weight: 600; line-height: 1.2; text-align: left; }
 .detail-overflow-menu button:last-child { border-bottom: 0; }
@@ -2126,7 +2127,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .tbh-detail-card > small { justify-self: start; color: var(--muted); }
 #tbhShareStatus:empty { display: none; }
 .tbh-editor-field textarea { font-size: 17px; }
-.anonymous-detail-content { gap: 22px; padding-top: 16px; }
+.anonymous-detail-content { align-content: start; gap: 22px; padding-top: 16px; }
 .anonymous-question-detail { gap: 22px; }
 .anonymous-question-detail blockquote { font-size: 30px; }
 .anonymous-question-detail > div { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 20px; }

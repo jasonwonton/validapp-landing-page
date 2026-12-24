@@ -466,6 +466,8 @@ body.call-minimized .chat-room-screen:not(.hidden) { padding-top: calc(max(0px, 
 .call-roster-person > button:not([hidden]) { display: grid; place-items: center; }
 .call-roster-pin .ui-icon { width: 20px; height: 20px; }
 .call-roster-actions:not([hidden]) { flex: 1 0 100%; display: flex; flex-wrap: wrap; justify-content: space-evenly; }
+/* All four: two and two, not one alone on a second line. */
+.call-roster-actions:has(:nth-child(4)):not([hidden], :has([hidden])) { display: grid; grid-template-columns: 1fr 1fr; }
 .call-roster-actions button:not(.danger-button) { color: var(--ink); }
 .call-roster [data-leave] { min-height: 48px; border: none; border-radius: 24px; background: #ca223a; color: white; font-size: 18px; }
 .call-roster [data-leave]:active { background: #9c192c; }

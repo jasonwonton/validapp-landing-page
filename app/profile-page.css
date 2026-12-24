@@ -348,7 +348,6 @@
 .visitor-v4 .classmate-profile-polls { margin: 0; padding: 16px; border: 3px solid var(--outline); border-radius: 18px; background: rgba(var(--surface-rgb),.85); gap: 12px; }
 .visitor-v4 .classmate-profile-polls:not(:has(#classmateWeeklyPolls)) { display: grid; }
 .visitor-v4 .detail-overflow-button { grid-auto-flow: column; place-content: center; }
-.visitor-v4 .detail-overflow-button::before { transform: none; }
 .visitor-v4 #backToClassmatesButton { width: 44px; height: 44px; min-height: 44px; padding: 0 2px 4px 0; }
 .visitor-v4 .visitor-actions .poke-round-button { height: 46px; box-shadow: 2px 3px 0 var(--outline); }
 #classmateKnownAll[hidden] { display: none; }
