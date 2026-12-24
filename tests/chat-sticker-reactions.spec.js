@@ -32,7 +32,7 @@ const pictures = (page, count) => page.waitForFunction(count => performance.getE
 const hold = async page => {
     await row(page).locator("[data-message-menu]").evaluate(button => button.click());
     await expect(picker(page)).toBeVisible();
-    await row(page).locator(".chat-message-actions").evaluate(dialog => Promise.all(dialog.getAnimations().map(item => item.finished)));
+    await row(page).locator(".chat-message-actions").evaluate(dialog => Promise.all(dialog.getAnimations({ subtree: true }).map(item => item.finished)));
 };
 const shot = (page, name) => page.screenshot({ path: `artifacts/sticker-reactions/${name}.png`, animations: "disabled" });
 

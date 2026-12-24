@@ -36,7 +36,7 @@ test("a right swipe replies to one visible message, focuses the composer and kee
     await expect(dm(page).locator("[data-reply]")).toContainText("Loved your latest sketch!");
     await expect(input).toBeFocused();
     await expect(input).toHaveValue("Unsent draft");
-    await expect(dm(page).locator("[data-menu]")).toBeHidden();
+    await expect(dm(page).getByRole("dialog", { name: "Message actions" })).toHaveCount(0);
     expect(await reactions(page)).toEqual([]);
 });
 
@@ -44,7 +44,7 @@ test("short, vertical, left and cancelled gestures neither reply nor react", asy
     await room(page);
     for (const [x, y, cancel] of [[57, 0], [65, 75], [-90, 0], [80, 0, true]]) {
         await touch(message(page), x, y, cancel);
-        await expect(dm(page).locator("[data-menu]")).toBeHidden();
+        await expect(dm(page).getByRole("dialog", { name: "Message actions" })).toHaveCount(0);
         await expect(dm(page).locator("[data-reply]")).toBeHidden();
         await expect(dm(page).locator(".is-swiping")).toHaveCount(0);
     }
@@ -58,10 +58,10 @@ test("double tapping toggles only this message’s heart without flashing the ac
     const tap = () => info.project.use.hasTouch ? message(page).tap() : touch(message(page), 0);
     for (const count of [1, 2]) {
         await tap();
-        await expect(dm(page).locator("[data-menu]")).toBeHidden();
+        await expect(dm(page).getByRole("dialog", { name: "Message actions" })).toHaveCount(0);
         await tap();
         await expect.poll(async () => (await reactions(page)).length).toBe(count);
-        await expect(dm(page).locator("[data-menu]")).toBeHidden();
+        await expect(dm(page).getByRole("dialog", { name: "Message actions" })).toHaveCount(0);
         if (count === 1) await expect(message(page)).toContainText("❤️");
         else await expect(message(page)).not.toContainText("❤️");
     }
@@ -75,7 +75,7 @@ test("double tapping toggles only this message’s heart without flashing the ac
 test("one tap keeps actions available and a read-only room never reacts or quotes", async ({ page }) => {
     await room(page, 1);
     await touch(message(page), 75);
-    await expect(dm(page).locator("[data-menu]")).toBeHidden();
+    await expect(dm(page).getByRole("dialog", { name: "Message actions" })).toHaveCount(0);
     await touch(message(page), 0);
     await expect(dm(page).getByRole("button", { name: "Delete for me", exact: true })).toBeVisible();
     await expect(dm(page).getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);

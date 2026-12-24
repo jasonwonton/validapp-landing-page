@@ -1313,7 +1313,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         onTrack: () => $(".chat-shell").classList.add("chat-swipe-reveal"),
         onSettle: () => $(".chat-shell").classList.remove("chat-swipe-reveal"),
     });
-    const messageActions = bindMessageActions(root, { onOpen: dialog => { softHaptic?.(); stickerReactions.openRow(dialog); } });
+    const messageActions = bindMessageActions(root, { tick: () => softHaptic?.('selection'), onOpen: dialog => { softHaptic?.('medium'); stickerReactions.openRow(dialog); } });
     // Looked up once: these are read on every scroll frame of a room.
     const timelineElement = $('.chat-timeline');
     bindOpenedTimes(timelineElement);

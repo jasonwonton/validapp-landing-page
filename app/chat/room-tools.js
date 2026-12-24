@@ -6,6 +6,7 @@ import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { voiceBars, voicePath } from "./voice-interaction.js";
+import { HOLD_MS } from "./message-lift.js";
 
 const VOICE_SPEEDS = [1, 1.5, 2];
 
@@ -124,7 +125,7 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
         if (g.mode === "reply" && dx >= replyThreshold && dx > Math.abs(dy) * 1.25) return g.actions.reply();
         if (Math.hypot(dx, dy) > 10) return;
         if (g.mode === "hold" && elapsed <= press + 800) return g.actions.save();
-        if (g.mode || !g.allowed || elapsed >= press || !g.row.contains(event.target)) return;
+        if (g.mode || !g.allowed || elapsed >= HOLD_MS || !g.row.contains(event.target)) return;
         if (g.row.querySelector(".chat-message-media.sticker")) suppressClickUntil = performance.now() + 200;
         // Keep the second lift through a reaction repaint so a third tap
         // cannot start a new Save while the double tap is still settling.
