@@ -1331,7 +1331,7 @@ export class DemoAPI {
         return { mode: this.chats.find(chat => chat.id === chatId)?.history_mode || 'save', next_after_sequence: null,
             items: (this.chatMessages[chatId] || []).filter(message => message.kind !== 'memento' && (message.saved_in_chat || message.history_expires_at || message.history_cleared_at)).map(message => ({
                 room_sequence: message.room_sequence, saved_in_chat: !!message.saved_in_chat, saved_by: message.saved_by,
-                history_expires_at: message.history_expires_at || null, cleared: !!message.history_cleared_at,
+                history_expires_at: message.history_expires_at || null, cleared: !!message.history_cleared_at, created_at: message.created_at,
             })) };
     }
     async setChatHistory(userId, chatId, mode) { this.chats.find(chat => chat.id === chatId).history_mode = mode; return this.getChatHistory(userId, chatId); }
