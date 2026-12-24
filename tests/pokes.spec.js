@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // Pokes (app/pokes/, six7 docs/pokes.md) on the localhost demo, as the iPhone
 // app does them: Poke, Poke back and the grey tick on a profile, the Pokes
@@ -367,6 +368,47 @@ test("focus stays on the poke control as it changes", async ({ page }) => {
     await page.keyboard.press("Enter");
     await expect(profile(page).locator("[data-poke-waiting]")).toBeFocused();
 });
+
+for (const redesigned of [false, true]) {
+    test(`focus stays on a profile's buttons when the whole profile arrives (${redesigned ? "redesigned" : "older"} card)`, async ({ page }) => {
+        // The row's name and photo show first; the profile itself answers when the test says so.
+        await page.goto("/app/?demo=1&signin=1&recap=off&nominations=1");
+        await page.evaluate(async ({ module, enabled }) => {
+            const { DemoAPI } = await import(module);
+            const config = DemoAPI.prototype.getConfig, read = DemoAPI.prototype.getProfile;
+            DemoAPI.prototype.getConfig = async function () { return { ...await config.call(this), profile_redesign_enabled: enabled }; };
+            DemoAPI.prototype.getProfile = async function (userId) {
+                if (userId !== "classmate-1") return read.call(this, userId);
+                await new Promise((resolve) => { window.releaseProfile = resolve; });
+                return { ...await read.call(this, userId), bio: "Here now" };
+            };
+        }, { module: modulePath("demo-api.js"), enabled: redesigned });
+        await page.getByRole("button", { name: /^sign in$/i }).click();
+        await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
+        const arrive = async () => {
+            await page.waitForFunction(() => window.releaseProfile);
+            await expect(profile(page).getByText("Here now")).toHaveCount(0);
+            await page.evaluate(() => { window.releaseProfile(); window.releaseProfile = null; });
+            await expect(profile(page).getByText("Here now")).toBeVisible();
+        };
+        const back = page.locator("#backToClassmatesButton");
+        const controls = [
+            profile(page).getByRole("button", { name: "Poke Maya Chen" }),
+            profile(page).locator("[data-friend-profile-slot] button").first(),
+            ...redesigned ? [profile(page).getByRole("button", { name: /profile photo/ })] : [],
+            // Not on the card: focus is left where it is.
+            back,
+        ];
+        for (const control of controls) {
+            await openProfile(page, "Maya Chen");
+            await control.focus();
+            await arrive();
+            await expect(control).toBeFocused();
+            await back.click();
+            await expect(profile(page)).toBeHidden();
+        }
+    });
+}
 
 test("the profile opened over Pokes goes back to its place when it closes", async ({ page }) => {
     await signIn(page);

@@ -4358,6 +4358,9 @@ function renderClassmateProfile() {
     const askURL = token && "../a/" + encodeURIComponent(token);
     const firstName = escapeHTML(profile.first_name || displayName(profile));
     const avatar = profileImageMarkup(profile, [profile.profile_picture_url_medium, profile.profile_picture_url]);
+    // The whole profile is drawn over the row's name and photo: the control in focus keeps it.
+    const held = ["[data-poke-round]", "[data-poke-profile-slot]", "[data-friend-profile-slot]", "[data-enlarge-photo]"]
+        .find((control) => document.activeElement?.closest(`#classmateProfileCard ${control}`));
     $("#classmateProfileCard").innerHTML = `<article class="full-profile-card classmate-profile-card">
         ${redesigned ? `<span class="visitor-tag">Main profile</span><button type="button" class="full-profile-avatar" data-enlarge-photo aria-label="${escapeHTML(`${displayName(profile)}'s profile photo`)}">${avatar}</button>`
         : `<span class="full-profile-avatar">${avatar}</span>`}
@@ -4401,8 +4404,15 @@ function renderClassmateProfile() {
         const slot = $("#classmateProfileCard [data-school-email-badge]");
         void import("./settings/school-email-badge.js").then((badge) => badge.mountBadge(slot)).catch(() => null);
     }
-    if (friendsMayShow()) void friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), { ...profile, blocked_by_viewer: blocked })).catch(() => null);
-    if (pokesMayShow()) void pokes().then((module) => module.renderProfile($("#classmateProfileDialog"), { ...profile, blocked_by_viewer: blocked })).catch(() => null);
+    const drawn = [
+        friendsMayShow() && friends().then((people) => people.renderProfileAction($("#classmateProfileDialog"), { ...profile, blocked_by_viewer: blocked })),
+        pokesMayShow() && pokes().then((module) => module.renderProfile($("#classmateProfileDialog"), { ...profile, blocked_by_viewer: blocked })),
+    ];
+    void Promise.allSettled(drawn).then(() => {
+        if (!held || state.selectedClassmateProfile !== profile || document.activeElement !== document.body) return;
+        const control = $(`#classmateProfileCard ${held}`);
+        (control?.matches("button") ? control : control?.querySelector("button, a"))?.focus({ preventScroll: true });
+    });
 }
 
 // UserProfileModel.loadBudgetSeconds: another person's profile answers a
