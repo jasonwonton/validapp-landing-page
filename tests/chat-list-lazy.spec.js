@@ -81,6 +81,8 @@ async function mountLongInbox(page, { search = "", paging = "" } = {}) {
         }
         const root = document.createElement("div");
         root.id = "inbox-test-root";
+        // The side margins <main> gives the app's tabs: without them the recents rail makes the page wider than the screen.
+        root.style.cssText = "width: calc(100% - 32px); margin: 0 auto;";
         document.body.replaceChildren(root);
         const unread = [];
         // Presence as app.js provides it, with the active chats chosen by the test.
