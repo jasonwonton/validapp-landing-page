@@ -3489,11 +3489,11 @@ function godModePaymentHTML() {
 function godModePitchActionsHTML(waiting) {
     const plans = godModeWebPlans();
     return `
-            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>${plans ? "Invite friends to earn God Mode" : "Earn God Mode"}</strong><small id="godModeInviteProgress">${escapeHTML(godModeEarnNote())}</small></button>
+            <button class="god-mode-earn-button" type="button" data-earn-god-mode><strong>${uiIcon("person-2-fill")}${plans ? "Invite friends to earn God Mode" : "Earn God Mode"}</strong><small id="godModeInviteProgress">${escapeHTML(godModeEarnNote())}</small></button>
             ${plans ? godModePlanSwitchHTML(plans) : ""}
             ${waiting ? "" : godModePaymentHTML()}
-            <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
             <p id="godModeCheckoutStatus" class="status-message" role="status"></p>
+            <button class="god-mode-maybe-button" type="button" data-close-dialog>Maybe later</button>
             <p class="god-mode-legal"><a href="/terms.html">Terms</a><span>·</span><a href="/privacy-policy.html">Privacy Policy</a></p>
         `;
 }
@@ -3530,6 +3530,11 @@ async function refreshPaywallBilling() {
     if (current() && $("#godModePitchDialog").open && !state.godModeCheckoutBusy) renderGodModePitchActions();
 }
 
+// GodModeBenefitCard's heading, inside every card.
+function godModeBenefitHeading(headline = "See who likes you with") {
+    return `<h2><span>${headline}</span> <span class="god-mode-pitch-brand"><img decoding="async" width="40" height="40" src="../assets/app/crown.webp" alt="">God Mode</span></h2>`;
+}
+
 function renderGodModePitch() {
     const weeklyReveals = godModeRevealsPerWeek();
     // GodModeBenefit.offered: Memify's card last while the server offers it.
@@ -3540,6 +3545,7 @@ function renderGodModePitch() {
     const content = $("#godModePitchTemplate").content.cloneNode(true);
     for (const count of content.querySelectorAll("[data-weekly-reveals]")) count.textContent = weeklyReveals;
     if (!memify) for (const node of content.querySelectorAll("[data-needs-memify]")) node.remove();
+    for (const card of content.querySelectorAll(".god-mode-benefit-card")) card.insertAdjacentHTML("afterbegin", godModeBenefitHeading(card.dataset.headline));
     $("#godModePitchBody").replaceChildren(content);
     renderGodModePitchActions(state.godModeBilling?.userId !== api.user?.id);
     $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });

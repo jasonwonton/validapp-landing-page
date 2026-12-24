@@ -104,3 +104,58 @@ test.describe("Inbox rows", () => {
         expect(await page.locator("#feedList").evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
     });
 });
+
+test.describe("God Mode paywall", () => {
+    test.use({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+
+    const openPaywall = async (page, query = "") => {
+        await signIn(page, query);
+        await page.locator('[data-feed-detail="9001"] .feed-question').click();
+        await page.getByRole("button", { name: "Get God Mode to Reveal who sent this" }).click();
+        const pitch = page.locator("#godModePitchDialog");
+        await expect(pitch.locator("[data-start-god-mode]")).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        return pitch;
+    };
+
+    for (const height of [844, 740]) test(`the renewal terms are on screen without scrolling at ${height} tall`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height });
+        const pitch = await openPaywall(page);
+        await expect(pitch.locator(".god-mode-terms")).toContainText("renews every year until you cancel");
+        await expect(pitch.locator(".god-mode-terms")).toBeInViewport({ ratio: 1 });
+        await expect(pitch.locator("[data-start-god-mode]")).toBeInViewport({ ratio: 1 });
+        expect(await pitch.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+        // GodModeBenefitCard: the heading is in the card, and only a short screen loses its picture.
+        await expect(pitch.locator(".god-mode-benefit-card").first()).toContainText(/See who likes you with\s*God Mode/);
+        await expect(pitch.locator(".god-mode-reveal-preview")).toBeVisible({ visible: height === 844 });
+    });
+
+    for (const theme of ["light", "dark"]) test(`the plan, Start and Maybe later look as on iPhone, ${theme}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: theme });
+        const pitch = await openPaywall(page);
+        const outline = await pitch.evaluate((node) => {
+            const probe = node.appendChild(document.createElement("i"));
+            probe.style.color = "var(--outline)";
+            const { color } = getComputedStyle(probe);
+            probe.remove();
+            return color;
+        });
+        const [yearly, weekly] = [pitch.getByRole("radio", { name: /^Yearly/ }), pitch.getByRole("radio", { name: "Weekly" })];
+        await expect(yearly).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(yearly).toHaveCSS("border-top-color", outline);
+        await expect(weekly).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+        const start = pitch.locator("[data-start-god-mode]");
+        const peach = await start.evaluate((node) => getComputedStyle(node).backgroundColor);
+        await expect(pitch.locator(".god-mode-plan-save")).toHaveCSS("background-color", peach);
+        await expect(start).toHaveCSS("border-top-width", "3px");
+        await expect(start).toHaveCSS("border-top-color", "rgb(0, 0, 0)");
+        await expect(start).toHaveCSS("box-shadow", "rgb(0, 0, 0) 3px 4px 0px 0px");
+        await expect(pitch.getByRole("button", { name: "Maybe later" })).toHaveCSS("text-decoration-line", "none");
+        await expect(pitch.locator('[data-earn-god-mode] [data-ui-icon="person-2-fill"]')).toBeVisible();
+        // The saving stays in view when Weekly is picked.
+        await weekly.click();
+        await expect(weekly).toHaveCSS("border-top-color", outline);
+        await expect(yearly).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+        await expect(pitch.locator(".god-mode-plan-save")).toHaveCSS("background-color", peach);
+    });
+});
