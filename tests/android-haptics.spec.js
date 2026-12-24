@@ -119,6 +119,47 @@ test("room: saving and replying to a message are felt once each", async ({ page 
     await felt(page, ["light"]);
 });
 
+test("room: a text is one light at the tap, and an error only when it fails", async ({ page }) => {
+    // A slow phone: each read or write of the unsent-message store takes 100 ms.
+    await page.addInitScript(() => {
+        const { get, set } = Object.getOwnPropertyDescriptor(IDBRequest.prototype, "onsuccess");
+        Object.defineProperty(IDBRequest.prototype, "onsuccess", { configurable: true, get, set(done) { set.call(this, done && ((event) => setTimeout(() => done.call(this, event), 100))); } });
+    });
+    await room(page);
+    await page.evaluate(async (path) => {
+        const { DemoAPI } = await import(path);
+        const send = DemoAPI.prototype.sendChatMessage;
+        DemoAPI.prototype.sendChatMessage = async function (...args) {
+            await new Promise((done) => setTimeout(done, 200));
+            if (window.sendFails) throw Object.assign(new Error("Offline"), { status: 503 });
+            return send.apply(this, args);
+        };
+    }, modulePath("demo-api.js"));
+    const box = page.locator(".chat-composer textarea"), button = page.getByRole("button", { name: "Send message", exact: true });
+
+    await box.fill("sent once");
+    await clear(page);
+    await button.tap();
+    await expect(page.locator(".chat-message.mine", { hasText: "sent once" })).toBeVisible();
+    await page.waitForTimeout(700);
+    await felt(page, ["light"]);
+
+    await page.evaluate(() => { window.sendFails = true; });
+    await box.fill("not sent");
+    await clear(page);
+    await button.tap();
+    await expect(page.locator(".chat-message.failed", { hasText: "not sent" })).toBeVisible();
+    await felt(page, ["light", "error"]);
+
+    // The failed bubble itself retries, and is felt like a button.
+    await page.evaluate(() => { window.sendFails = false; });
+    await clear(page);
+    await page.locator(".chat-message.failed", { hasText: "not sent" }).locator("[data-message-bubble] p").first().tap();
+    await expect(page.locator(".chat-message.failed")).toHaveCount(0);
+    await page.waitForTimeout(700);
+    await felt(page, ["light"]);
+});
+
 test("room: a held replay is one heavy, and letting go adds nothing", async ({ page }) => {
     await room(page);
     await page.getByRole("button", { name: "Photo · Tap to view", exact: true }).tap();
