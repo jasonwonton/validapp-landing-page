@@ -94,19 +94,23 @@ test("a clip that shows its own picture fetches no poster", async ({ page }) => 
 test("a clip whose player went to another leaves its last picture, and fetches no poster on the way back", async ({ page }) => {
     const { posters } = await mount(page);
     await plays(page, 0);
-    for (const at of [1, 2, 3, 4]) {
+    for (const at of [1, 2, 3, 4, 5]) {
         await ready(page, at);
         await page.waitForTimeout(1600);
         await swipe(page, at);
         await plays(page, at);
     }
-    await expect.poll(() => clip(page, 1)).toBeNull();
-    const still = page.locator("[data-fy-page='1'] canvas[data-fy-poster]");
+    await expect.poll(() => clip(page, 2)).toBeNull();
+    const still = page.locator("[data-fy-page='2'] img[data-fy-poster][src^='blob:']");
     await expect(still).toHaveCount(1);
-    expect(await still.evaluate((canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some((value, at) => at % 4 < 3 && value > 40))).toBe(true);
+    await expect.poll(() => still.evaluate((image) => {
+        const canvas = Object.assign(document.createElement("canvas"), { width: 36, height: 64 }), pen = canvas.getContext("2d");
+        pen.drawImage(image, 0, 0, 36, 64);
+        return pen.getImageData(0, 0, 36, 64).data.some((value, at) => at % 4 < 3 && value > 40);
+    })).toBe(true);
     const before = posters.length;
-    for (const at of [3, 2, 1]) await swipe(page, at);
-    await plays(page, 1);
+    for (const at of [4, 3, 2]) await swipe(page, at);
+    await plays(page, 2);
     expect(posters.length).toBe(before);
 });
 

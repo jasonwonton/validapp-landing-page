@@ -568,17 +568,27 @@ export function createPager({
         video.addEventListener("loadedmetadata", () => { video.currentTime = time; }, { once: true, signal: video.__load.signal });
     }
 
-    /** A clip whose player goes to another leaves its last picture as the poster: no black on the way back, and nothing to fetch. */
+    /**
+     * A clip whose player goes to another leaves its last picture as the
+     * poster: no black on the way back, and nothing to fetch. A picture, not
+     * the canvas itself: one of those near the screen costs every swipe two frames.
+     */
     function leavePicture(video, page) {
-        const poster = page?.querySelector("[data-fy-poster]");
-        if (!poster || !rendered.has(page) || video.readyState < 2 || !video.videoWidth) return;
+        const poster = page?.querySelector("[data-fy-poster][data-src]");
+        if (!poster || video.readyState < 2 || !video.videoWidth) return;
         const still = document.createElement("canvas");
         still.width = Math.min(STILL_WIDTH, video.videoWidth);
         still.height = Math.round(still.width * video.videoHeight / video.videoWidth);
-        try { still.getContext("2d").drawImage(video, 0, 0, still.width, still.height); } catch (_) { return; }
-        still.className = poster.className;
-        still.dataset.fyPoster = "";
-        poster.replaceWith(still);
+        try {
+            still.getContext("2d").drawImage(video, 0, 0, still.width, still.height);
+            still.toBlob((picture) => {
+                // Gone, or its own poster came first.
+                if (!picture || !poster.isConnected || !poster.dataset.src) return;
+                poster.removeAttribute("data-src");
+                poster.src = URL.createObjectURL(picture);
+                poster.addEventListener("load", () => URL.revokeObjectURL(poster.src), { once: true });
+            }, "image/jpeg", 0.8);
+        } catch (_) { /* Not ours to read: its own poster, then. */ }
     }
 
     /** Free a video, its decoder and pending callbacks before reuse. */
