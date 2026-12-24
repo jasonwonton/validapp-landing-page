@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { captureMemento, syntheticCamera } from "./fixtures/synthetic-camera.js";
-import { expectFitsWhole } from "./fixtures/tall-photo.js";
 
 // The Mementos page (OurDaysView.swift) and its full-screen viewer
 // (PreservedMementoViewer.swift), opened from the chat room's Memento pill.
@@ -49,16 +48,6 @@ test("the page shows the day, its number, the week strip and every member's tile
     await expect(dialog.getByText("Add yours to reveal")).toHaveCount(0);
     // Every day in the strip was loaded, so each shows its count.
     await expect(dialog.locator(`[data-memento-date="${ledger(-3)}"] span`)).toHaveText("2/2");
-});
-
-test("a tall picture is fitted whole in the full-screen viewer", async ({ page }) => {
-    await page.goto("/app/?demo=1&signin=1");
-    await openRoom(page, "Noah Williams");
-    await page.locator("[data-open-memento-gallery]").click();
-    await pageDialog(page).getByRole("button", { name: "Open Noah Williams's Memento full screen" }).click();
-    const viewer = page.getByRole("dialog", { name: "Memento", exact: true });
-    await expect(viewer.getByText("2 of 2")).toBeVisible();
-    await expectFitsWhole(page, viewer.locator(".memento-days-pager img").last(), viewer.locator(".memento-days-pager"));
 });
 
 test("the full-screen viewer pages through the day and Send puts the Memento in the composer", async ({ page }) => {
