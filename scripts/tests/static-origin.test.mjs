@@ -98,6 +98,35 @@ test("Smartest School opens on both paths and serves its assets from the release
     }
 });
 
+test("Make your own game opens on both paths, with its own rules, and every file it names is there", async t => {
+    if (!process.env.VALID_DIST) return t.skip("Requires the release build");
+    for (const path of ["/make", "/make/"]) {
+        const page = await fetch(origin + path);
+        assert.equal(page.status, 200);
+        assert.equal(page.headers.get("x-frame-options"), "DENY");
+        assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+        const html = await page.text();
+        assert.match(html, /http-equiv="Content-Security-Policy" content="default-src 'none'/);
+        const [script] = html.match(/\/make\/page-[a-f0-9]{10}\.js/), [style] = html.match(/\/make\/page-[a-f0-9]{10}\.css/);
+        assert.equal((await fetch(origin + style)).status, 200);
+        const code = await (await fetch(origin + script)).text(), cards = [...new Set(code.match(/\/make\/card-[a-z]+-[a-f0-9]{10}\.jpg/g))];
+        assert.equal(cards.length, 6);
+        const [shared] = html.match(/\/make\/card-[a-f0-9]{10}\.jpg/);
+        cards.push(shared);
+        assert.doesNotMatch(code, /\/v1\//, "the page asks our server for nothing");
+        for (const card of cards) assert.equal((await fetch(origin + card)).status, 200, card);
+    }
+    const link = await fetch(origin + "/make/sdk.txt"), words = await link.text();
+    assert.equal(link.headers.get("content-type"), "text/plain; charset=utf-8");
+    assert.match(words, /Valid Game SDK/);
+    const sdk = await fetch(origin + new URL(words.match(/https:\/\/validapp\.lol\/make\/[a-z-]+\.mjs/)[0]).pathname);
+    assert.equal(sdk.status, 200);
+    assert.match(await sdk.text(), /^\/\/ Valid Game SDK/);
+    for (const name of ["hand_landmarker.task", "face_landmarker.task", "vision_bundle.mjs"]) {
+        assert.equal((await fetch(`${origin}/assets/weekly-game/mediapipe-0.10.32/${name}`)).status, 200, name);
+    }
+});
+
 test("shared links hand off to the route protected by the existing app headers", async () => {
     const publicPage = await (await fetch(origin + "/quiz/")).text();
     assert.doesNotMatch(publicPage, /guest\.js/);

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Make your own game · Valid</title>
+  <meta name="description" content="Say what you want. Play it on your camera.">
+  <meta property="og:title" content="Make your own game">
+  <meta property="og:description" content="Say what you want. Play it on your camera.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://validapp.lol/make/">
+  <meta property="og:image" content="https://validapp.lol/make/card-f7664e3b05.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self' blob: data:; font-src data:; img-src 'self' blob: data:; media-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src blob:">
+  <link rel="stylesheet" href="/make/page-2a52ead674.css">
+</head>
+<body class="site">
+  <main class="studio">
+    <header>
+      <h1>Make your own&nbsp;game</h1>
+      <p id="how">Say what you want. Play it on your camera.</p>
+      <button type="button" id="copy" class="go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9z"/><path d="M15 9V4H4v11h5"/></svg><span>Copy the link</span></button>
+      <p id="copyNote" role="status">Paste it into your coding tool. It does the rest.</p>
+    </header>
+    <section class="preview" aria-label="The game that’s on">
+      <div class="camera">
+        <div id="screens">
+          <figure>
+            <div class="stage" id="stage">
+              <canvas id="screen" width="720" height="1280" aria-label="What you see"></canvas>
+              <p class="rival" id="rival" aria-live="polite" hidden></p>
+              <p id="cover" hidden></p>
+            </div>
+            <figcaption>You</figcaption>
+          </figure>
+          <figure id="friend" hidden>
+            <div class="stage">
+              <canvas id="friendScreen" width="720" height="1280" aria-label="What your friend sees"></canvas>
+              <p class="rival" id="friendRival" hidden></p>
+            </div>
+            <figcaption>Friend</figcaption>
+          </figure>
+        </div>
+        <div class="camera-controls">
+          <button id="openCamera" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5L9 6h6l1.5 2H20v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Use my camera</button>
+          <button id="sound" type="button" aria-label="Sound" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
+        </div>
+      </div>
+    </section>
+    <section class="play">
+      <h2>Play one</h2>
+      <div id="games"></div>
+      <p id="private">It runs on your computer. Your camera’s picture never leaves it.</p>
+    </section>
+  </main>
+  <div id="toast" role="status" hidden></div>
+  <script src="/make/page-62c9abdc2e.js"></script>
+</body>
+</html>

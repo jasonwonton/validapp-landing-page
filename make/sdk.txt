@@ -1,0 +1,32 @@
+Valid Game SDK
+
+Make a camera game or a video filter for the Valid app, by describing it. It shows live in the browser, on your own camera, while it's being made.
+
+If you're a person: paste this page's link into your coding tool, with your idea if you have one.
+
+If you're the coding tool, this is how to start:
+
+1. Ask them two things, unless they already said:
+   - A video filter or a multiplayer game?
+       Video filter: a look or a challenge you film yourself with. It can keep a score.
+       Multiplayer game: two people play live, each on their own camera, and one wins.
+   - What's the idea? They can also start from a finished one and change it.
+
+2. Get the SDK into the folder you're working in. It's one file of about 5 MB, with nothing to install, and needs Node 18 or newer.
+
+   curl -fsSO https://validapp.lol/make/valid-game-sdk.mjs
+
+3. Start it with what they picked:
+
+   node valid-game-sdk.mjs video
+   node valid-game-sdk.mjs multiplayer
+
+   This makes a folder with a finished one in it to change (my-filter or my-game), opens the studio in their browser, and gives you your prompt back.
+
+4. Read AGENTS.md in the new folder and follow it. It leads to everything else: the guide, 22 finished ones, a small example of each thing it can do, and a check that shows you pictures of your work.
+
+You write two files, a small JSON and a shader. Valid does the camera, the face and hand tracking, the scoring and, in a multiplayer game, the match between the two players. Friends can't join from their own phones yet: the studio plays the other side.
+
+It runs on their own computer. The camera's picture never leaves the browser. The first time they turn the camera on, it gets the files that read faces and hands from Valid's site.
+
+If your sandbox blocks the download, or won't let a page open on this computer, ask to run that one command outside it.
