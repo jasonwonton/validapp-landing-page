@@ -1498,6 +1498,7 @@ function openDetailScreen(screen, { historyMode = "push" } = {}) {
     else if (historyMode !== "none" && history.state?.detail !== screen.id) writeNavigationState(historyMode, screen.id);
     requestAnimationFrame(() => screen.classList.remove("detail-screen-opening"));
     screen.querySelector("[aria-label='Close'], [data-focus-on-open]")?.focus({ preventScroll: true, focusVisible: false });
+    window.dispatchEvent(new Event("valid:screens"));
 }
 
 function closeDetailScreen(screen, { fromHistory = false } = {}) {
@@ -1514,6 +1515,7 @@ function closeDetailScreen(screen, { fromHistory = false } = {}) {
     }
     state.detailReturnFocus?.focus?.({ preventScroll: true });
     state.detailReturnFocus = null;
+    window.dispatchEvent(new Event("valid:screens"));
     if (!fromHistory && history.state?.detail === screen.id) {
         // A sheet opened over this screen (e.g. a report) may still own the top
         // entry if it closed in the same task: pop both, or the landing entry

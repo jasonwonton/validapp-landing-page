@@ -179,6 +179,7 @@ export async function createForYou(context) {
         notifications: () => context.notifications?.() || null,
         // Posting (post.js), for the comments' Reply with video.
         loadPostFlow: () => import("./post.js"),
+        resumePosting: () => void posting.then((post) => post.shown()).catch(() => null),
         openPost,
         denies: post => list.denies(post),
         removePost,
