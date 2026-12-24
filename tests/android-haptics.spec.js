@@ -101,7 +101,7 @@ test("chats: a recent chat ticks once, and scrolling the list or the room never 
     await felt(page, []);
 });
 
-test("room: saving, replying and deleting a message are felt once each", async ({ page }) => {
+test("room: saving and replying to a message are felt once each", async ({ page }) => {
     await room(page);
     const message = page.locator('[data-message-id="msg-n3"]');
     await clear(page);
