@@ -77,14 +77,14 @@ for (const [width, colorScheme] of [[320, "dark"], [390, "light"], [390, "dark"]
         await settle(menu);
         await capture("actions");
         await expect(menu.locator(".chat-action-pair [data-save-message]")).toHaveText("Save");
-        await expect(menu.locator(".chat-reaction-picker button").first()).toHaveCSS("font-size", "25px");
+        await expect(menu.locator(".chat-reaction-picker button").first()).toHaveCSS("font-size", "28px");
         await menu.getByRole("button", { name: "Save in chat" }).click();
         await expect(bubble.locator(".chat-saved-label")).toBeVisible();
         await page.getByRole("textbox", { name: "Message" }).fill("https://example.com");
         await page.getByRole("button", { name: "Send message" }).click();
         const link = page.locator(".chat-message.sent").filter({ hasText: "https://example.com" });
         await link.getByRole("button", { name: "Message actions" }).click();
-        await expect(menu.locator(":scope > [data-save-message]")).toHaveText("Save in chat");
+        await expect(menu.locator(".chat-action-card > [data-save-message]")).toHaveText("Save in chat");
         await settle(menu);
         await capture("link-actions");
     });

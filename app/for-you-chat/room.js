@@ -10,6 +10,7 @@ import { bindMessageGestures } from "./gestures.js";
 import { receipts, timeBreak } from "./rows.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { composer } from "./composer.js";
+import { ensureLiftStyles, openLifted } from "../chat/message-lift.js";
 
 const notices = {
     unsafe: "This message may not be safe. You don't have to answer. You can block or report them.",
@@ -45,11 +46,15 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         <div data-messages></div></div>
         <button type="button" data-latest hidden><span></span>${uiIcon("down")}</button></div>
         <div data-typing hidden>Typing…</div><div data-error role="status">Loading…</div>
-        <div data-controls aria-live="polite"></div><div data-menu hidden></div><form hidden></form>`;
+        <div data-controls aria-live="polite"></div><div data-menu hidden></div><form hidden></form>
+        <dialog class="chat-message-actions" aria-label="Message actions" tabindex="-1"></dialog>`;
+    ensureLiftStyles();
     const $ = selector => pane.querySelector(selector);
     const scroll = $(".dm-scroll");
     const list = $("[data-messages]");
     const menu = $("[data-menu]");
+    const messageMenu = $("dialog.chat-message-actions");
+    let held = null; // a message's menu while it is open
     const controls = $("[data-controls]");
     controls.addEventListener("error", onAvatarError, true);
     const form = $("form");
@@ -208,8 +213,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         draft.reconcileReply(visible);
         if (selected && !visible(selected.id)) {
             selected = null;
-            menu.hidden = true;
-            menu.replaceChildren();
+            closeMenu();
         }
     }
     function introPrompt() {
@@ -233,10 +237,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
             drafts.forget(room.id);
             typing.hidden = true;
             list.querySelector(".dm-pending")?.remove();
-            if (menu.querySelector("[data-do=reply], [data-do=react]")) {
-                menu.hidden = true;
-                menu.replaceChildren();
-            }
+            if (held && messageMenu.querySelector("[data-do=reply], [data-do=react]")) closeMenu();
         }
         if (received()) {
             const reason = refusalLine || (room.can_send !== true && readOnly);
@@ -285,7 +286,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         for (const id of batch.keys()) end = Math.max(end, messages.get(id)?.sequence || 0);
         if (!end) return reactionsDue.clear();
         const page = await read(path + "/messages", { before: end + 1 });
-        if (!fresh() || document.hidden || busy || draft.busy() || !menu.hidden) return;
+        if (!fresh() || document.hidden || busy || draft.busy() || menuOpen()) return;
         const rows = new Map(page.messages.map(m => [m.id, m]));
         const top = scroll.getBoundingClientRect().top;
         const first = [...list.children].find(el => el.dataset.id && el.getBoundingClientRect().bottom > top);
@@ -386,7 +387,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
                 draft.clear();
                 form.hidden = true;
                 controls.replaceChildren();
-                menu.hidden = true;
+                closeMenu();
                 more.hidden = true;
                 title.clear();
                 list.replaceChildren();
@@ -417,7 +418,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         // Only a latest-page load checks the room's current send permission.
         if (!keepDeadline || !checkAt) checkAt = performance.now() + 60000;
         if (room && valid() && !document.hidden) timer = setTimeout(() => {
-            if (!busy && !draft.busy() && menu.hidden && !document.querySelector("dialog[open]")) void load();
+            if (!busy && !draft.busy() && !menuOpen() && !document.querySelector("dialog[open]")) void load();
             else schedule();
         }, Math.max(0, checkAt - performance.now()));
     }
@@ -426,7 +427,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         if (refreshTimer || document.hidden || !valid()) return;
         refreshTimer = setTimeout(() => {
             refreshTimer = null;
-            if (loading || busy || draft.busy() || !menu.hidden) return refreshSoon(false);
+            if (loading || busy || draft.busy() || menuOpen()) return refreshSoon(false);
             if (latestDue) void load();
             else if (reactionsDue.size) void load("reactions");
         }, 400);
@@ -466,17 +467,32 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         if (document.hidden) { clearTimeout(timer); typing.hidden = true; }
         else void load();
     }
-    function showMenu(msg) {
+    const menuOpen = () => !menu.hidden || Boolean(held);
+    function closeMenu() {
+        menu.hidden = true;
+        menu.replaceChildren();
+        held?.close();
+    }
+    // ForYouChatMessageMenuOverlay: the reactions above the message, its actions below.
+    function showMessageMenu(msg, touch) {
+        const bubble = list.querySelector(`.dm-line[data-id="${CSS.escape(msg.id)}"] .dm-bubble`);
+        if (!bubble) return;
+        const row = (name, icon, label, extra) => action(name, `${uiIcon(icon)} ${label}`, extra);
+        const emojis = canReact() ? reactions.map(emoji => action("react", emoji, `data-emoji="${emoji}" aria-pressed="${msg.my_reaction === emoji}" class="${msg.my_reaction === emoji ? "active" : ""}"`)).join("") : "";
+        messageMenu.innerHTML = `${emojis ? `<div class="chat-reaction-picker">${emojis}</div>` : ""}<div class="chat-action-card">
+            <div class="chat-action-pair">${writable() ? row("reply", "reply", "Reply") : ""}${row("copy", "copy", "Copy")}</div>
+            ${mine(msg) ? "" : row("report", "flag", "Report message", 'class="danger"')}<hr>
+            ${row("remove", "trash", "Delete for me", 'class="danger"')}
+            ${mine(msg) ? row("unsend", "trash-filled", "Unsend for everyone", 'class="danger"') : ""}</div>`;
+        held = openLifted(messageMenu, bubble, { mine: mine(msg), touch, scroller: scroll, frame: "dm-line",
+            tick: () => window.ValidPreferences?.haptic?.("selection"), pick: button => button.click(), onClose: () => { held = null; } });
+    }
+    function showMenu(msg, touch = null) {
         selected = msg;
-        const choices = msg ? [
-            ...(writable() ? [action("reply", "Reply")] : []),
-            action("copy", "Copy"),
-            ...(mine(msg) ? [action("unsend", "Unsend")] : [action("report", "Report")]),
-            action("remove", "Delete for me"),
-        ] : [action("mute", room.muted ? "Unmute" : "Mute"), ...(received() ? [] : [action("unread", "Mark as unread")]),
+        if (msg) return showMessageMenu(msg, touch);
+        const choices = [action("mute", room.muted ? "Unmute" : "Mute"), ...(received() ? [] : [action("unread", "Mark as unread")]),
             action("report", "Report"), action("block", "Block"), action("delete", "Delete chat")];
-        const emojis = msg && canReact() ? reactions.map(emoji => action("react", emoji, `data-emoji="${emoji}" aria-pressed="${msg.my_reaction === emoji}"`)).join("") : "";
-        menu.innerHTML = `${emojis ? `<div>${emojis}</div>` : ""}${choices.join("")}${action("cancel", "Cancel")}`;
+        menu.innerHTML = `${choices.join("")}${action("cancel", "Cancel")}`;
         menu.hidden = false;
         menu.querySelector("button").focus();
     }
@@ -528,11 +544,12 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
         }
     }
     more.onclick = () => { if (!busy && room) showMenu(null); };
-    async function perform(name, msg, button) {
+    async function perform(name, msg, button, touch) {
         if (!valid() || busy || !room) return;
-        if (name === "message") return showMenu(msg);
+        if (name === "message") return showMenu(msg, touch);
         if ((name === "react" && !canReact()) || (name === "reply" && !writable())) return;
         menu.hidden = true;
+        held?.close();
         if (name === "cancel") return;
         version++;
         if (button) button.disabled = true;
@@ -552,12 +569,12 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
     const unbind = bindMessageGestures(list, {
         allowed(id, kind) {
             const msg = messages.get(id);
-            return valid() && room && !busy && menu.hidden && msg && !hidden(msg) &&
+            return valid() && room && !busy && !menuOpen() && msg && !hidden(msg) &&
                 (kind === "menu" || (kind === "heart" ? canReact() : writable() && !draft.busy()));
         },
-        perform(id, kind) {
-            window.ValidPreferences?.haptic?.("light");
-            void perform(({ menu: "message", heart: "react", reply: "reply" })[kind], messages.get(id));
+        perform(id, kind, touch) {
+            window.ValidPreferences?.haptic?.(touch?.finger ? "medium" : "light");
+            void perform(({ menu: "message", heart: "react", reply: "reply" })[kind], messages.get(id), null, touch);
         },
     });
     function jumpTo(id) {
@@ -589,7 +606,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
             if (writable() && !form.hidden) return name === "discard" ? draft.discard() : draft.retry();
             return;
         }
-        const msg = menu.contains(button) ? selected : messages.get(button.closest("[data-id]")?.dataset.id);
+        const msg = menu.contains(button) || messageMenu.contains(button) ? selected : messages.get(button.closest("[data-id]")?.dataset.id);
         return perform(name, msg, button);
     };
     scroll.onscroll = () => { updateJump(); void markRead(); loadNear(); };
@@ -598,6 +615,7 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
     document.addEventListener("visibilitychange", onVisibility);
     void load();
     return () => {
+        held?.close();
         unbind();
         clearTimeout(highlightTimer);
         title.clear();

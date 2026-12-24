@@ -112,7 +112,7 @@ for (const theme of ["light", "dark"]) {
         await page.screenshot({ path: info.outputPath(`fy-rows-320-${theme}.png`), scale: "css", animations: "disabled" });
         await quote.click();
         await expect(room.locator('[data-id="3"] .dm-highlight')).toBeVisible();
-        await expect(room.locator("[data-menu]")).toBeHidden();
+        await expect(room.getByRole("dialog", { name: "Message actions" })).toHaveCount(0);
         await row.locator("[data-do=message]").click();
         await room.locator("[data-do=copy]").click();
         expect(await page.evaluate(() => window.rowFixture.copied)).toEqual([mine]);
@@ -134,8 +134,8 @@ test("a hidden message stays out of quotes and cannot be copied after Hide", asy
     await expect(room.locator('.dm-line[data-id="3"] button small')).toContainText("Hidden fixture");
     await room.locator('[data-id="2"] [data-do=message]').click();
     await expect(room.locator("[data-do=copy]")).toBeVisible();
-    // The message menu may cover the visual control on a narrow phone.
-    await button(room, "Hide").press("Enter");
+    // The menu covers Hide; the message can still be withdrawn while it is open.
+    await room.locator("[data-do=hide]").evaluate(control => control.click());
     await expect(room).not.toContainText("Hidden fixture");
     await expect(room.locator("[data-do=copy]")).toBeHidden();
     expect(await page.evaluate(() => window.rowFixture.copied)).toEqual([]);

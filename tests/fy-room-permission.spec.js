@@ -80,10 +80,10 @@ for (const [width, theme] of [[320, "light"], [390, "dark"]]) test("a pause surv
     await expect.poll(() => dm.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
     await page.screenshot({ path: info.outputPath("paused-" + theme + ".png"), animations: "disabled", scale: "css" });
     await dm.locator(".dm-line button").last().click();
-    await expect(button(dm, "Report").last()).toBeVisible();
+    await expect(button(dm, "Report message")).toBeVisible();
     await expect(button(dm, "Reply")).toHaveCount(0);
     await expect(dm.locator("[data-do=react]")).toHaveCount(0);
-    await button(dm, "Cancel").click();
+    await page.keyboard.press("Escape");
     await dm.locator("textarea").evaluate(el => {
         const now = Date.now;
         Date.now = () => now() + 4000;

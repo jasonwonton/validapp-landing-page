@@ -1,8 +1,9 @@
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
+import { HOLD_MS, pressMessage } from "../chat/message-lift.js";
 
 // ChatMessageGesturePolicy and ForYouChatMessageRow. The browser owns
 // vertical scrolling and pinch zoom; the first 24px belong to Back.
-const holdMs = 360, tapMs = 290;
+const tapMs = 290;
 const rightward = (dx, dy) => dx > Math.abs(dy) * 1.25;
 
 export function bindMessageGestures(list, { allowed, perform }) {
@@ -18,6 +19,7 @@ export function bindMessageGestures(list, { allowed, perform }) {
     function stopPress() {
         if (!active) return;
         clearTimeout(active.hold);
+        active.release();
         active.row.classList.remove("is-swiping");
         clearRuntimeStyles(active.row, "--dm-swipe");
         active = null;
@@ -37,12 +39,13 @@ export function bindMessageGestures(list, { allowed, perform }) {
         if (!row || !allowed(row.dataset.id, "menu")) return;
         const { clientX: x, clientY: y, pointerId } = event;
         const double = previous?.button === button && Math.hypot(previous.x - x, previous.y - y) <= 30;
-        const press = active = { button, row, id: row.dataset.id, pointerId, x, y, double };
+        const press = active = { button, row, id: row.dataset.id, pointerId, x, y, double, release: pressMessage(button.closest(".dm-bubble")) };
         press.hold = setTimeout(() => {
             if (!live(press, "menu")) return;
             press.held = true;
-            perform(press.id, "menu");
-        }, holdMs);
+            perform(press.id, "menu", { x, y, finger: true });
+            press.release();
+        }, HOLD_MS);
     }
     function move(event) {
         if (!active || active.pointerId !== event.pointerId || active.held) return;
@@ -50,6 +53,7 @@ export function bindMessageGestures(list, { allowed, perform }) {
         const distance = Math.hypot(dx, dy);
         if (distance > 10) {
             clearTimeout(active.hold);
+            active.release();
             active.moved = true;
         }
         if (distance < 22 || active.scroll) return;
@@ -79,7 +83,7 @@ export function bindMessageGestures(list, { allowed, perform }) {
             tap = press;
             tap.timer = setTimeout(() => {
                 tap = null;
-                if (live(press, "menu")) perform(press.id, "menu");
+                if (live(press, "menu")) perform(press.id, "menu", { x: press.x, y: press.y });
             }, tapMs);
         }
     }
