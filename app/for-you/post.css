@@ -484,6 +484,17 @@ body.detail-screen-open:has(#profilePanel.profile-v4:not(.hidden)) .fy-post-stat
 .fy-send-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-radius: 16px; background: color-mix(in srgb, var(--dark-teal) 10%, var(--white)); font-size: 14px; }
 .fy-send-notice p { flex: 1 1 200px; margin: 0; }
 .fy-send-notice button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 15px; cursor: pointer; }
+.fy-send-sound { display: flex; align-items: center; min-height: 52px; padding: 0 4px 0 12px; border: 1px solid var(--outline); border-radius: 14px; background: var(--white); }
+.fy-send-sound button { border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.fy-send-sound-play { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0; text-align: left; }
+.fy-send-sound-play > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.fy-send-sound :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 400; }
+.fy-send-sound small { font-size: 12px; color: var(--muted); }
+.fy-send-sound-play > svg { width: 18px; height: 18px; color: var(--dark-teal); }
+.fy-send-sound .fy-sound-disc-art { flex: none; box-sizing: border-box; width: 28px; height: 28px; }
+.fy-send-sound .fy-sound-disc-art svg { width: 14px; height: 14px; padding: 1px; border-radius: 50%; background: var(--peach); color: var(--on-peach); }
+.fy-send-sound-off { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+.fy-send .fy-send-sound-off svg { width: 14px; height: 14px; color: var(--muted); }
 .fy-send-caption textarea {
     box-sizing: border-box; width: 100%; min-height: 64px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
     border-radius: 16px; background: var(--white); color: var(--ink); font: inherit; font-size: 16px; resize: vertical;
