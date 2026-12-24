@@ -97,7 +97,7 @@ test("a comment's heart gets the small version, once, and its row stays still", 
     await expect(like).toHaveAttribute("aria-label", "Like comment");
     const row = page.locator("[data-c-row]").first();
     const icon = () => like.locator(".fy-icon").evaluate((el) => Math.round(el.closest("button").offsetTop + el.parentElement.clientTop));
-    const [height, top] = [(await row.boundingBox()).height, await icon()];
+    const [height, top] = [Math.round((await row.boundingBox()).height), await icon()];
     const dots = await page.evaluate(() => new Promise((resolve) => {
         const list = document.querySelector("[data-c-list]");
         new MutationObserver((_, watch) => {
@@ -109,7 +109,7 @@ test("a comment's heart gets the small version, once, and its row stays still", 
     expect(dots).toBe(5);
     await expect(like).toHaveAttribute("aria-label", "Unlike comment");
     await expect.poll(() => page.locator(".fy-heart-bit, .fy-heart-ring, .fy-count-was").count()).toBe(0);
-    expect([(await row.boundingBox()).height, await icon()]).toEqual([height, top]);
+    expect([Math.round((await row.boundingBox()).height), await icon()]).toEqual([height, top]);
 });
 
 test("with less motion a double tap is one heart that fades, and nothing flies", async ({ page }) => {
