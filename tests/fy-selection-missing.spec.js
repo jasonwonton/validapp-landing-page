@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
 const state = page => page.evaluate(() => window.__validForYou.debug());
-const firstHeart = page => page.locator(".fy-layer .fy-page").first().locator("[data-fy-action=like]");
+const firstHeart = page => page.locator(".fy-layer [data-fy-page]").first().locator("[data-fy-action=like]");
 
 async function open(page, query = "") {
     await page.goto("/app/?demo=1&signin=1&recap=off&tab=feed&foryou=short&fysetup=two" + query);
@@ -43,9 +43,14 @@ test("a profile switch removes missing cards, preserves authorized posts and nev
     const { posts, owners } = await open(page);
     const missing = posts.slice(0, 2);
     expect(owners[1]).toBe(owners[5]); // Two posts by this profile, only one denied.
+    // The caught-up card sits right after these two posts, so it is next once they go.
+    const card = page.locator(".fy-layer .fy-feed-card").first();
+    expect(await card.evaluate(node => [node.previousElementSibling.dataset.fyPage, node.nextElementSibling.dataset.fyPage])).toEqual([posts[1], posts[2]]);
     await switchProfile(page, 1, missing);
     await firstHeart(page).click();
     await release(page);
+    await expect(card).toBeInViewport({ ratio: 0.9 });
+    await page.locator(`.fy-layer [data-fy-page="${posts[2]}"]`).evaluate(node => node.scrollIntoView({ behavior: "instant" }));
     await expect.poll(async () => (await state(page)).current, { timeout: 2000 }).toBe(posts[2]);
     const after = await state(page);
     expect(after.posts).toEqual(posts.slice(2)); // Includes a main-account post.
@@ -76,8 +81,7 @@ test("a batch arriving during an account change cannot mutate the feed", async (
     const before = await open(page);
     await switchProfile(page, 1, [before.current]);
     await page.evaluate(async path => {
-        const { api } = (await import(path)).forYouScreens();
-        api.userId = () => "next-viewer";
+        (await import(path)).forYouScreens().getAPI().sessionRevision = 2;
     }, modulePath("for-you/profile-gate.js"));
     await release(page);
     expect((await state(page)).posts).toEqual(before.posts);
