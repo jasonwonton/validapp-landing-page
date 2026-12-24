@@ -1,0 +1,2 @@
+import"./chunk-3ANLFJ5F.js";function n(){let e={match_id:"demo-mutual",expires_at:new Date(Date.now()+864e5).toISOString(),state:"open"};return(a,t={})=>(t.method==="POST"&&e?.state==="open"&&a.includes("/demo-mutual/answer?")&&(e=JSON.parse(t.body).answer==="yes"?{...e,state:"matched",chat_id:"chat-noah",partner:{user_id:"classmate-2",first_name:"Noah",display_name:"Noah Williams"}}:null),{prompt:e})}export{n as createRepeatPickDemo};
+//# sourceMappingURL=chunk-E4JCLXEA.js.map

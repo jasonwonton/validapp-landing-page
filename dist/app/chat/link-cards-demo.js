@@ -1,0 +1,17 @@
+// The demo's answers for GET /users/{id}/link-previews (app/api/link_previews.py).
+const PREVIEWS = {
+    p: { kind: "poll", title: "Most likely to win a dance battle", subtitle: "Vote on Valid", action: "See poll", image_url: "../assets/app/rocket.webp", image_style: "photo", emoji: "🗳️" },
+    tbh: { kind: "tbh", title: "Jules got a TBH", subtitle: "See what they said", action: "See TBH", image_style: "emoji", emoji: "💌" },
+    a: { kind: "ask", title: "Ask Theo anything", subtitle: "Send an anonymous message", action: "Send a message", image_style: "avatar", initial: "T", emoji: "💬" },
+    add: { kind: "add", title: "Add Lena", subtitle: "@lena.o", action: "Add on Valid", image_style: "avatar", initial: "L", emoji: "👋" },
+};
+const PATHS = { poll: "p", t: "tbh", ask: "a" };
+
+export function linkPreview(path) {
+    const url = new URL(new URL(path, "https://demo.invalid").searchParams.get("url"));
+    const [, route, token] = url.pathname.split("/");
+    const preview = PREVIEWS[PATHS[route] || route];
+    if (!preview) throw Object.assign(new Error("Not found"), { status: 404 });
+    if (/gone/.test(token)) return { ...preview, available: false, title: "This link isn't available", subtitle: null, action: null, image_url: null };
+    return { available: true, subtitle: null, image_url: null, initial: null, ...preview };
+}

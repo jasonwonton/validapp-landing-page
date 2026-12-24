@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "sources": ["../../contacts/row.js"],
+  "mappings": "4GAMO,IAAMA,EAAQC,EAGd,SAASC,EAAKC,EAAQ,CACzB,IAAMC,EAAOD,GAAQ,cAAc,yBAAyB,EACxD,CAACC,GAAQA,EAAK,mBAAqB,CAAC,SAAS,gBAAgB,aAAa,uBAAuB,IACrGA,EAAK,UAAY;AAAA,yDACoCC,EAAO,eAAe,CAAC;AAAA,uHACuCA,EAAO,MAAM,CAAC;AAAA,eAErI",
+  "names": ["ready", "ensureContactsStylesheet", "fill", "screen", "slot", "uiIcon"]
+}

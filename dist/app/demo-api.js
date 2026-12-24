@@ -1172,8 +1172,6 @@ export class DemoAPI {
             enable_web_stories: new URLSearchParams(location.search).get("stories") === "1",
             // `&mementocap=N`: how many chats one Memento may go to (Send to's cap).
             daily_entry_max_audience_chats: Number(new URLSearchParams(location.search).get("mementocap")) || 250,
-            // ?challenges=1: the Explore button in the chat camera.
-            ...(query.get("challenges") === "1" && { camera_filter_directory_enabled: true }),
             enable_calls: this.demoCallsEnabled,
             enable_web_calls: this.demoCallsEnabled,
             enable_web_comments: new URLSearchParams(location.search).get("comments") !== "0",
