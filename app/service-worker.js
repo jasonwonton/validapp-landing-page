@@ -344,7 +344,10 @@ self.addEventListener("message", (event) => {
     }
     else if (event.data?.type === "VALID_CLEAR_MEDIA_KEYS") event.waitUntil(clearMediaKeys());
     // Also keeps the worker, and the clips in it, while For You is on screen (contract.js).
-    else if (event.data?.type === "VALID_FORGET_CLIPS" && fromThisApp(event.source)) forgetClips(Array.isArray(event.data.urls) ? event.data.urls : []);
+    else if (event.data?.type === "VALID_FORGET_CLIPS" && fromThisApp(event.source)) {
+        forgetClips(Array.isArray(event.data.urls) ? event.data.urls : []);
+        event.ports?.[0]?.postMessage(true);
+    }
     else if (event.data?.type === "VALID_CLEAR_MEDIA_CACHE") {
         event.waitUntil(clearMediaKeys());
         pendingMedia.clear();
