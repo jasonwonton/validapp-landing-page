@@ -46,7 +46,7 @@
 .pl-fact .ui-icon { width: 25px; height: 25px; vertical-align: middle; --weight: 8.8; }
 /* The list's rows: no border, as the iPhone's. */
 .plans-screen .pl-row { width:100%; min-height:60px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center; text-align:left; padding:12px; background:var(--white); border-radius:16px; }
-.pl-row > .ui-icon { width: 21.25px; height: 21.25px; color:var(--muted); }
+.pl-row > .ui-icon { width: 21.25px; height: 21.25px; margin-inline: -2.625px; color:var(--muted); }
 .pl-row .pl-face { width:48px; height:48px; background:var(--mint); font-size:26px; }
 .pl-summary { min-width:0; font-size:17px; line-height:1.25; }
 .pl-main .pl-summary small { margin-top:3px; }
