@@ -70,6 +70,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["for-you/index.js", "For You plays network media from the server's feed; it loads only while /config turns it on"],
     ["for-you/follow-suggest.js", "People to follow reads its card from the server; it loads only while /config offers it"],
     ["for-you/save-video.js", "Save video fetches the server's badged copy, so it runs only online"],
+    ["camera/review-sound.js", "Add sound lists Valid's sounds, and a clip with one is converted by the server before it is sent"],
     ["for-you/post.js", "Post to For You in Send To posts to the server; the row loads only while /config turns For You on"],
     ["avatar-crop.js", "the crop step precedes an upload"],
     ["settings/school-email.js", "School email sends and checks a code on the server; its rows wait for the server's switch or badge, and offline neither shows"],

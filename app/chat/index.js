@@ -60,6 +60,7 @@ import {
 import { createStickerMaker } from "./sticker-maker.js";
 const loadSendTo = () => import("../camera/send-to.js");
 const loadCaptureQueue = () => import("../camera/capture-queue.js");
+const loadReviewSound = () => import("../camera/review-sound.js");
 import { createNotificationNudge } from "./notification-nudge.js";
 import { createMessageWindow } from "./message-window.js";
 import { createTimelineScroll } from "./timeline-scroll.js";
@@ -417,7 +418,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 <section class="chat-media-editor">
                 <div class="chat-photo-tools"><button type="button" data-retake-chat-photo>${uiIcon('retake')} Retake</button><span></span><button type="button" data-close-chat-media aria-label="Close camera">${uiIcon('close')}</button></div>
                 <div class="chat-media-preview"><span aria-hidden="true">${uiIcon("plus")}</span><p>Choose a photo or video.</p></div>
-                <div class="chat-review-tools" data-review-tools hidden><button type="button" data-photo-cutout aria-label="Make a sticker from this photo">${uiIcon('scissors')}</button><button type="button" data-photo-stickers aria-label="Open My Stickers"><span class="native-sticker-icon" aria-hidden="true"></span></button><button type="button" data-photo-text aria-label="Add or edit caption">Aa</button><button type="button" data-photo-draw aria-label="Draw on this" aria-pressed="false"></button><button type="button" class="review-view-once" data-chat-view-once role="switch" aria-checked="true" aria-label="View once"><span class="view-once-glyph" aria-hidden="true"></span></button><div class="review-draw-tools" hidden></div><button type="button" data-undo-zoom aria-label="Undo zoom" hidden>${uiIcon('back')}</button></div>
+                <div class="chat-review-tools" data-review-tools hidden><button type="button" data-photo-cutout aria-label="Make a sticker from this photo">${uiIcon('scissors')}</button><button type="button" data-photo-stickers aria-label="Open My Stickers"><span class="native-sticker-icon" aria-hidden="true"></span></button><button type="button" data-photo-text aria-label="Add or edit caption">Aa</button><button type="button" data-photo-draw aria-label="Draw on this" aria-pressed="false"></button><button type="button" data-photo-sound hidden></button><button type="button" class="review-view-once" data-chat-view-once role="switch" aria-checked="true" aria-label="View once"><span class="view-once-glyph" aria-hidden="true"></span></button><div class="review-draw-tools" hidden></div><button type="button" data-undo-zoom aria-label="Undo zoom" hidden>${uiIcon('back')}</button></div>
                 <div class="view-once-hint" role="status" hidden></div>
                 <p class="chat-media-send-count" hidden></p>
                 <div class="chat-media-progress hidden"><span></span></div>
@@ -5531,6 +5532,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             photoStickers.mount();
             $(".chat-media-status").textContent = '';
             $$('[data-photo-cutout], [data-photo-stickers]').forEach(button => { button.hidden = selectedChatMedia.kind !== 'photo'; });
+            $('[data-photo-sound]').hidden = !offersSound();
             const clips = selectedChatMedia.ingest && selectedChatMedia.kind === "video" ? ingestSegmentCount(selectedChatMedia.durationMs) : 1;
             $(".chat-media-send-count").textContent = `Sends as ${clips} videos`;
             $(".chat-media-send-count").hidden = clips < 2;
@@ -5544,6 +5546,44 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
                 ? "Photo editing needs a connection to load. Reconnect and try again."
                 : userMessage(error, "Could not prepare that media.");
         }
+    }
+
+    // Add sound (CaptureReviewSound.offersSound): a clip only. The copy with the
+    // sound is recorded here, so it takes a browser that records and a server
+    // that converts what browsers record.
+    function offersSound() {
+        return selectedChatMedia?.kind === 'video' && ingestEnabled(getConfig())
+            && typeof MediaRecorder === 'function' && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+    }
+
+    // The clip that comes back is the one shown, saved and sent from now on.
+    async function editChatSound() {
+        const media = selectedChatMedia;
+        if (!offersSound() || chatMediaPublishing || $('[data-photo-sound]').disabled) return;
+        const isCurrent = () => media === selectedChatMedia && $('[data-chat-media-dialog]').open;
+        reviewEditor.finishCaption();
+        feedback('light');
+        $('[data-photo-sound]').disabled = true;
+        const preview = $('.chat-media-preview video');
+        preview?.pause();
+        let next = null;
+        try {
+            const { editReviewSound } = await loadReviewSound();
+            if (isCurrent()) next = await editReviewSound(media, { api, userId: userId(), config: getConfig(), haptic: feedback });
+        } catch (error) {
+            showToast?.(userMessage(error));
+        }
+        $('[data-photo-sound]').disabled = false;
+        if (!isCurrent()) return;
+        if (!next) return void preview?.play().catch(() => {});
+        selectedChatMedia = next;
+        const url = URL.createObjectURL(next.file);
+        reviewEditor.replaceVideo(url, { sounded: Boolean(next.sound) });
+        URL.revokeObjectURL(selectedChatMediaPreview);
+        selectedChatMediaPreview = url;
+        chatMediaEdited();
+        chatMediaSaved = false;
+        renderChatMediaSave();
     }
 
     // Frees the decoded photo and any preview URL of the current selection.
@@ -5749,7 +5789,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const button = $(".chat-media-publish");
         button.disabled = working || !selectedChatMedia;
         button.querySelector('.send-pill-title').textContent = working ? "Sending…" : "Send";
-        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip], [data-save-chat-media]').forEach(control => { control.disabled = working; });
+        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip], [data-save-chat-media]').forEach(control => { control.disabled = working; });
         if (!working) renderChatMediaSave();
     }
 
@@ -5757,7 +5797,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
     // the camera's text is not carried there, as on the iPhone.
     function forYouMediaOf(payload, media) {
         if (!["photo", "video"].includes(payload?.kind) || !payload.file) return null;
-        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null };
+        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null, sound: media?.sound || null };
     }
 
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every
@@ -5851,7 +5891,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         const recordId = `${senderId}:chat-media:${uploadRequestId}`;
         button.disabled = true;
         button.querySelector('.send-pill-title').textContent = "Sending…";
-        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = true; });
+        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip]').forEach(control => { control.disabled = true; });
         let record;
         try {
             const { file: uploadFile, thumbnail, previewHash } = await encodedChatMedia(media);
@@ -5867,7 +5907,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             chatMediaPublishing = false;
             button.querySelector('.send-pill-title').textContent = "Send";
             button.disabled = !selectedChatMedia;
-            $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = false; });
+            $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip]').forEach(control => { control.disabled = false; });
             $(".chat-media-status").textContent = /Media selection changed/.test(error?.message || '') ? error.message
                 : "This media could not be saved for a safe retry. Free some device storage and try again.";
             return;
@@ -5999,7 +6039,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         setRuntimeStyles($(".chat-media-progress span"), { transform: "scaleX(0)" });
         $(".chat-media-publish").disabled = true;
         $(".chat-media-publish .send-pill-title").textContent = "Send";
-        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-send-to-chip]').forEach(control => { control.disabled = false; });
+        $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip]').forEach(control => { control.disabled = false; });
         syncVoiceComposer();
     }
 
@@ -7511,6 +7551,7 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
             if (!chatMediaPublishing) reviewEditor?.beginCaption(undefined, { viaKeyboard: event.detail === 0 });
             return;
         }
+        if (target.matches('[data-photo-sound]')) return void editChatSound();
         if (target.matches('[data-photo-stickers]')) { if (!chatMediaPublishing) return openStickerLibrary({ photo: true }); return; }
         if (target.matches('[data-photo-cutout]')) {
             if (chatMediaPublishing || selectedChatMedia?.kind !== 'photo') return;

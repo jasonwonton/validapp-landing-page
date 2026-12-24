@@ -72,8 +72,11 @@
 .review-filter-name { position: absolute; z-index: 4; left: 0; right: 0; top: 50%; margin: 0; transform: translateY(-50%); color: #fff; font-size: 22px; font-weight: 900; text-align: center; text-shadow: 0 1px 6px rgba(0,0,0,.45); opacity: 0; pointer-events: none; }
 .review-filter-name.show { animation: review-filter-flash 1.37s both; }
 @keyframes review-filter-flash { 0% { opacity: 0; animation-timing-function: ease-out; } 8.76% { opacity: 1; animation-timing-function: linear; } 74.45% { opacity: 1; animation-timing-function: ease-in; } 100% { opacity: 0; } }
-.review-duration { position: absolute; z-index: 4; top: 12px; left: 50%; transform: translateX(-50%); padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font: 600 13px/1.2 system-ui, sans-serif; pointer-events: none; }
-.review-duration[hidden] { display: none; }
+/* Under Retake, on its leading edge: in its row the two run into it on a small phone. */
+.review-clip-labels { position: absolute; z-index: 4; top: 68px; left: 16px; display: flex; gap: 8px; pointer-events: none; }
+.review-clip-labels > span { display: flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font: 600 13px/1.2 system-ui, sans-serif; }
+.review-clip-labels > span[hidden] { display: none; }
+.review-clip-labels .ui-icon { width: 15px; height: 15px; }
 @media (prefers-reduced-motion: reduce) {
     .review-filter-name.show { animation-name: review-filter-flash-reduced; }
     .live-camera-focus.active { animation-name: live-camera-focus-reduced; }
@@ -89,7 +92,8 @@
 .chat-review-tools .ui-icon { width: 20px; height: 20px; }
 .chat-review-tools [data-photo-stickers] { color: #ffb15e; }
 .chat-review-tools .native-sticker-icon { width: 23px; height: 23px; }
-.chat-review-tools [data-photo-draw][aria-pressed="true"] { background: var(--peach); color: var(--on-peach); }
+.chat-review-tools :is([data-photo-draw][aria-pressed="true"], [data-photo-sound].selected) { background: var(--peach); color: var(--on-peach); }
+.chat-review-tools [data-photo-sound] .ui-icon { width: 24px; height: 24px; }
 .chat-review-tools.is-drawing > button:not([data-photo-draw]) { display: none; }
 .review-draw-tools { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .chat-review-tools .review-swatch, .chat-review-tools .review-brush { background: transparent; border-radius: 12px; }
