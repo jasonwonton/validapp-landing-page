@@ -77,6 +77,11 @@ async function safetyFlows() {
         return null;
     }
 }
+// "Sign in as a parent" on the sign-in sheet. Turning it on is a product decision. Off (as shipped): never offered, and the
+// server isn't asked. Only on localhost do the demo and ?parents=1 show it, for tests (tests/parents.spec.js).
+const PARENT_SIGN_IN = false;
+const parentSignInOn = PARENT_SIGN_IN || demoMode
+    || (["localhost", "127.0.0.1"].includes(location.hostname) && new URLSearchParams(location.search).get("parents") === "1");
 // A parent's sign-in and read-only view (app/parents/): "offer" on the sign-in
 // sheet, "resume" at a start. It borrows these startup functions from here:
 // importing them itself would split them out of the first load, which is at
@@ -4902,8 +4907,7 @@ function openSignInSheet({ startPasskey = false, message = "" } = {}) {
     }
     renderSignInPhoneOption();
     void loadSignedOutConfig().then(renderSignInPhoneOption);
-    // "Sign in as a parent", when the server offers it (app/parents/).
-    void parents("offer");
+    if (parentSignInOn) void parents("offer");
     if (startPasskey && !$("#passkeyButton").disabled) void handlePasskeySignIn();
     else if (message) requestAnimationFrame(() => $("#passkeyButton").focus());
 }
