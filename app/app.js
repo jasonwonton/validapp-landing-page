@@ -193,9 +193,6 @@ function resumePlayVotes() {
     const userId = api?.user?.id;
     if (userId ? playVotesLoaded || playVotesOwner() === String(userId) : playVotesOwner()) void playVotes().then((votes) => userId ? votes.resume() : votes.prune()).catch(() => null);
 }
-function waitingPlayVotes(userId) {
-    return playVotesLoaded || playVotesOwner() === String(userId) ? playVotes().then((votes) => votes.waiting(String(userId))).then((votes) => votes.length).catch(() => 0) : Promise.resolve(0);
-}
 // A session that ended by itself keeps them for the same account's next
 // sign-in (PendingVoteStore.keepForSameAccount); a chosen exit deletes them.
 function pausePlayVotes() { playVotesLoaded?.forget(); }
@@ -4891,7 +4888,7 @@ async function useAnotherAccount() {
     const owner = playVotesOwner();
     if (owner) {
         button.disabled = true;
-        const leave = await waitingPlayVotes(owner).then(confirmDiscardUnsent).finally(() => { button.disabled = false; });
+        const leave = await settleUnsent(owner).finally(() => { button.disabled = false; });
         if (!leave) return;
     }
     return withSignOutLock(switchAccount);
@@ -11480,8 +11477,8 @@ async function cancelAccountDeletion() {
 const PASSKEY_SIGN_OUT_WARNING = "You don't have a passkey. If you lose access to this phone number after signing out, you won't be able to recover your account. Set up a passkey first.";
 
 // SettingsView.beginPasskeyProtectedAction(.signOut): an account without a
-// passkey is warned first ("Set Up Passkey" is the main button); then unsent
-// chat items are counted (SignOutUnsentItemsAlert.swift) before signing out.
+// passkey is warned first ("Set Up Passkey" is the main button); then what
+// hasn't gone out yet is listed (SignOutUnsentItemsAlert.swift).
 async function confirmSignOut() {
     const button = $("#profileSignOutButton");
     if (button.disabled) return;
@@ -11498,10 +11495,8 @@ async function confirmSignOut() {
     button.disabled = true;
     try {
         const userId = api.user?.id;
-        const unsent = userId ? await import("./chat/outbox.js")
-            .then(async ({ listChatTextOutbox, listChatMediaOutbox }) => (await listChatTextOutbox(userId)).length + (await listChatMediaOutbox(userId)).length)
-            .catch(() => 0) + await waitingPlayVotes(userId) : 0;
-        if (!await confirmDiscardUnsent(unsent)) return;
+        const chats = () => chatsOn() ? preloadCameraRoute().then((route) => route.ensureView(chatsRouteContext())) : Promise.resolve(null);
+        if (userId && !await settleUnsent(userId, { openChats: chats, memories: await vaultPromise?.catch(() => null), forYou: Boolean(forYouPromise) })) return;
         if (userId) {
             try { localStorage.removeItem(notificationCategoryCacheKey(userId)); } catch { /* Nothing saved. */ }
         }
@@ -11511,13 +11506,12 @@ async function confirmSignOut() {
     }
 }
 
-async function confirmDiscardUnsent(unsent) {
-    return unsent < 1 || confirmSheet({
-        title: "Sign out?",
-        message: unsent === 1 ? "You have 1 unsent item that will be discarded." : `You have ${unsent} unsent items that will be discarded.`,
-        confirmLabel: "Sign Out",
-        destructive: true,
-    });
+// Play votes, and the other outboxes given. True when the sign-out goes ahead.
+async function settleUnsent(userId, outboxes = {}) {
+    // On the session recovery card nobody may be signed in yet.
+    const current = api.user?.id ? accountScope() : null;
+    const votes = playVotesLoaded || playVotesOwner() === String(userId) ? await playVotes().catch(() => null) : null;
+    return import("./settings/sign-out-sheet.js").then((sheet) => sheet.settleUnsent({ userId, current, api, showToast, votes, ...outboxes }), () => true);
 }
 
 function logoutAndReset() { return withSignOutLock(resetAfterSignOut); }

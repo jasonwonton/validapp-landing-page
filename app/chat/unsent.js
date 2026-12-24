@@ -8,6 +8,13 @@
 export const pendingMediaId = (record) => record.kind === "memento" ? `pending:memento:${record.request_id}`
     : record.kind === "chat_photo_group" ? `pending:photos:${record.photo_group_id}` : `pending:${record.send_request_id}`;
 
+// The sign-out sheet is up (settings/sign-out-sheet.js): it lists what hasn't
+// gone out, so a send the server refuses stays saved as "didn't send", as on
+// iPhone, instead of going without a word.
+let keepsRefused = false;
+export const keepRefusedSends = (on) => { keepsRefused = on; };
+export const refusedSendsStay = () => keepsRefused;
+
 const isUnsent = (message) => String(message?.id || "").startsWith("pending:");
 
 /** The newest sequence the server gave this room. An unsent bubble's own is only its place on screen. */
