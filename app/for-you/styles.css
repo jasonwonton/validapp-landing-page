@@ -213,7 +213,10 @@ span.fy-owner { cursor: default; line-height: 44px; }
     color: #fff; background: rgba(0,0,0,.75); font-size: 14px; cursor: pointer;
 }
 .fy-repost-retry strong { margin-left: 4px; }
+.fy-like { position: relative; }
 .fy-like.is-liked { color: var(--heart-pink); }
+.fy-like .fy-rail-count { position: relative; height: 16px; clip-path: inset(0 -20px); }
+.fy-like .fy-rail-count > span { display: block; }
 .fy-rail-count { color: #fff; font-size: 13px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .fy-share .fy-icon { width: 32px; height: 32px; }
 .fy-page:has(.fy-progress) {
@@ -254,10 +257,22 @@ span.fy-owner { cursor: default; line-height: 44px; }
 }
 
 
-.fy-burst { position: absolute; left: var(--fy-burst-x, 50%); top: var(--fy-burst-y, 50%); width: 96px; height: 96px; color: var(--heart-pink); opacity: 0; transform: translate(-50%, -50%) scale(.6); pointer-events: none; }
-.fy-burst .fy-icon { width: 96px; height: 96px; }
-.fy-burst.is-bursting { animation: fy-burst .7s ease-out; }
-@keyframes fy-burst { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.6); } 20% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); } 60% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -80%) scale(1); } }
+/* The like's hearts (heart-motion.js, which moves and removes them). */
+.fy-burst { position: absolute; inset: 0; pointer-events: none; }
+.fy-heart { position: absolute; width: 0; height: 0; will-change: translate, opacity; }
+.fy-heart-shape { overflow: visible; }
+.fy-heart > .fy-heart-shape {
+    position: absolute; left: -50px; top: -89px; width: 100px; height: 92px; transform-origin: 50px 89px;
+    filter: drop-shadow(0 3px 5px rgba(0,0,0,.26)); will-change: scale, rotate;
+}
+.fy-heart-top { stop-color: color-mix(in srgb, var(--heart-pink) 38%, #ffd3e3); }
+.fy-heart-body { stop-color: var(--heart-pink); }
+.fy-heart-bit { position: absolute; opacity: 0; border-radius: 50%; background: var(--heart-pink); pointer-events: none; will-change: transform, opacity; }
+.fy-heart-bit.is-soft { background: #ffb8d6; }
+.fy-heart-bit.is-heart { border-radius: 0; background: none; }
+.fy-heart-bit .fy-heart-shape { display: block; width: 100%; height: 100%; }
+.fy-heart-ring { position: absolute; opacity: 0; box-sizing: border-box; border: 3px solid var(--heart-pink); border-radius: 50%; pointer-events: none; }
+.fy-count-was { position: absolute; inset: 0 -20px; text-align: center; pointer-events: none; }
 
 .fy-state-host:empty { display: none; }
 .fy-state { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; }
@@ -558,7 +573,6 @@ span.fy-owner { cursor: default; line-height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .fy-burst.is-bursting { animation-duration: .01s; }
     .fy-pager { scroll-behavior: auto; }
 }
 
