@@ -1587,10 +1587,17 @@ body.play-active .play-actions { margin: 0; }
 /* Choose Friends rows, only where a tap can lead to a picker (app.js). */
 html:not([data-contacts-offered]) [data-choose-friends] { display: none; }
 /* PollSnapshot.swift QuestionCardCoreView; only the artwork flexes so the poll fits one screen. */
-.feed-detail-content { width: min(480px, 100%); display: grid; gap: 16px; margin: 0 auto; padding: 16px 0 calc(12px + env(safe-area-inset-bottom)); }
+#feedDetailDialog:not(.hidden) { display: flex; flex-direction: column; overflow: hidden; }
+#feedDetailDialog .detail-screen-header { flex: 0 0 auto; }
+/* pollPage: the question stays put above the scroll. Very large text scrolls inside its half instead of hiding the poll. */
+#feedDetailQuestion { width: min(480px, 100%); max-height: 50%; flex: 0 0 auto; margin: 0 auto; overflow-y: auto; }
+#feedDetailQuestion:empty { display: none; }
+#feedDetailQuestion > .feed-detail-prompt { padding: 16px 0 12px; }
+.feed-detail-content { container-type: size; min-height: 0; flex: 1; display: grid; align-content: start; gap: 16px; padding: 0 max(0px, 50% - 240px) calc(12px + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: none; }
+#feedDetailQuestion:empty + .feed-detail-content { padding-top: 16px; }
 #feedDetailStatus { margin: 0 16px; }
 #feedDetailStatus:empty { display: none; }
-#feedDetailBody { display: flex; flex-direction: column; gap: 16px; max-height: calc(var(--visual-viewport-height, 100svh) - 57px - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+#feedDetailBody { display: flex; flex-direction: column; gap: 16px; max-height: 100cqh; }
 .feed-detail-card { container-type: inline-size; flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 16px; }
 .feed-detail-card > * { flex: 0 0 auto; }
 .feed-detail-prompt { display: grid; gap: 8px; }

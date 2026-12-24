@@ -1015,7 +1015,7 @@ function forgetSignedInAccount(userId = state.signedInUserId || sessionHintUserI
     for (const screen of $$("#feedDetailDialog,#tbhDetailDialog,#tbhComposerDialog")) {
         if (!screen.classList.contains("hidden")) closeDetailScreen(screen, { fromHistory: true });
     }
-    for (const el of $$("#feedDetailBody,#feedDetailRevealedSender,#feedDetailEngagement,#tbhDetailBody")) el.replaceChildren();
+    for (const el of $$("#feedDetailQuestion,#feedDetailBody,#feedDetailRevealedSender,#feedDetailEngagement,#tbhDetailBody")) el.replaceChildren();
     $("#tbhResponseText").value = "";
     for (const el of $$("#tbhComposerHeading,#tbhStarterOptions,#tbhComposerHelper,#tbhComposerStatus,#tbhCharacterCount")) el.replaceChildren();
     state.profile = null;
@@ -7124,9 +7124,11 @@ function renderFeedDetail() {
     const artworkURL = api.assetURL(item.image_url);
     // QuestionDetailToolbar: the voter line is the title, and there is none without a gender.
     $("#feedDetailDialog .detail-screen-header > strong").textContent = item.voter_gender ? formatVoterStatement(item) : "";
+    // pollPage: the question and who asked it stay above the scroll, so a screenshot always has them. A nomination's is part of its card.
+    const prompt = `<div class="feed-detail-prompt"><h3>${escapeHTML(item.question_text)}</h3>${item.is_nomination ? "" : questionSubmitterMarkup(item)}</div>`;
+    $("#feedDetailQuestion").innerHTML = item.is_nomination ? "" : prompt;
     $("#feedDetailBody").innerHTML = `<article class="feed-detail-card">
-        <div class="feed-detail-prompt"><h3>${escapeHTML(item.question_text)}</h3>
-        ${item.is_nomination ? "" : questionSubmitterMarkup(item)}</div>
+        ${item.is_nomination ? prompt : ""}
         <div class="feed-detail-art-frame"><div class="feed-detail-art">${artworkURL ? mediaImageMarkup(artworkURL) : `<div class="artwork-placeholder"><img loading="lazy" decoding="async" src="../assets/app/pencil-clipboard.webp" alt=""><span>Image unavailable</span></div>`}</div></div>
         ${item.is_nomination ? `<div class="feed-nomination-card"><strong>${escapeHTML(selectedName)}</strong><p>got nominated${item.voter_gender ? ` by ${escapeHTML(formatVoterHint(item).replace(/^(from|by) /, ""))}` : item.voter_name ? ` by ${escapeHTML(item.voter_name)}` : ""}</p><span aria-hidden="true">🎉</span></div>` : options.length ? `<div class="feed-detail-options">${options.map((option, index) => {
             const name = option.name || option.contact_name || "Someone";
@@ -7186,6 +7188,7 @@ async function openFeedDetail(answerId) {
     state.selectedFeedItemId = answerId;
     renderFeedDetail();
     openDetailScreen($("#feedDetailDialog"));
+    $("#feedDetailDialog .feed-detail-content").scrollTop = 0;
 }
 
 function canvasBlob(canvas, type = "image/png", quality) {
