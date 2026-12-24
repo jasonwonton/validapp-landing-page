@@ -20,7 +20,7 @@
 /* The post shows whole above the comments (controller.js stagePost): no dimming over it. */
 .fy-comments-sheet::backdrop { background: transparent; }
 .fy-page .fy-media { transform-origin: 50% 0; transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
-.fy-page.fy-commenting :is(.fy-info, .fy-rail, .fy-progress, .fy-sound-hint, .fy-paused, .fy-pill) { opacity: 0; pointer-events: none; transition: opacity .2s; }
+.fy-page.fy-commenting :is(.fy-info, .fy-rail, .fy-reply-hit, .fy-progress, .fy-sound-hint, .fy-paused, .fy-pill) { opacity: 0; pointer-events: none; transition: opacity .2s; }
 body:has(.fy-comments-sheet[open]) .fy-layer .fy-header { opacity: 0; transition: opacity .2s; }
 .fy-comments-sheet [hidden] { display: none; }
 :where(.fy-comments-sheet) button { font: inherit; color: inherit; }
@@ -255,7 +255,7 @@ button.fy-c-link::before { content: ""; position: absolute; inset: -12px -2px; }
 .fy-c-gif-attribution { flex: none; margin: 0; padding: 6px 14px; border-top: 1px solid var(--fy-c-divider); background: var(--fy-c-surface); color: var(--muted); font-size: 11px; text-align: right; }
 
 /* A comment's image full screen (ForYouCommentImageViewer). */
-.fy-c-viewer { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: #000; display: grid; place-items: center; }
+.fy-c-viewer { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: #000; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
 .fy-c-viewer::backdrop { background: #000; }
 .fy-c-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .fy-c-viewer-close { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 8px; color: #fff; }

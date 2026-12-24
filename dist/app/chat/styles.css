@@ -38,7 +38,7 @@
 .live-camera-heading strong, .live-camera-heading span { padding: 5px 12px; border-radius: 12px; background: rgba(0,0,0,.65); }
 .live-camera-heading strong { font-size: 20px; }
 .live-camera-heading span { font: 600 13px system-ui, sans-serif; }
-.live-camera-message:not(:empty) { position: absolute; inset: 40% 24px auto; padding: 20px; border-radius: 16px; background: rgba(0,0,0,.8); text-align: center; font: 500 16px/1.5 system-ui, sans-serif; }
+.live-camera-message:not(:empty) { position: absolute; inset: 40% 24px auto; padding: 20px; border-radius: 16px; background: rgba(0,0,0,.8); text-align: center; font: 16px/1.5 var(--app-font); }
 .live-camera-controls { display: grid; grid-template-columns: 1fr 87px 1fr; align-items: center; justify-items: center; gap: 16px; }
 .live-camera-controls button { min-width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #242424; color: #fff; }
 /* CameraShutterFace: a 5px ring drawn on an 82px circle, a 66px face in it. */
@@ -101,6 +101,11 @@
 .chat-page-header p, .chat-page-header h1 { margin: 0; }
 .chat-page-header p { color: var(--muted); font-size: .76rem; letter-spacing: .08em; text-transform: uppercase; }
 .chat-page-header h1 { font-size: 28px; line-height: 1.2; text-align: center; }
+/* ConnectingSwap: "Connecting…" in place of the Chats title and a room's subtitle. */
+.connecting-label { display: none; }
+.is-connecting .chat-page-header h1, .is-connecting .chat-room-title small { display: none; }
+.is-connecting .connecting-label { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: 17px; }
+.chat-room-title > .connecting-label { grid-column: 1 / -1; font-size: 12px; }
 .chat-page-header { grid-template-columns: 94px minmax(0, 1fr) 94px; gap: 4px; padding: 0 0 8px; }
 .chat-header-side { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .chat-header-actions { justify-content: flex-end; }
@@ -756,7 +761,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-media-viewer { background: rgb(5 9 20 / var(--chat-viewer-backdrop, 1)); overflow: hidden; }
 .chat-media-viewer::backdrop { opacity: var(--chat-viewer-backdrop, 1); }
 .chat-viewer-stage { position: absolute; inset: max(56px, calc(env(safe-area-inset-top) + 56px)) 0 max(80px, calc(env(safe-area-inset-bottom) + 80px)); touch-action: none; user-select: none; -webkit-user-select: none; }
-.chat-viewer-media { position: absolute; inset: 0; display: grid; place-items: center; transform-origin: 50% 50%; }
+.chat-viewer-media { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; transform-origin: 50% 50%; }
 /* The media box hugs the picture, so the drag-to-dismiss corners round the picture itself. */
 .chat-media-viewer .chat-viewer-media > img, .chat-media-viewer .chat-viewer-media > video { grid-area: 1 / 1; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; background: transparent; border-radius: var(--chat-viewer-radius, 0); }
 .chat-media-viewer .chat-viewer-media > .chat-viewer-placeholder { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; }
@@ -764,14 +769,14 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-media-viewer.is-loading .chat-viewer-media > video { opacity: 0; }
 .chat-media-viewer.is-dragging [data-close-media], .chat-media-viewer.is-dragging .chat-viewer-actions, .chat-media-viewer.is-dragging > p { opacity: 0; transition: opacity .12s ease; }
 /* Zoomed, or with two fingers down, nothing covers the photo; what's around it never moves. */
-.chat-media-viewer > :is(p, .chat-viewer-actions, [data-close-media], [data-viewer-save], [data-viewer-save-error]) { transition: opacity .18s ease; }
-.chat-media-viewer:is(.is-zoomed, .is-pinching) > :is(p, .chat-viewer-actions, [data-viewer-save], [data-viewer-save-error]) { opacity: 0; pointer-events: none; }
-.chat-media-viewer.is-dragging > :is([data-viewer-save], [data-viewer-save-error]) { opacity: 0; }
+.chat-media-viewer > :is(p, .chat-viewer-actions, [data-close-media], [data-viewer-save], [data-viewer-phone], [data-viewer-save-error]) { transition: opacity .18s ease; }
+.chat-media-viewer:is(.is-zoomed, .is-pinching) > :is(p, .chat-viewer-actions, [data-viewer-save], [data-viewer-phone], [data-viewer-save-error]) { opacity: 0; pointer-events: none; }
+.chat-media-viewer.is-dragging > :is([data-viewer-save], [data-viewer-phone], [data-viewer-save-error]) { opacity: 0; }
 @media (pointer: coarse) {
     .chat-media-viewer:is(.is-zoomed, .is-pinching) [data-close-media] { opacity: 0; pointer-events: none; }
 }
 .chat-media-viewer > p { position: absolute; left: 12px; right: 12px; bottom: max(64px, calc(env(safe-area-inset-bottom) + 64px)); margin: 0; }
-.chat-media-viewer [data-viewer-save]:not([hidden]) {
+.chat-media-viewer :is([data-viewer-save], [data-viewer-phone]):not([hidden]) {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -784,7 +789,8 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
     color: white;
     font-size: 14px;
 }
-.chat-media-viewer [data-viewer-save] .ui-icon { width: 17px; height: 17px; }
+.chat-media-viewer :is([data-viewer-save], [data-viewer-phone]) .ui-icon { width: 17px; height: 17px; }
+.chat-media-viewer [data-viewer-phone]:not([hidden]) { top: calc(max(12px, env(safe-area-inset-top)) + 52px); }
 .chat-media-viewer [data-viewer-save][aria-pressed="true"] .ui-icon { fill: currentColor; }
 .chat-media-viewer [data-viewer-save-error] {
     position: absolute;
@@ -823,7 +829,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-camera-sheet:has(.review-stage) .chat-media-form { padding: 0; }
 .chat-camera-sheet:has(.review-stage) .chat-photo-tools { top: max(12px, env(safe-area-inset-top)); left: 14px; right: 14px; }
 .chat-camera-sheet:has(.review-stage) .chat-review-tools { top: calc(max(12px, env(safe-area-inset-top)) + 56px); right: 14px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 84px); }
-.chat-camera-sheet:has(.review-stage) .review-duration { top: calc(max(12px, env(safe-area-inset-top)) + 8px); }
+.chat-camera-sheet:has(.review-stage) .review-clip { top: calc(max(12px, env(safe-area-inset-top)) + 56px); }
 .chat-camera-sheet:has(.review-stage) .chat-media-option { left: 18px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 12px); }
 .chat-camera-sheet:has(.review-stage) .chat-media-review-actions { right: 18px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 8px); }
 .chat-camera-sheet:has(.review-stage) .chat-media-send-count { right: 90px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 22px); }
@@ -847,6 +853,8 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 }
 .chat-room-screen > .chat-notification-nudge-slot { flex: 0 0 auto; padding: 10px 4px 0; }
 .chat-room-screen:has(.chat-composer.hidden) > .chat-notification-nudge-slot { display: none; }
+/* Only one card at a time, and the call's comes first (ChatRoomComposerContainer). */
+[data-pending-call-slot]:not([hidden]) + .chat-notification-nudge-slot { display: none; }
 /* MainSearchScreen: searching is its own screen, so everything else in the list waits. */
 .chat-list-screen:has(> .chat-search-form:not(.hidden)) > :not(.chat-search-form, .chat-list-status, .chat-search-people, .chat-search-results) { display: none; }
 .chat-notification-nudge { display: grid; gap: 12px; padding: 14px; border: 1px solid rgba(0,0,0,.16); border-radius: 18px; background: var(--white); color: var(--ink); text-align: left; animation: chat-notification-nudge-enter .32s cubic-bezier(.2,.9,.3,1.08); }
@@ -896,6 +904,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-status-visual .chat-status-word.incoming { color: var(--ink); font-weight: 700; }
 .chat-status-visual .chat-status-text { overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 .chat-status-line.missedCall .chat-status-visual, .chat-status-line.failed .chat-status-visual { color: #ff3b30; font-weight: 700; }
+.chat-status-line.requested .ui-icon { width: 14px; height: 14px; }
 .chat-status-line.missedCall time { color: #ff3b30; opacity: .75; }
 .chat-status-call .ui-icon { width: 14px; height: 14px; fill: currentColor; stroke-width: 0; }
 .chat-status-call { display: inline-grid; width: 17px; height: 17px; place-items: center; font-style: normal; }
@@ -1301,6 +1310,8 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-camera-sheet .chat-media-review-actions > .chat-media-publish .send-pill-copy { justify-items: center; text-align: center; }
 .chat-camera-sheet .chat-media-review-actions, .chat-camera-sheet:has(.review-stage) .chat-media-review-actions { align-items: center; padding-bottom: 18px; }
 .memento-sheet .memento-review-actions { align-items: center; padding-bottom: 18px; }
+/* "Send to more…" under the pill, from a chat (MementoReviewScreen.controlsArea). */
+.memento-more { justify-self: center; min-height: 32px; padding: 0 16px; border: 0; background: none; color: #fff; font-size: 15px; }
 /* The chip's name gets room before the pill shrinks to its minimum. */
 .chat-camera-sheet .chat-media-review-actions, .chat-camera-sheet:has(.review-stage) .chat-media-review-actions { grid-template-columns: 56px minmax(0, 1.15fr) minmax(118px, 1fr); }
 .chat-camera-sheet .chat-media-review-actions > .chat-media-publish.send-pill { min-width: 118px; }
@@ -1585,11 +1596,34 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-plan-live small { display: block; color: var(--dark-teal); font-size: .875rem; }
 .chat-plan-live header small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-plan-live svg { flex: none; width: 18px; height: 18px; }
-.chat-plan-live [data-chat-plan-action=invite], .chat-plan-live > button {
+.chat-plan-live [data-chat-plan-action=invite], .chat-plan-live > button, .chat-plan-actions > * {
     border: var(--line); background: var(--white); justify-content: center; font-weight: 700;
 }
-.chat-plan-live > button { margin-top: 3px; background: var(--peach); color: var(--on-peach); }
+.chat-plan-live > button, .chat-plan-actions button:not([data-chat-plan-action=time]) { background: var(--peach); color: var(--on-peach); }
+.chat-plan-live > button { margin-top: 3px; }
+.chat-plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 3px; }
+.chat-plan-live .chat-plan-actions > * { flex: 1 1 auto; padding: 0 10px; white-space: nowrap; }
+.chat-plan-actions > span { min-height: 44px; display: flex; align-items: center; gap: 6px; border: none; background: none; color: var(--dark-teal); }
+.chat-plan-live .chat-plan-tip { display: flex; align-items: center; justify-content: space-between; }
+.chat-plan-tip button { flex: none; margin: -10px -8px -10px 0; justify-content: center; }
+.chat-plan-tip svg { width: 14px; height: 14px; }
 .chat-plan-live button:active { opacity: .68; }
+
+/* "It's time" above the composer (ChatPlanMementoPromptCard). The iPhone shows
+   the notification card first when both could show. */
+.chat-plan-prompt-slot { flex: 0 0 auto; padding: 10px 4px 0; }
+.chat-plan-prompt-slot:empty, .chat-notification-nudge-slot:not([hidden]) ~ .chat-plan-prompt-slot,
+.chat-room-screen:has(.chat-composer.hidden) > .chat-plan-prompt-slot { display: none; }
+.chat-plan-prompt {
+    display: flex; align-items: center; gap: 10px; padding: 12px; color: var(--dark-teal);
+    border: 1.5px solid var(--outline); border-radius: 22px; background: color-mix(in srgb, var(--aqua) 60%, var(--white));
+}
+.chat-plan-prompt i { font: normal 26px/1 sans-serif; }
+.chat-plan-prompt div { flex: 1; min-width: 0; }
+.chat-plan-prompt strong { display: block; font-size: 1rem; line-height: 1.2; }
+.chat-plan-prompt button { min-height: 44px; padding: 0 14px; border: none; border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.chat-plan-prompt div button { min-height: 28px; padding: 0; background: none; color: var(--muted); font-size: .875rem; font-weight: 400; }
+.chat-plan-prompt button:active { opacity: .68; }
 
 .chat-active-call:not([hidden]) {
     display: flex; align-items: center; gap: 12px; padding: 10px 16px;
@@ -1607,7 +1641,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 
 /* ChatPhotoPager keeps just the adjacent two pictures outside the viewport. */
 .chat-photo-track { position: absolute; inset: 0; }
-.chat-photo-neighbour { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.chat-photo-neighbour { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; pointer-events: none; }
 .chat-photo-neighbour.previous { transform: translateX(calc(-100% - 16px)); }
 .chat-photo-neighbour.next { transform: translateX(calc(100% + 16px)); }
 .chat-media-viewer .chat-photo-neighbour > img { width: auto; height: auto; max-width: 100%; max-height: 100%; }
@@ -1697,3 +1731,31 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-voice-preview-actions .chat-voice-delete { color: #ff3b30; }
 .chat-voice-preview-actions .chat-voice-send { margin-left: auto; color: var(--dark-teal); font-weight: 700; }
 .chat-voice-preview-actions .chat-voice-send .ui-icon { width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--dark-teal); color: var(--white); stroke-width: 3; }
+
+/* A Memento's side before its full photo (SwappableChatMementoImage): a stand-in
+   the size the photo will be, and the line over its foot. */
+.memento-side, .memento-side-line { position: absolute; inset: 0; display: grid; place-items: center; container-type: size; pointer-events: none; }
+.memento-side > div, .memento-side-line > div { position: relative; display: grid; place-items: center; width: min(100cqw, 75cqh, 1080px); aspect-ratio: 3 / 4; }
+.memento-side > div { background: #242424; border-radius: var(--chat-viewer-radius, 0); overflow: hidden; color: rgba(255,255,255,.55); }
+.memento-side.has-preview > div { background: none; }
+.memento-side canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.memento-side .ui-icon { width: 34px; height: 34px; }
+.memento-side .feed-load-more-spinner { display: block; width: 32px; height: 32px; border-width: 3px; }
+:is(.memento-side, .memento-side-line) .feed-load-more-spinner { border-color: rgba(255,255,255,.3); border-top-color: #fff; }
+.memento-side-line > div > span { position: absolute; bottom: 12px; display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 24px); padding: 7px 12px; border-radius: 999px; background: rgba(0,0,0,.62); color: #fff; font-size: 12px; line-height: 1.3; }
+.memento-side-line svg { flex: none; width: 15px; height: 15px; }
+.memento-side-line .feed-load-more-spinner { flex: none; width: 14px; height: 14px; }
+.memento-side-line button { position: relative; top: auto; right: auto; flex: none; width: auto; height: auto; padding: 0 0 0 2px; border-radius: 0; background: none; font: inherit; text-decoration: underline; pointer-events: auto; cursor: pointer; }
+.memento-side-line button::after { content: ""; position: absolute; inset: -14px -12px; }
+/* Zoomed or dragged away, nothing covers the photo. */
+:is(.is-zoomed, .is-pinching, .is-dragging) .memento-side-line { opacity: 0; }
+:is(.is-zoomed, .is-pinching, .is-dragging) .memento-side-line button { pointer-events: none; }
+/* Over the photo and its buttons, under Cancel. */
+.sticker-subject { position: absolute; z-index: 1; inset: calc(max(12px, env(safe-area-inset-top)) + 54px) 0 0; display: grid; place-items: center; padding: 0 28px 62px; }
+.sticker-subject > div { width: min(100%, 330px); display: grid; justify-items: center; gap: 6px; padding: 22px; border: 1px solid rgba(255,255,255,.24); border-radius: 26px; background: rgba(20,24,36,.9); box-shadow: 0 10px 22px rgba(0,0,0,.28); text-align: center; }
+.sticker-subject canvas { max-width: 132px; max-height: 132px; margin-bottom: 10px; }
+.sticker-subject h2 { margin: 0; font-size: 21px; }
+.sticker-subject p { margin: 0 0 10px; color: rgba(255,255,255,.7); font-size: 14px; }
+.sticker-subject button { width: 100%; min-height: 50px; font-size: 16px; }
+.sticker-subject [data-draw-loop] { border: 0; background: none; color: #fff; font-family: inherit; }
+.sticker-subject-spinner { width: 32px; height: 32px; margin-bottom: 10px; border: 3px solid rgba(255,255,255,.35); border-top-color: var(--peach); border-radius: 50%; animation: chat-video-spin .9s linear infinite; }

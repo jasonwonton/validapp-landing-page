@@ -72,8 +72,21 @@
 .review-filter-name { position: absolute; z-index: 4; left: 0; right: 0; top: 50%; margin: 0; transform: translateY(-50%); color: #fff; font-size: 22px; font-weight: 900; text-align: center; text-shadow: 0 1px 6px rgba(0,0,0,.45); opacity: 0; pointer-events: none; }
 .review-filter-name.show { animation: review-filter-flash 1.37s both; }
 @keyframes review-filter-flash { 0% { opacity: 0; animation-timing-function: ease-out; } 8.76% { opacity: 1; animation-timing-function: linear; } 74.45% { opacity: 1; animation-timing-function: ease-in; } 100% { opacity: 0; } }
-.review-duration { position: absolute; z-index: 4; top: 12px; left: 50%; transform: translateX(-50%); padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font: 600 13px/1.2 system-ui, sans-serif; pointer-events: none; }
-.review-duration[hidden] { display: none; }
+/* Under Retake, on its leading edge: in its row the two run into it on a small phone. */
+.review-clip { position: absolute; z-index: 4; top: 68px; left: 16px; right: 72px; display: grid; justify-items: start; gap: 12px; pointer-events: none; }
+.review-clip-labels { display: flex; flex-wrap: wrap; gap: 8px; }
+.review-clip-labels > * { position: relative; display: flex; align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font: 400 14px/1.25 var(--app-font); }
+.review-clip-labels > [hidden] { display: none; }
+.review-clip-labels .ui-icon { width: 17px; height: 17px; }
+/* As small as the chips beside it, 44 to tap. */
+.review-clip-offer { pointer-events: auto; cursor: pointer; }
+.review-clip-offer::after { content: ""; position: absolute; inset: -8px; }
+/* The iPhone has no pause: this one is for the keyboard and screen readers, seen while they are on it or the clip is paused. */
+.review-clip-pause { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; opacity: 0; cursor: pointer; }
+.review-clip-pause:is(:focus-visible, .is-paused) { opacity: 1; }
+.review-clip-pause.is-paused { pointer-events: auto; }
+.review-clip-pause .ui-icon { width: 20px; height: 20px; }
+.review-clip button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
     .review-filter-name.show { animation-name: review-filter-flash-reduced; }
     .live-camera-focus.active { animation-name: live-camera-focus-reduced; }
@@ -89,8 +102,11 @@
 .chat-review-tools .ui-icon { width: 20px; height: 20px; }
 .chat-review-tools [data-photo-stickers] { color: #ffb15e; }
 .chat-review-tools .native-sticker-icon { width: 23px; height: 23px; }
-.chat-review-tools [data-photo-draw][aria-pressed="true"] { background: var(--peach); color: var(--on-peach); }
+.chat-review-tools :is([data-photo-draw][aria-pressed="true"], [data-photo-sound].selected) { background: var(--peach); color: var(--on-peach); }
+.chat-review-tools [data-photo-sound] .ui-icon { width: 24px; height: 24px; }
 .chat-review-tools.is-drawing > button:not([data-photo-draw]) { display: none; }
+/* Out of the way while a caption is typed (CameraReviewControls.isCaptionFocused). */
+.chat-media-editor:has(.review-caption-editor) :is(.chat-review-tools, .chat-media-review-actions, .chat-media-send-count) { visibility: hidden; }
 .review-draw-tools { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .chat-review-tools .review-swatch, .chat-review-tools .review-brush { background: transparent; border-radius: 12px; }
 .review-swatch span { width: 22px; height: 22px; border: 1px solid #fff; border-radius: 50%; box-shadow: 0 0 2px rgba(0,0,0,.45); }
@@ -146,6 +162,18 @@
     height: 20px;
 }
 .chat-sheet.is-capturing .live-camera-flash { top: max(12px, env(safe-area-inset-top)); right: 72px; }
+/* The Camera tab (CameraTopRightControls): Add friends left of the flip, the
+   flash under it. The Memento camera keeps its flash in the corner. */
+.chat-camera-sheet.is-camera-tab.is-capturing .live-camera-flash { top: calc(max(12px, env(safe-area-inset-top)) + 56px); right: 16px; }
+.camera-friends { display: none; }
+.is-camera-tab.is-capturing .camera-friends:not([hidden]) { position: absolute; z-index: 6; top: max(12px, env(safe-area-inset-top)); right: 72px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; cursor: pointer; }
+.memento-sheet.is-camera-tab.is-capturing .camera-friends:not([hidden]) { background: rgba(255,255,255,.14); }
+/* No flash on this camera: its corner is free. */
+.memento-sheet.is-camera-tab:has(.live-camera-flash[hidden]) .camera-friends:not([hidden]) { right: 16px; }
+.camera-friends .nav-icon-wrap, .camera-friends .ui-icon { width: 20px; height: 20px; }
+.camera-friends .tab-badge { top: -10px; left: 18px; right: auto; }
+/* It steps aside for a clip, and once a Memento's first photo is taken. */
+.is-capturing:has(.live-camera:is(.is-recording, .is-second)) .camera-friends { visibility: hidden; }
 .chat-camera-sheet:has(.review-stage) .chat-photo-tools { inset-inline: 16px; }
 .chat-camera-sheet:has(.review-stage) .chat-review-tools { right: 16px; }
 .chat-camera-sheet .chat-photo-tools button { background: rgba(0,0,0,.45); }
@@ -175,7 +203,8 @@
 /* While a clip records, its time is where the zoom control was and the lenses are gone. */
 .chat-sheet.is-capturing .live-camera-timer { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 222px + var(--camera-mode-lift, 0px)); }
 .live-camera.is-recording :is(.live-camera-zoom, .live-camera-zoom-stops, .live-camera-wide) { display: none; }
-.live-camera.is-recording .lens-carousel-slot { visibility: hidden; }
+/* No lenses while recording, or while there is no picture to put them on. */
+:is(.live-camera.is-recording, .live-camera:has([data-camera-retry]:not([hidden]))) .lens-carousel-slot { visibility: hidden; }
 .chat-sheet.is-capturing:has(.live-camera.is-recording) .camera-mode-bar { visibility: hidden; }
 .live-camera-flip.recording-hidden { visibility: hidden; }
 
@@ -194,6 +223,27 @@
 .live-camera.is-memento .live-camera-frame { inset: var(--frame-top) auto auto 50%; width: var(--frame-w); height: calc(var(--frame-w) * 4 / 3); margin-left: calc(var(--frame-w) / -2); border-radius: 22px; background: #111; }
 .live-camera-title { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 72px; right: 72px; line-height: 44px; font-size: 20px; font-weight: 400; text-align: center; }
 .live-camera:not([data-memento-camera]) .live-camera-title { display: none; }
+/* MementoCameraPromptHeader: who posted, or the streak it keeps, in the title's place. */
+.live-camera-title.is-prompt { display: flex; align-items: center; gap: 12px; top: max(9px, env(safe-area-inset-top)); left: 50%; right: auto; width: max-content; max-width: calc(100% - 128px); box-sizing: border-box; padding: 9px 18px; transform: translateX(-50%); border-radius: 999px; background: rgba(28,28,28,.88); line-height: 1.2; }
+.live-camera-title.is-prompt:has(.memento-prompt-faces, .memento-prompt-cards) { padding-inline: 10px; text-align: left; }
+.memento-prompt-words { min-width: 0; display: grid; gap: 2px; }
+.memento-prompt-words > * { overflow: hidden; font-size: 16px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.memento-prompt-words small { color: rgba(255,255,255,.78); font-size: 13px; }
+.memento-prompt-streak { display: inline-flex; align-items: center; gap: 3px; font-size: 14px; }
+.memento-prompt-streak .ui-icon { width: 15px; height: 15px; color: #ff9500; }
+.memento-prompt-faces, .memento-prompt-cards { flex: none; display: flex; align-items: center; }
+.memento-prompt-faces b, .memento-prompt-cards b { width: 23px; height: 31px; box-sizing: border-box; display: grid; place-items: center; border: 1.5px solid #fff; border-radius: 6px; background: linear-gradient(135deg, var(--peach), var(--peach-pressed)); }
+.memento-prompt-faces b { transform: rotate(-7deg); }
+.memento-prompt-faces b .ui-icon { width: 12px; height: 12px; stroke-width: 3; }
+.memento-prompt-faces i { position: relative; width: 24px; height: 24px; box-sizing: border-box; display: grid; place-items: center; margin-left: -8px; overflow: hidden; border: 1.5px solid #000; border-radius: 50%; background: #005c61; color: #fff; font-size: 12px; font-style: normal; transform: translateY(4px); }
+.memento-prompt-faces img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.memento-prompt-cards b { margin-left: -14px; transform: rotate(10deg); }
+.memento-prompt-cards b:nth-child(1) { margin-left: 4px; transform: rotate(-14deg); background: linear-gradient(135deg, #8c9eb8, #5c6680); }
+.memento-prompt-cards b:nth-child(2) { transform: rotate(-2deg); background: linear-gradient(135deg, #fa9e7a, #c2616b); }
+/* Add friends and a flash beside it: the words alone, between them and the X. */
+.memento-sheet.is-camera-tab:has(.camera-friends:not([hidden])) .live-camera:not(.is-second):has(.live-camera-flash:not([hidden])) .live-camera-title.is-prompt { left: calc(50% - 30px); max-width: calc(100% - 188px); padding-inline: 12px; text-align: center; }
+.memento-sheet.is-camera-tab:has(.camera-friends:not([hidden])) .live-camera:not(.is-second):has(.live-camera-flash:not([hidden])) :is(.memento-prompt-faces, .memento-prompt-cards) { display: none; }
+.memento-sheet.is-camera-tab:has(.camera-friends:not([hidden])) .live-camera:not(.is-second):has(.live-camera-flash:not([hidden])) .memento-prompt-words > * { font-size: 13px; }
 .live-camera.is-memento .live-camera-inset { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .live-camera.is-memento .live-camera-next { position: absolute; z-index: 3; top: 2.778%; left: 63.333%; width: 32.963%; height: 32.986%; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: 4px; padding: 6px; border: 2px dashed rgba(255,255,255,.9); border-radius: calc(var(--frame-w) * .0315); background: rgba(0,0,0,.35); color: #fff; font-size: 13px; line-height: 1.2; text-align: center; pointer-events: none; }
 .live-camera.is-memento .live-camera-next small { font-size: inherit; }

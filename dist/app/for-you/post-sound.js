@@ -82,6 +82,26 @@ export function createSoundLoop({ onChange = () => {}, onFail = () => {} } = {})
     };
 }
 
+/** The waveform's bars, 0...1, or null when it can't be read (the strip then draws them level). */
+export async function peaksOf(sound) {
+    if (!sound.file || sound.file.size > PEAKS_MAX_BYTES) return null;
+    try {
+        // Decoded at a low rate: enough for bars, a fraction of the memory.
+        const context = new OfflineAudioContext(1, 1, 8000);
+        const audio = await context.decodeAudioData(await sound.file.arrayBuffer());
+        const samples = audio.getChannelData(0);
+        const bins = Math.max(48, Math.ceil(sound.duration * 12));
+        const step = Math.max(1, Math.floor(samples.length / bins));
+        const peaks = Array.from({ length: bins }, (_, bin) => {
+            let peak = 0;
+            for (let at = bin * step; at < Math.min(samples.length, (bin + 1) * step); at += 4) peak = Math.max(peak, Math.abs(samples[at]));
+            return peak;
+        });
+        const loudest = Math.max(...peaks, 0.01);
+        return peaks.map((peak) => peak / loudest);
+    } catch (_) { return null; }
+}
+
 export function createSounds({ api, userId, needsVideo = () => true }) {
     const mediaKeys = createMediaKeys();
     // Each sound downloaded once for this flow (ForYouSoundFiles).
@@ -147,8 +167,9 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
     /**
      * `sound`: what is chosen now. Resolves what is chosen when it closes,
      * however it closes (as the iPhone's sheet), or null for none.
+     * `camera`: the picker alone, as the camera's review opens it (`choose`).
      */
-    async function openSheet({ sound: chosen = null, editingVideo = false, recordingSeconds = 60, photos = false }) {
+    async function openSheet({ sound: chosen = null, editingVideo = false, recordingSeconds = 60, photos = false, camera = null }) {
         await editorStyles();
         let sound = chosen ? { ...chosen } : null;
         const lists = new PickerLists();
@@ -162,7 +183,7 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
         let results = null;
         let query = "";
         let message = null;
-        let listsLoading = true;
+        let listsLoading = camera?.lists !== false;
         let catalogLoading = false;
         let picking = false;
         let picked = false;
@@ -180,7 +201,7 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
         }
 
         await openPostSheet({
-            className: "fy-snd-sheet",
+            className: camera ? "fy-snd-sheet is-camera" : "fy-snd-sheet",
             label: "Choose a sound",
             html: `<div class="fy-snd" data-fy-snd></div>`,
             onReady: ({ dialog, done }) => {
@@ -208,9 +229,11 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
                     strip = null;
                     dialog.setAttribute("aria-label", "Choose a sound");
                     host.className = "fy-snd is-picker";
-                    host.innerHTML = `<div class="fy-step-sheet-bar is-sheet"><span></span><strong>Choose a sound</strong><button type="button" data-fy-snd-done>Done</button></div>
+                    host.innerHTML = `<div class="fy-step-sheet-bar is-sheet">${camera ? `<button type="button" data-fy-snd-done aria-label="Cancel">${POST_ICONS.close}</button><strong>Choose a sound</strong><span></span>`
+                            : `<span></span><strong>Choose a sound</strong><button type="button" data-fy-snd-done>Done</button>`}</div>
+                        ${camera?.message ? `<p class="fy-snd-message" role="alert">${esc(camera.message)}</p>` : ""}
                         <div class="fy-snd-scroll" data-fy-snd-scroll>
-                            <label class="fy-share-search-field">${EDITOR_ICONS.search}<input type="search" data-fy-snd-search placeholder="Search sounds, @creators or #hashtags" aria-label="Search sounds, @creators or #hashtags" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="search" maxlength="40"></label>
+                            <label class="fy-share-search-field"${camera?.lists === false ? " hidden" : ""}>${EDITOR_ICONS.search}<input type="search" data-fy-snd-search placeholder="Search sounds, @creators or #hashtags" aria-label="Search sounds, @creators or #hashtags" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="search" maxlength="40"></label>
                             <div class="fy-snd-lists" data-fy-snd-lists></div>
                         </div><input type="file" accept="video/*" hidden data-fy-snd-file>`;
                     host.querySelector("[data-fy-snd-search]").value = query;
@@ -228,6 +251,10 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
                         if (lists.saved.length) parts.push(section("Saved", list(lists.saved, soundDetail)));
                         if (lists.trending.length) parts.push(section("Trending sounds", list(lists.trending, trendingDetail, true)));
                         if (lists.fresh.length) parts.push(section("Fresh finds", list(lists.fresh, soundDetail)));
+                    }
+                    if (camera?.lists === false) {
+                        box.innerHTML = `${parts.join("")}<div class="fy-snd-status" role="status">${message ? `<p>${esc(message)}</p>` : ""}</div>`;
+                        return;
                     }
                     const busy = listsLoading || searching;
                     const empty = !busy && !shown.length && (!lists.saved.length || query) && !message;
@@ -437,7 +464,7 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
                     if (target.closest("[data-fy-snd-change]")) { stop(); drawPicker(); if (listsLoading) void load(); return; }
                     if (target.closest("[data-fy-snd-remove]")) { sound = null; picked = true; return done(true); }
                 });
-                if (sound) drawPart(); else { drawPicker(); void load(); }
+                if (sound) drawPart(); else { drawPicker(); if (listsLoading) void load(); }
             },
         });
         stop();
@@ -448,26 +475,6 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
         // What each section listed, once a picker was opened (counters only, nothing of the person's).
         if (!listsLoading && Object.keys(lists.impressions).length) void api.soundImpressions(lists.requestId, lists.impressions).catch(() => null);
         return picked || sound ? sound : chosen;
-    }
-
-    /** The waveform's bars, 0...1, or null when it can't be read (the strip then draws them level). */
-    async function peaksOf(sound) {
-        if (!sound.file || sound.file.size > PEAKS_MAX_BYTES) return null;
-        try {
-            // Decoded at a low rate: enough for bars, a fraction of the memory.
-            const context = new OfflineAudioContext(1, 1, 8000);
-            const audio = await context.decodeAudioData(await sound.file.arrayBuffer());
-            const samples = audio.getChannelData(0);
-            const bins = Math.max(48, Math.ceil(sound.duration * 12));
-            const step = Math.max(1, Math.floor(samples.length / bins));
-            const peaks = Array.from({ length: bins }, (_, bin) => {
-                let peak = 0;
-                for (let at = bin * step; at < Math.min(samples.length, (bin + 1) * step); at += 4) peak = Math.max(peak, Math.abs(samples[at]));
-                return peak;
-            });
-            const loudest = Math.max(...peaks, 0.01);
-            return peaks.map((peak) => peak / loudest);
-        } catch (_) { return null; }
     }
 
     // ---- the random sound for a silent post (ForYouAutoSound) --------------------------------------
@@ -498,6 +505,11 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
         async edit(project, options) { project.sound = await openSheet({ ...options, sound: project.sound }); },
         /** The same sheet for a photo post, whose viewers' apps play the sound themselves. */
         editPhotos: (sound) => openSheet({ sound, photos: true, recordingSeconds: 30 }),
+        /**
+         * The picker on its own, dark and full screen (CaptureSoundSheet's chooser): the sound chosen, or null.
+         * `lists` false leaves only a sound from a video; `message` is said at the top.
+         */
+        choose: ({ lists = true, message = "" } = {}) => openSheet({ camera: { lists, message } }),
         /** A video with no sound of its own gets a random one, from its start, never shortening it. True when one was added. */
         async addIfSilent(project) {
             if (!needsVideo() || !silent(project)) return false;
@@ -533,7 +545,7 @@ const SIDE = 28;
 const BAR = 2.5;
 const GAP = 1.75;
 
-function createStrip(host, { part, resizable, playhead, onBegin, onChange, onSettle }) {
+export function createStrip(host, { part, resizable, playhead, onBegin, onChange, onSettle }) {
     host.innerHTML = `<canvas aria-hidden="true"></canvas><div class="fy-snd-slide" data-fy-snd-slide role="slider" tabindex="0" aria-label="Sound start" aria-valuemin="0"><i></i></div><b class="fy-snd-window" aria-hidden="true"></b><u class="fy-snd-now" hidden></u>
         ${resizable && part.longest > 1 ? `<b class="fy-snd-grip is-start" data-fy-snd-grip="start" role="slider" tabindex="0" aria-label="Trim start"></b><b class="fy-snd-grip is-end" data-fy-snd-grip="end" role="slider" tabindex="0" aria-label="Trim end"></b>` : ""}`;
     const canvas = host.querySelector("canvas");
