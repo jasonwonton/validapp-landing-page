@@ -1002,7 +1002,7 @@ h3 { font-size: 1.45rem; }
 .earn-god-mode-dialog { width: min(520px, calc(var(--visual-viewport-width, 100%) - 24px)); max-height: min(760px, calc(var(--visual-viewport-height, 100dvh) - 34px)); border: 3px solid var(--outline); border-radius: 28px; }
 .earn-god-mode-content { display: grid; gap: 18px; padding: 18px 18px 22px; }
 .earn-god-mode-heading { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; }
-.earn-god-mode-heading > .icon-button { width: 44px; height: 44px; display: grid; place-items: center; padding: 0 0 4px; border: 0; background: transparent; }
+.earn-god-mode-heading > .icon-button { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; }
 .earn-god-mode-title-row { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 3px; }
 .earn-god-mode-title-row img { width: clamp(42px, 15vw, 76px); height: auto; object-fit: contain; }
 .earn-god-mode-title-row h2 { margin: 0; font-size: clamp(1.25rem, 6.5vw, 2rem); line-height: 1.1; text-align: center; }
@@ -1254,6 +1254,7 @@ body.play-active .play-actions { margin: 0; }
 .modal-art { width: 44px; height: 44px; object-fit: contain; }
 .modal-heading h2 { font-size: 2rem; }
 .icon-button { font-size: 2rem; line-height: 1; }
+.icon-button .ui-icon { width: 21.25px; height: 21.25px; }
 .text-button:active, .icon-button:active, .detail-back-button:active, .tbh-toolbar-button:active { transform: none; opacity: .65; }
 .modal label { font-size: .94rem; }
 .modal label span { color: var(--muted); }
@@ -1458,6 +1459,7 @@ body.play-active .play-actions { margin: 0; }
 .question-permission-card:has(input:checked) { border: 2px solid var(--peach); background: rgba(255,177,94,.08); }
 .question-permission-card > input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .question-permission-check { width: 24px; height: 24px; display: grid; place-items: center; border: 2px solid rgba(5,9,20,.4); border-radius: 6px; background: var(--white); color: transparent; }
+.question-permission-check .ui-icon { width: 17.5px; height: 17.5px; --weight: 10.5; }
 .question-permission-card:has(input:checked) .question-permission-check { border-color: var(--peach); background: var(--peach); color: var(--on-peach); }
 .question-permission-card > span:last-child { display: grid; gap: 4px; }
 .question-permission-card small { color: var(--muted); font-size: .82rem; line-height: 1.35; }
@@ -1695,6 +1697,7 @@ html:not([data-contacts-offered]) [data-choose-friends] { display: none; }
 .anonymous-detail-content > .status-message:empty { display: none; }
 .anonymous-detail-content > .status-message.share-progress { color: var(--muted); }
 .anonymous-detail-content #anonymousAnswerButton { min-height: var(--button-height-large); }
+#anonymousAnswerButton .ui-icon { width: 18.75px; height: 18.75px; --weight: 6.4; }
 body.detail-screen-open { overflow: hidden; }
 /* Interactive edge swipe-back (app.js installEdgeSwipeBack). */
 .detail-screen.swipe-tracking, .detail-screen.swipe-settling { animation: none; transform: translateX(var(--swipe-x, 0px)); box-shadow: -10px 0 28px rgba(0,0,0,.22); }

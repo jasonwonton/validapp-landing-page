@@ -235,6 +235,7 @@
 .parents-access-who { display: grid; gap: 8px; padding-inline: 12px; }
 .parents-access-who h3 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 18px; font-weight: 400; }
 .parents-waiting { display: flex; align-items: center; gap: 12px; margin: 0; padding: 6px 10px; color: var(--muted); font-size: 16px; }
+.parents-waiting .ui-icon { width: 22.5px; height: 22.5px; }
 .parents-access .parents-link { justify-self: start; padding-inline: 12px; }
 
 /* The parent's sign-in. */

@@ -48,6 +48,7 @@
 .plans-screen .pl-row { width:100%; min-height:60px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center; text-align:left; padding:12px; background:var(--white); border-radius:16px; }
 .pl-row > .ui-icon { width: 21.25px; height: 21.25px; margin-inline: -2.625px; color:var(--muted); }
 .pl-row .pl-face { width:48px; height:48px; background:var(--mint); font-size:26px; }
+.pl-row .pl-face .ui-icon { width: 25px; height: 25px; --weight: 8.8; }
 .pl-summary { min-width:0; font-size:17px; line-height:1.25; }
 .pl-main .pl-summary small { margin-top:3px; }
 .pl-row.pl-hangout .pl-summary { font-size:16px; }
@@ -195,6 +196,7 @@
 .pl-album-pager .pl-face { width:32px; height:32px; }
 .pl-position { padding:6px 12px; border-radius:16px; background:#ffffff26; white-space:nowrap; font-size:14px; font-variant-numeric:tabular-nums; }
 .pl-album-pager [data-plan=photo-safety] { display:grid; place-items:center; width:44px; }
+.pl-album-pager [data-plan=photo-safety] .ui-icon { width: 21.25px; height: 21.25px; --weight: 10.5; }
 .pl-viewer[data-album-item] { align-content:center; margin-inline:-20px; }
 .pl-viewer[data-album-item] img { touch-action:pan-y pinch-zoom; }
 .pl-viewer[data-album-item] :is(img,video) { max-height:calc(100dvh - 160px - var(--safe-bottom) - env(safe-area-inset-top)); border-radius:0; }

@@ -34,6 +34,7 @@
 .sm-kind .ui-icon { width: 15px; height: 15px; --weight: 6.4; }
 .sm-heading .row-avatar { width: 40px; height: 40px; flex-shrink: 0; }
 .sm-heading b .ui-icon { width: 17.5px; height: 17.5px; --weight: 6.4; }
+.sm-heading > button .ui-icon { width: 21.25px; height: 21.25px; --weight: 10.5; }
 .sm-people { min-height: 44px; margin-top: 6px; text-align: left; }
 .sm-people .row-avatar { height: 26px; width: 26px; flex-shrink: 0; }
 .sm-people .row-avatar + .row-avatar { margin-left: -14px; }

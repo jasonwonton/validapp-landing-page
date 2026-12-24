@@ -16,6 +16,7 @@
 .college-list > button { min-height:48px; cursor:pointer; }
 .college-list > button.selected { background:var(--peach); color:var(--on-peach); }
 .college-list .signup-major-check { float:right; }
+.college-list .signup-major-check .ui-icon { display:block; width:27.5px; height:27.5px; }
 .college-list small { display:block; color:var(--muted); }
 .college-person { display:grid; grid-template-columns:32px minmax(0,1fr) auto; gap:8px; align-items:center; }
 .college-person button { min-height:44px; font-size:.95rem; padding:8px 10px; }

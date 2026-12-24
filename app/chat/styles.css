@@ -291,7 +291,7 @@
 .chat-message.mine .chat-message-menu-button { left: 2px; }
 .chat-message.theirs .chat-message-menu-button { right: 2px; }
 /* No taller than its button, or it covers the bubble's last words. */
-.chat-message-menu-button .ui-icon { width: 13.75px; height: 13.75px; }
+.chat-message-menu-button .ui-icon { width: 13.75px; height: 13.75px; pointer-events: none; }
 /* Touch screens keep :hover after a tap; there the button would sit over the caption, so hover shows it only with a pointer. */
 @media (hover: hover) { .chat-message:hover .chat-message-menu-button { opacity: 1; } }
 .chat-message:focus-visible .chat-message-menu-button, .chat-message-menu-button:focus-visible, .chat-message.actions-open .chat-message-menu-button { opacity: 1; }
@@ -1617,6 +1617,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 3px; }
 .chat-plan-live .chat-plan-actions > * { flex: 1 1 auto; padding: 0 10px; white-space: nowrap; }
 .chat-plan-actions > span { min-height: 44px; display: flex; align-items: center; gap: 6px; border: none; background: none; color: var(--dark-teal); }
+.chat-plan-actions > span .ui-icon { width: 18.75px; height: 18.75px; --weight: 6.4; }
 .chat-plan-live .chat-plan-tip { display: flex; align-items: center; justify-content: space-between; }
 .chat-plan-tip button { flex: none; margin: -10px -8px -10px 0; justify-content: center; }
 .chat-plan-tip svg { width: 12.5px; height: 12.5px; --weight: 10.5; }

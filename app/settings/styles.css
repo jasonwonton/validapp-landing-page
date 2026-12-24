@@ -8,7 +8,7 @@
 .settings-pause-button, .settings-quiet-switch, .settings-quiet-range { min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .settings-pause-button { display: flex; align-items: center; gap: 10px; font-size: 17px; }
 .settings-pause-button > span { width: 22px; height: 22px; display: block; }
-.settings-pause-button svg { width: 100%; height: 100%; display: block; }
+.settings-pause-button svg { width: 21.25px; height: 21.25px; display: block; --weight: 6.4; }
 .settings-pause-until { margin: -6px 0 0; color: var(--dark-teal); }
 .settings-quiet-switch { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 17px; color: var(--ink); }
 .settings-quiet-switch .settings-switch { flex: none; }
