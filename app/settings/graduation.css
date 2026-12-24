@@ -9,7 +9,6 @@
 .college-flow footer { padding:6px 20px 20px; }
 .college-flow footer:has(p:only-child:empty), .college-flow [hidden], .college-flow p:empty, .college-list:empty { display:none; }
 .college-flow [role=alert] { color:var(--danger-text); }
-.college-cap { width:86px; justify-self:center; }
 .college-flow .signup-grade-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .college-flow .signup-grade-option { padding:9px; min-height:52px; }
 .college-list { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; min-height:0; overflow:auto; text-align:center; }
@@ -21,7 +20,6 @@
 .college-person { display:grid; grid-template-columns:32px minmax(0,1fr) auto; gap:8px; align-items:center; }
 .college-person button { min-height:44px; font-size:.95rem; padding:8px 10px; }
 .college-flow[aria-busy=true] button { opacity:.65; }
-:root[data-theme="dark"] .college-cap { filter:brightness(0) invert(1); }
 .college-face { width:32px; height:32px; display:grid; place-items:center; border-radius:50%; overflow:hidden; background:var(--aqua); }
 .college-face img { width:100%; height:100%; object-fit:cover; }
 .college-list > button.selected small { color:inherit; }

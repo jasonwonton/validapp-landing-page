@@ -77,7 +77,7 @@ export function showGroupFriends({ viewer, chatId, current, members, friends, sl
         slot.replaceChildren();
         if (visible) {
             slot.innerHTML = `<button type="button" data-group-add ${sending || done ? "disabled" : ""}>
-                ${sending ? '<span class="group-friends-spinner"></span>' : uiIcon(done ? "check" : "person-badge-plus")}
+                ${sending ? '<span class="group-friends-spinner"></span>' : uiIcon(done ? "check" : "person-2-plus")}
                 <span>${done ? "No one new to add here" : error ? "Couldn't send requests. Try again." : "Add everyone as friends"}</span></button>
                 <button type="button" data-group-hide aria-label="Hide Add everyone as friends">${uiIcon("close")}</button>`;
         }

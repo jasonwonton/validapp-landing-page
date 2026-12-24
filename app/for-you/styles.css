@@ -272,8 +272,8 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-empty-card p, .fy-end-inner p { max-width: 30ch; margin: 0; font-size: 17px; line-height: 1.35; text-wrap: pretty; }
 .fy-empty-card p { color: var(--muted); }
 .fy-empty-icon, .fy-end-icon { display: grid; place-items: center; margin-bottom: 8px; }
-.fy-empty-icon { width: 44px; height: 34px; color: var(--muted); border: 2px solid currentColor; border-radius: 9px; font-size: 24px; }
-.fy-empty-icon .fy-icon { width: 25px; height: 25px; }
+.fy-empty-icon { color: var(--muted); }
+.fy-empty-icon .fy-icon { width: 42.5px; height: 42.5px; --weight: 10.5; }
 .fy-state-button {
     min-height: 44px; padding: 8px 24px; border: 0; border-radius: var(--button-radius-capsule);
     background: var(--peach); color: var(--on-peach); font-size: 17px; cursor: pointer;

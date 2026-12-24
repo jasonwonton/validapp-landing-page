@@ -23,7 +23,7 @@ const HAND = uiIcon("point-right", "poke-hand");
 const SPINNER = '<span class="pokes-spinner" aria-hidden="true"></span>';
 
 function banner(message, attribute) {
-    return `<button class="pokes-error" type="button" ${attribute} aria-description="${escapeAttribute(COPY.dismissesMessage)}"><span class="pokes-error-mark" aria-hidden="true">!</span><span>${escapeHTML(message)}</span>${uiIcon("close")}</button>`;
+    return `<button class="pokes-error" type="button" ${attribute} aria-description="${escapeAttribute(COPY.dismissesMessage)}">${uiIcon("alert-circle-filled", "pokes-error-mark")}<span>${escapeHTML(message)}</span>${uiIcon("close")}</button>`;
 }
 
 // MARK: - The profile (ProfilePokeSlot, compact)

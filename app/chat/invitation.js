@@ -67,7 +67,7 @@ export function createInvitationReview({
                 const tag = member.is_blocked_by_viewer === true ? `<em class="blocked">Blocked</em>` : member.role === 'owner' ? `<em>Owner</em>` : '';
                 return `<div class="chat-invite-person"><span class="chat-avatar">${image ? mediaImageMarkup(image, { initials: initial }) : `<span>${escapeChatHTML(initial)}</span>`}</span><span><strong>${escapeChatHTML(displayMember(member))}</strong><small>${member.status === 'accepted' ? 'In the group' : 'Invited'}</small></span>${tag}</div>`;
             }).join('')}</section>`;
-        const blocked = invitationHasBlockedMembers(invitation) ? `<p class="chat-invite-blocked" role="note"><span aria-hidden="true">!</span>Someone you blocked is in this group.</p>` : '';
+        const blocked = invitationHasBlockedMembers(invitation) ? `<p class="chat-invite-blocked" role="note">${uiIcon("warning-filled")}Someone you blocked is in this group.</p>` : '';
         const decisions = `<div class="chat-invite-actions"><button type="button" class="chat-invite-decline" data-invite-decline ${busy ? 'disabled' : ''}>${uiIcon('close')}<span>${declineLabel}</span></button><button type="button" class="chat-invite-accept" data-invite-accept ${busy || (friendRequest && (!invitation.cardReady || senderUnavailable(invitation))) || (isGroupChatSummary(chat) && invitation.loadingPeople) ? 'disabled' : ''}>${working ? '<span>Accepting…</span>' : `${uiIcon('check')}<span>${acceptLabel}</span>`}</button></div>`;
         if (friendRequest && invitation.preview?.count) {
             const previous = body.querySelector(".chat-request-timeline");

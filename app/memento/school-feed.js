@@ -137,7 +137,7 @@ export function createSchoolFeed(context, render) {
             <div class="sm-menu" hidden>${menu}<button data-sm="open">Open post</button></div>
             <div class="sm-actions">
                 <button data-sm="heart" aria-pressed="${liked}" aria-label="${liked ? "Unlike" : "Like"}">${uiIcon("heart")}${Number(post.counts?.likes) || 0}</button>
-                <button data-sm="comments" aria-label="Comments">${uiIcon("chat")}${Number(post.counts?.comments) || 0}</button>
+                <button data-sm="comments" aria-label="Comments">${uiIcon("bubble-right")}${Number(post.counts?.comments) || 0}</button>
                 ${post.hangout?.card ? planButton(post.hangout) : ""}
             </div>${post.hangout?.card ? "" : planButton(post.hangout)}</article>`;
     }

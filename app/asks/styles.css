@@ -276,4 +276,5 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 }
 .anonymous-copy-link .ui-icon, #anonymousShareNotice .ui-icon { flex: none; width: 20px; height: 20px; }
 .anonymous-copy-link .ui-icon { color: var(--peach); }
-.anonymous-copy-link.copied .ui-icon, #anonymousShareNotice .ui-icon { color: light-dark(#33b34d, #61d98f); }
+.anonymous-copy-link.copied .ui-icon, #anonymousShareNotice .ui-icon { color: #33b34d; }
+:root[data-theme="dark"] :is(.anonymous-copy-link.copied, #anonymousShareNotice) .ui-icon { color: #61d98f; }

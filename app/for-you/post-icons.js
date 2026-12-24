@@ -24,6 +24,8 @@ export const POST_ICONS = {
     library: shared("memento"),
     // photo.stack
     stack: shared("photo-stack"),
+    // square.on.square (a photo post in Drafts).
+    photos: shared("stack-line"),
     // textformat
     text: shared("text"),
     // crop

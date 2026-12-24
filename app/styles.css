@@ -516,7 +516,8 @@ h3 { font-size: 1.45rem; }
 .nomination-tabs button.active { background: var(--peach); color: var(--on-peach); }
 .nomination-modal .nomination-search { margin: 0 0 12px; }
 .nomination-empty { display: grid; justify-items: center; gap: 12px; padding: 32px 16px; color: var(--muted); text-align: center; }
-.nomination-empty .ui-icon { width: 60px; height: 60px; color: light-dark(#6b6b6b, #9eb0b3); --weight: 6.4; }
+.nomination-empty .ui-icon { width: 60px; height: 60px; color: #6b6b6b; --weight: 6.4; }
+:root[data-theme="dark"] .nomination-empty .ui-icon { color: #9eb0b3; }
 .nomination-empty strong { color: #8e8e93; font-size: 16px; font-weight: 400; }
 .nomination-empty span { font-size: 14px; }
 @media (max-width: 640px) {
@@ -747,7 +748,7 @@ h3 { font-size: 1.45rem; }
 .profile-streak.needs-activity { animation: profile-streak-pulse 1s ease-in-out infinite alternate; }
 @keyframes profile-streak-pulse { to { transform: scale(1.1); } }
 .profile-bio-button { max-width: 460px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 10px; border: 0; background: transparent; color: var(--muted); cursor: pointer; line-height: 1.4; text-align: center; }
-.profile-add-bio-icon { width: 16px; height: 16px; display: inline-grid; place-items: center; border-radius: 50%; background: var(--muted); color: var(--white); font: 700 13px/16px system-ui, sans-serif; }
+.profile-add-bio-icon { width: 16.25px; height: 16.25px; flex: none; color: var(--muted); }
 .profile-bio-button { min-height: 44px; font-size: 14px; box-shadow: none; }
 .device-preferences[hidden], .device-preferences [hidden] { display: none; }
 .profile-information-inline { width: 100%; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-top: 4px; padding: 14px; border: 1.5px solid var(--outline); border-radius: 14px; background: rgba(var(--surface-rgb),.85); color: var(--ink); cursor: pointer; text-align: left; }
@@ -761,14 +762,12 @@ h3 { font-size: 1.45rem; }
 .profile-bio { max-width: 460px; margin: 2px 0; color: var(--muted); text-align: center; line-height: 1.4; }
 .profile-school-meta { display: grid; justify-items: center; gap: 4px; color: var(--muted); text-align: center; }
 .profile-school-meta-item { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.profile-school-meta-item img { width: 17px; height: 17px; opacity: .72; }
 /* Large text on a narrow phone (150% at 320-390): the identity block keeps its order with tighter
    gaps so Add/Chat start on the first screen, and a wrapped school name keeps its icon beside it. */
 .classmate-profile-page-content { container: classmate-profile / inline-size; }
 @container classmate-profile (max-width: 15em) {
     .classmate-profile-card { gap: 8px; padding-top: 16px; }
     .profile-school-meta-item { display: block; }
-    .profile-school-meta-item img { display: inline-block; margin-right: 6px; vertical-align: -2px; }
 }
 .profile-stats-grid { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
 .profile-stat-card {
@@ -1294,8 +1293,9 @@ body.play-active .play-actions { margin: 0; }
 .profile-editor-rows { display: grid; gap: 11px; }
 .profile-editor-row { width: 100%; min-height: 78px; display: grid; grid-template-columns: 34px minmax(0, 1fr) 20px; align-items: center; gap: 12px; padding: 13px 15px; border: 2px solid var(--outline); border-radius: 16px; background: var(--white); color: var(--ink); cursor: pointer; text-align: left; }
 .profile-editor-row:disabled { cursor: not-allowed; opacity: .58; }
-.profile-editor-row-icon { width: 30px; height: 30px; display: grid; place-items: center; }
-.profile-editor-row-icon img { width: 25px; height: 25px; display: block; object-fit: contain; }
+.profile-editor-row-icon { width: 30px; height: 30px; display: grid; place-items: center; color: rgba(142,142,147,.8); font-size: 22px; }
+:root[data-theme="dark"] .profile-editor-row-icon { color: #9cb0b2; }
+.profile-editor-row-icon .ui-icon { width: 25px; height: 25px; }
 .profile-editor-row > span:nth-child(2) { min-width: 0; display: grid; gap: 4px; }
 .profile-editor-row > span:last-child { display: grid; place-items: center; }
 .profile-editor-row small { display: flex; align-items: center; gap: 7px; color: var(--muted); }
@@ -2059,8 +2059,6 @@ button.classmate-picker-row:active { background: #fff8ef; }
 :root[data-theme="dark"] .classmate-picker-page { --picker-border: rgba(245,251,251,.2); }
 /* Beats the dark translucent-surface rule for .school-feed-controls button above. */
 :root[data-theme="dark"] .school-feed-controls button.active { background: var(--peach); color: var(--on-peach); }
-:root[data-theme="dark"] .profile-school-meta-item img { filter: brightness(0) invert(1); }
-:root[data-theme="dark"] .profile-editor-row-icon img { filter: brightness(0) invert(1); }
 :root[data-theme="dark"] :focus-visible { outline-color: #ffc58f; }
 :root[data-theme="dark"] input::placeholder,
 :root[data-theme="dark"] textarea::placeholder { color: var(--muted); opacity: 1; }
@@ -2484,7 +2482,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 /* PlayView.VoteFailureBanner: floats over Play, above the tab bar. */
 .vote-failure-banner { position: fixed; z-index: 30; left: 50%; bottom: calc(84px + var(--safe-bottom)); width: min(560px, calc(100% - 32px)); display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: var(--white); box-shadow: 0 2px 8px rgba(0,0,0,.12); transform: translateX(-50%); animation: vote-failure-in .2s ease-out; }
 @keyframes vote-failure-in { from { opacity: 0; transform: translate(-50%, 12px); } }
-.vote-failure-icon { width: 20px; height: 20px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--peach); color: var(--on-peach); font-size: .8rem; font-weight: 700; }
+.vote-failure-icon { width: 25px; height: 25px; flex: none; color: var(--peach); }
 .vote-failure-copy { min-width: 0; flex: 1; display: grid; gap: 2px; }
 .vote-failure-copy strong { font-size: .875rem; }
 .vote-failure-copy small { color: var(--muted); font-size: .75rem; }

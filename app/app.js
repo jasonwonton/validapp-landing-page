@@ -2455,8 +2455,8 @@ function renderProfilePanel() {
         ${hasProfilePhoto || redesigned ? "" : '<p class="profile-photo-warning">\u26a0\ufe0f Users without profile pictures receive less votes.</p>'}
         <h3>${escapeHTML(displayName(profile))}</h3>
         <div class="profile-identity-line"><span class="profile-handle">@${escapeHTML(profile.username || "valid")}</span>${redesigned ? "" : streakMarkup}</div>
-        <button class="profile-bio-button ${profile.bio ? "" : "empty"}" type="button" data-edit-bio>${profile.bio ? escapeHTML(profile.bio) : '<span>Add bio</span><span class="profile-add-bio-icon" aria-hidden="true">+</span>'}</button>
-        ${redesigned ? schoolLinesMarkup(schoolName, grade, streakMarkup) : (schoolName || grade) ? `<div class="profile-school-meta">${schoolName ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolName)}</span></span>` : ""}${grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(grade)}</span></span>` : ""}</div>` : ""}
+        <button class="profile-bio-button ${profile.bio ? "" : "empty"}" type="button" data-edit-bio>${profile.bio ? escapeHTML(profile.bio) : '<span>Add bio</span>${uiIcon("plus-circle-filled", "profile-add-bio-icon")}'}</button>
+        ${redesigned ? schoolLinesMarkup(schoolName, grade, streakMarkup) : (schoolName || grade) ? `<div class="profile-school-meta">${schoolName ? `<span class="profile-school-meta-item"><span aria-hidden="true">\u{1F3EB}</span><span>${escapeHTML(schoolName)}</span></span>` : ""}${grade ? `<span class="profile-school-meta-item"><span aria-hidden="true">\u{1F393}</span><span>${escapeHTML(grade)}</span></span>` : ""}</div>` : ""}
         ${redesigned ? `<button type="button" data-edit-profile aria-label="Profile information">${uiIcon("edit")}</button>
         <button type="button" data-profile-settings aria-label="Settings">${uiIcon("gear")}</button>
         <div class="profile-type" hidden><span>Main</span><button type="button" data-profile-fy>For You</button></div>` : `<button class="profile-information-inline" type="button" data-edit-profile>
@@ -2644,10 +2644,10 @@ function profileInviteTracker({ goal, progress, reached }, people) {
     const left = Math.max(0, goal - progress);
     const pending = profileInvitesPending();
     const slots = Array.from({ length: Math.min(6, goal) }, (_, index) => index < progress
-        ? `<span class="invite-counted"><i>${uiIcon("person-2-fill")}<b>${uiIcon("check")}</b></i>\u2713</span>`
-        : index < progress + pending ? `<span class="invite-waiting"><i>${uiIcon("person-2-fill")}<b>${uiIcon("clock")}</b></i></span>`
+        ? `<span class="invite-counted"><i><b>${uiIcon("check")}</b></i>\u2713</span>`
+        : index < progress + pending ? `<span class="invite-waiting"><i><b>${uiIcon("clock-filled")}</b></i></span>`
             : people[index - progress - pending] ? inviteSlots.slotMarkup(people[index - progress - pending], escapeHTML)
-                : '<button type="button" data-profile-invite-list><span aria-hidden="true">+</span>Invite</button>');
+                : '<button type="button" data-profile-invite-list><span aria-hidden="true">${uiIcon("plus")}</span>Invite</button>');
     return `<div class="invite-counts"><strong>${progress} of ${goal} friends</strong>
         ${reached ? "" : `<small>${left} more for a week of God Mode</small>`}</div>
         <div class="invite-slots" role="group" aria-label="${progress} counted, ${Math.min(pending, left)} waiting, ${Math.max(0, slots.length - progress - pending)} empty">${slots.join("")}</div>
@@ -4361,7 +4361,7 @@ function renderClassmateProfile() {
         ${profile.past_school_name && schoolLine ? `<div class="visitor-alum">${escapeHTML(profile.past_school_name)} alum</div>` : ""}
         <div class="school-email-slot" data-school-email-badge hidden></div>` : ""}
         ${profile.bio ? `<p class="profile-bio">${escapeHTML(profile.bio)}</p>` : ""}
-        ${!redesigned && (schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-school.svg" alt=""><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><img loading="lazy" decoding="async" src="../assets/app/profile-graduation-cap.svg" alt=""><span>${escapeHTML(schoolLine ? academicLine(profile) : formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
+        ${!redesigned && (schoolLine || profile.grade) ? `<div class="profile-school-meta">${schoolLine ? `<span class="profile-school-meta-item"><span aria-hidden="true">\u{1F3EB}</span><span>${escapeHTML(schoolLine)}</span></span>` : ""}${profile.grade ? `<span class="profile-school-meta-item"><span aria-hidden="true">\u{1F393}</span><span>${escapeHTML(schoolLine ? academicLine(profile) : formatGrade(profile.grade))}</span></span>` : ""}</div>` : ""}
         ${redesigned ? "" : `<div class="friend-profile-slot" data-friend-profile-slot hidden></div>
             ${token ? `<a class="primary-button classmate-ask-button" href="${askURL}">${uiIcon("bubble-question", "ui-icon ask-me-symbol")}<span>Ask anonymously</span></a>` : ""}
             <div class="poke-profile-slot" data-poke-profile-slot hidden></div>`}

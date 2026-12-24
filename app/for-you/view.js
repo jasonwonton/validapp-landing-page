@@ -209,7 +209,7 @@ export function stateMarkup(state, { watchOnly = false } = {}) {
     const button = failed || state === "pending" ? COPY.tryAgain : COPY.refresh;
     return `<div class="fy-state fy-state-card" role="status">
         <div class="fy-empty-card">
-            <span class="fy-empty-icon" aria-hidden="true">${failed ? "!" : ICONS.play}</span>
+            <span class="fy-empty-icon" aria-hidden="true">${failed ? ICONS.wifiOff : shared("play-box-line")}</span>
             <h2>${esc(title)}</h2>
             <p>${esc(message)}</p>
             <button class="fy-state-button" type="button" data-fy-action="reload">${esc(button)}</button>

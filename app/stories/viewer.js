@@ -134,7 +134,7 @@ export function createStoryViewer({
                     <small class="story-capture-note" hidden>Screenshots aren’t detected on the web</small>
                     <p class="story-notice" role="status" hidden>${uiIcon("check")}<span></span></p>
                     <div class="story-owner-bar" hidden>
-                        <button type="button" class="story-views" data-story-viewers aria-describedby="story-views-hint">${icon("eye")}<span></span></button>
+                        <button type="button" class="story-views" data-story-viewers aria-describedby="story-views-hint">${icon("eye-filled")}<span></span></button>
                         <span id="story-views-hint" hidden>Shows who viewed this Story</span>
                         <button type="button" class="story-round-button" data-share-story aria-label="Send Story">${uiIcon("paperplane")}</button>
                     </div>

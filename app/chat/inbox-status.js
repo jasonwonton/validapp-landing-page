@@ -76,7 +76,7 @@ export function inboxStatusLineMarkup(status, chat, { now = Date.now() } = {}) {
     const label = chatInboxStatusLabel(status, { isGroup: isGroupChatSummary(chat), time });
     const timeMarkup = time ? `<time datetime="${escapeChatHTML(new Date(Date.parse(at)).toISOString())}">· ${escapeChatHTML(time)}</time>` : "";
     let inner;
-    if (status.kind === "failed") inner = `<span class="chat-status-failed-icon" aria-hidden="true">!</span><b>Didn't send · Tap to retry</b>`;
+    if (status.kind === "failed") inner = `${uiIcon("alert-circle-filled", "chat-status-failed-icon")}<b>Didn't send · Tap to retry</b>`;
     else if (status.kind === "plain") inner = `<span class="chat-status-text">${escapeChatHTML(status.text)}</span>`;
     else if (status.kind === "requested") inner = `${uiIcon("clock")}<span class="chat-status-word">Requested</span>`;
     else if (status.kind === "missedCall") inner = `<i class="chat-status-call" aria-hidden="true">${uiIcon(status.video ? "video" : "phone")}</i><b>Missed call</b>${timeMarkup}`;

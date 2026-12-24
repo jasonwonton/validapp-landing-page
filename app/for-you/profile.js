@@ -69,7 +69,7 @@ function tileMarkup(post, index, handle, privateRepost = false) {
     return `<button class="fy-tile" type="button" data-fy-tile="${index}" aria-label="${esc(label)}">
         ${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}
         ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : privatePost || privateRepost ? `<span class="fy-tile-lock">${ICONS.lock}</span>` : ""}
-        ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}
+        ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${uiIcon("stack-line", "fy-icon")}</span>` : ""}
         <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
     </button>`;
 }

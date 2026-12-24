@@ -96,7 +96,7 @@ export function noticesMarkup({ limit, error }) {
     const limitMarkup = limit
         ? `<p class="friends-limit" data-friends-limit>${icon("clock")}<span>${escapeHTML(limit)}</span></p>` : "";
     const errorMarkup = error && error !== limit
-        ? `<button class="friends-error" type="button" data-friends-action="dismiss-error" aria-description="${attr(COPY.dismissesMessage)}"><span class="friends-error-mark" aria-hidden="true">!</span><span>${escapeHTML(error)}</span>${uiIcon("close")}</button>` : "";
+        ? `<button class="friends-error" type="button" data-friends-action="dismiss-error" aria-description="${attr(COPY.dismissesMessage)}">${uiIcon("alert-circle-filled", "friends-error-mark")}<span>${escapeHTML(error)}</span>${uiIcon("close")}</button>` : "";
     return limitMarkup + errorMarkup;
 }
 

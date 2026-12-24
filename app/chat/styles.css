@@ -908,7 +908,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-status-line.missedCall time { color: #ff3b30; opacity: .75; }
 .chat-status-call .ui-icon { width: 16.25px; height: 16.25px; }
 .chat-status-call { display: inline-grid; width: 17px; height: 17px; place-items: center; font-style: normal; }
-.chat-status-failed-icon { width: 16px; height: 16px; display: inline-grid; place-items: center; border-radius: 50%; background: #ff3b30; color: #fff; font: 800 11px/1 system-ui, sans-serif; }
+.chat-status-failed-icon { flex: none; width: 18.75px; height: 18.75px; color: #ff3b30; }
 .chat-your-move { display: inline-grid; place-items: center; height: 22px; padding: 0 8px; border: 1.5px solid #000; border-radius: 999px; background: var(--peach); color: var(--on-peach); font-size: 13px; font-weight: 700; }
 .inbox-glyph { flex: 0 0 auto; overflow: visible; }
 .inbox-glyph .glyph-fill { fill: var(--glyph-color); }
@@ -924,7 +924,8 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .inbox-glyph.voice { --glyph-color: var(--glyph-voice); }
 .inbox-glyph.story { --glyph-color: var(--glyph-story); }
 .chat-row .chat-unread, .chat-unread { min-width: 26px; height: 26px; padding: 0 7px; border: 2px solid #000; border-radius: 999px; background: var(--peach); color: var(--on-peach); font: 400 12px/1 var(--app-font); }
-.chat-row-warning { width: 32px; height: 32px; display: grid; place-items: center; color: #ff3b30; font: 900 20px/1 system-ui, sans-serif; }
+.chat-row-warning { width: 32px; height: 32px; display: grid; place-items: center; color: #ff3b30; }
+.chat-row-warning .ui-icon { width: 25px; height: 25px; }
 .chat-row.invitation .chat-row-main { cursor: pointer; }
 
 /* MementoStreakLabel: flame, bold number, hourglass in the last four hours. */
@@ -1083,7 +1084,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-invite-person em { color: var(--dark-teal); }
 .chat-invite-person em.blocked { color: #ff3b30; }
 .chat-invite-blocked { width: 100%; display: flex; align-items: center; gap: 12px; margin: 0; padding: 14px; border: 2px solid #ff3b30; border-radius: 14px; background: rgba(255,59,48,.15); text-align: left; }
-.chat-invite-blocked span { color: #ff3b30; font: 900 20px/1 system-ui, sans-serif; }
+.chat-invite-blocked .ui-icon { width: 25px; height: 25px; color: #ff3b30; }
 
 /* New Chat (ChatCreationView). */
 .chat-create-screen:not(.hidden) { min-height: calc(100dvh - 70px - var(--safe-bottom)); display: flex; flex-direction: column; }

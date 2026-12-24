@@ -54,6 +54,7 @@ const GLYPHS = {
     alert: uiIcon("alert-circle-filled", "fy-icon"),
     hand: uiIcon("hand", "fy-icon"),
     trash: uiIcon("trash", "fy-icon"),
+    photoGone: uiIcon("photo-alert", "fy-icon"),
     photo: uiIcon("photo", "fy-icon"),
     smile: uiIcon("smile-filled", "fy-icon"),
     smileFilled: uiIcon("smile", "fy-icon"),
@@ -440,14 +441,14 @@ export async function openForYouComments({
             return `<button class="fy-c-image-button${sticker ? " is-sticker" : ""}" type="button" data-c-image="${esc(comment.id)}"${hold} aria-label="${sticker ? "Sticker" : "Photo"}">
                 <img class="fy-c-image" src="${esc(safeSrc(image.thumb_url || image.url))}" alt="" width="${w}" height="${h}" loading="lazy" decoding="async"></button>`;
         }
-        if (comment.image_hidden) return `<p class="fy-c-media-gone">${GLYPHS.photo}<span>Image unavailable</span></p>`;
+        if (comment.image_hidden) return `<p class="fy-c-media-gone">${GLYPHS.photoGone}<span>Image unavailable</span></p>`;
         if (safeSrc(comment.gif?.small_mp4_url || comment.gif?.mp4_url)) {
             const gif = comment.gif;
             const [w, h] = fit(gif.small_width || gif.width, gif.small_height || gif.height);
             return `<video class="fy-c-gif" data-c-gif${hold} muted playsinline loop preload="none" disablepictureinpicture width="${w}" height="${h}"
                 poster="${esc(safeSrc(gif.still_url))}" src="${esc(safeSrc(gif.small_mp4_url || gif.mp4_url))}" aria-label="${esc(gif.title || "GIF")}"></video>`;
         }
-        if (comment.gif_unavailable) return `<p class="fy-c-media-gone">${GLYPHS.photo}<span>GIF unavailable</span></p>`;
+        if (comment.gif_unavailable) return `<p class="fy-c-media-gone">${GLYPHS.photoGone}<span>GIF unavailable</span></p>`;
         return "";
     }
 

@@ -109,7 +109,7 @@ export function createGraduation({api,state,$,current,profileRedesign,friendsMay
             button.className = "profile-editor-row";
             button.dataset.college = key;
             button.disabled = !!changed();
-            button.innerHTML = `<span class="profile-editor-row-icon"><img src="../assets/app/profile-graduation-cap.svg" alt=""></span>
+            button.innerHTML = `<span class="profile-editor-row-icon" aria-hidden="true">${key === "major" ? uiIcon("book-closed") : "🎓"}</span>
                 <span><strong>${esc(title)}</strong><small>${esc(detail)}</small></span>${uiIcon("next")}`;
             button.onclick = () => { if (!changed()) void open(key); };
             rows().append(button);
@@ -235,7 +235,7 @@ export function createGraduation({api,state,$,current,profileRedesign,friendsMay
         f.lookup = (f.lookup || 0) + 1;
         switch (step) {
         case "prompt":
-            draw(f,"Congrats, grad",'<img class="college-cap" src="../assets/app/profile-graduation-cap.svg" alt=""><h3>Heading to college?</h3>',
+            draw(f,"Congrats, grad 🎓",'<h3>Heading to college?</h3>',
                 action("school","Pick my college")+action("decline","Not now","secondary-button"));
             break;
         case "school":

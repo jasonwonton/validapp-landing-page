@@ -398,7 +398,7 @@ test("profile header mirrors the iOS identity card", async ({ page }) => {
     await expect(card.locator(".profile-streak")).toHaveText("7");
     await expect(card.locator(".profile-school-meta")).toContainText("Westview High School");
     await expect(card.locator(".profile-school-meta")).toContainText("Junior");
-    await expect(card.locator(".profile-school-meta img")).toHaveCount(2);
+    await expect(card.locator(".profile-school-meta-item > [aria-hidden]")).toHaveText(["🏫", "🎓"]);
     await expect(card.locator(".profile-stat-card")).toHaveCount(2);
     await expect(card.locator(".profile-stat-card").filter({ hasText: "Aura" })).toContainText("1,280");
     await expect(card.locator(".profile-stat-card").filter({ hasText: "Votes Received" })).toContainText("84");
