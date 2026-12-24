@@ -2099,7 +2099,7 @@ async function handleOpenLink() {
     if (!current()) return;
     syncForYou();
     await import("./routes/push-links.js").then(({ openPushLink }) => openPushLink(params, {
-        api, state, demoMode, current, chatsOn, showToast, switchPanel, votesAreIn, openCamera, openQuestionDialog, openChatFromElsewhere,
+        api, state, demoMode, contactsHost, current, chatsOn, showToast, switchPanel, votesAreIn, openCamera, openQuestionDialog, openChatFromElsewhere,
         openDetailScreen, closeDetailScreen, openInbox: openProfileInbox, friends: () => friendsMayShow() ? friends() : null,
         forYou: () => forYouMayShow() ? forYouPromise : null,
     })).catch(() => null);
@@ -2905,7 +2905,7 @@ let activityInboxPromise = null;
 function activityInbox() {
     activityInboxPromise ||= import("./activity/index.js").then(({ createActivityInbox }) => createActivityInbox({
         getAPI: () => api,
-        demoMode,
+        demoMode, contactsHost,
         getUserId: () => api?.user?.id || null,
         getConfig: () => state.config,
         openScreen: (screen) => openDetailScreen(screen),
@@ -6688,7 +6688,7 @@ function prepareFeedView() {
                 askInbox: () => asksView,
                 openStoryCamera: () => openCamera({ startsWithStory: true }),
                 openPersonProfile: (person) => openClassmateProfile(person.user_id, person), offerAdds,
-                isBlocked: repeatPartnerBlocked, isLocked: isFeedVoteLocked, schoolInvite,
+                isBlocked: repeatPartnerBlocked, isLocked: isFeedVoteLocked, schoolInvite, contactsHost,
                 deliverWave: async entry => {
                     const route = await preloadCameraRoute();
                     return entry.current() && route.ensureView(chatsRouteContext()).deliverWave(entry);
@@ -11176,7 +11176,7 @@ const contactsHost = {
     chromeHref: async () => !isAndroidDevice() || (!demoContacts && navigator.userAgentData?.brands?.some(({ brand }) => brand === "Google Chrome")) ? null
         : (await import("./contacts/chrome.js")).currentChromeLink({ signedIn: true }),
     contacts: () => state.playContacts || [], invitable: invitablePlayContacts,
-    rememberNumbers: rememberContactNumbers, numberOf: (hash) => contactNumbers()?.get(hash) || null,
+    rememberNumbers: rememberContactNumbers, numberOf: (hash) => contactNumbers()?.get(hash) || null, hasNumbers: () => Boolean(contactNumbers()?.size),
     forgetContacts() {
         state.mementoInviteNumbers = null;
         state.contactClassmateIds.clear();
@@ -11542,7 +11542,7 @@ function chatsRouteContext() {
         installSwipeBack: edgeSwipeBackSupported() ? installEdgeSwipeBack : null,
         onUnreadChange: renderChatUnreadBadge,
         notifications: chatNotificationBridge,
-        demoMode, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
+        demoMode, contactsHost, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
         chatDestinations: { state, asks, addLinks, showSchoolQuiz, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow },
         getForYou: () => forYouPromise,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),

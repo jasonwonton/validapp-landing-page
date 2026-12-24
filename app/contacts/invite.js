@@ -18,6 +18,16 @@ function messagesTookOver() {
     });
 }
 
+/** Opens Messages to `phone` with `text` written in. Answers whether it took over. */
+export function openMessages({ demoMode }, phone, text) {
+    // The demo has no Messages to leave for.
+    const left = demoMode ? Promise.resolve(true) : messagesTookOver();
+    const link = messagesLink(phone, text);
+    if (demoMode) (window.__validOpenedMessages ||= []).push(link);
+    else location.href = link;
+    return left;
+}
+
 /**
  * Creates the invite and opens Messages. Answers a promise that says whether
  * Messages opened; only then is the invite recorded as sent, to that number
@@ -29,13 +39,8 @@ export async function inviteByText(host, { phone, surface = "contact_row", curre
     const invite = await host.createTrackedInvite(host.apple ? "imessage" : "other", { surface });
     if (!current()) return { opened: Promise.resolve(false) };
     if (!invite?.share_url) throw new Error("Couldn't create your invite link. Please try again.");
-    // The demo has no Messages to leave for.
-    const left = host.demoMode ? Promise.resolve(true) : messagesTookOver();
-    const link = messagesLink(phone, invite.share_url);
-    if (host.demoMode) (window.__validOpenedMessages ||= []).push(link);
-    else location.href = link;
     return {
-        opened: left.then((took) => {
+        opened: openMessages(host, phone, invite.share_url).then((took) => {
             if (took) void invite.sent(phone ? [phone] : []);
             return took;
         }),
