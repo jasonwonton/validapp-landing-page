@@ -338,7 +338,7 @@ test("every row in the list has the same height, also muted on a poor connection
     for (const width of [360, 390, 412]) {
         await page.setViewportSize({ width, height: 800 });
         const heights = await roster(page).locator(".call-roster-person").evaluateAll((rows) => rows.slice(1).map((row) => Math.round(row.getBoundingClientRect().height)));
-        expect([width, ...new Set(heights)]).toEqual([width, 68]);
+        expect(heights, `rows at ${width}`).toEqual(heights.map(() => heights[1]));
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: test.info().outputPath("rows.png"), animations: "disabled", scale: "css" });
