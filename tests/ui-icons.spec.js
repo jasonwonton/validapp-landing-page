@@ -26,6 +26,8 @@ const PICTURES = {
     "chat/link-cards.js": 1,
     "for-you/share.js": 5,
 };
+// Drawn for screens still on their way: signing in from a computer, and the lens row's Explore.
+const WAITING = ["grid-filled", "laptop"];
 const SIGN_IN = 2; // index.html's two Face ID marks, with the sign-in sheet's next change
 
 async function sources() {
@@ -143,7 +145,7 @@ test("every name has one drawing, every drawing has a use, and the first load ho
     expect(missing, "a name with no drawing").toEqual([]);
 
     const words = new Set(screens.flatMap(({ text }) => [...text.matchAll(/["'`]([a-z0-9-]+)["'`]/g)].map((match) => match[1])));
-    const unused = all.filter((name) => !words.has(name) && !words.has(name.replace(/-filled$/, "")));
+    const unused = all.filter((name) => !WAITING.includes(name) && !words.has(name) && !words.has(name.replace(/-filled$/, "")));
     expect(unused, "a drawing no screen uses").toEqual([]);
 
     // What app.js imports before the first screen may not ask for a later drawing.
