@@ -6,7 +6,8 @@ import { modulePath } from "./fixtures/app-modules.js";
 // post-text*.js, post-sound*.js) on the localhost demo: post-demo.js answers the
 // routes and makes the sounds; window.__validForYouPost.demo() shows what was sent.
 
-test.use({ launchOptions: async ({ browserName }, use) => use(browserName === "chromium" ? { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : {}) });
+// Added to the project's own options: the DGX names a browser there that plays MP4.
+test.use({ launchOptions: async ({ launchOptions, browserName }, use) => use(browserName === "chromium" ? { ...launchOptions, args: [...(launchOptions.args || []), "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : launchOptions) });
 
 const FIXTURES = path.resolve("tests/fixtures/for-you");
 const clip = (name) => path.join(FIXTURES, name);
