@@ -539,8 +539,9 @@ test("a resolved @handle in a comment opens its profile over the comments; #tags
     await expect(row.locator(".fy-c-text")).toContainText("#skate");
     await mention.click();
     await expect(page.locator(".fy-profile-screen")).toBeVisible();
-    const read = (await debug(page)).requests.filter((request) => request.path.includes("/posting-identities/a1000000-0000-4000-8000-000000000001/")).at(-1);
-    expect(read.path).toMatch(/\/public(\?|$)/);
+    // The profile itself was read; its posts may be asked for before or after this look.
+    const reads = (await debug(page)).requests.filter((request) => request.path.includes("/posting-identities/a1000000-0000-4000-8000-000000000001/"));
+    expect(reads.some((request) => /\/public(\?|$)/.test(request.path))).toBe(true);
     await page.locator(".fy-profile-screen").getByRole("button", { name: "Back" }).first().click();
     await expect(sheetOf(page)).toBeVisible();
 });

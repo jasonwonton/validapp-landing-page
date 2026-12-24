@@ -102,7 +102,7 @@ test("a report or block removes posts from cached tabs and late pages", async ({
         setup.ownPosts = async () => ({ posts });
         setup.likedPosts = () => new Promise((resolve) => { window.finishLikes = () => resolve({ posts }); });
         const screens = createProfileScreens({
-            api: { profile: async () => me, userId: () => "demo" },
+            api: { profile: async () => me, userId: () => "demo", account: () => "demo", shareSession: () => () => true },
             selection: () => null, playable: async () => () => true, mediaKeys: { handHeaders() {} },
             openScreen: (screen) => screen.classList.remove("hidden"), hooks: {},
         });
