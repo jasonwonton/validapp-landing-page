@@ -79,6 +79,7 @@ export function mountStoryBar({host,url,title,haptic}) {
             if (result === "saved") saved = true;
             if (result !== "cancelled") haptic();
         } catch (reason) {
+            window.ValidPreferences?.haptic?.("error");
             error = reason?.name === "InvalidStateError" ? "Couldn’t open the share sheet. Try again."
                 : `Couldn’t ${key === "save" ? "save" : "share"} this pic. Try again.`;
         } finally {

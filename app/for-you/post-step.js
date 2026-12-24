@@ -196,7 +196,7 @@ export function createPostStep(flow, { model, back }) {
                     <button type="button" class="fy-round is-over-media" data-fy-step-back aria-label="${POST_COPY.back}">${POST_ICONS.back}</button>
                     <div class="fy-step-identity" data-fy-step-identity-host></div>
                     <div class="fy-step-top-end">
-                        <button type="button" class="fy-step-capsule" data-fy-step-save aria-label="Save draft">${POST_ICONS.save}<span>Save</span></button>
+                        <button type="button" class="fy-step-capsule" data-haptic="manual" data-fy-step-save aria-label="Save draft">${POST_ICONS.save}<span>Save</span></button>
                         ${video && model.videoPath !== "ingest" ? `<button type="button" class="fy-step-capsule" data-fy-step-cover aria-label="${POST_COPY.cover}">${POST_ICONS.photo}<span>${POST_COPY.cover}</span></button>` : ""}
                     </div>
                 </div>

@@ -2186,7 +2186,7 @@ async function showPushForThisAccount(payload) {
 
 // iOS shows chat pushes as an in-app banner while the app is open; the worker
 // hands them here instead of showing a second, system notification.
-function showInAppPushBanner({ title = "Valid", body = "", url = "", forYouChatId } = {}) {
+function showInAppPushBanner({ title = "Valid", body = "", type = "", url = "", forYouChatId } = {}) {
     if (!document.body.classList.contains("authenticated")) return;
     // Never for the For You room on screen, which already shows the message.
     if (forYouChatId && $$(".detail-screen:not(.hidden)").at(-1)?.dataset.forYouChat === forYouChatId) return;
@@ -2214,6 +2214,11 @@ function showInAppPushBanner({ title = "Valid", body = "", url = "", forYouChatI
     try { banner.showPopover?.(); } catch (_) { /* The fixed banner still shows. */ }
     clearTimeout(state.inAppPushTimer);
     state.inAppPushTimer = setTimeout(hideInAppPushBanner, 4_000);
+    // ChatForegroundNotificationPolicy: chat only, and a burst (each within 3 s of the last) is felt once.
+    if (!String(type).startsWith("chat_")) return;
+    const last = state.inAppPushFeltAt ?? -Infinity;
+    state.inAppPushFeltAt = performance.now();
+    if (state.inAppPushFeltAt - last >= 3_000) softHaptic();
 }
 
 function hideInAppPushBanner() {
@@ -4065,6 +4070,7 @@ function openAuraSpend(kind, target = null) {
     $("#auraSpendCost").textContent = `${cost.toLocaleString()} aura`;
     $("#auraSpendRemaining").textContent = `${Math.max(0, aura - cost).toLocaleString()} aura`;
     const confirmButton = $("#confirmAuraSpend");
+    confirmButton.dataset.haptic = kind === "nominate" ? "medium" : "light";
     confirmButton.dataset.label = `Spend ${cost.toLocaleString()} aura`;
     confirmButton.innerHTML = `<span>Spend ${cost.toLocaleString()} aura</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">`;
     $("#auraSpendStatus").textContent = "";
@@ -4092,7 +4098,8 @@ async function confirmAuraSpend() {
         else await api.purchaseTargetedBoost(api.user.id, purchase.target.user_id);
         if (purchase.kind !== "nominate") clearOptimisticEarnedProfile();
         $("#auraSpendDialog").close();
-        successHaptic();
+        // A nomination is a vote: felt once, at the tap (PlayViewModel.submitNomination).
+        if (purchase.kind !== "nominate") successHaptic();
         state.pendingAuraPurchase = null;
         if (!["reveal", "tbh", "nominate"].includes(purchase.kind)) await refreshProfile();
         if (purchase.kind === "tbh") {
@@ -4546,6 +4553,7 @@ async function moderateSelectedClassmate(action) {
         // Back where the profile was opened from, as iOS (ClassmatesListView stays under the profile):
         // a profile opened from Classmates puts the sheet back, so its history entry is real again.
         backToClassmates();
+        successHaptic();
         // The web's own line from before the categories: a visible sign it went (iOS gives a haptic).
         showToast("Report sent. Thank you for helping keep Valid safe.");
         return;
@@ -4557,8 +4565,10 @@ async function moderateSelectedClassmate(action) {
         try {
             await api.unblockUser(api.user.id, profile.user_id);
             if (state.selectedClassmateProfile?.user_id !== profile.user_id || $("#classmateProfileDialog").classList.contains("hidden")) return;
+            successHaptic();
             void openClassmateProfile(profile.user_id, { ...profile, blocked_by_viewer: false }, { fromDirectory: state.directorySelection != null });
         } catch (error) {
+            haptic("error");
             $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, "The user could not be unblocked. Please try again.");
         }
         return;
@@ -4571,8 +4581,10 @@ async function moderateSelectedClassmate(action) {
         void friendsPromise?.then((people) => people.forget(profile.user_id)).catch(() => null);
         state.classmateDirectory = (state.classmateDirectory || []).filter((item) => String(item.user_id) !== String(profile.user_id));
         backToClassmates();
+        successHaptic();
         showToast("Profile blocked");
     } catch (error) {
+        haptic("error");
         $("#classmateProfileStatus").textContent = friendlyErrorMessage(error, "Could not block this profile.");
     }
 }
@@ -6945,7 +6957,7 @@ function openReactionPicker(target, anchor) {
         const top = preferredTop >= 8 ? preferredTop : Math.min(window.innerHeight - pickerRect.height - 8, anchorRect.bottom + 8);
         setRuntimeStyles(dialog, { left: `${left}px`, top: `${Math.max(8, top)}px` });
     }
-    softHaptic();
+    softHaptic("medium");
 }
 
 let showReactions;
@@ -7740,6 +7752,7 @@ async function shareAnonymousAnswer(platform) {
     const question = selectedAnonymousQuestion();
     const share = asksView?.messageShare;
     if (!question || !share || askAccessRestricted()) return;
+    haptic("medium");
     const draft = anonymousDraft();
     const saving = Promise.resolve(!draft || draft === question.answer_text || saveAnonymousAnswer());
     const linkCopy = share.copyForShare(platform, saving);
@@ -7805,6 +7818,7 @@ async function saveAnonymousAnswer() {
         }
         renderAnonymousInbox();
         renderAnonymousQuestionDialog();
+        successHaptic();
         const confirmationButton = $("#anonymousAnswerButton");
         confirmationButton.textContent = "✓ Reply sent";
         clearTimeout(saveAnonymousAnswer.confirmationTimer);
@@ -7816,6 +7830,7 @@ async function saveAnonymousAnswer() {
         return true;
     } catch (error) {
         setButtonLoading(button, false);
+        haptic("error");
         $("#anonymousAnswerStatus").textContent = userMessage(error, "Could not answer this question.");
         return false;
     } finally {
