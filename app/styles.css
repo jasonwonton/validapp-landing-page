@@ -55,11 +55,14 @@
 [data-ui-icon] .w1 { stroke-width: calc(var(--weight, 8.8) * 1.11%); }
 [data-ui-icon] .w2 { stroke-width: calc(var(--weight, 8.8) * 1.19%); }
 [data-ui-icon] .w3 { stroke-width: calc(var(--weight, 8.8) * 1.3%); }
+/* The pencil gains less with weight than the rest, or its openings close up. */
+[data-ui-icon] .pen { stroke-width: calc(var(--weight, 8.8) * .5% + 3.92%); }
 /* A row's chevron and a screen's back arrow, unless the screen says otherwise. */
 .ui-icon:where([data-ui-icon="next"]) { width: 17.5px; height: 17.5px; --weight: 10.5; }
 .ui-icon:where([data-ui-icon="back"]) { width: 22.5px; height: 22.5px; --weight: 10.5; }
 .profile-poll-copy .ui-icon, .poll-summary-votes .ui-icon { width: 15px; height: 15px; }
 .photo-edit-badge .ui-icon { width: 15px; height: 15px; }
+.photo-edit-badge [data-ui-icon="edit"] { width: 17.5px; height: 17.5px; }
 .profile-streak .ui-icon { width: 16.25px; height: 16.25px; }
 .play-streak-chip .ui-icon { width: 22.5px; height: 22.5px; }
 .feed-notification-icon { object-fit: contain; }
@@ -2393,7 +2396,8 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .blocked-user-text { display: grid; gap: 3px; min-width: 0; flex: 1; }
 .blocked-user-text strong { overflow-wrap: anywhere; }
 .blocked-user-text small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.blocked-users-empty { display: grid; gap: 6px; padding: 32px; text-align: center; }
+.blocked-users-empty { display: grid; justify-items: center; gap: 6px; padding: 32px; text-align: center; }
+.blocked-users-empty .ui-icon { width: 62.5px; height: 62.5px; margin-bottom: 8px; color: var(--dark-teal); }
 .blocked-users-empty[hidden] { display: none; }
 .blocked-users-empty strong { font-size: 20px; font-weight: 400; }
 .blocked-users-empty p { margin: 0; color: var(--muted); }
@@ -2448,7 +2452,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .profile-delete-account-button:disabled { opacity: .5; }
 .profile-photo-button.photo-uploading .full-profile-avatar img { opacity: .6; }
 .profile-photo-button.photo-failed .full-profile-avatar img { opacity: .45; }
-.profile-photo-button.photo-failed .photo-edit-badge { background: var(--danger-text); color: #fff; font-weight: 700; }
+.profile-photo-button.photo-failed .photo-edit-badge { background: var(--danger-text); color: #fff; }
 .photo-upload-spinner { position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px; border: 3px solid rgba(255,255,255,.55); border-top-color: var(--peach); border-radius: 50%; animation: play-gear-spin .8s linear infinite; }
 .settings-row small.settings-row-warning { color: var(--danger-text); }
 #profileEditorHub:has(> .profile-delete-account-button:not(.hidden)) { padding-bottom: 4px; }

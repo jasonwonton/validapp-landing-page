@@ -81,7 +81,7 @@
     background: var(--peach); color: var(--on-peach); box-shadow: 0 3px 6px rgba(0,0,0,.18);
 }
 .chat-compose-float:has(+ .chat-list-screen:not(.hidden) .chat-search-form.hidden) { display: grid; }
-.chat-compose-float .ui-icon { width: 27.5px; height: 27.5px; transform: translate(-.5px, -1.5px); --weight: 10.5; }
+.chat-compose-float .ui-icon { width: 27.5px; height: 27.5px; --weight: 10.5; }
 .chat-compose-float:active { background: var(--peach-pressed); }
 @media (min-height: 661px) {
     .layout-viewport-stale .chat-compose-float { transform: translateY(var(--layout-viewport-gap)); }

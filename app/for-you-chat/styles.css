@@ -85,6 +85,8 @@
 .fy-dm .dm-notice { font-size: 15px; padding-bottom: 2px; }
 .fy-dm [data-typing] { padding: 4px 0 0 4px; color: var(--muted); font-size: 14px; }
 .fy-dm [data-controls] { text-align: center; padding-top: 6px; }
+.fy-dm .dm-cant-send { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.fy-dm .dm-cant-send .ui-icon { flex: none; width: 16.25px; height: 16.25px; color: var(--dark-teal); --weight: 10.5; }
 .fy-dm p { margin: 4px auto; }
 .fy-dm [data-controls]:has(fieldset) {
     flex: none; max-height: 75%; overflow: auto; overscroll-behavior: contain; text-align: left;
@@ -127,6 +129,7 @@
 .fy-dm .dm-people [data-results]:not(:empty) { margin-top: 12px; overflow: hidden; border-radius: 18px; border: 2px solid var(--outline); background: var(--white); }
 .fy-dm .dm-people button.dm-row { width: 100%; padding: 10px 14px; border: 0; border-radius: 0; margin: 0; box-shadow: none; }
 .fy-dm .dm-people button.dm-row + button { border-top: 1px solid var(--divider); }
+.fy-dm .dm-find svg { --weight: 6.4; }
 .fy-dm .dm-find svg, .fy-dm .dm-people button > svg { flex: none; width: 20px; height: 20px; color: var(--muted); }
 .fy-dm .dm-people b svg { width: 16px; height: 16px; margin-left: 4px; vertical-align: middle; }
 

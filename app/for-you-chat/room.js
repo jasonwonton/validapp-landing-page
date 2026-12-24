@@ -12,6 +12,9 @@ import { reconcileKeyedElements } from "../keyed-list.js";
 import { composer } from "./composer.js";
 import { ensureLiftStyles, openLifted } from "../chat/message-lift.js";
 
+// ForYouChatCantSendFooter: why there is no message box.
+const cantSend = (icon, text) => `<span class="dm-cant-send">${uiIcon(icon)}<span>${esc(text)}</span></span>`;
+
 const notices = {
     unsafe: "This message may not be safe. You don't have to answer. You can block or report them.",
     hurtful: "This message may be hurtful. You can block or report them.",
@@ -245,10 +248,10 @@ export function openRoom({ actor, host, valid, screen, read, write, block, draft
             if (!controls.firstElementChild) controls.replaceChildren();
             reconcileKeyedElements(controls, [{ key: "request", html: requestPanel(room, actor, reason) }]);
             controls.firstElementChild.disabled = Boolean(busy);
-        } else if (refusalLine) controls.textContent = refusalLine;
+        } else if (refusalLine) controls.innerHTML = cantSend(refusalLine === readOnly ? "lock-filled" : refusalLine === requestLimit ? "paperplane-filled" : "pause-circle-filled", refusalLine);
         else if (room.state === "request_sent" && room.requests_left === 0) {
-            controls.textContent = `Request sent. You can send more once @${room.peer_username} replies.`;
-        } else if (room.can_send !== true) controls.textContent = readOnly;
+            controls.innerHTML = cantSend("paperplane-filled", `Request sent. You can send more once @${room.peer_username} replies.`);
+        } else if (room.can_send !== true) controls.innerHTML = cantSend("lock-filled", readOnly);
         else if (room.state === "request_sent") {
             controls.textContent = Number.isSafeInteger(room.requests_left) && room.requests_left > 0
                 ? `Message request · ${room.requests_left} left until @${room.peer_username} replies` : "Message request";

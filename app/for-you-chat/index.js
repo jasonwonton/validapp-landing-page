@@ -532,7 +532,7 @@ function inbox(context, folder, select, find, openGroup) {
     const path = base.replace(/chats$/, "messaging-pause");
     function renderPause(data) {
         if (!valid() || !data.paused) return;
-        pause.textContent = data.message;
+        pause.innerHTML = `<span class="dm-cant-send">${uiIcon("pause-circle-filled")}<span>${esc(data.message)}</span></span>`;
         if (!data.can_appeal) return;
         const appeal = document.createElement("button");
         appeal.textContent = "Ask for a review";
