@@ -13,6 +13,7 @@ const APP_SHELL = [
     "./settings/screen.css",
     "./settings/screen.js",
     "./app.js",
+    "./push-recipient.js",
     "./reaction-state.js",
     "./reaction-ledger.js",
     "./chat/reactions.js",
