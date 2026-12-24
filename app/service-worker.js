@@ -96,6 +96,7 @@ const APP_SHELL = [
     "./camera/zoom-stops.js",
     "./camera/microphone.js",
     "./camera/review-editor.js",
+    "./camera/review-clip.js",
     "./camera/caption-mentions.js",
     "./classmate-directory.js",
     "./asks/classmates-model.js",

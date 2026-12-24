@@ -823,7 +823,7 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-camera-sheet:has(.review-stage) .chat-media-form { padding: 0; }
 .chat-camera-sheet:has(.review-stage) .chat-photo-tools { top: max(12px, env(safe-area-inset-top)); left: 14px; right: 14px; }
 .chat-camera-sheet:has(.review-stage) .chat-review-tools { top: calc(max(12px, env(safe-area-inset-top)) + 56px); right: 14px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 84px); }
-.chat-camera-sheet:has(.review-stage) .review-clip-labels { top: calc(max(12px, env(safe-area-inset-top)) + 56px); }
+.chat-camera-sheet:has(.review-stage) .review-clip { top: calc(max(12px, env(safe-area-inset-top)) + 56px); }
 .chat-camera-sheet:has(.review-stage) .chat-media-option { left: 18px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 12px); }
 .chat-camera-sheet:has(.review-stage) .chat-media-review-actions { right: 18px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 8px); }
 .chat-camera-sheet:has(.review-stage) .chat-media-send-count { right: 90px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 22px); }
