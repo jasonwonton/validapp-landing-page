@@ -1,2 +1,0 @@
-function n(e,t){let r={...e.reaction_summary};if(e.current_user_reaction){let c=Math.max(0,Number(r[e.current_user_reaction]||0)-1);c?r[e.current_user_reaction]=c:delete r[e.current_user_reaction]}let u=Number(e.reaction_count||0);return t?(r[t]=Number(r[t]||0)+1,e.current_user_reaction||(u+=1)):e.current_user_reaction&&(u-=1),{reaction_count:Math.max(0,u),reaction_summary:r,current_user_reaction:t}}export{n as a};
-//# sourceMappingURL=chunk-ZZOLQ6EC.js.map

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "valid-web-";
-const CACHE_NAME = `${CACHE_PREFIX}v159`;
+const CACHE_NAME = `${CACHE_PREFIX}v160`;
 // Every module the startup graph imports statically must be listed here, or the
 // installed app cannot start offline; scripts/tests/service-worker-shell.test.mjs
 // walks the import graph and enforces it. Dynamic imports that need the network
@@ -343,7 +343,10 @@ self.addEventListener("message", (event) => {
     }
     else if (event.data?.type === "VALID_CLEAR_MEDIA_KEYS") event.waitUntil(clearMediaKeys());
     // Also keeps the worker, and the clips in it, while For You is on screen (contract.js).
-    else if (event.data?.type === "VALID_FORGET_CLIPS" && fromThisApp(event.source)) forgetClips(Array.isArray(event.data.urls) ? event.data.urls : []);
+    else if (event.data?.type === "VALID_FORGET_CLIPS" && fromThisApp(event.source)) {
+        forgetClips(Array.isArray(event.data.urls) ? event.data.urls : []);
+        event.ports?.[0]?.postMessage(true);
+    }
     else if (event.data?.type === "VALID_CLEAR_MEDIA_CACHE") {
         event.waitUntil(clearMediaKeys());
         pendingMedia.clear();

@@ -94,19 +94,23 @@ test("a clip that shows its own picture fetches no poster", async ({ page }) => 
 test("a clip whose player went to another leaves its last picture, and fetches no poster on the way back", async ({ page }) => {
     const { posters } = await mount(page);
     await plays(page, 0);
-    for (const at of [1, 2, 3, 4]) {
+    for (const at of [1, 2, 3, 4, 5]) {
         await ready(page, at);
         await page.waitForTimeout(1600);
         await swipe(page, at);
         await plays(page, at);
     }
-    await expect.poll(() => clip(page, 1)).toBeNull();
-    const still = page.locator("[data-fy-page='1'] canvas[data-fy-poster]");
+    await expect.poll(() => clip(page, 2)).toBeNull();
+    const still = page.locator("[data-fy-page='2'] img[data-fy-poster][src^='blob:']");
     await expect(still).toHaveCount(1);
-    expect(await still.evaluate((canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some((value, at) => at % 4 < 3 && value > 40))).toBe(true);
+    await expect.poll(() => still.evaluate((image) => {
+        const canvas = Object.assign(document.createElement("canvas"), { width: 36, height: 64 }), pen = canvas.getContext("2d");
+        pen.drawImage(image, 0, 0, 36, 64);
+        return pen.getImageData(0, 0, 36, 64).data.some((value, at) => at % 4 < 3 && value > 40);
+    })).toBe(true);
     const before = posters.length;
-    for (const at of [3, 2, 1]) await swipe(page, at);
-    await plays(page, 1);
+    for (const at of [4, 3, 2]) await swipe(page, at);
+    await plays(page, 2);
     expect(posters.length).toBe(before);
 });
 
@@ -115,26 +119,6 @@ test("a clip that can't show a picture still gets its poster", async ({ page }) 
     const { posters } = await mount(page);
     await plays(page, 0);
     await expect.poll(() => posters).toContain(1);
-});
-
-test("on a phone's mobile data, where Chrome loads a waiting clip's outline only, that clip has run one muted frame and is ready to go", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "Chrome's own rule for mobile data");
-    await mount(page, { before: () => {
-        const own = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "preload");
-        Object.defineProperty(HTMLMediaElement.prototype, "preload", { ...own, set() { own.set.call(this, "metadata"); } });
-    } });
-    await plays(page, 0);
-    await expect.poll(() => clip(page, 1)).toMatchObject({ paused: true, muted: false });
-    await expect.poll(async () => (await clip(page, 1)).time).toBeGreaterThan(0);
-    await page.waitForTimeout(400);
-    const { time, paused } = await clip(page, 1);
-    expect(paused).toBe(true);
-    expect(time).toBeLessThan(0.3);
-    // Off screen and silent: it never counts as playing.
-    expect((await page.evaluate(() => window.events)).filter((event) => event === "playing 1")).toEqual([]);
-    await swipe(page, 1);
-    await plays(page, 1);
-    expect((await clip(page, 1)).muted).toBe(false);
 });
 
 test.describe("Safari", () => {

@@ -18,8 +18,6 @@
 // - an iPhone loads only a clip's outline until the viewer has tapped, so a
 //   waiting clip there runs muted for one frame (prime), and the first tap
 //   clears every player at once;
-// - Chrome on a phone's mobile data does the same, and starting such a clip
-//   takes a third of a second longer: the same muted frame there;
 // - on a slow link the clip on screen downloads alone until it is 2 s ahead,
 //   then the next one, then the others; if it still runs dry, clips not
 //   loaded yet come as 480p for ten minutes (contract.js, markSlowLink);
@@ -57,9 +55,6 @@ const NO_DATA_MS = 4000;
 
 /** Safari is the only one with presentation modes. */
 const isSafari = (video) => "webkitSetPresentationMode" in video;
-
-/** On a phone's mobile data Chrome turns "auto" into this itself: a waiting clip has its first picture, and nothing running to play it with. */
-const outlineOnly = (video) => video.preload === "metadata";
 
 /** Enough is here to play on for a moment: 2 s past the playhead, or the rest of the clip. */
 function hasLead({ buffered, currentTime: at, duration }) {
@@ -162,7 +157,7 @@ export function createPager({
         }
         // More arrived, or the browser stopped fetching: the next in line may start.
         for (const type of ["progress", "suspend", "canplay", "error"]) video.addEventListener(type, () => { if (queued && live()) loadNeighbours(); });
-        for (const type of ["suspend", "loadedmetadata", "canplay"]) video.addEventListener(type, () => prime(video));
+        for (const type of ["suspend", "loadedmetadata"]) video.addEventListener(type, () => prime(video));
         return video;
     }
 
@@ -221,17 +216,13 @@ export function createPager({
     /** A waiting clip that stopped at its outline: play one muted frame, so it is decoded and ready. */
     function prime(video) {
         if (!live() || !video.dataset.postId || video.dataset.postId === activePost()?.id) return;
-        if (video.__priming || !video.paused || isLoading(video)) return;
-        if (isSafari(video) ? video.readyState !== 1 : !outlineOnly(video) || video.readyState < 3 || video.currentTime > 0) return;
+        if (!isSafari(video) || video.__priming || !video.paused || video.readyState !== 1 || isLoading(video)) return;
         const run = video.__priming = {};
         video.muted = true;
         // Refused (Low Power Mode): it stays as it was, with its poster.
         video.play()?.catch?.(() => { if (video.__priming === run) video.__priming = null; });
     }
     function primed(video) {
-        const run = video.__priming;
-        // Chrome says "playing" before anything runs.
-        if (!isSafari(video) && !video.currentTime && !video.paused) return void requestAnimationFrame(() => video.__priming === run && primed(video));
         video.__priming = null;
         video.pause();
         video.muted = !soundOn();
@@ -577,17 +568,27 @@ export function createPager({
         video.addEventListener("loadedmetadata", () => { video.currentTime = time; }, { once: true, signal: video.__load.signal });
     }
 
-    /** A clip whose player goes to another leaves its last picture as the poster: no black on the way back, and nothing to fetch. */
+    /**
+     * A clip whose player goes to another leaves its last picture as the
+     * poster: no black on the way back, and nothing to fetch. A picture, not
+     * the canvas itself: one of those near the screen costs every swipe two frames.
+     */
     function leavePicture(video, page) {
-        const poster = page?.querySelector("[data-fy-poster]");
-        if (!poster || !rendered.has(page) || video.readyState < 2 || !video.videoWidth) return;
+        const poster = page?.querySelector("[data-fy-poster][data-src]");
+        if (!poster || video.readyState < 2 || !video.videoWidth) return;
         const still = document.createElement("canvas");
         still.width = Math.min(STILL_WIDTH, video.videoWidth);
         still.height = Math.round(still.width * video.videoHeight / video.videoWidth);
-        try { still.getContext("2d").drawImage(video, 0, 0, still.width, still.height); } catch (_) { return; }
-        still.className = poster.className;
-        still.dataset.fyPoster = "";
-        poster.replaceWith(still);
+        try {
+            still.getContext("2d").drawImage(video, 0, 0, still.width, still.height);
+            still.toBlob((picture) => {
+                // Gone, or its own poster came first.
+                if (!picture || !poster.isConnected || !poster.dataset.src) return;
+                poster.removeAttribute("data-src");
+                poster.src = URL.createObjectURL(picture);
+                poster.addEventListener("load", () => URL.revokeObjectURL(poster.src), { once: true });
+            }, "image/jpeg", 0.8);
+        } catch (_) { /* Not ours to read: its own poster, then. */ }
     }
 
     /** Free a video, its decoder and pending callbacks before reuse. */
