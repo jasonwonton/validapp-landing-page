@@ -114,6 +114,7 @@ const APP_SHELL = [
     "./camera/send-to.js",
     "./camera/capture-queue.js",
     "./camera/memento-day.js",
+    "./media-save.js",
     "./camera-effects.js",
     "./thumbhash.js",
     "./play-choices.js",

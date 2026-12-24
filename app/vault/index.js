@@ -184,6 +184,15 @@ export function createVault(context) {
     const savingCount = () => saves?.saving(ui.userId) || 0;
     const failedCount = () => saves?.failed(ui.userId) || 0;
 
+    async function memorySaves() {
+        const { createMemorySaves } = await import("./import.js");
+        return saves ||= createMemorySaves({
+            api: context.api, client: api, getConfig: () => context.getConfig?.(),
+            onChange: () => render(),
+            onSaved: (owner) => { if (owner === userId() && stores.memories.loaded) void loadPage(stores.memories, { reset: true, limit: Math.max(PAGE_SIZE, stores.memories.raw.length) }); },
+        });
+    }
+
     async function addFromDevice(input) {
         const file = input.files?.[0];
         input.value = "";
@@ -191,13 +200,7 @@ export function createVault(context) {
         if (!file || !id) return;
         if (ui.tab !== "memories") selectTab("memories");
         try {
-            const { createMemorySaves } = await import("./import.js");
-            saves ||= createMemorySaves({
-                api: context.api, client: api, getConfig: () => context.getConfig?.(),
-                onChange: () => render(),
-                onSaved: (owner) => { if (owner === userId()) void loadPage(stores.memories, { reset: true, limit: Math.max(PAGE_SIZE, stores.memories.raw.length) }); },
-            });
-            await saves.add(id, file, () => id === userId());
+            await (await memorySaves()).add(id, file, () => id === userId());
         } catch (error) {
             if (id === userId()) showToast(userMessage(error, "Couldn’t load that photo. Please try again."));
         }
@@ -1435,6 +1438,11 @@ export function createVault(context) {
         open,
         close,
         lock: lockNow,
+        /** The cameras' Save: true once the capture is in Memories (vault/import.js). */
+        async keep(media, isCurrent) {
+            const id = userId();
+            return Boolean(id) && (await memorySaves()).keep(id, media, isCurrent);
+        },
         /** VaultCameraButton: the newest Memory on the camera's Library button, or the stack. */
         async paintCameraButton(button) {
             if (!userId()) return;

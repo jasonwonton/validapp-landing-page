@@ -317,6 +317,9 @@ export async function deliverMemory(api, vault, userId, record, { signal } = {})
             media_asset_id: segments[index].media_asset_id,
             client_request_id: requestIds[index],
             captured_at: record.captured_at,
+            ...(index === 0 && record.text_overlays?.length ? { text_overlays: record.text_overlays } : {}),
+            // A Save and a Story of the same capture make one Memory.
+            ...(segments.length === 1 && record.capture_id ? { capture_id: record.capture_id } : {}),
             ...(segments.length > 1 ? { clip_group_id: record.save_request_id, clip_index: index, clip_count: segments.length } : {}),
         });
         await save({ sent_segments: index + 1 });
@@ -331,6 +334,7 @@ export async function deliverStory(api, userId, record, { onProgress, onStatus, 
             caption: record.caption,
             overlay: record.overlay,
             clientRequestId: record.publish_request_id,
+            captureId: record.capture_id,
             taggedUserIds: record.tagged_user_ids || null,
         });
     }

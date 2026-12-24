@@ -41,6 +41,7 @@ function storyRecord(userId, media, tags) {
         tagged_user_ids: tags?.length ? [...tags] : null,
         upload_request_id: uploadRequestId,
         publish_request_id: crypto.randomUUID(),
+        capture_id: media.captureId || null,
     };
 }
 
