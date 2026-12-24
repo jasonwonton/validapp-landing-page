@@ -778,6 +778,12 @@ export function createChatsView({ chatDestinations, demoMode, isBlocked, ensureB
         composer: $(".chat-composer"), scope: pasteScope, getConfig, showToast,
         preview: url => showMediaViewer(url, { label: "Preview selected photo" }),
         publish: sendPastedPhoto, sendText: () => !store.state.replyToMessageId && sendMessage(),
+        keepText: () => {
+            const owner = userId(), chatId = store.state.activeChatId;
+            return text => {
+                if (userId() === owner && store.state.activeChatId !== chatId && !drafts.get(owner, chatId)?.text) drafts.set(owner, chatId, { text });
+            };
+        },
         claim: file => Boolean(photoGroups?.active()) && (void photoGroups.add([file]), true),
     });
 

@@ -5,7 +5,7 @@ import { userMessage } from "../user-message.js";
 // ChatRoomPhotoPasteBanner + ChatRoomComposerPhotoPreview. Only the file
 // supplied by the paste event is read. Neither the clipboard nor a URL in
 // its text/HTML is queried. The draft never leaves memory before Send.
-export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, sendText, showToast, claim = null }) {
+export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, sendText, keepText = null, showToast, claim = null }) {
     const input = composer.querySelector("textarea");
     const send = composer.querySelector(".chat-send-button");
     const slot = document.createElement("div");
@@ -90,13 +90,14 @@ export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, s
         const item = draft;
         if (!item?.photo || item.sending) return;
         if (!item.current()) return clear();
-        const text = input.value, submittedRevision = revision;
+        const text = input.value, submittedRevision = revision, keep = keepText?.();
         item.sending = true;
         send.disabled = true;
         slot.querySelectorAll("button").forEach(button => { button.disabled = true; });
         try {
             const delivered = await publish(item);
-            if (draft !== item) return;
+            // The room was left before the photo finished: its text waits there, unsent.
+            if (draft !== item) return void (text.trim() && keep?.(text));
             // On a queued retry, leave accompanying text in the composer.
             // A later edit, reply, or another room must never be auto-sent.
             if (item.queued) clear();
