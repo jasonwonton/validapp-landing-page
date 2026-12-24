@@ -299,6 +299,7 @@
 .profile-v4 .invite-slots button span { width: 44px; height: 44px; border-color: var(--dark-teal); color: var(--dark-teal); }
 .profile-v4 .invite-slots i { position: relative; width: 44px; height: 44px; display: grid; place-items: center; border: 2px solid var(--outline); border-radius: 50%; background: var(--peach); color: var(--on-peach); }
 .profile-v4 .invite-slots b { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; display: grid; place-items: center; border: 1.5px solid var(--dark-teal); border-radius: 50%; background: var(--white); color: var(--dark-teal); }
+.profile-v4 .invite-slots button span svg { width: 20px; height: 20px; --weight: 10.5; }
 .profile-v4 .invite-slots > span b svg { width: 11.25px; height: 11.25px; --weight: 12; }
 .profile-v4 .invite-waiting { opacity: .4; }
 /* A suggested friend: initials on a soft colour of their own, first name, Invite. */

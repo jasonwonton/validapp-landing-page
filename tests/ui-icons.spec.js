@@ -133,6 +133,15 @@ test("no letter or symbol stands in for an icon", async () => {
     expect(found, "use uiIcon(name)").toEqual([]);
 });
 
+test("no icon's code is printed as text", async () => {
+    // Without templates, a ${ that is left stands in a plain string.
+    const { transformSync } = await import("esbuild");
+    const found = [];
+    for (const { file, text } of await sources()) if (file.endsWith(".js"))
+        for (const match of transformSync(text, { supported: { "template-literal": false } }).code.matchAll(/.{0,40}\$\{.{0,40}/g)) found.push(`${file}: ${match[0]}`);
+    expect(found).toEqual([]);
+});
+
 test("every name has one drawing, every drawing has a use, and the first load holds only its own", async () => {
     const [{ startup, more, all }, files] = await Promise.all([library(), sources()]);
     expect(all.filter((name, index) => all.indexOf(name) !== index), "drawn twice").toEqual([]);

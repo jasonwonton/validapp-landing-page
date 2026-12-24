@@ -19,7 +19,8 @@ test("initial shell parks inactive dialogs until first use", async ({ page }) =>
     // parity release parks two more sheets (add school, friends) and the
     // session recovery card replaces the sign-in card.
     // 470 since the Play, Friends and Settings screens of December 2026.
-    expect(shell.elements).toBeLessThanOrEqual(470);
+    // 500 since the tab bar's eight icons are drawings in the page, not masks.
+    expect(shell.elements).toBeLessThanOrEqual(500);
     expect(shell.parked).toBeGreaterThanOrEqual(20);
 
     // The age screen is the signed-out root, so sign-up is already mounted.
@@ -241,9 +242,9 @@ test("targeted boost and TBH share the iOS-style row; a classmate's row keeps it
         while (next && (next.hidden || getComputedStyle(next).display === "none")) next = next.nextElementSibling;
         return next?.matches(".profile-stats-grid");
     })).toBe(true);
-    await expect(askButton.locator(".ask-me-symbol > g")).toHaveAttribute("transform", "translate(0 -1.5)");
+    await expect(askButton.locator('[data-ui-icon="bubble-question"]')).toBeVisible();
     await expect(classmateProfile.locator(".tbh-stat-symbol")).toBeVisible();
-    await expect(classmateProfile.locator(".tbh-stat-symbol > g")).toHaveAttribute("transform", "translate(0 -1.5)");
+    await expect(classmateProfile.locator('.tbh-stat-symbol[data-ui-icon="bubble-quote"]')).toBeVisible();
     await expect(classmateProfile.locator("#classmateProfileCard")).not.toContainText("❝");
 
     await classmateProfile.getByRole("button", { name: /Open poll:/ }).first().click();
@@ -334,9 +335,9 @@ test("profile and account actions use consistent app icons instead of platform e
     await page.getByRole("button", { name: "Profile", exact: true }).click();
 
     const profileMeta = page.locator("#profileCard .profile-school-meta");
-    await expect(profileMeta.locator("img")).toHaveCount(2);
-    await expect(profileMeta).not.toContainText("🏫");
-    await expect(profileMeta).not.toContainText("🎓");
+    // ProfileHeaderSection.swift writes these two as emoji.
+    await expect(profileMeta).toContainText("🏫");
+    await expect(profileMeta).toContainText("🎓");
     await expect(page.locator("#notificationButton .settings-icon svg")).toBeVisible();
     await expect(page.locator("#profileInviteCard .profile-imessage-icon")).toBeVisible();
     // The passkey CTA (only without a passkey) draws its key.

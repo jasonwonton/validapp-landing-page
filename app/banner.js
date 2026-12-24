@@ -56,7 +56,7 @@ export function showBanner(banner) {
     const body = document.createElement(hasAction ? "button" : "div");
     body.className = "app-banner-body";
     if (hasAction) body.type = "button";
-    body.innerHTML = `${uiIcon(ICONS[type], "app-banner-icon")}<span class="app-banner-copy"><strong></strong><small></small><span class="visually-hidden"></span></span>${hasAction ? '<span class="app-banner-chevron" aria-hidden="true">${uiIcon("next")}</span>' : ""}`;
+    body.innerHTML = `${uiIcon(ICONS[type], "app-banner-icon")}<span class="app-banner-copy"><strong></strong><small></small><span class="visually-hidden"></span></span>${hasAction ? `<span class="app-banner-chevron" aria-hidden="true">${uiIcon("next")}</span>` : ""}`;
     body.querySelector("strong").textContent = String(banner.title || "");
     body.querySelector("small").textContent = String(banner.message || "");
     if (hasAction) body.querySelector(".visually-hidden").textContent = `, ${banner.action_text || "Open link"}`;

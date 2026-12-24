@@ -848,6 +848,7 @@ function mountUIRoot(root) {
     const fragment = parkedUIRoots.get(root);
     if (!fragment) return root;
     root.append(fragment);
+    fillIcons(root); // the rest of the library may have come while it was parked
     parkedUIRoots.delete(root);
     delete root.dataset.uiParked;
     return root;
@@ -2455,7 +2456,7 @@ function renderProfilePanel() {
         ${hasProfilePhoto || redesigned ? "" : '<p class="profile-photo-warning">\u26a0\ufe0f Users without profile pictures receive less votes.</p>'}
         <h3>${escapeHTML(displayName(profile))}</h3>
         <div class="profile-identity-line"><span class="profile-handle">@${escapeHTML(profile.username || "valid")}</span>${redesigned ? "" : streakMarkup}</div>
-        <button class="profile-bio-button ${profile.bio ? "" : "empty"}" type="button" data-edit-bio>${profile.bio ? escapeHTML(profile.bio) : '<span>Add bio</span>${uiIcon("plus-circle-filled", "profile-add-bio-icon")}'}</button>
+        <button class="profile-bio-button ${profile.bio ? "" : "empty"}" type="button" data-edit-bio>${profile.bio ? escapeHTML(profile.bio) : `<span>Add bio</span>${uiIcon("plus-circle-filled", "profile-add-bio-icon")}`}</button>
         ${redesigned ? schoolLinesMarkup(schoolName, grade, streakMarkup) : (schoolName || grade) ? `<div class="profile-school-meta">${schoolName ? `<span class="profile-school-meta-item"><span aria-hidden="true">\u{1F3EB}</span><span>${escapeHTML(schoolName)}</span></span>` : ""}${grade ? `<span class="profile-school-meta-item"><span aria-hidden="true">\u{1F393}</span><span>${escapeHTML(grade)}</span></span>` : ""}</div>` : ""}
         ${redesigned ? `<button type="button" data-edit-profile aria-label="Profile information">${uiIcon("edit")}</button>
         <button type="button" data-profile-settings aria-label="Settings">${uiIcon("gear")}</button>
@@ -2647,7 +2648,7 @@ function profileInviteTracker({ goal, progress, reached }, people) {
         ? `<span class="invite-counted"><i><b>${uiIcon("check")}</b></i>\u2713</span>`
         : index < progress + pending ? `<span class="invite-waiting"><i><b>${uiIcon("clock-filled")}</b></i></span>`
             : people[index - progress - pending] ? inviteSlots.slotMarkup(people[index - progress - pending], escapeHTML)
-                : '<button type="button" data-profile-invite-list><span aria-hidden="true">${uiIcon("plus")}</span>Invite</button>');
+                : `<button type="button" data-profile-invite-list><span aria-hidden="true">${uiIcon("plus")}</span>Invite</button>`);
     return `<div class="invite-counts"><strong>${progress} of ${goal} friends</strong>
         ${reached ? "" : `<small>${left} more for a week of God Mode</small>`}</div>
         <div class="invite-slots" role="group" aria-label="${progress} counted, ${Math.min(pending, left)} waiting, ${Math.max(0, slots.length - progress - pending)} empty">${slots.join("")}</div>
