@@ -43,7 +43,6 @@ export function createCommentsDemo({ posts, selection, error }) {
     const gifSetting = { reason: null };
     let minute = [];
 
-    const repliesFor = postId => posts.filter(p => p.kind === "video" && p.id !== postId).slice(0, scenarioOf(postId).videoCount || 0);
     function scenarioOf(postId) {
         return scenarios.get(postId) || {};
     }
@@ -82,7 +81,6 @@ export function createCommentsDemo({ posts, selection, error }) {
             if (scenario.media && index === 4) comment.gif_unavailable = true;
             if (scenario.insecureMedia && index === 0) comment.image = { url: "http://media.example.net/x.jpg", width: 10, height: 10, kind: "photo" };
             if (scenario.insecureMedia && index === 1) comment.gif = { ...GIFS[0], small_mp4_url: "javascript:alert(1)", mp4_url: "data:video/mp4;base64,AA", still_url: "http://media.example.net/s.jpg" };
-            if (scenario.videoCount && index === 0) comment.video_reply_post_ids = repliesFor(post.id).map(p => p.id);
             if (scenario.canVideoReply && index === 0) comment.can_video_reply = true;
             state.comments.push(comment);
             const thread = [];
@@ -151,7 +149,7 @@ export function createCommentsDemo({ posts, selection, error }) {
             if (at < 0) return null;
             return failures.splice(at, 1)[0].error;
         };
-        const known = /\/post-comments\/|\/posts\/[^/]+\/(comments|filtered-comments|video-replies|video-reply-target)|\/posting-identities$|\/from-comment\/|\/for-you-profiles\/search$|\/for-you-gifs\/|\/post-comment-images|^\/stickers$/.test(path)
+        const known = /\/post-comments\/|\/posts\/[^/]+\/(comments|filtered-comments)|\/posting-identities$|\/from-comment\/|\/for-you-profiles\/search$|\/for-you-gifs\/|\/post-comment-images|^\/stickers$/.test(path)
             || (method === "GET" && /\/users\/[^/]+\/posts\/[^/]+$/.test(path));
         if (!known) return undefined;
         const shown = typeof FormData !== "undefined" && body instanceof FormData
@@ -161,19 +159,6 @@ export function createCommentsDemo({ posts, selection, error }) {
         const failure = take();
         if (failure) throw error(failure.status, failure.detail, failure.message || "Request failed");
 
-        if (method === "GET" && (match = path.match(/\/posts\/([^/]+)\/(video-replies|video-reply-target)$/))) {
-            const source = posts.find(p => p.id === match[1]);
-            if (!source) throw error(404);
-            const reply_to = { post_id: source.id, identity_id: source.owner.user_id, username: source.owner.username };
-            if (match[2] === "video-reply-target") {
-                const comment_id = url.searchParams.get("comment_id");
-                return comment_id ? { reply_to_comment: { post_id: source.id, comment_id } } : { reply_to };
-            }
-            const start = Number(url.searchParams.get("cursor") || 0);
-            const rows = repliesFor(source.id);
-            return { posts: rows.slice(start, start + 2).map(p => ({ ...structuredClone(p), reply_to })),
-                next_cursor: start + 2 < rows.length ? String(start + 2) : null, can_reply_with_video: Boolean(source.can_reply_with_video) };
-        }
         if (method === "GET" && (match = path.match(/\/users\/[^/]+\/posts\/([^/]+)$/))) {
             const post = posts.find((item) => item.id === decodeURIComponent(match[1]));
             if (!post) throw error(404, { code: "post_unavailable", message: "This post isn't available." });
@@ -341,12 +326,7 @@ export function createCommentsDemo({ posts, selection, error }) {
 
     const controls = {
         /** Per post: { count, replies: { index: n }, canComment, reason, commentsOff, isOwner, flagged }. */
-        scenario(postId, options) {
-            scenarios.set(postId, options);
-            threads.delete(postId);
-            const source = posts.find(p => p.id === postId);
-            if (source && options.videoCount != null) source.can_reply_with_video = options.canReplyToPost !== false;
-        },
+        scenario(postId, options) { scenarios.set(postId, options); threads.delete(postId); },
         /** The next call matching `path` (a RegExp source) and `method` fails with `error`. */
         failNext(path, failure, method = null) { failures.push({ path: new RegExp(path), method, error: failure }); },
         requests: () => requests.slice(),

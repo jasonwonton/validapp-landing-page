@@ -209,10 +209,7 @@ export class FaceTrack {
     }
     get face() {
         const bounds = this.smoother.bounds;
-        // A held face fades (BugEyesPresence), so a warp never hangs where someone was.
-        const missing = this.smoother.isHoldingMissedFace ? this.sourceTime - (this.smoother.lastSeen ?? this.sourceTime) : 0;
-        const presence = clamp(1 - Math.max(0, missing - 0.1) / 0.3, 0, 1);
-        return bounds ? { bounds, nose: this.nose, mouth: this.mouth, leftEye: this.leftEye, rightEye: this.rightEye, jawOpen: this.jawOpen, presence } : null;
+        return bounds ? { bounds, nose: this.nose, mouth: this.mouth, leftEye: this.leftEye, rightEye: this.rightEye, jawOpen: this.jawOpen } : null;
     }
     /** CameraFaceMotion: the face carried forward to `time` by its measured
      * velocity, at most 100 ms and 0.08 per axis. Held faces stay put. */
@@ -333,7 +330,7 @@ export function screenFace(face, mapping) {
         rect: mapping.rect(face.bounds),
         nose: mapping.point(face.nose), mouth: mapping.point(face.mouth),
         leftEye: mapping.point(face.leftEye), rightEye: mapping.point(face.rightEye),
-        jawOpen: face.jawOpen, presence: face.presence ?? 1,
+        jawOpen: face.jawOpen,
     };
 }
 

@@ -105,13 +105,6 @@ async function portableRecord(record) {
         result.photos = [];
         for (const photo of record.photos || []) result.photos.push({ ...photo, data: await bytes(photo.data) });
         if (record.video) result.video = { ...record.video, file: await bytes(record.video.file), poster: await bytes(record.video.poster) };
-        if (record.sound) result.sound = { ...record.sound, file: await bytes(record.sound.file) };
-        if (record.project) {
-            const sources = [];
-            for (const source of record.project.sources) sources.push({ ...source, blob: await bytes(source.blob) });
-            const { sound } = record.project;
-            result.project = { ...record.project, sources, sound: sound && { ...sound, file: await bytes(sound.file) } };
-        }
     }
     return result;
 }
@@ -147,8 +140,8 @@ export const drafts = {
             read.onsuccess = () => {
                 const cursor = read.result;
                 if (!cursor) return;
-                const { id, kind, updatedAt, photos, video, project, cover } = cursor.value;
-                result.push({ id, kind, updatedAt, photoCount: photos?.length, durationMs: video?.durationMs ?? (project ? project.seconds * 1000 : undefined), cover: asBlob(cover) });
+                const { id, kind, updatedAt, photos, video, cover } = cursor.value;
+                result.push({ id, kind, updatedAt, photoCount: photos?.length, durationMs: video?.durationMs, cover: asBlob(cover) });
                 cursor.continue();
             };
         }, DRAFTS);
@@ -163,8 +156,6 @@ export const drafts = {
             draft.video.poster = asBlob(draft.video.poster);
         }
         draft.cover = asBlob(draft.cover);
-        for (const sound of [draft.sound, draft.project?.sound]) if (sound) sound.file = asBlob(sound.file);
-        for (const source of draft.project?.sources || []) source.blob = asBlob(source.blob);
         return draft;
     },
     async save(draft) {
@@ -340,7 +331,7 @@ async function run(job, mark) {
         jobs = jobs.filter((item) => item !== job);
         void removeJob(job.id);
         if (job.userId === host?.getUserId()) window.ValidPreferences?.haptic?.("success");
-        showPosted(job.droppedSound ? SOUND_DROPPED : postedNote(job.pickedAudience, post?.audience, job.setting), false);
+        showPosted(postedNote(job.pickedAudience, post?.audience, job.setting), false);
         return false;
     } catch (error) {
         if (mark !== generation) return true;
@@ -381,33 +372,6 @@ async function checkOwner(job, mark, { identity = false } = {}) {
     }
 }
 
-// ForYouPostPublisher.soundDroppedNote / videoSoundUnavailableLine.
-const SOUND_DROPPED = "Posted without its sound. That sound isn't available to use.";
-const SOUND_GONE = "That sound isn't available anymore. Pick another sound to post this video.";
-
-/**
- * A video whose sound was refused goes to Drafts without its audio (the sound
- * is mixed into it), to be given another; its burned-in texts stay with it.
- */
-async function keepWithoutSound(job, mark) {
-    const [item] = job.media;
-    const blob = asBlob(item.blob);
-    const source = crypto.randomUUID();
-    const seconds = (item.durationMs || 0) / 1000;
-    const { body } = job;
-    if (mark !== generation) throw Object.assign(new Error("cancelled"), { cancelled: true });
-    await drafts.save({
-        id: crypto.randomUUID(), userId: job.userId, updatedAt: Date.now(), kind: "video", photos: [], video: null, cover: asBlob(item.poster) || null,
-        reply: body.reply_to_comment_id || body.reply_to_post_id ? { kind: "reply", target: body.reply_to_comment_id ? "comment" : "post", comment_id: body.reply_to_comment_id, post_id: body.reply_to_post_id } : null,
-        caption: body.caption || "", audience: body.audience || null, identityId: job.identityId, commentsByProfile: body.comments_from ? { [job.identityId]: body.comments_from } : {},
-        project: {
-            length: seconds > 60 ? 180 : 60, keepsSilent: false, texts: [], burned: body.text_overlays || [], seconds, sound: null, needsSound: true,
-            clips: [{ id: crypto.randomUUID(), source, from: 0, to: seconds, trimStart: 0, trimEnd: seconds, speed: 1, muted: true, library: false }],
-            sources: [{ id: source, blob, name: blob.type.includes("mp4") ? "video.mp4" : "video.webm", type: blob.type, library: false, seconds, silent: false }],
-        },
-    });
-}
-
 async function attemptJob(job, mark) {
     const api = host.postAPI;
     await checkOwner(job, mark, { identity: true });
@@ -434,21 +398,8 @@ async function attemptJob(job, mark) {
         void saveJob(job).catch(() => null);
     }
     await checkOwner(job, mark, { identity: true });
-    const create = () => api.createPost(job.identityId, {
+    const post = await api.createPost(job.identityId, {
         ...job.body, post_id: job.id, kind: job.kind, media_asset_ids: job.media.map((item) => item.assetId),
-    });
-    const post = await create().catch(async (error) => {
-        // The sound can't be reused by this account any more (ForYouPostPublisher.isSoundUnavailable).
-        if (errorCode(error) !== "sound_unavailable" || !job.body.sound_id) throw error;
-        if (job.kind === "video") {
-            await keepWithoutSound(job, mark);
-            throw Object.assign(error, { note: SOUND_GONE });
-        }
-        // Photos go out without it.
-        const { sound_id: _id, sound_start_ms: _start, sound_pick: _pick, ...rest } = job.body;
-        Object.assign(job, { body: rest, droppedSound: true });
-        void saveJob(job).catch(() => null);
-        return create();
     });
     // The post's id and its profile prove which profile posted it.
     if (String(post?.id) !== job.id || post?.owner?.identity_kind !== "alt" || String(post?.owner?.user_id) !== String(job.identityId)) {

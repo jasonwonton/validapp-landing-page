@@ -657,6 +657,42 @@ function weightedDraw(candidates, { spillover: spilloverPool, count, random, wei
 
 // MARK: - Vote payload (PlayViewModel+Answering.swift)
 
+/**
+ * Counts people, not numbers, after a sync. `accepted` is the POST response
+ * (normalized 10 digits + hash per stored row); `serverContacts` is GET
+ * /contacts afterwards, whose phone_number is the hash and is_six7_user the match.
+ */
+export function summarizeContactSync({ owners, accepted = [], failedPhones = [], serverContacts = null, filteredNames = 0, unusableNumbers = 0 }) {
+    const ownerOf = (phone) => owners.get(formatContactPhone(phone));
+    const syncedPeople = new Set();
+    const hashOwners = new Map();
+    for (const row of accepted) {
+        if (!row?.hashed_phone_number) continue;
+        const owner = ownerOf(row.phone_number);
+        if (owner === undefined) continue;
+        syncedPeople.add(owner);
+        hashOwners.set(String(row.hashed_phone_number).toLowerCase(), owner);
+    }
+    const failedPeople = new Set(failedPhones.map(ownerOf).filter((owner) => owner !== undefined && !syncedPeople.has(owner)));
+    const attempted = new Set(owners.values());
+    let onValid = null;
+    if (Array.isArray(serverContacts)) {
+        const matched = new Set();
+        for (const contact of serverContacts) {
+            const owner = hashOwners.get(String(contact?.phone_number || "").toLowerCase());
+            if (owner !== undefined && contact.is_six7_user) matched.add(owner);
+        }
+        onValid = matched.size;
+    }
+    return {
+        synced: syncedPeople.size,
+        onValid,
+        failed: failedPeople.size,
+        skipped: filteredNames + unusableNumbers + Math.max(0, attempted.size - syncedPeople.size - failedPeople.size),
+        syncedHashes: new Set(hashOwners.keys()),
+    };
+}
+
 export function presentedOption(choice) {
     const option = { phone: choice?.phone || "", name: choice?.name || "" };
     // A friend at another school, added by account id (PresentedOption.accountOnly).

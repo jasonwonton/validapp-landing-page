@@ -10,11 +10,7 @@ function clear() {
     current = null;
 }
 
-for (const name of ["valid:signed-out", "valid:session-expired"]) window.addEventListener(name, clear);
-window.addEventListener(PROFILES_CHANGED, event => {
-    const target = event.detail?.switchedTo;
-    if (!target || !chatsEnabled() || !current?.valid() || !current.switchTo(target)) clear();
-});
+for (const name of [PROFILES_CHANGED, "valid:signed-out", "valid:session-expired"]) window.addEventListener(name, clear);
 const chatsEnabled = () => forYouConfig().enable_chats && forYouConfig().enable_web_chats;
 window.addEventListener("valid:config-refreshed", () => {
     if (!forYouScreens()?.chatEnabled?.()) clear();
@@ -59,7 +55,7 @@ function summary(owner, host) {
     const queued = new Set();
     const changed = new Set();
     let activityRevision = 0, appliedActivity = 0;
-    let timer, unsubscribe, owned = new Set(), rosterKnown = false, resuming = false;
+    let timer, unsubscribe, owned = new Set(), resuming = false;
     const api = host.getAPI(), revision = api.sessionRevision;
     const valid = () => owner === forYouUserId() && host === forYouScreens() && host.chatEnabled()
         && api === host.getAPI() && revision === api.sessionRevision;
@@ -227,35 +223,12 @@ function summary(owner, host) {
     }
 
     return {
-        valid,
-        committed(actor, key) {
-            if (valid() && owned.has(actor)) invalidate(key);
-        },
-        switchTo(id) {
-            if (!rosterKnown || !owned.has(id)) return false;
-            // Release old DOM and reads. The next header needs only the
-            // fresh totals the picker already fetched, never chat contents.
-            stop();
-            for (const key of counts.keys()) {
-                if ((key !== "activity" && !owned.has(key)) || fresh(key) === undefined) counts.delete(key);
-            }
-            return true;
-        },
+        owner, valid, invalidate,
         watch(listener) {
-            const identities = listener.activity ? [...listener.buttons.keys()] : listener.ids;
-            if (identities) {
-                if (rosterKnown && (identities.length !== owned.size || identities.some(id => !owned.has(id)))) counts.clear();
-                rosterKnown = true;
-                owned = new Set(identities);
-            } else if (!owned.size) owned = new Set(listener.buttons.keys());
+            if (listener.activity) owned = new Set(listener.buttons.keys());
+            else if (listener.ids) owned = new Set(listener.ids);
+            else if (!owned.size) owned = new Set(listener.buttons.keys());
             watchers.add(listener);
-            // Back recreates the For You header without a visibility change.
-            // Use the same stale-positive pass as foregrounding. The inbox
-            // starts its own Activity read on mount, but Requests does not.
-            if (listener.ids && visible(listener)) {
-                resuming = true;
-                if (listener.folder === "inbox" && host.activityEnabled()) listener.shared = counts.get("activity");
-            }
             // Main Chats already publishes changes to its tab badge.
             const tab = listener.mainUnread && document.getElementById("chatsTabBadge");
             if (tab) {
@@ -274,8 +247,8 @@ function summary(owner, host) {
     };
 }
 
-export function invalidateUnread(actor, key = actor) {
-    current?.committed(actor, key);
+export function invalidateUnread(actor) {
+    if (current?.owner === forYouUserId()) current.invalidate(actor);
 }
 
 function watch(buttons, visible, activity, account) {
@@ -293,9 +266,9 @@ export function watchProfiles(buttons, visible) {
 }
 
 // Opening a header reuses the switcher's counts. It never polls all inboxes.
-export function watchOtherAccounts(header, actor, ids, mainUnread, visible, folder) {
+export function watchOtherAccounts(header, actor, ids, mainUnread, visible) {
     if (!header || !chatsEnabled() || !ids.includes(actor) || ids.length > MAX_PROFILES) return;
-    return watch(new Map(), visible, false, { header, actor, ids, mainUnread, folder });
+    return watch(new Map(), visible, false, { header, actor, ids, mainUnread });
 }
 
 export async function watchInbox(header, active) {

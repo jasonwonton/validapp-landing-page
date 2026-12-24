@@ -121,41 +121,33 @@ export function createAddLinks({
     }
 
     /** The sheet for `target`: loading, then their profile or why not. */
-    async function present(target, current) {
+    async function present(target) {
         const userId = getUserId();
         if (!userId) return;
         await ensureStylesheet();
-        if (getUserId() !== userId || (current && !current())) return;
-        if (!current) clearPending(storage);
+        clearPending(storage);
         presenting = target;
         showSheet({ loading: true });
-        const stillHere = () => {
-            if (presenting !== target || getUserId() !== userId) return false;
-            if (!current || current()) return true;
-            closeSheet();
-            return false;
-        };
         let friends;
         let card = null;
         try {
             friends = await getFriends();
-            if (!stillHere()) return;
             card = await friends.resolveAddLink(target.username);
         } catch (error) {
-            if (!stillHere()) return;
-            return showState(target, stateForError(error), current);
+            if (presenting !== target || getUserId() !== userId) return;
+            return showState(target, stateForError(error));
         }
-        if (!stillHere()) return;
+        if (presenting !== target || getUserId() !== userId) return;
         if (!card?.user_id) return showState(target, { kind: "inactive" });
         closeSheet();
         presenting = null;
         await friends.openPerson(card, target.origin);
     }
 
-    function showState(target, state, current) {
+    function showState(target, state) {
         if (state.kind === "inactive") return showSheet({ icon: "link", title: COPY.inactive, detail: COPY.inactiveDetail });
         if (state.kind === "unavailable") return showSheet({ icon: "unavailable", title: COPY.unavailableTitle, detail: COPY.unavailableDetail });
-        return showSheet({ icon: "failed", title: COPY.failedTitle, detail: state.message, action: { label: COPY.tryAgain, run: () => present(target, current) } });
+        return showSheet({ icon: "failed", title: COPY.failedTitle, detail: state.message, action: { label: COPY.tryAgain, run: () => present(target) } });
     }
 
     function showSheet({ loading = false, icon: iconName, title, detail, action = null }) {

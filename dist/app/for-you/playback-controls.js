@@ -1,8 +1,7 @@
-import { mediaZoom } from "./media-zoom.js";
 import { setRuntimeStyles, clearRuntimeStyles } from "../runtime-style.js";
 
 // ForYouPageTaps, ForYouHoldTaps and ForYouVideoScrubber on iOS. Only a
-// committed gesture owns the pointer. One-finger vertical swipes still page.
+// committed gesture owns the pointer. Pan-y and native pinch stay available.
 const HOLD_MS = 350, DRIFT = 20, RELEASE_MS = 150;
 const FINE_HINT = "valid:fy:scrub-fine-hint";
 // A server that ignores Range can leave even a buffered file with a
@@ -16,7 +15,7 @@ function time(value, short) {
         + (short ? "." + tenths % 10 : "");
 }
 
-export function playbackControls({ root, pager, signal, active, interrupt, sample, zoomed, scrubbed, discontinuity }) {
+export function playbackControls({ root, pager, signal, active, interrupt, sample, scrubbed, discontinuity }) {
     let press, fast, suppressUntil = 0;
 
     function current() {
@@ -131,17 +130,7 @@ export function playbackControls({ root, pager, signal, active, interrupt, sampl
         if (resume && p.wasPlaying && p.video === current() && p.video.paused) pager.togglePlay();
     }
 
-    const zoom = mediaZoom({
-        root, signal, enabled: page => !press?.dragging && active(page.dataset.fyPage),
-        begin() { finish(false, true); stopSpeed(); interrupt(); zoomed(); },
-        controls(page, hidden) {
-            controls(page, hidden);
-            for (const el of page.querySelectorAll(".fy-progress,[data-fy-speed],.fy-tap")) el.inert = hidden;
-        },
-    });
-
     function cancel({ resume = false } = {}) {
-        zoom.reset();
         finish(false, resume);
         stopSpeed();
     }
@@ -261,7 +250,7 @@ export function playbackControls({ root, pager, signal, active, interrupt, sampl
 
     return {
         cancel,
-        retire(page) { zoom.retire(page); if (press?.page === page || fast?.page === page) cancel(); },
+        retire(page) { if (press?.page === page || fast?.page === page) cancel(); },
         beforeScrub(id) {
             if (press?.dragging && press.page.dataset.fyPage === id) return { time: press.start, playing: press.wasPlaying };
         },

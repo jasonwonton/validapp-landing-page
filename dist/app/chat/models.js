@@ -99,9 +99,7 @@ function inboxMessagePreview(chat, regularUnreadCount) {
     const sender = mine ? "You" : ((separated ? chat.last_regular_message_sender_first_name : chat.last_message_sender_first_name) || "Someone");
     const kind = separated ? chat.last_regular_message_kind : chat.last_message_kind;
     const body = separated ? chat.last_regular_message_body : chat.last_message_body;
-    // Photos sent together: "sent 4 photos" (ChatPhotoGroupCopy.sent).
-    const photos = Number(separated ? chat.last_regular_message_photo_count : chat.last_message_photo_count);
-    const nouns = { photo: photos > 1 ? `${photos} photos` : "a photo", video: "a video", audio: "a voice message", memento: "a Memento", story: "a Story", sticker: "a sticker" };
+    const nouns = { photo: "a photo", video: "a video", audio: "a voice message", memento: "a Memento", story: "a Story", sticker: "a sticker" };
     let detail;
     if (nouns[kind]) detail = `${sender} sent ${nouns[kind]}`;
     else if (body) detail = kind === "text" ? `${sender}: ${body}` : body;
@@ -247,7 +245,7 @@ export function mementoIsHidden(message, { today, revealsToday }) {
 export function chatPreview(chat) {
     if (chat.membership_status === "invited") return `${chat.invited_by_first_name || "Someone"} invited you`;
     if (chat.last_message_kind === "memento") return `${chat.last_message_sender_first_name || "Someone"} sent a Memento`;
-    if (["photo", "video"].includes(chat.last_message_kind)) return `${chat.last_message_sender_first_name || "Someone"} sent ${chat.last_message_kind === "video" ? "a video" : Number(chat.last_message_photo_count) > 1 ? `${Number(chat.last_message_photo_count)} photos` : "a photo"}`;
+    if (["photo", "video"].includes(chat.last_message_kind)) return `${chat.last_message_sender_first_name || "Someone"} sent ${chat.last_message_kind === "photo" ? "a photo" : "a video"}`;
     if (chat.last_message_kind === "sticker") return `${chat.last_message_sender_first_name || "Someone"} sent a sticker`;
     if (chat.last_message_kind === "audio") return `${chat.last_message_sender_first_name || "Someone"} sent a voice message`;
     if (chat.last_message_kind === "story") return `${chat.last_message_sender_first_name || "Someone"} sent a Story`;
@@ -291,6 +289,7 @@ export function messageTime(value) {
 }
 
 const DAY_MS = 86_400_000;
+const SEPARATOR_GAP_MS = 60 * 60_000;
 
 function localDayStart(value) {
     const date = new Date(value);
@@ -299,41 +298,27 @@ function localDayStart(value) {
 }
 
 // "Today", "Yesterday", a weekday this week, then "Sep 7" (with the year once it differs).
-export function chatDayLabel(value, now = new Date(), weekday = "short") {
+export function chatDayLabel(value, now = new Date()) {
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) return "";
     const days = Math.round((localDayStart(now) - localDayStart(date)) / DAY_MS);
     if (days === 0) return "Today";
     if (days === 1) return "Yesterday";
-    if (days > 1 && days < 7) return dateFormat({ weekday }).format(date);
+    if (days > 1 && days < 7) return dateFormat({ weekday: "short" }).format(date);
     return dateFormat({
         month: "short", day: "numeric",
         ...(date.getFullYear() !== new Date(now).getFullYear() ? { year: "numeric" } : {}),
     }).format(date);
 }
 
-/** Whether a message sent at `later` is on a later local day than the one above it (ChatDayBreaks). */
-export function startsNewDay(later, earlier) {
-    const at = Date.parse(later), before = Date.parse(earlier);
-    // Clocks that disagree can order two messages backwards, which is no new day.
-    return at > before && localDayStart(at) > localDayStart(before);
+// A separator starts the conversation, every new local day, and any gap over an hour.
+export function chatSeparatorBefore(message, previous) {
+    const at = Date.parse(message?.created_at);
+    if (!Number.isFinite(at) || message?.delivery_state === "sending" || message?.delivery_state === "failed") return null;
+    const before = Date.parse(previous?.created_at);
+    if (previous && Number.isFinite(before) && localDayStart(before) === localDayStart(at) && at - before < SEPARATOR_GAP_MS) return null;
+    return { at: new Date(at).toISOString(), day: chatDayLabel(at), time: messageTime(at) };
 }
-
-/**
- * The header over a day's first message (ChatDayHeader): "Today", "Yesterday",
- * "Monday", then "Nov 3". The oldest message loaded has one only when nothing
- * older exists, so an older page can add a header but never take one away.
- */
-export function dayHeaderMarkup(message, previous, startsHistory, key = "") {
-    if (previous ? !startsNewDay(message.created_at, previous.created_at) : !startsHistory) return "";
-    const day = chatDayLabel(message.created_at, new Date(), "long");
-    return day && `<div class="chat-day-separator" role="presentation"${key ? ` data-list-key="${escapeChatHTML(key)}"` : ""}><time role="heading" aria-level="3" datetime="${escapeChatHTML(new Date(message.created_at).toISOString())}">${escapeChatHTML(day)}</time></div>`;
-}
-
-// What a quote shows of the message it answers (ChatMessage.replyPreviewText).
-const REPLY_LABELS = { memento: "Memento", photo: "Photo", sticker: "Sticker", video: "Video", audio: "Voice message", story: "Story" };
-export const quotePreview = (message) => (message.kind !== "tombstone" && message.status === "active"
-    && (REPLY_LABELS[message.kind] || message.body?.trim())) || "Message unavailable";
 
 // Long-press footer: "Today at 3:42 PM", "Mon at 9:10 AM", "Sep 7 at 2:00 PM".
 export function messageDateTime(value, now = new Date()) {
@@ -342,7 +327,7 @@ export function messageDateTime(value, now = new Date()) {
     return day && time ? `${day} at ${time}` : time;
 }
 
-const LINK_PATTERN = /\b(?:https?:\/\/|www\.|validapp\.lol(?=\/quiz(?:[\/?#]|\s|$)))[^\s<>"'`]+/gi;
+const LINK_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
 
 function trimLinkTail(text) {
     let value = text;
@@ -354,32 +339,23 @@ function trimLinkTail(text) {
 }
 
 // Escaped message text with http(s) links made tappable. Nothing else becomes markup.
-export function linkifyChatText(text, renderCard) {
-    let card = "";
+export function linkifyChatText(text) {
     const value = String(text ?? "");
     let html = "";
     let last = 0;
     for (const match of value.matchAll(LINK_PATTERN)) {
         const raw = trimLinkTail(match[0]);
-        const bareQuiz = /^validapp\.lol\/quiz/i.test(raw);
-        if (bareQuiz && match.index && /[.@/-]/.test(value[match.index - 1])) continue;
         if (!raw || /^www\.$/i.test(raw)) continue;
         let href;
         try {
-            const url = new URL(bareQuiz || /^www\./i.test(raw) ? `https://${raw}` : raw);
+            const url = new URL(/^www\./i.test(raw) ? `https://${raw}` : raw);
             if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
             href = url.href;
         } catch (_) { continue; }
-        const preview = (!card || bareQuiz) && renderCard?.(href);
-        if (bareQuiz && !preview) continue;
-        html += escapeChatHTML(value.slice(last, match.index));
-        const anchor = `href="${escapeChatHTML(href)}" target="_blank" rel="noopener noreferrer"`;
-        if (!card && preview) card = `<a class="chat-valid-card" ${anchor}>${preview}</a>`;
-        else html += `<a ${anchor}>${escapeChatHTML(raw)}</a>`;
+        html += `${escapeChatHTML(value.slice(last, match.index))}<a href="${escapeChatHTML(href)}" target="_blank" rel="noopener noreferrer">${escapeChatHTML(raw)}</a>`;
         last = match.index + raw.length;
     }
-    const remainder = html + escapeChatHTML(value.slice(last));
-    return card ? remainder.trim() + card : remainder;
+    return html + escapeChatHTML(value.slice(last));
 }
 
 export const KNOWN_MESSAGE_KINDS = new Set(["text", "system", "tombstone", "memento", "photo", "video", "audio", "story", "sticker"]);
@@ -507,12 +483,6 @@ export function requestEntries({ invitedChats = [], incoming = [], addedIds = ne
     }
     for (const card of unused) entries.push({ key: `person:${card.user_id}`, card, chat: null });
     return entries;
-}
-
-/** A public account's new followers, in one line (FriendsCopy.fansRow). */
-export function newFollowersLine(count, whilePublic = false) {
-    if (whilePublic) return count === 1 ? "1 person added you while you were public" : `${count} people added you while you were public`;
-    return count === 1 ? "1 new follower" : `${count} new followers`;
 }
 
 /** ChatRequestsInboxRow.subtitle: requests, not "people want to be friends". */

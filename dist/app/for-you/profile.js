@@ -10,9 +10,9 @@ import { COPY, canFollow, formatShort, isVideoPost, profileFollowButton, profile
 import { forYouScreens, forYouConfig, forYouSetupAPI, profilesChanged } from "./profile-gate.js";
 import { hasForYouProfile } from "./setup-model.js";
 import { createPostPlayer } from "./controller.js";
-import { CREATOR_MARK, ICONS, SCHOOL_MARK, avatarMarkup, esc } from "./view.js";
+import { CREATOR_MARK, ICONS, avatarMarkup, esc } from "./view.js";
 import { shareSheet } from "./share.js";
-import { PROFILE_MORE_COPY, bellAlerts, bellMarkup, bioMarkup, favoriteSongMarkup, loadFailedMarkup, openPhoto, setBell } from "./profile-more.js";
+import { PROFILE_MORE_COPY, bellMarkup, bioMarkup, favoriteSongMarkup, loadFailedMarkup, openPhoto, setBell } from "./profile-more.js";
 
 // ProfileLoadErrorCard: a read that fails, or runs past 8 s, says so.
 const PROFILE_LOAD_BUDGET_MS = 8000;
@@ -46,8 +46,6 @@ export function whenHidden(screen) {
 const ownIcon = (body) => `<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
 const LIKED_ICON = ownIcon('<path d="M12 20.5 10.6 19.3C5.6 14.8 2.5 12 2.5 8.4 2.5 5.6 4.7 3.5 7.4 3.5c1.7 0 3.4.8 4.6 2.1 1.2-1.3 2.9-2.1 4.6-2.1 2.7 0 4.9 2.1 4.9 4.9 0 3.6-3.1 6.4-8.1 10.9L12 20.5Z" fill="none" stroke="currentColor" stroke-width="2"/>');
 const EYE_ICON = ownIcon('<path d="M12 5.5c4.6 0 8.3 3.3 9.5 6.5-1.2 3.2-4.9 6.5-9.5 6.5S3.7 15.2 2.5 12C3.7 8.8 7.4 5.5 12 5.5Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>');
-// SF Symbol bubble.left.fill (ForYouMessageProfileButton).
-const BUBBLE = ownIcon('<path d="M12 3.5c5.5 0 9.5 3.3 9.5 7.7s-4 7.7-9.5 7.7c-.9 0-1.8-.1-2.6-.3L4.5 21.5l.9-4.3c-1.8-1.4-2.9-3.5-2.9-6C2.5 6.8 6.5 3.5 12 3.5Z" fill="currentColor"/>');
 const OWN_COPY = {
     onlyYouLiked: "Only you can see what you liked",
     onlyYouReposts: "Only you can see reposts with a lock",
@@ -178,15 +176,11 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         try {
             const setupAPI = await forYouSetupAPI();
             const list = await setupAPI?.profiles();
-            const profiles = Array.isArray(list) ? list : list?.identities || [];
-            const acting = profiles.find((item) => item.id === mine.identity_id);
+            const acting = (Array.isArray(list) ? list : list?.identities || []).find((item) => item.id === mine.identity_id);
             if (!acting || !open.has(visit) || visit.isMine || selection()?.identity_id !== acting.id) return;
             visit.actingHandle = acting.username;
             visit.actingIdentityId = acting.id;
-            visit.canSwitch = profiles.length > 1;
             // A header rebuild between pointerdown and click discards the Message press.
-            const link = visit.screen.querySelector("[data-fy-switch-profile]");
-            if (link) link.hidden = !visit.canSwitch;
             const follow = visit.screen.querySelector('.fy-profile-header [data-fy-follow-action="follow"]');
             if (!follow || !visit.profile) return;
             const { title, label } = followButton(visit);
@@ -215,26 +209,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         const { title, label, button, disabled } = followButton(visit);
         const hint = { follow: visit.profile.follows_you ? "Follow this profile back" : "Follow this profile", unfollow: "Unfollow", cancel: "Cancel your follow request" }[button.action];
         return `<button class="fy-follow-button${button.primary ? " is-primary" : ""}" type="button" data-fy-follow-action="${button.action}" aria-label="${esc(label)}" aria-description="${esc(hint)}"${disabled ? " disabled" : ""}>${esc(title)}</button>
-            <button class="fy-switch-profile" type="button" data-fy-switch-profile${visit.canSwitch ? "" : " hidden"}>Switch profile</button>
             ${disabled ? `<p class="fy-profile-note">${COPY.followUnavailable}</p>` : ""}`;
-    }
-
-    /** Switch profile under Follow: pick another of your profiles to follow it as. */
-    async function switchProfile(visit) {
-        if (visit.switching) return;
-        visit.switching = true;
-        const before = selection()?.identity_id;
-        try {
-            const { openManageProfiles } = await import("./profiles-manage.js");
-            if (!open.has(visit)) return;
-            await openManageProfiles();
-            if (!open.has(visit)) return;
-            // Whether it is followed is the active profile's answer.
-            if (selection()?.identity_id !== before) await loadProfile(visit);
-            else await loadActing(visit);
-        } catch {
-            if (open.has(visit)) await alertSheet({ title: "Couldn’t load this. Try again.", confirmLabel: COPY.ok });
-        } finally { visit.switching = false; }
     }
 
     function canImport(visit) {
@@ -297,29 +272,28 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         };
         screen.querySelector("[data-fy-bell-slot]").innerHTML = visit.isMine ? "" : bellMarkup(profile);
         const share = `<button class="fy-share-profile-button" type="button" data-fy-share-profile>${PROFILE_MORE_COPY.shareProfile}</button>`;
-        const notice = visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}</p>` : "";
-        let actions, message = "";
+        let actions;
         if (visit.isMine) actions = `<div class="fy-own-actions"><button class="fy-follow-button" type="button" data-fy-edit-profile>Edit profile</button>${share}</div>
             ${canImport(visit) && visit.own.emptyPosts === false ? '<button type="button" class="fy-follow-button fy-import-button" data-fy-import><img alt="" decoding="async" src="../assets/app/tiktok-icon-black-square.webp">Import from TikTok</button>' : ""}`;
         else if (watchOnly) actions = `<p class="fy-profile-note">${esc(watchOnly)}</p>`;
         else {
-            actions = followMarkup(visit) + notice;
+            actions = followMarkup(visit);
             const mutual = profile.is_mutual_follow && profile.accepts_messages;
             if (forYouScreens()?.chatEnabled?.() && selection()?.for_you_mode === "profile" && selection().identity_id
                 && (mutual || profile.messages_everyone)) {
-                message = `<button type="button" data-fy-message="${esc(selection().identity_id)}" class="fy-follow-button${mutual ? " is-primary" : ""}">${BUBBLE}Message</button>`;
+                actions += `<button type="button" data-fy-message="${esc(selection().identity_id)}" class="fy-follow-button${mutual ? " is-primary" : ""}">Message</button>`;
             }
         }
         const header = `<div class="fy-profile-header">
             ${profile.avatar_url ? `<button class="fy-photo-button" type="button" data-fy-photo aria-label="${esc(handle)}">${avatarMarkup(profile, { size: "profile" })}</button>` : avatarMarkup(profile, { size: "profile" })}
             <h2 class="fy-profile-handle"><span>${esc(handle)}</span>${profile.creator_badge ? CREATOR_MARK : ""}</h2>
             ${profile.is_mutual_follow ? `<span class="fy-pill-label">${COPY.mutuals}</span>` : ""}
-            ${profile.school_email_verified ? `<button class="fy-school-pill" type="button" data-fy-school-email aria-haspopup="dialog" aria-label="School email verified, more information">${SCHOOL_MARK}<span>School email verified</span></button>` : ""}
             ${stats.length ? `<dl class="fy-profile-stats">${stats.map(stat).join("")}</dl>` : ""}
             ${profile.bio ? `<p class="fy-profile-bio">${bioMarkup(profile.bio, profile.bio_mentions)}</p>` : ""}
             ${favoriteSongMarkup(profile.favorite_song)}
             ${actions}
-            ${visit.isMine ? notice : `<div class="fy-profile-pair">${message}${share}</div>`}
+            ${visit.bellNotice ? `<p class="fy-profile-note" role="status">${esc(visit.bellNotice)}</p>` : ""}
+            ${visit.isMine ? "" : share}
         </div>`;
         const body = screen.querySelector("[data-fy-profile-body]");
         const existing = body.querySelector(".fy-profile-header");
@@ -476,43 +450,41 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         visit.screen.querySelector("[data-fy-grid-host]").innerHTML = `<div class="fy-private-card">${ICONS.lock}<strong>${COPY.privateTitle}</strong><span>${COPY.privateMessage}</span></div>`;
     }
 
+    // Grids outlive their players. Clear the previous profile's heart and
+    // let the player recheck the visible cards in its usual batches.
+    function invalidateHearts(posts) {
+        for (const post of posts) {
+            post.liked_by_me = false;
+            hooks.hearts.stale.add(post);
+        }
+    }
+
     async function loadPosts(visit, first = false) {
         if (visit.loadingPosts || (!first && !visit.cursor)) return;
-        // A GET can snapshot the grid before a write and arrive after its queue
-        // has settled. Keep only changes overlapping this page, never the queue.
-        const request = { likes: new Map(), reposts: new Map() };
-        const sameSession = api.shareSession(api.account());
-        const current = () => visit.loadingPosts === request && sameSession();
+        const request = Symbol("grid");
         visit.loadingPosts = request;
         const host = visit.screen.querySelector("[data-fy-grid-host]");
         try {
             const tab = visit.tab;
             const actor = selection();
             const page = await fetchTab(visit, tab, first ? null : visit.cursor);
-            if (!current()) return;
+            if (visit.loadingPosts !== request) return;
             for (const id of page?.private_repost_ids || []) visit.privateRepostIds.add(id);
             const keep = await playable(page);
-            if (!current()) return;
+            if (visit.loadingPosts !== request) return;
             const fresh = (page?.posts || []).filter(keep).filter((post) => visible(visit, post)).filter((post) => !visit.posts.some((item) => item.id === post.id));
             if (canImport(visit) && tab === "posts" && !visit.posts.length && !fresh.length) {
                 await import("./setup.js").then(({ ensureSetupStyles }) => ensureSetupStyles()).catch(() => {});
             }
-            if (!current()) return;
+            if (visit.loadingPosts !== request) return;
             visit.loaded = true;
-            const switched = actor !== selection();
-            if (switched) fresh.forEach(hooks.hearts.invalidate);
-            for (const post of fresh) {
-                const heart = request.likes.get(post.id);
-                if (heart && !switched) hooks.hearts.apply(post, heart);
-                const repost = request.reposts.get(post.id);
-                if (repost) hooks.reposts.apply(post, { saved: repost.saved_by_me, count: repost.counts.saves });
-            }
+            if (actor !== selection()) invalidateHearts(fresh);
             visit.posts.push(...fresh);
             visit.cursor = page?.next_cursor || null;
             renderGrid(visit);
             for (const player of listPlayers) if (player.visit === visit) player.setPosts(visit.posts.slice(), { end: null });
         } catch (error) {
-            if (!current()) return;
+            if (visit.loadingPosts !== request) return;
             const code = error?.detail?.code || error?.detail?.detail?.code;
             if (isWebOff(error)) hooks.turnOff();
             else if (code === "for_you_profile_private") renderPrivate(visit);
@@ -698,7 +670,6 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
                 message.disabled = true;
                 try {
                     await forYouScreens()?.openChat({ identityId: message.dataset.fyMessage, peerId: visit.identityId,
-                        opensAsRequest: !(visit.profile.is_mutual_follow && visit.profile.accepts_messages),
                         peerHandle: visit.profile.username, requestId: visit.messageId ||= crypto.randomUUID() });
                 } catch (_) {
                     if (message.isConnected) await alertSheet({ title: "Couldn't open this chat." });
@@ -711,7 +682,6 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (!event.target.closest("[data-fy-views-note]")) visit.screen.querySelector("[data-fy-views-note]")?.remove();
             if (event.target.closest("[data-fy-photo]")) return void openPhoto(visit.profile);
             if (event.target.closest("[data-fy-share-profile]")) return void shareSheet({ profile: { identityId: visit.identityId, handle: visit.profile?.username || "" }, api, chatsEnabled: api.chatsEnabled() });
-            if (event.target.closest("[data-fy-school-email]")) return void import("../settings/school-email-badge.js").then(m => m.showSchoolEmailExplanation()).catch(() => null);
             if (event.target.closest("[data-fy-bell]")) return void toggleBell(visit);
             const mention = event.target.closest("[data-fy-mention]");
             if (mention) {
@@ -724,7 +694,6 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             if (follow) return followAction(visit, follow);
             const list = event.target.closest("[data-fy-follow-list]");
             if (list) return openLists(visit, list.dataset.fyFollowList);
-            if (event.target.closest("[data-fy-switch-profile]")) return switchProfile(visit);
             if (event.target.closest("[data-fy-import]")) return importVideos(visit);
             if (event.target.closest("[data-fy-edit-profile]")) {
                 if (visit.editing || visit.switching) return;
@@ -785,36 +754,18 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         else { renderGrid(visit); void loadPosts(visit, true); }
     }
 
-    /** The line under Follow. The iPhone shows what changed for 3 seconds; how to allow notifications stays. */
-    function bellLine(visit, text, stays = false) {
-        clearTimeout(visit.bellTimer);
-        visit.bellNotice = text;
-        renderHeader(visit);
-        if (text && !stays) visit.bellTimer = setTimeout(() => { if (open.has(visit)) bellLine(visit, null); }, 3_000);
-    }
-
-    /** The bell (AltPostProfileScreen.setBell): a tap flips it for the selected profile's follow. */
+    /** The bell (ForYouPostBell): a tap flips it; the line under Follow says what changed. */
     async function toggleBell(visit) {
         const { profile } = visit;
         const button = visit.screen.querySelector("[data-fy-bell]");
         if (!profile || button?.disabled) return;
         button.disabled = true;
-        const alerts = profile.post_notifications === true ? null : bellAlerts(config(), hooks.notifications()).catch(() => "off");
-        const { on, error } = await setBell(api, profile, selection()?.identity_id || null);
+        const result = await setBell(api, profile, selection()?.identity_id || null);
         if (button.isConnected) button.disabled = false;
-        if (!open.has(visit) || visit.profile !== profile || error?.staleAccount) return;
-        if (error) {
-            // Not following any more (409), or switched off (404): the profile says whether to show the bell.
-            if (error.status === 409 || error.status === 404) await loadProfile(visit);
-            if (error.status !== 409 && open.has(visit) && visit.profile) bellLine(visit, PROFILE_MORE_COPY.bellFailed, true);
-            return;
-        }
-        profile.post_notifications = on;
-        bellLine(visit, on ? null : PROFILE_MORE_COPY.bellOff(profile.username));
-        const alert = on ? await alerts : null;
-        if (!alert || !open.has(visit) || visit.profile !== profile || profile.post_notifications !== true) return;
-        if (alert === "on") bellLine(visit, PROFILE_MORE_COPY.bellOn(profile.username));
-        else bellLine(visit, alert === "blocked" ? PROFILE_MORE_COPY.bellBlocked : PROFILE_MORE_COPY.bellNotEnabled, true);
+        if (!result) return;
+        profile.post_notifications = result.on;
+        visit.bellNotice = result.on ? PROFILE_MORE_COPY.bellOn(profile.username) : PROFILE_MORE_COPY.bellOff(profile.username);
+        renderHeader(visit);
     }
 
     async function followAction(visit, button) {
@@ -842,7 +793,6 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         if (!state) return;
         const wasFollowing = profile.is_following;
         Object.assign(profile, { is_following: state.following, requested: state.requested });
-        if (!state.following) visit.bellNotice = null;
         if (Number.isFinite(profile.followers) && wasFollowing !== state.following) profile.followers += state.following ? 1 : -1;
         renderHeader(visit);
         if (state.following && profile.is_private && !visit.posts.length) void loadPosts(visit, true);
@@ -967,8 +917,8 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         open: openProfile,
         selectionChanged() {
             for (const visit of open) {
-                visit.posts.forEach(hooks.hearts.invalidate);
-                for (const grid of Object.values(visit.byTab)) grid.posts.forEach(hooks.hearts.invalidate);
+                invalidateHearts(visit.posts);
+                for (const grid of Object.values(visit.byTab)) invalidateHearts(grid.posts);
             }
         },
         ownerChanged(post, change) {
@@ -983,7 +933,6 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         },
         likeChanged(id, state, actor) {
             for (const visit of open) {
-                visit.loadingPosts?.likes.set(id, { liked: state.liked, likes: state.likes });
                 for (const grid of [visit, ...Object.values(visit.byTab)]) {
                     const copy = grid.posts.find(item => item.id === id);
                     if (copy) hooks.hearts.apply(copy, state);
@@ -993,13 +942,6 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
         },
         repostsChanged(id, state) {
             for (const visit of open) {
-                if (visit.loadingPosts) {
-                    // A PUT may publish a queued Undo as its preview. Let the
-                    // queue correct this tiny copy too if that Undo is refused.
-                    const copy = { id };
-                    hooks.reposts.apply(copy, state);
-                    visit.loadingPosts.reposts.set(id, copy);
-                }
                 for (const grid of [visit, ...Object.values(visit.byTab)]) {
                     const post = grid.posts.find((item) => item.id === id);
                     if (post) hooks.reposts.apply(post, state);

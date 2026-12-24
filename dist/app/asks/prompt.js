@@ -19,7 +19,6 @@ import { createFeatureRequest } from "../feature-request.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { uiIcon } from "../ui-icons.js";
 import { userMessage } from "../user-message.js";
-import { diceMarkup } from "./picture-card.js";
 import {
     COPY, THEMES, askMeCardShown, canShareTurningOn, headlineSize, isDue, markShown, nextTheme,
 } from "./prompt-model.js";
@@ -46,6 +45,9 @@ const SCREEN_ID = "askMePromptScreen";
 export const OFFER_DELAY_MS = 2000;
 /** How often a covered app is checked again. */
 const RETRY_MS = 500;
+
+/** SF Symbol dice.fill, drawn for the web (no interface icon has it). */
+const DICE = '<svg class="ask-prompt-dice" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5" fill="currentColor"/><g fill="var(--white)"><circle cx="8.2" cy="8.2" r="1.7"/><circle cx="15.8" cy="8.2" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="8.2" cy="15.8" r="1.7"/><circle cx="15.8" cy="15.8" r="1.7"/></g></svg>';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -212,7 +214,7 @@ export function createAskMePrompt({
                         <strong class="ask-prompt-headline size-${headlineSize(prompt)}" data-ask-prompt-headline>${escapeHTML(prompt)}</strong>
                         <span class="ask-prompt-handle">@${username}</span>
                     </span>
-                    <span class="ask-prompt-switch" aria-hidden="true">${diceMarkup("ask-prompt-dice")}<span>${COPY.switchLabel}</span></span>
+                    <span class="ask-prompt-switch" aria-hidden="true">${DICE}<span>${COPY.switchLabel}</span></span>
                 </button>
                 <p class="ask-prompt-detail">${COPY.detail}</p>
                 <div class="ask-prompt-stories">${story("instagram", true)}${story("snapchat", false)}</div>

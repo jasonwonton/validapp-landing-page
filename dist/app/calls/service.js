@@ -27,8 +27,6 @@ export function callService({ api, getUser, getConfig, showToast }) {
         enabled,
         preload: () => { if (enabled()) void load().catch(() => null); },
         isActive: () => Boolean(controller?.isActive()),
-        current: () => controller?.current() ?? null,
-        joinActive: run("joinActive"),
         start: run("start"),
         open: run("open"),
         ringIfInvited: run("ringIfInvited"),

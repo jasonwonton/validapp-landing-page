@@ -8,7 +8,6 @@
 // makes it active; a pencil edits it; Create profile while fewer than five;
 // Manage profiles.
 
-import { askFriends } from "./friend-ask.js";
 import { ICONS, esc, onAvatarError } from "./view.js";
 import { onProfileDismiss } from "./profile-detail.js";
 import { rememberedChatAccount, rememberChatAccount } from "../chat/active-account.js";
@@ -142,7 +141,7 @@ function syncBannerImport(card) {
         '<button type="button" aria-label="Use my TikTok" data-auto-import>Use my TikTok</button>');
 }
 
-function autoProfileBanner(layer, api, enabled, identity, onDismiss) {
+function autoProfileBanner(layer, api, enabled, identity) {
     if (!identity?.auto_named || dismissedHere(identity.id) || !enabled()) return null;
     const owner = api.userId();
     const card = document.createElement("div");
@@ -164,7 +163,6 @@ function autoProfileBanner(layer, api, enabled, identity, onDismiss) {
             dismissed.add(identity.id);
             try { localStorage.setItem(dismissalKey(identity.id), "1"); } catch { /* Session-only in private browsing. */ }
             card.remove();
-            onDismiss();
             return;
         }
         card.inert = true;
@@ -220,7 +218,6 @@ export async function mountHeaderProfile(layer, api, enabled) {
     async function draw() {
         const mine = ++drawn;
         layer.querySelector("[data-fy-auto-profile]")?.remove();
-        layer.querySelector("[data-fy-friend-ask]")?.remove();
         await store.load();
         if (mine !== drawn) return;
         if (!store.selection || isWatchOnly(store.selection)) {
@@ -234,20 +231,12 @@ export async function mountHeaderProfile(layer, api, enabled) {
             button.innerHTML = `<span class="fy-header-profile-create">${SWITCHER_ICONS.createProfile}</span>`;
             return;
         }
-        button.innerHTML = `<span class="fy-header-profile-photo" aria-hidden="true">${ICONS.person}</span>`;
-        const owner = api.userId();
-        const sameSession = api.shareSession(owner);
-        const current = () => mine === drawn && enabled() && sameSession() && active.id === store.active()?.id;
-        const ask = () => {
-            if (current()) void askFriends(layer.querySelector(".fy-header"), active, current).catch(() => {});
-        };
-        const card = autoProfileBanner(layer, api, enabled, active, ask);
-        if (!card) ask();
+        if (!button.querySelector(".fy-header-profile-photo")) button.innerHTML = `<span class="fy-header-profile-photo" aria-hidden="true">${ICONS.person}</span>`;
+        const card = autoProfileBanner(layer, api, enabled, active);
         const url = await store.avatar(active);
         if (mine !== drawn) return;
         const photo = url ? `<img data-fy-avatar src="${esc(url)}" alt="" decoding="async">` : ICONS.person;
-        const avatar = layer.querySelector(".fy-header .fy-auto-avatar");
-        if (avatar && url) avatar.innerHTML = photo;
+        if (card && url) card.querySelector(".fy-auto-avatar").innerHTML = photo;
         button.querySelector(".fy-header-profile-photo").innerHTML = photo;
     }
 
@@ -456,7 +445,7 @@ export async function openSwitcher({ onImport = null, isCurrent = null, chats = 
             dialog.close();
             // Re-selecting this inbox may supersede an in-flight change.
             // Its server write matters, but its mounted room is still valid.
-            if (!chats || previous !== identity.id) profilesChanged({ selection: answer, switched: true });
+            if (!chats || previous !== identity.id) profilesChanged({ selection: answer });
             return;
         } catch (error) {
             if (!canChoose()) return dialog.close();

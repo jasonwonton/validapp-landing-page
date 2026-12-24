@@ -8,7 +8,6 @@
 // and following; Suggest this profile to my friends.
 
 import { alertSheet } from "../ui-dialogs.js";
-import { friendConsent, rememberFriendChoice } from "./friend-ask.js";
 import { COPY } from "./model.js";
 import { forYouConfig, forYouScreens, forYouUserId, profilesChanged } from "./profile-gate.js";
 import { SETUP_COPY, errorCode, errorDetail, hasForYouProfile, refusalMessage } from "./setup-model.js";
@@ -463,13 +462,9 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null, c
 // Edit and Find friends share one opt-in control. A lost response must
 // never be displayed as a confirmed change.
 export function suggestionConsentCard(identity, setupAPI, current) {
-    // The editor can open before a signed-in For You session is attached.
-    // Keep the draft available without offering an unbound privacy control.
-    if (!forYouUserId() || !forYouScreens()?.api) return document.createDocumentFragment();
     const card = document.createElement("div");
     card.className = "fy-setup-card fy-edit-setting";
     const state = { suggest: null, suggestWorking: false, suggestError: null };
-    const choice = friendConsent(identity.id, setupAPI);
     function render() {
         card.innerHTML = `${state.suggest !== null
                     ? switchMarkup("suggest", EDIT_COPY.suggestTitle, "", state.suggest, state.suggestWorking)
@@ -478,39 +473,41 @@ export function suggestionConsentCard(identity, setupAPI, current) {
                 <p class="fy-setup-detail fy-edit-small">${esc(EDIT_COPY.suggestDetail)}</p>
                 ${noticeMarkup(state.suggestError)}`;
     }
+    const readConsent = (answer) => (typeof answer === "boolean" ? answer : typeof answer?.enabled === "boolean" ? answer.enabled : null);
 
     async function loadSuggest() {
         if (state.suggestWorking) return;
         state.suggestWorking = true;
         render();
-        state.suggest = await choice.load();
-        if (!choice.current()) return;
-        state.suggestWorking = false;
-        state.suggestError = state.suggest === null ? EDIT_COPY.settingLoadFailed : null;
-        if (state.suggest) {
-            rememberFriendChoice(identity.id);
-            removePrompt();
+        try {
+            state.suggest = readConsent(await setupAPI.friendSuggestionConsent(identity.id));
+            state.suggestError = state.suggest === null ? EDIT_COPY.settingLoadFailed : null;
+        } catch (_) {
+            state.suggest = null;
+            state.suggestError = EDIT_COPY.settingLoadFailed;
+        } finally {
+            state.suggestWorking = false;
         }
         render();
     }
 
-    function removePrompt() {
-        const prompt = document.querySelector("[data-fy-friend-ask]");
-        if (prompt?.dataset.fyFriendAsk === identity.id) prompt.remove();
-    }
-
     async function setSuggest(value) {
-        if (!current() || !choice.current() || state.suggestWorking || state.suggest === null) return;
+        if (!current() || state.suggestWorking) return;
         state.suggestWorking = true;
         render();
-        // The editor may close while the write is still in flight. Keep
-        // the old prompt from offering a conflicting choice underneath it.
-        removePrompt();
-        const confirmed = await choice.save(value);
-        if (!choice.current()) return;
-        state.suggest = confirmed;
-        state.suggestError = confirmed === value ? null : confirmed === null ? EDIT_COPY.settingUnconfirmed : EDIT_COPY.settingFailed;
-        state.suggestWorking = false;
+        try {
+            await setupAPI.setFriendSuggestionConsent(identity.id, value);
+            state.suggest = value;
+            state.suggestError = null;
+        } catch (_) {
+            // A request can succeed even when its answer is lost.
+            if (!current()) return;
+            const confirmed = readConsent(await setupAPI.friendSuggestionConsent(identity.id).catch(() => null));
+            state.suggest = confirmed;
+            state.suggestError = confirmed === value ? null : confirmed === null ? EDIT_COPY.settingUnconfirmed : EDIT_COPY.settingFailed;
+        } finally {
+            state.suggestWorking = false;
+        }
         render();
     }
 

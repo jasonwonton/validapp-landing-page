@@ -29,8 +29,6 @@ export function clearRuntimeStyles(element, ...properties) {
     if (!element?.hasAttribute(RUNTIME_STYLE_ATTRIBUTE)) return;
     for (const property of properties) element.style.removeProperty(property);
     if (!element.style.length) {
-        // Chrome writes the attribute late; unread, it comes back as style="".
-        element.getAttribute("style");
         element.removeAttribute("style");
         element.removeAttribute(RUNTIME_STYLE_ATTRIBUTE);
     }

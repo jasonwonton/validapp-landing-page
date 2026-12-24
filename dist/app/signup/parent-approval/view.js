@@ -159,7 +159,6 @@ export function frameMarkup(copy) {
     return `<div class="pa-screen">
         <div class="signup-flow-controls"><button class="signup-back-button" type="button" data-pa-action="back" aria-label="${escapeHTML(copy.backToAge)}">‹</button></div>
         <div class="pa-body" data-pa-body></div>
-        <div class="signup-turnstile" data-pa-check aria-label="Security verification"></div>
         <div class="pa-actions" data-pa-actions></div>
     </div>`;
 }

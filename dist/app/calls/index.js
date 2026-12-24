@@ -1,18 +1,12 @@
-import { callIcon, createCallLayout, createCallTile } from "./layout.js";
-import { createCallFaces } from "./faces.js";
-import { createCallFloat } from "./float.js";
 import { uiIcon } from '../ui-icons.js';
 import { userMessage } from '../user-message.js';
 import { confirmSheet } from '../ui-dialogs.js';
-import { openConnectedPeople } from "./participants.js";
 import { createRingback, createRingtone } from './ringback.js';
 import { createAudioUnlock } from './audio-unlock.js';
 import { reportCallStartBlocked } from './start-blocked.js';
 import { AUDIO_SAMPLE_INTERVAL_MS, CallAudioHealth, readIncomingAudioStats, readOutgoingAudioStats } from './audio-health.js';
 import { sendCallQualitySummary } from './call-diagnostics.js';
 import { callFailureEvent, disconnectReasonLabel, reportCallFailure } from './call-failures.js';
-import { remaining } from "./active.js";
-import { isGroupChatSummary } from "../chat/models.js";
 import { serverClock } from '../server-clock.js';
 const TERMINAL_STATES = new Set(["ended", "declined", "missed", "cancelled", "failed"]);
 // The server's ring window when a call does not show it (CALL_RINGING_SECONDS)
@@ -35,18 +29,6 @@ function readJoinedHere() {
 function writeJoinedHere(ids) {
     try { sessionStorage.setItem(JOINED_HERE_KEY, JSON.stringify([...ids].slice(-16))); } catch (_) { /* Memory still holds it. */ }
 }
-// How long an ended call says why before its screen closes.
-const OUTCOME_MS = 2500;
-const POOR_CONNECTION = new Set(['poor', 'lost']);
-
-// CallParticipantSummaryPolicy.connectedTitle.
-function connectedTitle(people) {
-    const names = people.map(person => person.name?.trim() || 'Student');
-    if (!names.length) return 'Waiting for others…';
-    if (names.length < 3) return names.join(' and ');
-    return `${names[0]}, ${names[1]} + ${names.length - 2}`;
-}
-
 const callOutcome = state => ({ declined: 'Call declined', missed: 'No answer', cancelled: 'Call cancelled', failed: 'Could not connect' }[state] || 'Call ended');
 
 async function loadLiveKit() {
@@ -77,16 +59,12 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (call?.chat_id) void Promise.resolve().then(() => onCallChanged?.(call)).catch(() => {});
     }
     let currentCall = null;
-    let pendingJoin = null, joinedExisting = null;
-    let participantSheet = null;
     let room = null;
     let liveKit = null;
     let cameraReservationId = null;
     let cameraRequestId = null;
     let cameraEnabled = false;
-    // The mic starts unpublished. Only an explicit unmuted intent can publish
-    // it, including after connecting or recovering a silent microphone.
-    let muted = true, muteRequested = false, changingMic = false;
+    let muted = false;
     let operationInFlight = false;
     let ending = false;
     let lifecycleTimer = null;
@@ -102,7 +80,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     let facingMode = 'user';
     let cameraPausedForBackground = false;
     let wakeLock = null, wantWakeLock = false;
-    let leavePrompt = null;
+    let leavePromptOpen = false;
     let minimized = false;
     let vibrationTimer = null;
     // When this page began ringing for an incoming call (performance.now()).
@@ -121,17 +99,13 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     // device, and stops: never joins.
     function showAnsweredElsewhere(call) {
         currentCall = call;
-        setTitle(call.caller_name || "Valid call");
+        titleNode.textContent = call.caller_name || "Valid call";
         return finish({ notifyBackend: false, outcome: "Answered on another device" });
     }
-    // The name the call was opened with. The screen shows the first person who
-    // joined instead, as ActiveCallView does.
-    let callTitle = '', endTimer = null;
-    const faces = createCallFaces({ api, viewer: () => getUser()?.id, onChange: () => { if (currentCall || outgoing) renderParticipants(); } });
     // In-call audio checks (audio-health.js): sampled while connected.
     let audioHealth = null, audioTimer = null, audioSampling = false, audioCall = null;
     let soundBlocked = false, micSilent = false, audioWarning = null, autoMicRestarts = { ended: 0, silent: 0 };
-    let micRestarting = false;
+    let micRestarting = false, pendingMuteToggle = false;
     // A capture seen ended at the last sample: LiveKit restarts an ended mic
     // itself (LocalParticipant handleTrackEnded), so the page restarts it only
     // if it is still the same ended capture one sample later.
@@ -142,27 +116,24 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     // Participant tiles are keyed and diffed, never rebuilt, so media keeps
     // playing and "Tap to enable sound" does not reappear on every event.
     const tiles = new Map();
+    let placeholderTile = null;
 
     const dialog = document.createElement("dialog");
     dialog.className = "call-overlay";
     dialog.setAttribute("aria-label", "Valid call");
     dialog.innerHTML = `
         <section class="call-card">
-            <header><button class="call-round" type="button" data-call-minimize aria-label="Minimize call" hidden></button><button class="call-people" data-call-people aria-label="Participants" type="button" hidden>${uiIcon('group')}<span><strong></strong><small></small></span></button><button class="call-round" type="button" data-call-flip aria-label="Switch camera" hidden>${uiIcon('flip')}</button></header>
-            <div class="call-network" data-call-network hidden></div>
-            <div class="call-deadline" data-call-deadline hidden>
-                ${uiIcon("clock")}<span role="alert">Call ending soon</span><span role="timer"></span>
-            </div>
+            <header><span class="call-kind" aria-hidden="true">${uiIcon('phone')}</span><button class="call-minimize" type="button" data-call-minimize aria-label="Minimize call" hidden>${uiIcon('down')}</button><div><strong data-call-title>Valid call</strong><small data-call-status>Connecting…</small></div></header>
             <div class="call-media-grid" data-call-media aria-live="polite"></div>
-            <div class="call-identity"><b class="call-participant-avatar" aria-hidden="true"></b><strong data-call-title>Valid call</strong><small data-call-count hidden></small><small data-call-status>Connecting…</small></div>
             <div class="call-incoming-actions hidden" data-call-incoming-actions>
-                <button class="call-decline" type="button" data-call-decline aria-label="Decline call">${uiIcon('hangup')}<span aria-hidden="true">Decline</span></button>
-                <button class="call-accept" type="button" data-call-accept aria-label="Accept call">${uiIcon('phone')}<span aria-hidden="true">Accept</span></button>
+                <button class="call-decline" type="button" data-call-decline aria-label="Decline call">${uiIcon('hangup')}</button>
+                <button class="call-accept" type="button" data-call-accept aria-label="Accept call">${uiIcon('phone')}</button>
             </div>
             <div class="call-active-actions hidden" data-call-active-actions>
                 <button type="button" data-call-audio aria-label="Mute" aria-pressed="false">${uiIcon('mic')}</button>
                 <button type="button" data-call-output aria-label="Audio output" hidden>${uiIcon('speaker')}</button>
                 <button type="button" data-call-video aria-label="Turn camera on" aria-pressed="false">${uiIcon('video-off')}</button>
+                <button type="button" data-call-flip aria-label="Switch camera" hidden>${uiIcon('flip')}</button>
                 <button class="call-hangup" type="button" data-call-hangup aria-label="End call">${uiIcon('hangup')}</button>
             </div>
             <div class="call-audio-warning" role="alert" data-call-audio-warning hidden>
@@ -181,22 +152,14 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     compactBar.hidden = true;
     compactBar.setAttribute('role', 'region');
     compactBar.setAttribute('aria-label', 'Ongoing call');
-    compactBar.innerHTML = `<button type="button" class="call-compact-return" data-call-restore aria-describedby="callCompactStatus"><b class="call-participant-avatar" aria-hidden="true"></b><span><strong data-call-compact-title></strong><small id="callCompactStatus" data-call-compact-status></small></span>${callIcon('chevron-up')}</button><button type="button" class="call-compact-mute" data-call-compact-mute aria-label="Mute">${uiIcon('mic')}</button><button type="button" class="call-compact-end" data-call-compact-end aria-label="End call">${uiIcon('hangup')}</button>`;
+    compactBar.innerHTML = `<button type="button" class="call-compact-return" data-call-restore><b class="call-participant-avatar" aria-hidden="true"></b><span><strong data-call-compact-title></strong><small data-call-compact-status></small></span>${uiIcon('down')}</button><button type="button" class="call-compact-mute" data-call-compact-mute aria-label="Mute">${uiIcon('mic')}</button><button type="button" class="call-compact-end" data-call-compact-end aria-label="End call">${uiIcon('hangup')}</button>`;
     document.body.append(compactBar);
 
-    const callFloat = createCallFloat({ onReturn: () => restoreCall() });
-    const deadlineNotice = dialog.querySelector("[data-call-deadline]");
-    const countdown = deadlineNotice.querySelector('[role="timer"]');
-    const compactStatus = compactBar.querySelector("[data-call-compact-status]");
     const titleNode = dialog.querySelector("[data-call-title]");
     const statusNode = dialog.querySelector("[data-call-status]");
-    const countNode = dialog.querySelector("[data-call-count]");
-    const networkNode = dialog.querySelector("[data-call-network]");
-    const faceNode = dialog.querySelector(".call-identity > b");
     statusNode.setAttribute('role', 'status');
     statusNode.setAttribute('aria-live', 'polite');
     const mediaNode = dialog.querySelector("[data-call-media]");
-    const layout = createCallLayout(mediaNode);
     const incomingActions = dialog.querySelector("[data-call-incoming-actions]");
     const activeActions = dialog.querySelector("[data-call-active-actions]");
     const soundButton = dialog.querySelector("[data-call-enable-sound]");
@@ -247,23 +210,9 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     const enabled = () => getConfig()?.enable_calls === true && getConfig()?.enable_web_calls === true;
     const userId = () => getUser()?.id;
 
-    function setTitle(value) {
-        callTitle = value;
-        titleNode.textContent = value;
-    }
-
-    // The person a one-to-one call is with, before and after they join.
-    function primaryPerson() {
-        const [person] = room?.remoteParticipants.values() || [];
-        if (person) return person.identity;
-        const others = (currentCall?.participant_user_ids || []).filter(id => String(id) !== String(userId()));
-        if (others.length === 1) return others[0];
-        return currentCall?.viewer_invitation_state === 'invited' ? currentCall.initiated_by_user_id : null;
-    }
-
     function setStatus(value) {
         statusNode.textContent = value;
-        if (deadlineNotice.hidden) compactStatus.textContent = value;
+        compactBar.querySelector('[data-call-compact-status]').textContent = value;
     }
 
     async function acquireWakeLock() {
@@ -302,33 +251,21 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         try { navigator.vibrate?.(0); } catch (_) { /* Nothing to cancel. */ }
     }
 
-    // A video call shrinks to a floating picture, a voice call to a bar
-    // (iOS CallOverlayWindowController). When the last camera turns off the
-    // picture becomes the bar.
-    function minimizeCall() {
+    function showCompactBar() {
         if (!currentCall || currentCall.viewer_invitation_state === 'invited') return;
         minimized = true;
-        showMinimized();
+        const title = titleNode.textContent.trim();
+        compactBar.querySelector('[data-call-compact-title]').textContent = title;
+        compactBar.querySelector('.call-participant-avatar').textContent = title.slice(0, 1).toUpperCase();
+        compactBar.querySelector('[data-call-compact-status]').textContent = statusNode.textContent;
+        compactBar.querySelector('[data-call-restore]').setAttribute('aria-label', `Return to call with ${title}`);
+        compactBar.hidden = false;
+        document.body.classList.add('call-minimized');
         if (dialog.open) dialog.close();
-    }
-
-    function showMinimized() {
-        const live = [...tiles.values()].filter(tile => tile.avatar.hidden);
-        const tile = live.find(item => item.card.classList.contains('is-stage')) || live.find(item => !item.isLocal) || live[0];
-        const video = tile && [...tile.tracks].find(([track, element]) => track.kind === 'video' && !element.hidden);
-        if (video) callFloat.show(video[0], { mirrored: video[1].classList.contains('mirrored'), title: callTitle });
-        else callFloat.hide();
-        compactBar.querySelector('[data-call-compact-title]').textContent = callTitle;
-        faces.paint(compactBar.querySelector('.call-participant-avatar'), primaryPerson(), callTitle);
-        if (deadlineNotice.hidden) compactStatus.textContent = statusNode.textContent;
-        compactBar.querySelector('[data-call-restore]').setAttribute('aria-label', `Return to call with ${callTitle}`);
-        compactBar.hidden = Boolean(video);
-        document.body.classList.toggle('call-minimized', !video);
     }
 
     function hideCompactBar() {
         minimized = false;
-        callFloat.hide();
         compactBar.hidden = true;
         document.body.classList.remove('call-minimized');
     }
@@ -350,106 +287,15 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         return ringStarted.at + (Number.isFinite(window) ? Math.min(MAXIMUM_RING_MS, Math.max(15_000, window)) : DEFAULT_RING_MS);
     }
 
-    // A group may already be active while this viewer is still invited.
-    // An older read or join response must not undo their own acceptance.
-    function predatesAnswer(snapshot) {
-        if (currentCall?.state !== "active" || currentCall.id !== snapshot.id) return false;
-        return snapshot.state === "ringing" || (snapshot.state === "active" &&
-            currentCall.viewer_invitation_state === "accepted" && snapshot.viewer_invitation_state === "invited");
-    }
-
-    // A group can remain active after our removal. Both the deadline read
-    // and realtime refresh must retire our media without ending that group.
-    const rejoinRevoked = call => joinedExisting && (!joinedExisting.sameViewer() ||
-        call.id !== currentCall.id || call.chat_id !== currentCall.chat_id ||
-        call.viewer_can_join === false || call.viewer_invitation_state !== 'accepted');
-    const rejoinDenied = error => joinedExisting && [401, 403, 404, 410].includes(error?.status);
-
-    const DURATION_WARNING_MS = 5 * 60_000;
-    let durationClock = null;
-
-    function durationLeft(call, deadline) {
-        // Unlike ringing, the hard cutoff needs even sub-five-second offsets.
-        // A wall clock adjustment invalidates the shared measurement. Keep
-        // advancing the last server instant until a fresh measurement arrives.
-        const offset = serverClock.offset();
-        const now = performance.now();
-        if (offset !== null || durationClock?.id !== call.id) {
-            durationClock = { id: call.id, server: Date.now() + (offset ?? 0), at: now, measured: offset !== null };
-        }
-        return deadline - durationClock.server - (now - durationClock.at);
-    }
-
-    function showRemaining(ms) {
-        const warning = ms > 0 && ms <= DURATION_WARNING_MS;
-        deadlineNotice.hidden = !warning;
-        if (!warning) {
-            if (compactStatus.textContent !== statusNode.textContent) compactStatus.textContent = statusNode.textContent;
-            return;
-        }
-        const seconds = Math.ceil(ms / 1000);
-        const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-        countdown.textContent = time;
-        compactStatus.textContent = `Ends in ${time}`;
-    }
-
-    // Like CallCoordinator.scheduleDurationLimit, wake to recheck the server
-    // clock, never to poll the API. A hanging read must not keep the mic live.
-    function scheduleDurationLimit(call, deadline) {
-        if (ending || currentCall !== call) return;
-        const left = durationLeft(call, deadline);
-        // A device clock a day or more off is never measured (server-clock.js),
-        // and would call every call finished. Only the server ends those.
-        if (!durationClock.measured && left <= 0) {
-            showRemaining(null);
-            lifecycleTimer = setTimeout(() => checkUnmeasuredCall(call, deadline), UNMEASURED_CHECK_MS);
-            return;
-        }
-        if (left <= 0) {
-            const compact = minimized;
-            void finish({ notifyBackend: false, outcome: compact ? null : "Call ended" });
-            if (compact) showToast?.("Call ended");
-            return;
-        }
-        showRemaining(left);
-        const next = left > DURATION_WARNING_MS ? Math.min(5000, left - DURATION_WARNING_MS)
-            : left % 1000 || 1000;
-        lifecycleTimer = setTimeout(() => scheduleDurationLimit(call, deadline), Math.ceil(next));
-    }
-
-    const UNMEASURED_CHECK_MS = 60_000;
-    async function checkUnmeasuredCall(call, deadline) {
-        if (ending || currentCall !== call) return;
-        lifecycleTimer = setTimeout(() => scheduleDurationLimit(call, deadline), UNMEASURED_CHECK_MS);
-        const token = generation;
-        const latest = await api.getCall(userId(), call.id).catch(() => null);
-        if (!latest || !isCurrent(token) || currentCall !== call) return;
-        if (TERMINAL_STATES.has(latest.state)) return finish({ notifyBackend: false, outcome: callOutcome(latest.state) });
-        // This read may have measured the clock.
-        clearTimeout(lifecycleTimer);
-        scheduleDurationLimit(call, deadline);
-    }
-
     // Past a deadline, a status read that fails or never answers is retried
     // every 15 s; an incoming ringer closes after this many.
     const STATUS_RETRY_MS = 15_000, MAX_STATUS_FAILURES = 4;
 
-    // Still ringing here, but the server has marked this person's invitation
-    // missed: a group call goes on without them, so the ringer closes.
-    const missedHere = (call) => currentCall?.viewer_invitation_state === "invited" && !operationInFlight
-        && call.viewer_invitation_state === "missed" && !TERMINAL_STATES.has(call.state);
-
     function scheduleLifecycleCheck(call, { failures = 0 } = {}) {
         clearTimeout(lifecycleTimer);
         lifecycleTimer = null;
-        // Others may have answered a group call that still rings here: the ring ends on its own time.
-        const stillInvited = call?.viewer_invitation_state === "invited" && call.ringing_expires_at;
-        const deadline = call?.state === "active" && !stillInvited ? call.max_ends_at : call?.ringing_expires_at;
+        const deadline = call?.state === "active" ? call.max_ends_at : call?.ringing_expires_at;
         const deadlineTime = Date.parse(deadline || "");
-        if (call?.state === "active" && call.viewer_invitation_state === "accepted" && Number.isFinite(deadlineTime)) {
-            return scheduleDurationLimit(call, deadlineTime);
-        }
-        showRemaining(null);
         if (!Number.isFinite(deadlineTime)) return;
         const ringingHere = call.state !== "active" && call.viewer_invitation_state === "invited";
         const measured = serverClock.measuredMillisecondsUntil(deadlineTime);
@@ -489,23 +335,18 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             scheduleLifecycleCheck(currentCall, due ? { failures: failures + 1 } : {});
             try {
                 const refreshed = await api.getCall(userId(), call.id);
-                if (!isCurrent(token) || currentCall !== call || predatesAnswer(refreshed)) return;
-                if (rejoinRevoked(refreshed)) return finish({ notifyBackend: false });
-                if (missedHere(refreshed)) return finish({ notifyBackend: false, outcome: callOutcome("missed") });
+                if (!isCurrent(token)) return;
                 currentCall = refreshed;
                 if (TERMINAL_STATES.has(refreshed.state)) await finish({ notifyBackend: false, outcome: callOutcome(refreshed.state) });
                 else { scheduleLifecycleCheck(refreshed); renderParticipants(); }
-            } catch (error) {
-                if (!isCurrent(token) || currentCall !== call) return;
-                if (rejoinDenied(error)) return finish({ notifyBackend: false });
-                if (due) setStatus("Call status unavailable");
+            } catch (_) {
+                if (isCurrent(token) && due) setStatus("Call status unavailable");
             }
         }, Math.max(floor, Math.min(12 * 60 * 60_000, wait + 250)));
     }
 
     function showDialog() {
         if (minimized) return;
-        clearTimeout(endTimer);
         if (!dialog.open) dialog.showModal();
     }
 
@@ -515,36 +356,30 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         incomingActions.classList.toggle("hidden", !incoming);
         activeActions.classList.toggle("hidden", incoming);
         minimizeButton.hidden = incoming;
-        dialog.classList.toggle('is-incoming', incoming);
         if (!incoming) stopIncomingAlert();
-        updateControls();
     }
 
-    // Never claim a live mic is muted until the provider confirms it.
-    const confirmedMute = () => muted && muteRequested && !changingMic;
-    const canToggleMute = () => !ending && (currentCall || outgoing) && currentCall?.viewer_invitation_state !== 'invited';
-
     function updateControls() {
-        const showMuted = confirmedMute();
-        for (const button of [microphoneButton, compactBar.querySelector('[data-call-compact-mute]')]) {
-            button.innerHTML = uiIcon(showMuted ? 'mic-off' : 'mic');
-            button.setAttribute('aria-label', showMuted ? 'Unmute' : 'Mute');
-            button.setAttribute('aria-pressed', String(showMuted));
-            button.setAttribute('aria-busy', String(changingMic || micRestarting));
-            button.disabled = !canToggleMute();
-        }
+        microphoneButton.innerHTML = uiIcon(muted ? 'mic-off' : 'mic');
+        microphoneButton.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+        microphoneButton.setAttribute("aria-pressed", String(muted));
         cameraButton.innerHTML = uiIcon(cameraEnabled ? 'video' : 'video-off');
         cameraButton.setAttribute('aria-label', cameraEnabled ? 'Turn camera off' : 'Turn camera on');
         cameraButton.setAttribute("aria-pressed", String(cameraEnabled));
         cameraButton.disabled = operationInFlight || !room;
+        microphoneButton.disabled = (operationInFlight && !micRestarting) || !room;
         incomingActions.querySelectorAll('button').forEach(button => { button.disabled = operationInFlight; });
         const output = dialog.querySelector('[data-call-output]');
         output.hidden = !(navigator.mediaDevices?.selectAudioOutput && HTMLMediaElement.prototype.setSinkId);
         output.disabled = operationInFlight || !room;
         flipButton.hidden = !cameraEnabled;
         flipButton.disabled = operationInFlight || !room;
-        restartMicButton.disabled = operationInFlight || changingMic || !room;
+        restartMicButton.disabled = operationInFlight || !room;
         renderAudioWarning();
+        const compactMute = compactBar.querySelector('[data-call-compact-mute]');
+        compactMute.innerHTML = uiIcon(muted ? 'mic-off' : 'mic');
+        compactMute.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+        compactMute.disabled = (operationInFlight && !micRestarting) || !room;
     }
 
     // Every way this fails is before the server hears of the call, so each one
@@ -603,9 +438,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     }
 
     function clearAttachedMedia() {
-        layout.reset();
         for (const key of [...tiles.keys()]) removeTile(key);
         for (const element of [...attachedMedia.keys()]) detachElement(element);
+        placeholderTile?.remove();
+        placeholderTile = null;
         mediaNode.replaceChildren();
     }
 
@@ -628,133 +464,71 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     function syncTile(key, participant, isLocal) {
         let tile = tiles.get(key);
         if (!tile) {
-            tile = createCallTile(isLocal);
+            const card = document.createElement("article");
+            card.className = "call-participant";
+            const avatar = document.createElement('b'); avatar.className = 'call-participant-avatar';
+            const label = document.createElement("span");
+            card.append(avatar, label);
+            tile = { card, avatar, label, tracks: new Map() };
             tiles.set(key, tile);
         }
         const name = isLocal ? "You" : participant.name || "Student";
         if (tile.label.textContent !== name) tile.label.textContent = name;
-        faces.paint(tile.avatar, isLocal ? userId() : participant.identity, name);
-        tile.person = participant;
-        // LiveKit publishes before its enable promise resolves. An open camera
-        // prompt can then delay the next redraw indefinitely.
-        tile.muted = isLocal ? (microphonePublication()?.isMuted ?? muted) : participant.isMicrophoneEnabled === false;
-        tile.hasCamera = tile.cameraOn = false;
-        let showsVideo = false;
+        if (tile.avatar.textContent !== name.slice(0, 1).toUpperCase()) tile.avatar.textContent = name.slice(0, 1).toUpperCase();
         const present = new Set();
         for (const publication of participant.trackPublications?.values?.() || []) {
             const track = publication.track;
-            if (publication.source === "microphone" && publication.isMuted) tile.muted = true;
-            if (publication.source === "camera" || track?.kind === "video") {
-                tile.hasCamera = true;
-                tile.cameraOn ||= !publication.isMuted && !track?.isMuted;
-            }
             if (!track) continue;
             present.add(track);
             if (!tile.tracks.has(track)) tile.tracks.set(track, attachTrack(track, tile.card, isLocal));
-            if (track.kind === "video") {
-                const element = tile.tracks.get(track);
-                element.hidden = Boolean(publication.isMuted || track.isMuted);
-                element.classList.toggle("mirrored", isLocal && facingMode === "user");
-                showsVideo ||= !element.hidden;
-            }
         }
         for (const [track, element] of [...tile.tracks]) {
             if (present.has(track)) continue;
             detachElement(element);
             tile.tracks.delete(track);
         }
+        let showsVideo = false;
+        for (const [track, element] of tile.tracks) {
+            if (track.kind !== 'video') continue;
+            showsVideo = true;
+            // The front-camera self view is mirrored, like every camera app.
+            element.classList.toggle('mirrored', isLocal && facingMode === 'user');
+        }
         tile.avatar.hidden = showsVideo;
-        tile.card.classList.toggle("is-camera-off", !tile.cameraOn);
-        tile.card.classList.toggle("is-poor", POOR_CONNECTION.has(participant.connectionQuality));
-        return tile;
-    }
-
-    const peopleButton = dialog.querySelector("[data-call-people]");
-    function showParticipants() {
-        if (!room || !currentCall || !mediaReady || reconnecting || ending || participantSheet?.open()) return;
-        const token = generation, activeRoom = room, callId = currentCall.id;
-        const viewer = userId(), revision = api.sessionRevision;
-        const current = () => isCurrent(token) && room === activeRoom && currentCall?.id === callId
-            && viewer && userId() === viewer && api.sessionRevision === revision;
-        if (!current()) return;
-        participantSheet = openConnectedPeople({
-            api, viewer, callId, room, current, getConfig, faces,
-            onClose: sheet => { if (participantSheet?.sheet === sheet) participantSheet = null; },
-            canRemove: () => currentCall?.initiated_by_user_id === viewer,
-            leave: () => { if (current()) void finish(); },
-            removed: result => {
-                if (!current() || result?.id !== callId) return;
-                if (TERMINAL_STATES.has(result.state)) void finish({ notifyBackend: false });
-                else notifyHistory(result);
-            },
-        });
+        return tile.card;
     }
 
     function renderParticipants() {
-        peopleButton.hidden = !mediaReady || !room || !currentCall || reconnecting || ending;
-        if (peopleButton.hidden) participantSheet?.close();
-        else {
-            const total = room.remoteParticipants.size + 1;
-            const [title, count] = peopleButton.querySelector("span").children;
-            title.textContent = connectedTitle([...room.remoteParticipants.values()]);
-            count.textContent = `${total} connected`;
-            peopleButton.setAttribute("aria-label", `Participants, ${total} connected`);
-            participantSheet?.refresh();
-        }
         if (currentCall?.state === 'active' || room?.remoteParticipants.size > 0) ringbackFinished = true;
         if (outgoing && currentCall && mediaReady && !reconnecting && !ending && !ringbackFinished && !TERMINAL_STATES.has(currentCall.state)) ringback.play();
         else ringback.stop();
-        if (currentCall) void faces.load([...(currentCall?.participant_user_ids || []), userId()]);
         const count = room?.remoteParticipants.size || 0;
-        // CallConnectionStatusPolicy.
-        const connectionStatus = reconnecting ? 'Reconnecting…' : !mediaReady ? 'Connecting…' : count > 0 ? 'Connected' : outgoing ? 'Calling…' : 'Waiting for others…';
-        const order = [];
-        if (!room || (!count && !cameraEnabled)) {
-            layout.reset();
+        const connectionStatus = reconnecting ? 'Reconnecting…' : !mediaReady ? 'Connecting…' : count > 0 ? 'Connected' : currentCall?.state === 'active' ? 'Connecting audio…' : 'Waiting for an answer…';
+        if (!room || (!room.remoteParticipants.size && !cameraEnabled)) {
             for (const key of [...tiles.keys()]) removeTile(key);
-        } else {
-            order.push(syncTile('local', room.localParticipant, true));
-            const keys = new Set(['local']);
-            for (const [key, participant] of room.remoteParticipants.entries()) {
-                const tileKey = `remote:${participant.identity || participant.sid || key}`;
-                keys.add(tileKey);
-                order.push(syncTile(tileKey, participant, false));
+            if (!placeholderTile) {
+                placeholderTile = document.createElement('div');
+                placeholderTile.className = 'call-avatar';
+                placeholderTile.append(Object.assign(document.createElement('b'), { className: 'call-participant-avatar' }));
             }
-            for (const key of [...tiles.keys()]) if (!keys.has(key)) removeTile(key);
-            layout.sync(order);
+            const initial = titleNode.textContent.trim().slice(0, 1).toUpperCase();
+            if (placeholderTile.firstChild.textContent !== initial) placeholderTile.firstChild.textContent = initial;
+            if (mediaNode.firstChild !== placeholderTile || mediaNode.childNodes.length !== 1) mediaNode.replaceChildren(placeholderTile);
+            if (room || outgoing) setStatus(connectionStatus);
+            return;
         }
-        renderIdentity(order, count);
-        if (room || outgoing) setStatus(connectionStatus);
-        const network = !room || !mediaReady || ending ? null : reconnecting ? 'Reconnecting…'
-            : POOR_CONNECTION.has(room.localParticipant?.connectionQuality) ? 'Poor connection' : null;
-        networkNode.hidden = !network;
-        if (networkNode.dataset.kind !== String(network)) {
-            networkNode.dataset.kind = String(network);
-            networkNode.innerHTML = network ? `${callIcon(reconnecting ? 'reconnect' : 'poor')}${network}` : '';
+        if (placeholderTile) { placeholderTile.remove(); placeholderTile = null; }
+        const order = [syncTile('local', room.localParticipant, true)];
+        const keys = new Set(['local']);
+        for (const [key, participant] of room.remoteParticipants.entries()) {
+            const tileKey = `remote:${participant.identity || participant.sid || key}`;
+            keys.add(tileKey);
+            order.push(syncTile(tileKey, participant, false));
         }
-        if (minimized) showMinimized();
-    }
-
-    // ActiveCallView.callContent: a call with no camera on is one large
-    // picture of the other person; tiles start with the first camera. The
-    // tiles stay in the page either way, since they hold the voices.
-    function renderIdentity(order, count) {
-        const cameras = order.some(tile => tile.cameraOn);
-        const voice = !cameras && (order.length < 2 || currentCall?.media_type !== 'video');
-        const stage = voice ? 'voice' : order.length < 2 ? 'waiting' : 'video';
-        dialog.dataset.stage = stage;
-        const [person] = room?.remoteParticipants.values() || [];
-        const name = person?.name?.trim() || callTitle;
-        const title = stage === 'waiting' ? `Calling ${callTitle}` : name;
-        if (titleNode.textContent !== title) titleNode.textContent = title;
-        faces.paint(faceNode, primaryPerson(), name);
-        countNode.hidden = !voice || !room || !mediaReady;
-        countNode.textContent = `${count + 1} connected`;
-        const icon = cameras ? 'pip' : 'chevron-down';
-        if (minimizeButton.dataset.icon !== icon) {
-            minimizeButton.dataset.icon = icon;
-            minimizeButton.innerHTML = callIcon(icon);
-        }
+        for (const key of [...tiles.keys()]) if (!keys.has(key)) removeTile(key);
+        // Moving a playing element can pause it: only reorder when the order changed.
+        if (order.some((card, index) => mediaNode.children[index] !== card) || mediaNode.children.length !== order.length) mediaNode.replaceChildren(...order);
+        setStatus(connectionStatus);
     }
 
     // Call inside a tap: everything that plays starts before the first await
@@ -881,7 +655,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             const ended = endedNow && endedCapture === capture;
             endedCapture = endedNow ? capture : null;
             const retry = ended ? autoMicRestarts.ended < 2 : !endedNow && result.micSilent && autoMicRestarts.silent < 1;
-            if (retry && !document.hidden && !operationInFlight && !changingMic && !muteRequested) {
+            if (retry && !document.hidden && !operationInFlight) {
                 autoMicRestarts[ended ? 'ended' : 'silent'] += 1;
                 void restartMicrophone({ quiet: true });
                 return;
@@ -894,9 +668,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
 
     // Another app may have let go of the mic: ask the browser for it again.
     async function restartMicrophone({ quiet = false } = {}) {
-        if (!room || operationInFlight || changingMic || muteRequested) return;
+        if (!room || operationInFlight) return;
         const token = generation;
         operationInFlight = true;
+        // Mute stays available: a tap meanwhile is applied when this finishes.
         micRestarting = true;
         updateControls();
         try {
@@ -904,8 +679,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             if (track?.restartTrack) await track.restartTrack();
             else {
                 await room.localParticipant.setMicrophoneEnabled(false);
-                if (!isCurrent(token)) return;
-                muted = true;
+                await room.localParticipant.setMicrophoneEnabled(true);
             }
             if (!isCurrent(token)) return;
             audioHealth?.micRestarted();
@@ -913,12 +687,12 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         } catch (error) {
             if (isCurrent(token) && !quiet) showToast?.(permissionMessage(error, 'audio'));
         } finally {
+            micRestarting = false;
             if (isCurrent(token)) {
-                micRestarting = false;
                 operationInFlight = false;
                 updateControls();
-                void applyMicrophoneIntent();
-            }
+                if (pendingMuteToggle) { pendingMuteToggle = false; void toggleMute(); }
+            } else pendingMuteToggle = false;
         }
     }
 
@@ -954,36 +728,14 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         const rerender = () => { if (isCurrent(token)) renderParticipants(); };
         room.on(liveKit.RoomEvent.TrackSubscribed, rerender);
         room.on(liveKit.RoomEvent.TrackUnsubscribed, rerender);
-        const syncPublication = (publication, participant) => {
-            if (!isCurrent(token)) return;
-            const mic = microphonePublication();
-            if ((!participant || participant === room.localParticipant) && (!publication || publication === mic)
-                && !changingMic && typeof mic?.isMuted === "boolean" && muted !== mic.isMuted) {
-                muted = mic.isMuted;
-                // After failed device recovery, wait for an explicit Unmute.
-                // Conversely, a restored track must respect a prior Mute.
-                if (muted) muteRequested = true;
-                else if (muteRequested) void applyMicrophoneIntent();
-                updateControls();
-            }
-            renderParticipants();
-        };
-        room.on(liveKit.RoomEvent.TrackMuted, syncPublication);
-        room.on(liveKit.RoomEvent.TrackUnmuted, syncPublication);
-        room.on(liveKit.RoomEvent.LocalTrackPublished, syncPublication);
+        room.on(liveKit.RoomEvent.TrackMuted, rerender);
+        room.on(liveKit.RoomEvent.TrackUnmuted, rerender);
+        room.on(liveKit.RoomEvent.LocalTrackPublished, rerender);
         room.on(liveKit.RoomEvent.LocalTrackUnpublished, rerender);
-        if (liveKit.RoomEvent.ActiveSpeakersChanged) {
-            room.on(liveKit.RoomEvent.ActiveSpeakersChanged, active => {
-                if (!isCurrent(token)) return;
-                layout.speakers(active);
-                participantSheet?.refresh();
-            });
-        }
         room.on(liveKit.RoomEvent.ParticipantConnected, rerender);
         room.on(liveKit.RoomEvent.ParticipantDisconnected, rerender);
-        if (liveKit.RoomEvent.ConnectionQualityChanged) room.on(liveKit.RoomEvent.ConnectionQualityChanged, rerender);
         room.on(liveKit.RoomEvent.Reconnecting, () => { if (isCurrent(token)) { reconnecting = true; audioHealth?.reconnectStarted(Date.now()); renderParticipants(); } });
-        room.on(liveKit.RoomEvent.Reconnected, () => { if (isCurrent(token)) { reconnecting = false; audioHealth?.reconnectFinished(Date.now()); syncPublication(); } });
+        room.on(liveKit.RoomEvent.Reconnected, () => { if (isCurrent(token)) { reconnecting = false; audioHealth?.reconnectFinished(Date.now()); renderParticipants(); } });
         // LiveKit could not start remote audio without a tap.
         const playbackRoom = room;
         // LiveKit also reports its AudioContext being suspended, which does not
@@ -1005,139 +757,38 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         });
     }
 
-    async function connectToCall(call, token, rejoin = null) {
-        const current = () => isCurrent(token) && (!rejoin || (rejoin.active() && rejoin.accepted(currentCall)));
+    async function connectToCall(call, token) {
         callStage = 'livekit_load';
         liveKit ||= await loadLiveKit();
-        if (!current()) return;
+        if (!isCurrent(token)) return;
         callStage = 'join_credentials';
         const credentials = await api.joinCall(userId(), call.id);
-        if (!current()) return;
-        if (rejoin && !rejoin.accepted(credentials.call)) throw new Error();
-        if (!predatesAnswer(credentials.call)) currentCall = credentials.call;
+        if (!isCurrent(token)) return;
+        currentCall = credentials.call;
         scheduleLifecycleCheck(currentCall);
-        if (!current()) return;
         cameraReservationId = credentials.camera_slot_reservation_id || null;
         room = new liveKit.Room({ adaptiveStream: true, dynacast: true });
         const connectingRoom = room;
         bindRoomEvents();
         callStage = 'room_connect';
         await room.connect(credentials.server_url, credentials.access_token, { autoSubscribe: true });
-        if (!current()) { await connectingRoom.disconnect(); return; }
-        if (rejoin) joinedExisting.ownsLeave = true;
-        // Accepting a video invitation may pre-reserve capacity. Chat Join
-        // asks for audio only. Release that slot before enabling camera taps.
-        if (rejoin && cameraReservationId) {
-            await api.disableCallCamera(userId(), call.id, cameraReservationId).catch(() => null);
-            if (!current()) return;
-            cameraReservationId = null;
-        }
+        if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
         callStage = 'microphone_publish';
-        await applyMicrophoneIntent({ connecting: true });
-        if (!current()) { await connectingRoom.disconnect(); return; }
+        await room.localParticipant.setMicrophoneEnabled(true);
+        if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
+        muted = false;
         mediaReady = true;
         mediaReadyAt = Date.now();
         outputDeviceId = '';
         callStage = 'camera_publish';
-        if (!rejoin && currentCall.media_type === "video") {
-            renderParticipants();
-            await setCamera(true, { insideOperation: true });
-        }
-        if (!current()) { await connectingRoom.disconnect(); return; }
+        if (currentCall.media_type === "video") await setCamera(true, { insideOperation: true });
+        if (!isCurrent(token)) { await connectingRoom.disconnect(); return; }
         callStage = null;
         updateControls();
         renderParticipants();
         void enableAudioPlayback();
         void acquireWakeLock();
         startAudioChecks(token);
-    }
-
-    // A room banner is a hint. Permission, discovery, admission and media
-    // credentials can each finish after a different call or chat has opened.
-    async function joinActive(call, chat, stillHere) {
-        const viewer = userId(), revision = api.sessionRevision, id = call?.id, chatId = chat?.id;
-        const sameViewer = () => viewer && userId() === viewer && api.sessionRevision === revision;
-        const eligible = () => sameViewer() && enabled() && stillHere() && chat.id === chatId
-            && chat.membership_status === 'accepted' && chat.status === 'active' && !chat.is_for_you_profile_chat
-            && (!chat.has_viewer_blocked_member || isGroupChatSummary(chat));
-        if (!id || !chatId || call.chat_id !== chatId || !eligible() || ending || pendingJoin?.sameViewer()) return false;
-        if (currentCall) {
-            if (currentCall.id !== id || currentCall.chat_id !== chatId || (joinedExisting && !joinedExisting.sameViewer())) return false;
-            if (currentCall.viewer_invitation_state !== 'invited') {
-                restoreCall();
-                return true;
-            }
-            // Retire the same ring locally. An explicit Join checks /active
-            // and comes in on audio, unlike Answer on a video invitation.
-            if (operationInFlight) return false;
-            await finish({ notifyBackend: false });
-            if (!eligible() || currentCall) return false;
-        }
-        if (operationInFlight || ending) return false;
-        const token = ++generation;
-        operationInFlight = true;
-        quietRoom();
-        const joinable = row => row?.id === id && remaining(row, chatId) > 0;
-        const attempt = pendingJoin = {
-            id, sameViewer, ended: false, ownsLeave: false,
-            active: () => isCurrent(token) && !attempt.ended && eligible(),
-            accepted: row => joinable(row) && row.viewer_invitation_state === 'accepted',
-        };
-        let attached = false, connected = false;
-        try {
-            audioUnlock.prime();
-            await preflightPermissions("audio", { chatId });
-            if (!attempt.active()) return false;
-            const latest = await api.getActiveChatCall(viewer, chatId);
-            if (!attempt.active()) return false;
-            if (!joinable(latest)) throw new Error();
-            let accepted = latest;
-            if (latest.viewer_invitation_state !== 'accepted') {
-                attempt.ownsLeave = true;
-                accepted = await api.acceptCall(viewer, id, latest.viewer_can_join ? crypto.randomUUID() : undefined);
-                attempt.ownsLeave = accepted?.id === id && accepted.chat_id === chatId && accepted.viewer_invitation_state === 'accepted';
-            }
-            if (!attempt.active()) return false;
-            if (!attempt.accepted(accepted)) throw new Error();
-            attached = true;
-            joinedExisting = { sameViewer, ownsLeave: attempt.ownsLeave };
-            currentCall = accepted;
-            closeSystemRinger(id);
-            scheduleLifecycleCheck(currentCall);
-            if (!attempt.active()) return false;
-            setTitle(chat.display_name || accepted.caller_name || 'Call');
-            setIncomingMode(false);
-            setStatus('Connecting…');
-            showDialog();
-            await connectToCall(accepted, token, attempt);
-            if (!attempt.active() || !attempt.accepted(currentCall) || !mediaReady) return false;
-            connected = true;
-            // A stale notification after reload must not auto-enable video
-            // on a call the viewer explicitly joined with audio only.
-            if (currentCall.media_type === 'video') forgetJoinedHere(id);
-            else markJoinedHere(id);
-            notifyHistory(currentCall);
-            return true;
-        } catch (error) {
-            if (!attached && error?.status >= 400 && error.status < 500 && error.status !== 408) attempt.ownsLeave = false;
-            if (attempt.active()) {
-                const denied = ['MicrophoneTimeoutError', 'NotAllowedError', 'SecurityError', 'NotFoundError', 'NotSupportedError'].includes(error?.name);
-                showToast?.(denied ? permissionMessage(error, 'audio') : userMessage(error, 'That call is no longer available.'));
-            }
-            return false;
-        } finally {
-            // Late acceptance is ours to release, never to end for the group.
-            // Keep the next Join out until its predecessor's leave has settled.
-            if (!attached && attempt.ownsLeave && sameViewer() && !attempt.ended) {
-                await api.leaveCall(viewer, id).catch(() => null);
-                if (sameViewer()) notifyHistory(call);
-            }
-            if (attached && !connected && isCurrent(token)) {
-                await finish({ notifyBackend: !attempt.ended });
-            }
-            if (pendingJoin === attempt) pendingJoin = null;
-            if (isCurrent(token)) { operationInFlight = false; updateControls(); }
-        }
     }
 
     async function start(mediaType, chat) {
@@ -1152,12 +803,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             return showToast?.("This chat isn’t available for calls.");
         }
         operationInFlight = true;
-        quietRoom();
         outgoing = true; ringbackFinished = false; mediaReady = false; reconnecting = false; ringback.prepare();
         audioUnlock.prime();
         const token = ++generation, callerId = userId();
-        setTitle(chat.display_name || 'Call');
-        setStatus('Connecting…'); setIncomingMode(false); renderParticipants(); showDialog();
+        titleNode.textContent = chat.display_name || 'Call';
+        setStatus('Connecting…'); setIncomingMode(false); renderParticipants(); showDialog(); updateControls();
         void acquireWakeLock();
         const key = `${chat.id}:${mediaType}`;
         const requestId = startRequestIds.get(key) || crypto.randomUUID();
@@ -1178,8 +828,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             markJoinedHere(call.id);
             currentCall = call;
             scheduleLifecycleCheck(call);
-            if (!isCurrent(token)) return;
-            setTitle(chat.display_name || call.caller_name || "Valid call");
+            titleNode.textContent = chat.display_name || call.caller_name || "Valid call";
             notifyHistory(call);
             setStatus("Calling…");
             setIncomingMode(false);
@@ -1206,7 +855,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         currentCall = call;
         ringStarted = { callId: call.id, at: performance.now() };
         scheduleLifecycleCheck(call);
-        setTitle(call.caller_name || "Incoming call");
+        titleNode.textContent = call.caller_name || "Incoming call";
         setStatus(`Incoming ${call.media_type === "video" ? "video" : "voice"} call`);
         hideCompactBar();
         setIncomingMode(true);
@@ -1251,14 +900,13 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             if (TERMINAL_STATES.has(call.state)) return showToast?.("That call has ended.");
             // Answered on another device (a leftover notification, or its Answer).
             if (answeredElsewhere(call)) return showAnsweredElsewhere(call);
+            scheduleLifecycleCheck(call);
             if (call.viewer_invitation_state === "accepted") {
                 outgoing = String(call.initiated_by_user_id) === String(userId());
                 ringbackFinished = call.state === 'active';
                 if (outgoing) ringback.prepare();
                 currentCall = call;
-                setTitle(call.caller_name || "Valid call");
-                scheduleLifecycleCheck(call);
-                if (!isCurrent(token)) return;
+                titleNode.textContent = call.caller_name || "Valid call";
                 setIncomingMode(false);
                 showDialog();
                 callStage = 'preflight';
@@ -1279,14 +927,10 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         } finally { if (isCurrent(token)) { operationInFlight = false; updateControls(); } }
     }
 
-    // A voice note playing in the chat stops before the call has the sound.
-    function quietRoom() { window.dispatchEvent(new Event('valid:call-joining')); }
-
     async function accept() {
         if (!currentCall || operationInFlight) return;
         stopIncomingAlert();
         operationInFlight = true;
-        quietRoom();
         const token = generation, call = currentCall;
         updateControls();
         // The server answers /accept for an invitation already accepted (on
@@ -1312,8 +956,6 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             const accepted = await api.acceptCall(userId(), call.id);
             if (!isCurrent(token)) return;
             currentCall = accepted;
-            scheduleLifecycleCheck(accepted);
-            if (!isCurrent(token)) return;
             notifyHistory(accepted);
             setIncomingMode(false);
             setStatus("Connecting…");
@@ -1410,11 +1052,8 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             const track = localCameraTrack();
             if (track?.restartTrack) await track.restartTrack({ facingMode: next });
             else {
-                const participant = room.localParticipant;
-                await participant.setCameraEnabled(false);
-                if (!isCurrent(token)) return;
-                await participant.setCameraEnabled(true, { facingMode: next });
-                if (!isCurrent(token)) { await participant.setCameraEnabled(false); return; }
+                await room.localParticipant.setCameraEnabled(false);
+                await room.localParticipant.setCameraEnabled(true, { facingMode: next });
             }
             if (!isCurrent(token)) return;
             facingMode = next;
@@ -1438,11 +1077,6 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             }
             return;
         }
-        // Background timers can be frozen. Check before resuming capture.
-        if (currentCall.state === "active" && currentCall.viewer_invitation_state === "accepted") {
-            scheduleLifecycleCheck(currentCall);
-            if (!currentCall || ending) return;
-        }
         if (wantWakeLock) void acquireWakeLock();
         if (cameraPausedForBackground && room) {
             cameraPausedForBackground = false;
@@ -1454,92 +1088,36 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
     document.addEventListener('visibilitychange', () => { void handleVisibility(); });
 
     async function confirmLeave() {
-        if (leavePrompt || !currentCall) return;
-        const prompt = leavePrompt = new AbortController();
+        if (leavePromptOpen || !currentCall) return;
+        leavePromptOpen = true;
         try {
             const leave = await confirmSheet({
-                signal: prompt.signal,
                 title: 'Leave call?',
                 message: 'Everyone else can keep talking. To keep the call going while you use Valid, minimize it instead.',
                 confirmLabel: 'Leave', cancelLabel: 'Stay', destructive: true,
             });
-            if (leave && !prompt.signal.aborted && currentCall) void finish();
+            if (leave && currentCall) void finish();
         } finally {
-            if (leavePrompt === prompt) leavePrompt = null;
+            leavePromptOpen = false;
         }
     }
 
-    function toggleMute() {
-        if (!canToggleMute()) return;
-        // A repeat tap on a still-pending Mute must never queue an unmute.
-        muteRequested = !confirmedMute();
-        updateControls();
-        void applyMicrophoneIntent();
-    }
-
-    async function applyMicrophoneIntent({ connecting = false } = {}) {
-        if (!room || (!mediaReady && !connecting) || changingMic || micRestarting || muted === muteRequested) return;
-        const token = generation, participant = room.localParticipant;
-        changingMic = true;
-        updateControls();
+    async function toggleMute() {
+        if (room && micRestarting) { pendingMuteToggle = !pendingMuteToggle; return; }
+        if (!room || operationInFlight) return;
+        const token = generation;
+        operationInFlight = true;
         try {
-            while (muted !== muteRequested) {
-                const next = muteRequested;
-                try {
-                    await participant.setMicrophoneEnabled(!next);
-                } catch (error) {
-                    // Publication can precede a failed acknowledgement. A newer
-                    // Mute must still run if the microphone is already live.
-                    if (isCurrent(token) && !next && muteRequested && microphonePublication()?.isMuted === false) {
-                        muted = false;
-                        continue;
-                    }
-                    throw error;
-                }
-                if (!isCurrent(token)) {
-                    // An unmute may have completed after disconnect. Never touch
-                    // the room of a subsequent call while retiring this capture.
-                    if (!next) await participant.setMicrophoneEnabled(false);
-                    return;
-                }
-                muted = microphonePublication()?.isMuted ?? next;
-                if (muted !== next) {
-                    // A device interruption can land during an outstanding
-                    // command. Never keep retrying an unmute on its own.
-                    if (muted) muteRequested = true;
-                    else throw new Error("Could not change the microphone.");
-                }
-            }
-        } catch (error) {
+            await room.localParticipant.setMicrophoneEnabled(muted);
             if (!isCurrent(token)) return;
-            if (connecting) throw error;
-            muted = microphonePublication()?.isMuted ?? muted;
-            muteRequested = muted;
-            showToast?.(userMessage(error, "Could not change the microphone."));
-        } finally {
-            if (isCurrent(token)) {
-                changingMic = false;
-                updateControls();
-                if (!connecting) renderParticipants();
-            }
-        }
+            muted = !muted;
+        } catch (error) { showToast?.(userMessage(error, "Could not change the microphone.")); }
+        finally { if (isCurrent(token)) { operationInFlight = false; updateControls(); } }
     }
 
     async function finish({ notifyBackend = true, keepalive = false, outcome = null } = {}) {
         const call = currentCall;
         if (ending) return;
-        // A small call simply goes away when it ends, as on iPhone.
-        if (minimized) outcome = null;
-        const existing = joinedExisting;
-        joinedExisting = null;
-        if (existing && (!existing.sameViewer() || !existing.ownsLeave)) notifyBackend = false;
-        const viewer = userId(), revision = api.sessionRevision;
-        const sameViewer = () => viewer && viewer === userId() && revision === api.sessionRevision;
-        leavePrompt?.abort();
-        leavePrompt = null;
-        participantSheet?.close();
-        participantSheet = null;
-        peopleButton.hidden = true;
         if (call?.id) handledHere.add(String(call.id));
         generation++;
         ending = true;
@@ -1555,25 +1133,21 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         currentCall = null;
         clearTimeout(lifecycleTimer);
         lifecycleTimer = null;
-        durationClock = null;
-        showRemaining(null);
         clearAttachedMedia();
         try { await room?.disconnect(); } catch (_) { /* Provider cleanup is best effort. */ }
         room = null;
         if (call && notifyBackend) closeSystemRinger(call.id);
-        if (call && notifyBackend && sameViewer()) {
+        if (call && notifyBackend && userId()) {
             // A ring this tab never answered is declined, not ended: if the
             // person answered on another device meanwhile, the server ignores
             // the decline, while /end would take them out of that call.
-            const method = existing ? "leaveCall" : call.viewer_invitation_state === "invited" ? "declineCall"
+            const method = call.viewer_invitation_state === "invited" ? "declineCall"
                 : call.state === "active" ? "leaveCall" : "endCall";
             let lastError = null;
             const attempts = keepalive ? 1 : 3;
             for (let attempt = 0; attempt < attempts; attempt += 1) {
                 try {
-                    if (!sameViewer()) break;
-                    const updated = await api[method](viewer, call.id, { keepalive });
-                    if (!sameViewer()) break;
+                    const updated = await api[method](userId(), call.id, { keepalive });
                     if (!keepalive) notifyHistory(updated?.chat_id ? updated : call);
                     lastError = null;
                     break;
@@ -1582,27 +1156,21 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
                     if (attempt + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
                 }
             }
-            if (lastError && !keepalive && sameViewer()) {
-                notifyHistory(call);
-                showToast?.(userMessage(lastError, "The server could not confirm that you left."));
-            }
+            if (lastError && !keepalive) showToast?.(userMessage(lastError, "The server could not confirm that you left."));
         }
-        if (call && !notifyBackend && !keepalive && sameViewer() && (!existing || existing.sameViewer())) notifyHistory(call);
+        if (call && !notifyBackend && !keepalive) notifyHistory(call);
         currentCall = null;
         cameraReservationId = null;
         cameraRequestId = null;
         cameraEnabled = false;
-        muted = true;
-        muteRequested = changingMic = micRestarting = false;
+        muted = false;
         outputDeviceId = '';
         operationInFlight = false;
-        if (outcome && sameViewer()) {
+        if (outcome) {
             renderParticipants(); setStatus(outcome);
             incomingActions.classList.add('hidden'); activeActions.classList.add('hidden');
             dismissButton.classList.remove('hidden'); showDialog();
             dialog.querySelector('.call-note').hidden = true;
-            // The iPhone leaves the call screen by itself. Say why, then go.
-            endTimer = setTimeout(() => { if (!currentCall && !operationInFlight && !ending) dialog.close(); }, OUTCOME_MS);
         } else if (dialog.open) dialog.close();
         ending = false;
         updateControls();
@@ -1612,7 +1180,6 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         if (!enabled() || !String(event?.type || "").startsWith("call_")) return;
         const callId = event.call_id;
         if (!callId) return;
-        if (event.type === 'call_ended' && pendingJoin?.id === callId) pendingJoin.ended = true;
         if (!currentCall && (event.type !== "call_started" || operationInFlight)) return;
         if (currentCall && String(currentCall.id) !== String(callId)) return;
         const token = generation;
@@ -1625,16 +1192,11 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
             if (ringingHere && ["accepted", "declined"].includes(call.viewer_invitation_state)) {
                 return finish({ notifyBackend: false, outcome: call.viewer_invitation_state === "accepted" ? "Answered on another device" : "Call declined" });
             }
-            if (missedHere(call)) return finish({ notifyBackend: false, outcome: callOutcome("missed") });
-            if (predatesAnswer(call)) return;
-            if (rejoinRevoked(call)) return finish({ notifyBackend: false });
             currentCall = call;
             scheduleLifecycleCheck(call);
-            if (!isCurrent(token)) return;
             if (TERMINAL_STATES.has(call.state)) return finish({ notifyBackend: false, outcome: callOutcome(call.state) });
             renderParticipants();
-        } catch (error) {
-            if (isCurrent(token) && rejoinDenied(error)) return finish({ notifyBackend: false });
+        } catch (_) {
             if (isCurrent(token) && currentCall) setStatus('Reconnecting…');
         }
     }
@@ -1650,8 +1212,7 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         const button = event.target.closest("button");
         if (!button) return;
         if (button.matches('[data-call-dismiss]')) { dialog.close(); return; }
-        if (button.matches("[data-call-people]")) return showParticipants();
-        if (button.matches('[data-call-minimize]')) { minimizeCall(); return; }
+        if (button.matches('[data-call-minimize]')) { showCompactBar(); return; }
         if (button.matches('[data-call-flip]')) { void flipCamera(); return; }
         if (button.matches("[data-call-accept]")) audioUnlock.prime();
         void enableAudioPlayback();
@@ -1688,10 +1249,5 @@ export function createCallsController({ api, getUser, getConfig, showToast, onCa
         event.returnValue = "";
     });
 
-    return {
-        enabled, start, open, joinActive, ringIfInvited, handleRealtimeEvent,
-        current: () => joinedExisting && !joinedExisting.sameViewer() ? null : currentCall,
-        isActive: () => Boolean(currentCall || operationInFlight || ending),
-        beforeSessionEnd: () => finish({ notifyBackend: true }),
-    };
+    return { enabled, start, open, ringIfInvited, handleRealtimeEvent, isActive: () => Boolean(currentCall || operationInFlight || ending), beforeSessionEnd: () => finish({ notifyBackend: true }) };
 }

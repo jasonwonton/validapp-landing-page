@@ -1,13 +1,14 @@
-// Ask Me's card (the profile's and the Inbox's): the words and the pure rules,
+// The Ask Me card in the Inbox (All and the Ask Me filter): the pure rules,
 // node-tested in scripts/tests/asks-inbox-card.test.mjs. iOS:
-// Views/Ask/AskMePictureCard.swift, Views/Ask/AskLinkInboxRow.swift
-// (AskLinkInboxSlot), ViewModels/Ask/AskLinkModel.swift.
+// Views/Ask/AskLinkInboxRow.swift (AskLinkInboxSlot, AskMeInboxCard),
+// Views/Ask/AskInboxStoryActions.swift, ViewModels/Ask/AskLinkModel.swift,
+// Services/Engagement/AnonymousAskShareService.swift (AskPromptTheme.pillLabel).
 
-import { THEMES, askMeCardShown, canShareTurningOn, isRestricted } from "./prompt-model.js";
+import { THEMES, askMeCardShown, isRestricted, rolloutPercentile } from "./prompt-model.js";
 
 /** iOS strings, word for word. */
 export const COPY = Object.freeze({
-    // AskMePictureCard.swift
+    // AskLinkInboxRow.swift
     title: "Ask Me",
     subtitle: (active) => active
         ? "On · people with your link can ask you anything, anonymously"
@@ -15,32 +16,45 @@ export const COPY = Object.freeze({
     toggle: "Ask Me",
     copyLink: "Copy link",
     copied: "Copied",
+    share: "Share",
     settings: "Ask Me settings",
-    switchPrompt: "Switch prompt",
-    story: "Story",
-    pictureHint: "Shows the Story picture full screen",
-    updateFailedTitle: "Couldn't update Ask Me",
-    // AskStoryPicturePreview.swift
     switchLabel: "Switch",
+    updateFailedTitle: "Couldn't update Ask Me",
+    // AskLinkSheet
+    settingsTitle: "Ask Me",
+    done: "Done",
 });
+
+/** AskPromptTheme.pillLabel, in THEMES order. */
+export const PILL_LABELS = Object.freeze([
+    "Ask me anything", "First impression?", "3 words about me", "Who do u ship me with?", "Never told me…",
+]);
 
 export { THEMES };
 
-/**
- * AskLinkInboxSlot.isShown: Ask Me and For You on, a profile, and the Ask Me
- * filter. All is what people sent you, so the card is there only while All
- * has loaded and is `empty`.
- */
-export function cardShown({ config, hasProfile, filter, personal, searching, empty = false }) {
-    return Boolean(personal && !searching && hasProfile && askMeCardShown(config) && (filter === "ask_me" || (filter === "all" && empty)));
+/** AskInboxStoryExposure.experiment. */
+export const STORY_NAMESPACE = "ask-inbox-story";
+
+/** AskLinkInboxSlot.isShown: Ask Me and For You on, a profile, the Ask Me filter or All. */
+export function cardShown({ config, hasProfile, filter, personal, searching }) {
+    return Boolean(personal && !searching && hasProfile && askMeCardShown(config) && (filter === "ask_me" || filter === "all"));
 }
 
-/**
- * AskStoryButton: AskLinkModel.canStartStoryShare while Ask Me is on,
- * canShareTurningOn while it's off (the tap turns it on first).
- */
-export function canShareStory(state) {
-    return state.pending == null && canShareTurningOn(state);
+/** AppConfigValues.askInboxStoryPercent: 100 unless set (null too). */
+export function storyPercent(config) {
+    if (config?.ask_inbox_story_percent == null || config.ask_inbox_story_percent === "") return 100;
+    const value = Number(config.ask_inbox_story_percent);
+    return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 100;
+}
+
+/** AskMeInboxCard.showsStories: the account's bucket is under the share. */
+export async function showsStories(userId, config) {
+    return (await rolloutPercentile(userId, STORY_NAMESPACE)) < storyPercent(config);
+}
+
+/** AskLinkModel.canStartStoryShare. */
+export function canStartStoryShare({ link, access, pending, busy }) {
+    return link?.is_active === true && Boolean(access) && !isRestricted(access) && pending == null && !busy;
 }
 
 /** AskLinkModel.displayedActive: the switch's position while a change is on its way. */

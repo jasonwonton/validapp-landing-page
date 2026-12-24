@@ -154,7 +154,6 @@ function createPage(dialog, room) {
         try {
             const row = await room.api.getChatDailyRow(room.userId, room.chatId, key);
             if (signal.aborted || !room.isCurrent()) return;
-            if (row && (row.chat_id !== room.chatId || row.ledger_date !== key)) return;
             state.failed.delete(key);
             if (row && isToday(key)) state.today = row;
             if (row) room.remember(row);
@@ -200,7 +199,7 @@ function createPage(dialog, room) {
     function tileMarkup(entry, row, key) {
         const isViewer = String(entry.user_id) === String(room.userId);
         const name = room.displayName(entry);
-        const src = row.view_gate_locked && !isViewer ? "" : room.mediaURL(entry.image_url);
+        const src = room.mediaURL(entry.image_url);
         const pending = isViewer ? pendingFor(key) : null;
         const tile = tileState(entry, { isViewer, isToday: isToday(key), locked: row.view_gate_locked === true, canTake: canTake(row), pending, hasImage: Boolean(src) });
         let media;
@@ -257,16 +256,13 @@ function createPage(dialog, room) {
     }
 
     function galleryEntries(key) {
-        const row = rowFor(key);
-        return (row?.entries || []).filter(entry => (!row.view_gate_locked || String(entry.user_id) === String(room.userId))
-            && room.mediaURL(entry.image_url));
+        return (rowFor(key)?.entries || []).filter((entry) => room.mediaURL(entry.image_url));
     }
 
-    // Try automatic renewal once per photo. Only a tap may request another attempt.
-    function renew(key, userId, manual = false) {
+    // A signed URL past its life: fetch the day again once, as SignedMediaRefreshCoordinator does.
+    function renew(key, userId) {
         const marker = `${key}:${userId}`;
-        if (state.loading.has(key) || (!manual && state.renewed.has(marker))) return;
-        if (signal.aborted || !room.isCurrent()) return;
+        if (state.renewed.has(marker)) return;
         state.renewed.add(marker);
         void load(key, { force: true, showsErrors: false });
     }
@@ -362,7 +358,6 @@ function createViewer({ dialog, room, key, userId, entries, chatName, renew, rep
         const current = items[index()];
         const name = room.displayName(current);
         const avatar = room.mediaURL(current.profile_picture_url);
-        shareRow?.then(row => row?.destroy());
         viewer.innerHTML = `<header>${items.length > 1 ? `<span class="memento-days-viewer-count">${index() + 1} of ${items.length}</span>` : "<span></span>"}<button type="button" data-viewer-close aria-label="Close full-screen Memento">${uiIcon("close")}</button></header><div class="memento-days-pager" tabindex="0" aria-roledescription="carousel">${items.map((entry) => {
             const src = room.mediaURL(entry.image_url);
             return `<figure data-viewer-page="${escapeHTML(entry.user_id)}" aria-label="${escapeHTML(room.displayName(entry))}">${src ? `<img src="${escapeHTML(src)}" alt="${escapeHTML(`${room.displayName(entry)}'s Memento`)}" decoding="async" data-viewer-image="${escapeHTML(entry.user_id)}">` : `<div class="memento-days-viewer-missing">${uiIcon("photo")}<strong>Photo unavailable</strong><p>Close and reopen this Memento to try again.</p></div>`}</figure>`;
@@ -378,8 +373,7 @@ function createViewer({ dialog, room, key, userId, entries, chatName, renew, rep
     function mountShare() {
         const host = viewer.querySelector("[data-viewer-share]");
         const entry = list()[index()];
-        if (!host || !room.share?.enabled || !entry?.has_posted || !room.mediaURL(entry.image_url)
-            || !viewer.querySelector(`[data-viewer-image="${CSS.escape(selected)}"]`)) {
+        if (!host || !room.share?.enabled || !entry?.has_posted || !room.mediaURL(entry.image_url)) {
             shareRow?.then((row) => row?.destroy());
             shareRow = null; shareFor = null;
             if (host) host.innerHTML = "";
@@ -390,7 +384,7 @@ function createViewer({ dialog, room, key, userId, entries, chatName, renew, rep
         shareFor = String(entry.user_id);
         const mounting = import("./share.js").then(({ mountShareRow }) => (signal.aborted || shareRow !== mounting ? null : mountShareRow({
             host, api: room.api, userId: room.userId, username: room.share.username,
-            isCurrent: () => !signal.aborted && dialog.open && viewer.open && room.isCurrent() && shareRow === mounting,
+            isCurrent: () => !signal.aborted && room.isCurrent(),
             source: {
                 ownerId: String(entry.user_id), ledgerDate: key,
                 primaryURL: room.mediaURL(entry.image_url), swappedURL: room.mediaURL(entry.swapped_image_url) || null,
@@ -433,7 +427,6 @@ function createViewer({ dialog, room, key, userId, entries, chatName, renew, rep
         const target = event.target.closest("button");
         if (!target) return;
         if (target.matches("[data-viewer-close]")) return viewer.close();
-        if (target.dataset.retryMemento) return renew(key, target.dataset.retryMemento, true);
         if (target.matches("[data-viewer-send]")) { const id = selected; viewer.close(); return reply(id, key); }
     }, { signal });
     viewer.addEventListener("keydown", (event) => {
@@ -448,12 +441,7 @@ function createViewer({ dialog, room, key, userId, entries, chatName, renew, rep
     }, { capture: true, passive: true, signal });
     viewer.addEventListener("error", (event) => {
         const id = event.target?.dataset?.viewerImage;
-        if (!id || !viewer.open) return;
-        const figure = event.target.closest("figure");
-        figure.innerHTML = `<div class="memento-days-viewer-missing" role="status">${uiIcon("photo")}<strong>Photo unavailable</strong>
-            <button type="button" data-retry-memento="${escapeHTML(id)}">Retry</button></div>`;
-        if (selected === id) mountShare();
-        renew(key, id);
+        if (id) renew(key, id);
     }, { capture: true, signal });
     // .mediaSwipeDownToClose: a drag down closes; sideways stays the pager's.
     let drag = null;
@@ -489,7 +477,7 @@ function createViewer({ dialog, room, key, userId, entries, chatName, renew, rep
         // A refreshed row (signed URLs renewed) redraws the pages it still has.
         sync() {
             if (signal.aborted) return;
-            if (!list().some(entry => String(entry.user_id) === selected)) return viewer.close();
+            if (!list().length) return viewer.close();
             render();
         },
     };

@@ -302,7 +302,7 @@ function download(file) {
 }
 
 // mementoFaceChoice: "There are other faces in this Memento".
-function askFaces(options, signal) {
+function askFaces(options) {
     return new Promise((resolve) => {
         const dialog = document.createElement("dialog");
         dialog.className = "ui-sheet memento-face-choice";
@@ -314,13 +314,7 @@ function askFaces(options, signal) {
             if (button) { result = button.dataset.faceChoice || null; dialog.close(); }
             else if (event.target === dialog) dialog.close();
         });
-        const dismiss = () => dialog.close();
-        signal.addEventListener("abort", dismiss, { once: true });
-        dialog.addEventListener("close", () => {
-            signal.removeEventListener("abort", dismiss);
-            dialog.remove();
-            resolve(result);
-        }, { once: true });
+        dialog.addEventListener("close", () => { dialog.remove(); resolve(result); }, { once: true });
         document.body.append(dialog);
         dialog.showModal();
     });
@@ -335,24 +329,19 @@ function askFaces(options, signal) {
  * @param {string | null} options.username the viewer's username (their badge on their own Memento only).
  * @param {{ ownerId: string, ledgerDate: string, primaryURL: string, swappedURL?: string | null, postedAt?: string | null, tag?: object | null }} options.source
  * @param {() => boolean} [options.isCurrent]
- * @param {() => boolean} [options.showsSwapped]
- * @returns {Promise<{ refresh(): void, destroy(): void } | null>}
+ * @returns {Promise<{ destroy(): void }>}
  */
-export async function mountShareRow({ host, api, userId, username, source, isCurrent = () => true, showsSwapped = () => false, nav = globalThis.navigator }) {
+export async function mountShareRow({ host, api, userId, username, source, isCurrent = () => true, nav = globalThis.navigator }) {
     await ensureStylesheets();
-    if (!isCurrent()) return null;
-    const controller = new AbortController();
-    const current = () => !controller.signal.aborted && isCurrent();
-    const state = { working: null, message: "", error: false, saved: new Set() };
+    const state = { working: null, message: "", error: false, alive: true };
     // Which methods this browser has, judged on a sample file of the card's type.
     const methods = shareMethods(nav, new File([new Blob([""], { type: "image/jpeg" })], "memento.jpg", { type: "image/jpeg" }));
     const own = String(source.ownerId) === String(userId);
     const handle = own ? badgeHandle(username) : null;
 
     function render() {
-        if (!current()) return;
-        const note = state.message || (!state.working && state.saved.has(showsSwapped()) ? TRAY_COPY.saved : "");
-        host.innerHTML = `<div class="memento-share-row">${note ? `<p class="memento-share-message${state.error ? " error" : ""}" role="status">${escapeHTML(note)}</p>` : ""}${shareTrayMarkup({
+        if (!state.alive) return;
+        host.innerHTML = `<div class="memento-share-row">${state.message ? `<p class="memento-share-message${state.error ? " error" : ""}" role="status">${escapeHTML(state.message)}</p>` : ""}${shareTrayMarkup({
             label: TRAY_COPY.share, shareLabel: TRAY_COPY.share, saveLabel: TRAY_COPY.save, methods,
             sharing: Boolean(state.working), busyMethod: state.working, action: "memento-share",
         })}</div>`;
@@ -360,7 +349,7 @@ export async function mountShareRow({ host, api, userId, username, source, isCur
 
     async function createShare(destination) {
         const started = Date.now();
-        while (current()) {
+        for (;;) {
             try {
                 return await api.createMementoShare(userId, {
                     destination, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
@@ -368,7 +357,7 @@ export async function mountShareRow({ host, api, userId, username, source, isCur
                 });
             } catch (error) {
                 const screening = (error?.detail?.code || error?.code) === "memento_share_screening";
-                if (!screening || Date.now() - started + SCREENING_INTERVAL_MS > SCREENING_BUDGET_MS || !current()) throw error;
+                if (!screening || Date.now() - started + SCREENING_INTERVAL_MS > SCREENING_BUDGET_MS || !state.alive) throw error;
                 state.message = "Getting your card ready…";
                 state.error = false;
                 render();
@@ -378,46 +367,44 @@ export async function mountShareRow({ host, api, userId, username, source, isCur
     }
 
     async function run(method) {
-        if (state.working || !current()) return;
+        if (state.working || !isCurrent()) return;
         const destination = method === "save" ? "save" : "system";
-        // Match the visible side at the tap, even if screening takes a while.
-        const saveSwapped = showsSwapped();
         state.working = method;
         state.message = "";
         state.error = false;
         render();
         try {
             const share = await createShare(destination);
-            if (!current()) return;
+            if (!state.alive) return;
             state.message = "";
             // Older servers can accept the request but only authorize the caller's own photo.
             if (String(share.owner_user_id ?? userId) !== String(source.ownerId)) throw Object.assign(new Error(""), { code: "memento_share_not_visible" });
             if (share.ledger_date && share.ledger_date !== source.ledgerDate) throw Object.assign(new Error(""), { code: "memento_share_not_visible" });
             const frontIsPrimary = typeof share.front_is_primary === "boolean" ? share.front_is_primary : null;
             if (frontIsPrimary === true && !source.swappedURL) throw new Error("Couldn't load the back photo. Reopen this Memento and try again.");
-            // Cards always lead with the back camera. Save follows the viewer.
+            // The card shows the back-big composite; "save" saves the photo as opened.
             const [primary, swapped, logo] = await Promise.all([loadImage(source.primaryURL), loadImage(source.swappedURL), loadImage(new URL("../assets/valid_logo.png", document.baseURI).href)]);
+            const backBig = frontIsPrimary === true ? swapped : primary;
             const selfieBig = frontIsPrimary === true ? primary : frontIsPrimary === false ? swapped : null;
-            const showingSwapped = destination === "save" ? saveSwapped : frontIsPrimary === true;
-            const picture = showingSwapped ? swapped : primary;
+            const picture = destination === "save" ? primary : backBig;
             if (!picture) throw new Error("Couldn't load this Memento. Try again.");
             let photo = picture;
             const [primaryScan, swappedScan] = await Promise.all([scanFaces(primary), scanFaces(swapped)]);
-            if (!current()) return;
-            if (!primaryScan || (showingSwapped && !swappedScan)) throw new Error("Couldn't load this Memento. Try again.");
+            if (!primaryScan) throw new Error("Couldn't load this Memento. Try again.");
             const decision = faceDecision({ frontIsPrimary, primary: primaryScan, swapped: swappedScan });
             if (decision.ask) {
                 const options = decision.options.filter((option) => option !== "selfie" || selfieBig);
-                const choice = await askFaces(options, controller.signal);
-                if (!choice || !current()) return;
-                const scan = showingSwapped ? swappedScan : primaryScan;
+                const choice = await askFaces(options);
+                if (!choice || !state.alive) return;
+                // The card draws the back-big composite; save, the photo as opened (never swapped here).
+                const showingSwapped = picture === swapped && destination !== "save";
+                const scan = (showingSwapped ? swappedScan : primaryScan) || primaryScan;
                 photo = choice === "selfie" ? selfieOnly(selfieBig) : blurred(picture, facesToBlur({ frontIsPrimary, showingSwapped, scan }));
             }
             const canvas = destination === "save"
                 ? stampedPhoto(photo, { handle, logo })
                 : drawCard(photo, { detail: cardDetail({ postedAt: source.postedAt, ledgerDate: source.ledgerDate, tag: share.memento_time || source.tag }), handle, logo });
             const file = await canvasFile(canvas, "memento.jpg");
-            if (!current()) return;
             let finished = false;
             if (destination === "system" && methods.includes("share")) {
                 try {
@@ -425,7 +412,7 @@ export async function mountShareRow({ host, api, userId, username, source, isCur
                     await nav.share(nav.canShare?.({ files: [file], text }) ? { files: [file], text } : { files: [file] });
                     finished = true;
                 } catch (error) {
-                    if (!current() || error?.name === "AbortError") return;
+                    if (error?.name === "AbortError") return;
                     if (error?.name !== "NotAllowedError" && error?.name !== "TypeError") throw error;
                     download(file);
                     finished = true;
@@ -435,8 +422,7 @@ export async function mountShareRow({ host, api, userId, username, source, isCur
                 finished = true;
             }
             if (finished) {
-                if (destination === "save") state.saved.add(saveSwapped);
-                else state.message = TRAY_COPY.sharedNote;
+                state.message = destination === "save" ? TRAY_COPY.saved : TRAY_COPY.sharedNote;
                 await api.markMementoShareSent(userId, share.share_id).catch(() => null);
             }
         } catch (error) {
@@ -455,9 +441,8 @@ export async function mountShareRow({ host, api, userId, username, source, isCur
     host.addEventListener("click", onClick);
     render();
     return {
-        refresh: render,
         destroy() {
-            controller.abort();
+            state.alive = false;
             host.removeEventListener("click", onClick);
             host.innerHTML = "";
         },

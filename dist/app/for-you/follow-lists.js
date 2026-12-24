@@ -13,8 +13,7 @@
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { currentForYouSelection, forYouScreens, forYouUserId, PROFILES_CHANGED } from "./profile-gate.js";
 import { COPY, canFollow } from "./model.js";
-import { publicListPhotos } from "./follow-photos.js";
-import { ICONS, SCHOOL_MARK, esc } from "./view.js";
+import { ICONS, esc } from "./view.js";
 import { ensureSetupStyles, noticeMarkup } from "./setup.js";
 import {
     ACTION_TITLE, LIST_COPY, closedHidden, closedReason, initialSort, knownLine, newPostsLabel, othersAction, ownAction,
@@ -69,10 +68,6 @@ export async function openFollowLists({
     const refresh = screen.querySelector("[data-follows=refresh]");
     const sameSession = () => owner && owner === forYouUserId() && host === forYouScreens();
     const active = () => screen.isConnected && !screen.classList.contains("hidden") && sameSession();
-
-    const photos = own ? null : publicListPhotos({
-        screen, setupAPI, active, blocked: host.blocked, sameSession: host.api.shareSession(owner),
-    });
 
     const makeList = (name) => ({
         name, rows: [], cursor: null, loadedOnce: false, loading: false, refreshing: false, failed: null, closed: null, reload: false,
@@ -139,8 +134,7 @@ export async function openFollowLists({
         try {
             const requestId = requestIds.get(row) || crypto.randomUUID();
             requestIds.set(row, requestId);
-            await host.openChat({ identityId: actor, peerId: row.id, peerHandle: row.username,
-                opensAsRequest: row.message_request ?? (row.is_mutual === true ? false : undefined), requestId, stillOpen });
+            await host.openChat({ identityId: actor, peerId: row.id, peerHandle: row.username, requestId, stillOpen });
         } catch (_) {
             if (button.isConnected && stillOpen()) await alertSheet({ title: "Couldn't open this chat." });
         } finally {
@@ -178,7 +172,7 @@ export async function openFollowLists({
             const rows = page?.[model.name] || page?.followers || page?.following || [];
             if (!more) model.rows = [];
             for (const row of rows) {
-                if (!known.has(row.id) && (own || !host.blocked(row.id))) model.rows.push(row);
+                if (!known.has(row.id)) model.rows.push(row);
                 known.add(row.id);
             }
             model.cursor = page?.next_cursor || null;
@@ -206,10 +200,7 @@ export async function openFollowLists({
     }
 
     function photo(row) {
-        if (photos && row.id && row.has_avatar === true && !row.avatar_url && !host.blocked(row.id)) {
-            return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true" data-follow-photo="${esc(row.id)}" data-version="${esc(row.avatar_version || "")}">${ICONS.person}</span>`;
-        }
-        if (!row.avatar_url || (photos && row.has_avatar === false)) return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true">${ICONS.person}</span>`;
+        if (!row.avatar_url) return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true">${ICONS.person}</span>`;
         mediaKeys?.handHeaders?.(row.avatar_url, row.avatar_request_headers);
         return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true"><img src="${esc(row.avatar_url)}" alt="" decoding="async" loading="lazy" referrerpolicy="no-referrer"></span>`;
     }
@@ -231,7 +222,7 @@ export async function openFollowLists({
             <button class="fy-follows-open" type="button" data-haptic="selection" data-follows-open="${esc(row.id)}">
                 ${photo(row)}
                 <span class="fy-follows-text">
-                    <span class="fy-follows-handle"><span>@${esc(row.username)}</span>${row.creator_badge ? `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>` : ""}${row.school_email_verified ? SCHOOL_MARK : ""}</span>
+                    <span class="fy-follows-handle"><span>@${esc(row.username)}</span>${row.creator_badge ? `<span class="fy-creator-star" role="img" aria-label="Verified">${ICONS.seal}</span>` : ""}</span>
                     ${known ? `<span class="fy-follows-known">${esc(known)}</span>` : ""}
                     ${newPosts ? `<span class="fy-follows-new">${esc(newPosts)}<i aria-hidden="true"></i></span>` : ""}
                     ${row.bio ? `<span class="fy-follows-bio">${esc(row.bio)}</span>` : ""}
@@ -266,7 +257,6 @@ export async function openFollowLists({
         refresh.disabled = model.loading || Boolean(model.working.size) || Boolean(opening);
         if (closed) {
             content.innerHTML = `<div class="fy-setup-card fy-follows-closed">${ICONS.lock}<p>${esc(closed)}</p></div>`;
-            photos?.bind();
             return;
         }
         // The search box stays as typed: only what's under it is redrawn.
@@ -303,7 +293,6 @@ export async function openFollowLists({
             <ul class="fy-follows-list">${rows}</ul>
             ${footer}`;
         content.querySelector(".fy-follows-list").inert = model.refreshing;
-        photos?.bind();
         const retry = content.querySelector("[data-setup=retry]");
         if (retry) retry.disabled = Boolean(model.working.size);
         observer?.disconnect();
@@ -521,11 +510,7 @@ export async function openFollowLists({
         const opened = event.target.closest("[data-follows-open]");
         if (opened) {
             const row = rowOf(opened.dataset.followsOpen);
-            if (row) await openProfile?.({ user_id: row.id, username: row.username, identity_kind: "alt", has_avatar: row.has_avatar, avatar_url: row.avatar_url, avatar_request_headers: row.avatar_request_headers, creator_badge: row.creator_badge, is_mine: Boolean(row.is_self) });
-            if (photos && active() && row && host.blocked(row.id)) {
-                for (const each of Object.values(lists)) each.rows = each.rows.filter(item => item.id !== row.id);
-                render();
-            }
+            if (row) openProfile?.({ user_id: row.id, username: row.username, identity_kind: "alt", has_avatar: row.has_avatar, avatar_url: row.avatar_url, avatar_request_headers: row.avatar_request_headers, creator_badge: row.creator_badge, is_mine: Boolean(row.is_self) });
             return undefined;
         }
         const more = event.target.closest("[data-follows-more]");
@@ -567,7 +552,6 @@ export async function openFollowLists({
         watcher.observe(screen, { attributes: true, attributeFilter: ["class"] });
     });
     observer?.disconnect();
-    photos?.dispose();
     clearTimeout(searchTimer);
     window.removeEventListener(PROFILES_CHANGED, syncActor);
     screen.remove();

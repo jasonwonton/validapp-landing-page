@@ -59,7 +59,7 @@ function others(count) {
  * "Someone", "3 people": parts, each emphasised (`bold`) or not.
  */
 export function who(item) {
-    const actors = !item?.anonymous && Array.isArray(item?.actors) ? item.actors : [];
+    const actors = Array.isArray(item?.actors) ? item.actors : [];
     const named = [];
     for (const actor of actors) {
         const name = actorName(actor);

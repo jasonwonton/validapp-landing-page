@@ -44,7 +44,7 @@ export function dayTitle(day, now = new Date()) {
 
 export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selection, sound, hooks, playable, openScreen, closeScreen, denies }) {
     const players = new Set();
-    const grids = new Map();
+    const grids = new Set();
     async function openPlayer(posts, index) {
         const screen = screenElement("fy-list-screen", WATCH_COPY.title);
         screen.innerHTML = `<div class="fy-pager" data-fy-pager role="feed" aria-label="${WATCH_COPY.title}" tabindex="-1"></div>
@@ -124,7 +124,6 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
             state.failed = false;
             render();
             try {
-                const actor = selection();
                 const page = await api.watchedPosts(state.cursor);
                 if (read !== generation || !current()) return;
                 const keep = await playable(page);
@@ -134,7 +133,6 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
                 for (const post of (page?.posts || []).filter(keep)) {
                     const at = new Date(times[post.id] || Date.now());
                     if (seen.has(post.id) || denies(post) || Number.isNaN(at.getTime())) continue;
-                    if (actor !== selection()) hooks.hearts.invalidate(post);
                     seen.add(post.id);
                     state.items.push({ post, at });
                 }
@@ -166,7 +164,7 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
             }
         });
         openScreen(screen);
-        grids.set(prune, state);
+        grids.add(prune);
         void load();
         await whenHidden(screen);
         grids.delete(prune);
@@ -175,11 +173,8 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
     }
     return {
         open, players: () => [...players],
-        selectionChanged() {
-            for (const grid of grids.values()) for (const { post } of grid.items) hooks.hearts.invalidate(post);
-        },
         applyRemovals() {
-            for (const prune of grids.keys()) prune();
+            for (const prune of grids) prune();
             for (const player of players) if (!player.posts.length) closeScreen(player.screen);
         },
     };

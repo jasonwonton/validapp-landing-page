@@ -138,9 +138,7 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         if (!width || !height) return;
         let w = width, h = width / aspect;
         if (h > height) { h = height; w = height * aspect; }
-        const cameraWindow = Math.abs(aspect - 9 / 16) < 0.01 && w === width;
-        stage.classList.toggle("is-camera-window", cameraWindow);
-        setRuntimeStyles(stage, { left: `${(width - w) / 2}px`, top: `${cameraWindow ? 0 : (height - h) / 2}px`, width: `${w}px`, height: `${h}px` });
+        setRuntimeStyles(stage, { left: `${(width - w) / 2}px`, top: `${(height - h) / 2}px`, width: `${w}px`, height: `${h}px` });
         const ratio = Math.min(2, devicePixelRatio || 1);
         for (const canvas of [photoCanvas, drawingCanvas]) {
             const cw = Math.max(1, Math.round(w * ratio)), ch = Math.max(1, Math.round(h * ratio));
@@ -407,31 +405,27 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
     // minus you and anyone blocked, loaded once per camera at the first "@".
     // Kept per account: another account in this tab never sees this one's classmates.
     let mentionPeople = null, mentionLoad = null, mentionQuery = null, mentionUserId = null;
-    let mentionRead = null, mentionRevision;
     function forgetMentionPeople() {
-        mentionRead?.abort();
-        mentionRead = null;
         mentionPeople = null;
         mentionLoad = null;
         mentionUserId = null;
     }
     function currentMentionPeople() {
-        return mentionRevision === api?.sessionRevision && mentionUserId !== null && String(api?.user?.id ?? "") === mentionUserId ? mentionPeople : null;
+        return mentionUserId !== null && String(api?.user?.id ?? "") === mentionUserId ? mentionPeople : null;
     }
     function loadMentionPeople() {
         const userId = api?.user?.id;
         if (!userId) return;
-        if (mentionRevision !== api.sessionRevision || mentionUserId !== String(userId)) forgetMentionPeople();
+        if (mentionUserId !== String(userId)) forgetMentionPeople();
         if (mentionPeople || mentionLoad) return;
         mentionUserId = String(userId);
-        mentionRevision = api.sessionRevision;
-        mentionRead = new AbortController();
         const load = mentionLoad = storyShareCandidates({
-            api, signal: mentionRead.signal, contacts: [], savedYou: [],
+            classmates: api.getClassmates(userId, "", 500),
+            contacts: [], blocked: api.getBlockedUsers ? api.getBlockedUsers(userId) : [], savedYou: [],
             userId, storyOwnerUserId: userId, includesContacts: false,
         }).then((people) => {
             // A load that finishes for another account (or after a reset) is dropped.
-            if (load === mentionLoad && mentionRevision === api.sessionRevision && mentionUserId === String(api?.user?.id ?? "")) mentionPeople = people;
+            if (load === mentionLoad && mentionUserId === String(api?.user?.id ?? "")) mentionPeople = people;
         }, () => null).finally(() => {
             // A failed load is tried again at the next "@" (CaptionMentionDirectory.loadIfNeeded).
             if (load !== mentionLoad) return;

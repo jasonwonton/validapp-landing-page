@@ -233,7 +233,6 @@ export class WatchSession {
         this.commentsSince = null;
     }
 
-    zoomed() { this.engagement.zooms = add(this.engagement.zooms); }
     scrubbed() { this.engagement.scrubs = add(this.engagement.scrubs); }
     captionOpened() { this.engagement.captionOpens = add(this.engagement.captionOpens); }
     tagTapped() { this.engagement.tagTaps = add(this.engagement.tagTaps); }

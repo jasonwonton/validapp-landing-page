@@ -15,8 +15,7 @@ import {
     COPY, displayName, firstName, headerLabel, hideQuickAdd, listFailureMessage, profileAction, quickAddCards, quickAddHidden,
     quickAddPlacement, rowPill, sameId, badgeText,
 } from "./model.js";
-import { headerButtonMarkup, profileActionMarkup, quickAddMarkup, relationLineMarkup } from "./view.js";
-import { scheduleIntro } from "./intro.js";
+import { headerButtonMarkup, profileActionMarkup, quickAddMarkup } from "./view.js";
 import { createWave, sentRequest } from "./wave.js";
 
 /** Loaded with this module, on demand, so neither joins the startup shell. */
@@ -43,6 +42,7 @@ const QUICK_ADD_ERROR_MS = 3_000;
  * @param {boolean} options.demoMode
  * @param {() => string|null} options.getUserId
  * @param {() => object|null} options.getConfig the /config answer
+ * @param {() => Promise<object[]>|object[]} options.getClassmates the app's classmates (for search)
  * @param {(screen: HTMLElement) => void} options.openScreen
  * @param {(screen: HTMLElement, options?: { leaving?: boolean }) => void} options.closeScreen
  * @param {(chatId: string) => void} options.openChat opens a room from outside Chats
@@ -51,8 +51,8 @@ const QUICK_ADD_ERROR_MS = 3_000;
  * @param {(personId: string) => void} [options.onBlocked] a block or report from a row's "…": app.js's own lists
  */
 export function createFriends({
-    getAPI, demoMode = false, getUserId, getConfig, openScreen, closeScreen, openChat, openProfile, safety,
-    reviewOutsideChats, onBlocked = null, storage = globalThis.localStorage,
+    getAPI, demoMode = false, getUserId, getConfig, getClassmates, openScreen, closeScreen, openChat, openProfile, safety,
+    onBlocked = null, storage = globalThis.localStorage,
 }) {
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
     const store = createFriendsStore({ request, getUserId, userMessage });
@@ -95,27 +95,18 @@ export function createFriends({
 
     const profileDialog = () => document.getElementById("classmateProfileDialog");
 
-    /**
-     * Leaving for a chat: every screen of ours (and a profile over them) closes first.
-     * `overFriends`: a friend's Chat opens over the Friends page, so its Back
-     * returns there (ChatsTabView.navigate, origin .friends).
-     */
-    function leaveForChat(chatId, { overFriends = false } = {}) {
+    /** Leaving for a chat: every screen of ours (and a profile over them) closes first. */
+    function leaveForChat(chatId) {
         const profile = profileDialog();
         if (profile && !profile.classList.contains("hidden")) closeScreen(profile, { leaving: true });
         pages.closeAll({ leaving: true });
-        if (overFriends) history.pushState(history.state, "", location.href);
         openChat(chatId);
-        if (overFriends) history.replaceState({ ...history.state, chatId: String(chatId), fromFriends: true }, "", location.href);
     }
 
     let reviewRequest;
     const pages = createFriendsPages({
-        chatsOn: () => enabled() && chatsOn(),
         openRequest: card => enabled() && reviewRequest?.(card),
-        reviewOutsideChats: (card, current) => enabled() && reviewOutsideChats?.(card, () => enabled() && current()),
-        store, flows, faceURL, getUserId, getAPI, openScreen, closeScreen, openProfile, leaveForChat, offerWave, postingIdentities,
-        schoolEmailBadges: () => getConfig?.()?.school_email_badge_enabled === true,
+        store, flows, faceURL, getUserId, getClassmates, openScreen, closeScreen, openProfile, leaveForChat, offerWave, postingIdentities,
     });
 
     let started = false;
@@ -144,20 +135,14 @@ export function createFriends({
     }
 
     /** Right after sign-in: the request count. */
-    let stopIntro;
-    async function start(launch) {
+    async function start() {
         if (!getUserId() || !enabled()) return;
         if (!started) {
             started = true;
             document.addEventListener("visibilitychange", onVisibilityChange);
         }
         await ensureStylesheet();
-        const requests = store.loadRequests({ force: true });
-        if (!launch?.current()) return;
-        stopIntro?.();
-        stopIntro = scheduleIntro({
-            ...launch, requests, request, store, flows, wave, storage, faceURL, openPage, viewer: getUserId(),
-        });
+        void store.loadRequests({ force: true });
     }
 
     // MARK: - Chats header (ChatsTopBar "Add friends")
@@ -217,10 +202,10 @@ export function createFriends({
         headerObserver.observe(root, { childList: true, subtree: true });
     }
 
-    async function openPage({ opensAllSuggestions = false, section = null } = {}) {
+    async function openPage({ segment = "friends" } = {}) {
         if (!enabled() || !getUserId()) return;
         await ensureStylesheet();
-        pages.open({ opensAllSuggestions, section });
+        pages.open({ segment });
     }
 
     // MARK: - Quick Add (QuickAddStrip, ChatListView placement)
@@ -312,7 +297,7 @@ export function createFriends({
             hideQuickAdd(storage, getUserId());
             return renderQuickAdd();
         }
-        if (act === "see-all") return openPage({ opensAllSuggestions: true });
+        if (act === "see-all") return openPage({ segment: "suggested" });
         const person = (store.state.quickAddPool || []).find((item) => sameId(item.user_id, button.dataset.personId));
         if (!person) return;
         if (act === "open") return openProfile(person);
@@ -383,13 +368,10 @@ export function createFriends({
         await Promise.all([store.loadRequests(), store.state.friends ? null : store.loadFriends()]);
         if (generation !== profile.generation) return;
         const id = profileRecord.user_id;
-        const known = store.relation(id);
-        if (known) renderProfile();
-        // The redesigned card also says how you know a friend (their card's connection).
-        if (known && (store.card(id) || !profile.dialog?.querySelector("[data-friend-relation]"))) return;
+        if (store.relation(id)) return renderProfile();
         if (store.canAddPeople() && profileRecord.username) {
             try { await store.lookup(profileRecord.username, { personId: id }); } catch (_) { /* The card says what failed. */ }
-        } else if (!known) {
+        } else {
             await store.loadAllFriends();
         }
         if (generation === profile.generation) {
@@ -431,11 +413,6 @@ export function createFriends({
             slot.hidden = !slot.innerHTML.trim();
         }
         syncProfileMenu(dialog, action === "friends");
-        const relation = dialog.querySelector("[data-friend-relation]");
-        if (relation) {
-            relation.innerHTML = enabled() ? relationLineMarkup({ isFriend: action === "friends", connection: action === "none" ? null : store.card(profile.person.user_id)?.connection }) : "";
-            relation.hidden = !relation.innerHTML;
-        }
     }
 
     const chatsOn = () => getConfig?.()?.enable_chats === true && getConfig?.()?.enable_web_chats === true || demoMode;
@@ -519,8 +496,6 @@ export function createFriends({
     // MARK: - Sign-out
 
     function reset() {
-        stopIntro?.();
-        stopIntro = null;
         headerObserver?.disconnect();
         headerObserver = null;
         store.reset();
@@ -541,11 +516,8 @@ export function createFriends({
             if (!enabled() || !getUserId()) return null;
             return (store.state.friends || await store.loadFriends())?.total;
         },
-        start, mountChats, open: openPage, renderProfileAction, reset, enabled, offerWave, styled: ensureStylesheet,
+        start, mountChats, open: openPage, renderProfileAction, reset, enabled,
         setRequestReviewer(review) { reviewRequest = review; },
-        /** Chats' invitations for the page's top, and where an answer to one goes (chat/index.js). */
-        setRequestSource: pages.setRequestSource,
-        requestsChanged: () => pages.refresh(),
         /** Someone blocked or reported elsewhere (the safety pack): off every list. */
         forget: (personId) => store.forget(personId),
         /** Add me links (add-link/): the card an opened link names, and the account's own link. */
@@ -563,6 +535,5 @@ export function createFriends({
             openProfile(person);
         },
         get store() { return store; },
-        get flows() { return flows; },
     };
 }

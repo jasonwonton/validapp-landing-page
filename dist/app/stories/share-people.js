@@ -3,8 +3,6 @@
 // Services/Stories/StorySharePerson.swift (`candidates`, `closeness`,
 // `subtitle`) and ChatPersonCandidate.Closeness (the order every picker uses).
 
-import { schoolPeople } from "../classmate-directory.js";
-
 const idOf = (person) => String(person?.user_id ?? person?.id ?? "");
 
 function profileName(profile) {
@@ -57,23 +55,24 @@ export function sharePersonSearchText(person) {
     return `${person.displayName} ${person.username || ""} ${person.schoolName || ""}`.toLowerCase();
 }
 
-// The directory and blocks must both succeed. Contact ranking is optional.
-export async function storyShareCandidates({ api, signal, contacts, savedYou, userId, storyOwnerUserId, includesContacts = true }) {
-    const [classmateRows, contactRows, blockedRows, savedYouIds] = await Promise.all([
-        schoolPeople(api, userId, signal),
+/**
+ * The people a Story can go to, in the pickers' order. The four lists load in
+ * parallel; only the classmates are required (a failure there throws).
+ * @param {{ classmates: Promise<any>, contacts: Promise<any[]>, blocked: Promise<any[]>, savedYou: Promise<string[]>,
+ *           userId: string, storyOwnerUserId: string, includesContacts?: boolean }} sources
+ */
+export async function storyShareCandidates({ classmates, contacts, blocked, savedYou, userId, storyOwnerUserId, includesContacts = true }) {
+    const [classmateResult, contactRows, blockedRows, savedYouIds] = await Promise.all([
+        classmates,
         Promise.resolve(contacts).catch(() => []),
-        api.getBlockedUsers?.(userId),
+        // Blocked people must never be offered: no block list, no list (StorySharePerson.candidates
+        // falls back to the phone's saved list; the web has no saved list to fall back on).
+        Promise.resolve(blocked),
         Promise.resolve(savedYou).catch(() => []),
     ]);
-    if (signal.aborted) return [];
+    const classmateRows = Array.isArray(classmateResult) ? classmateResult : classmateResult?.items || classmateResult?.classmates || [];
     const contactList = Array.isArray(contactRows) ? contactRows : [];
-    const blockedIds = new Set();
-    if (!Array.isArray(blockedRows)) throw new Error("Please try again.");
-    for (const row of blockedRows) {
-        const id = typeof row === "string" ? row : String(row?.user_id || row?.blocked_user_id || row?.id || "");
-        if (!id) throw new Error("Please try again.");
-        blockedIds.add(id);
-    }
+    const blockedIds = new Set((Array.isArray(blockedRows) ? blockedRows : []).map((row) => (typeof row === "object" ? idOf(row) : String(row))));
     const contactIds = new Set(contactList.filter((contact) => contact?.user_id).map((contact) => String(contact.user_id)));
     const me = String(userId);
     const owner = String(storyOwnerUserId);

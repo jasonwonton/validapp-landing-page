@@ -1,4 +1,4 @@
-import { isWebOff, profileChanged } from "./contract.js";
+import { isWebOff } from "./contract.js";
 import { readReactionCard } from "./api.js";
 
 // A tap belongs to the signed-in viewer's selected profile. Its server reply
@@ -60,7 +60,7 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
                     if (!valid() || entry.preview !== preview) return;
                     if (!enabled()) throw new Error("For You unavailable");
                     writing = true;
-                    await (like ? api.like(post, actor) : api.unlike(post, actor));
+                    await (like ? api.like(post) : api.unlike(post));
                     writing = false;
                     if (!valid()) return;
                     entry.uncertain = false;
@@ -74,13 +74,7 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
                 // queued Undo even when it matches the last confirmed state.
                 const status = error?.status;
                 failure = error;
-                // Another device picked a different profile, and nothing was
-                // written. Read the choice again: a new profile's hearts are
-                // its own, and this tap is never replayed as somebody else.
-                if (writing && profileChanged(error)) {
-                    const check = valid() && enabled() && actorCheck(true);
-                    if (check) await check;
-                } else if (writing && (status === 0 || status === 408 || status >= 500)) {
+                if (writing && (status === 0 || status === 408 || status >= 500)) {
                     entry.uncertain = true;
                     const current = () => valid() && entry.preview === preview && enabled();
                     const saved = await savedHeart(post, like, entry, current).catch(readError => {
@@ -106,31 +100,22 @@ export function createHearts({ api, selection, actorCheck, enabled, onChange }) 
             // too, before any refusal can prompt for a different profile.
             for (const copy of entry.copies) apply(copy, entry);
             onChange(post.id, entry, entry.changed);
-            // Rollback is only a display fallback after an ambiguous write.
-            // Reconcile retained copies on return without repeating the write.
-            if (entry.uncertain) for (const copy of entry.copies) stale.add(copy);
             if (failure) await refused(failure);
         });
         return entry.tail;
-    }
-
-    // A grid can outlive its player. Forget the former profile's hearts
-    // now, then let the player recheck only the visible window on open.
-    function invalidate(post) {
-        post.liked_by_me = false;
-        stale.add(post);
     }
 
     function reset() {
         for (const entry of pending.values()) {
             entry.read?.abort();
             for (const copy of entry.copies) {
-                invalidate(copy);
+                copy.liked_by_me = false;
                 copy.counts.likes = entry.likes;
+                stale.add(copy);
             }
         }
         pending.clear();
     }
 
-    return { apply, toggle, stale, invalidate, reset };
+    return { apply, toggle, stale, reset };
 }

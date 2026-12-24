@@ -23,10 +23,9 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         return version ? { "X-Client-Version": version } : {};
     };
 
-    async function call(path, { method = "GET", body, keepalive = false, signal, cache } = {}) {
+    async function call(path, { method = "GET", body, keepalive = false, signal } = {}) {
         const options = { method, headers: headers() };
         if (signal) options.signal = signal;
-        if (cache) options.cache = cache;
         // A FormData body (a comment's photo) goes as it is: the browser writes its multipart boundary.
         if (body !== undefined) options.body = body instanceof FormData ? body : JSON.stringify(body);
         if (keepalive && !demo) return beacon(path, options);
@@ -61,8 +60,6 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         return `/users/${u()}${profile}/posts/${enc(post.id)}`;
     }
 
-    const acting = (joiner, actor) => (actor ? `${joiner}acting_identity_id=${enc(actor)}` : "");
-
     return {
         /** A call on this API's terms (comments-api.js). */
         request: call,
@@ -88,14 +85,10 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         postEvents(body, { keepalive = false } = {}) {
             return call(`/users/${u()}/post-events`, { method: "POST", body, keepalive });
         },
-        // A like and a public repost name the profile this page shows. When
-        // another device has since picked a different one, the server writes
-        // nothing and answers 409 `for_you_profile_changed`.
-        like(post, actor) { return call(`${actionPath(post)}/like${acting("?", actor)}`, { method: "PUT" }); },
-        unlike(post, actor) { return call(`${actionPath(post)}/like${acting("?", actor)}`, { method: "DELETE" }); },
-        /** `profile`: whose public repost it is; none keeps the save private. */
-        setRepost(postId, saved, profile) {
-            const query = saved && profile ? `?public=true${acting("&", profile)}` : "";
+        like(post) { return call(`${actionPath(post)}/like`, { method: "PUT" }); },
+        unlike(post) { return call(`${actionPath(post)}/like`, { method: "DELETE" }); },
+        setRepost(postId, saved, publicRepost) {
+            const query = saved && publicRepost ? "?public=true" : "";
             return call(`/users/${u()}/posts/${enc(postId)}/save${query}`, { method: saved ? "PUT" : "DELETE" });
         },
         report(post, reason, details = "") {
@@ -158,22 +151,16 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             if (cursor) params.set("cursor", cursor);
             return call(`/users/${u()}/hashtags/${enc(tag)}/posts?${params}`);
         },
-        sound(soundId, { audioOnly = false, signal } = {}) {
-            return call(`/users/${u()}/sounds/${enc(soundId)}${audioOnly ? "?fields=audio" : ""}`, { signal });
-        },
-        soundPosts(soundId, { cursor = null, signal } = {}) {
-            return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`, { signal });
-        },
+        sound(soundId) { return call(`/users/${u()}/sounds/${enc(soundId)}`); },
+        soundPosts(soundId, { cursor = null } = {}) { return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
         saveSound(soundId, saved) { return call(`/users/${u()}/saved-sounds/${enc(soundId)}`, { method: saved ? "PUT" : "DELETE" }); },
         /** Watch history (watch-history.js): the server's copy, newest first, and Clear. */
         watchedPosts(cursor = null) { return call(`/users/${u()}/watched-posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
         clearWatchedPosts() { return call(`/users/${u()}/watched-posts`, { method: "DELETE" }); },
         /** One post on its own (a link, a notification): GET /users/{u}/posts/{p}. */
-        post(postId, { signal, cache } = {}) { return call(`/users/${u()}/posts/${enc(postId)}`, { signal, cache }); },
-        /** Creator feedback on the viewer's own post (post-insight.js): `{ insight }`, or null in it. */
-        postInsight(postId) { return call(`/users/${u()}/posts/${enc(postId)}/insight`); },
+        post(postId, { signal } = {}) { return call(`/users/${u()}/posts/${enc(postId)}`, { signal }); },
         /** Settings (settings.js): the For You feed switch and Refresh your For You. */
-        feedSettings({ playEndCard = false } = {}) { return call(`/users/${u()}/for-you-feed${playEndCard ? "?play_end_card=true" : ""}`); },
+        feedSettings() { return call(`/users/${u()}/for-you-feed`); },
         setFeedSettings(enabled) { return call(`/users/${u()}/for-you-feed`, { method: "PUT", body: { enabled } }); },
         refresh(requestId) { return call(`/users/${u()}/for-you-refresh`, { method: "POST", body: { request_id: requestId } }); },
         /** The share sheet (share.js): the account's chats, a send, and the finished shares. */
@@ -209,13 +196,6 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             return getAPI().sendChatMessage(owner, chatId, { body, client_request_id: requestId, reply_to_message_id: null });
         },
         reportShares(shares) { return call(`/users/${u()}/post-shares`, { method: "POST", body: { shares } }); },
-        /** One step of Save video: `ready` with a short link, `processing` or `failed` (save-video.js polls it). */
-        savedVideo(postId, { signal } = {}) { return call(`/users/${u()}/posts/${enc(postId)}/saved-video`, { method: "POST", signal }); },
-        /** /config's Save video row, and whether the server takes its share report. */
-        saveVideo() {
-            const config = getConfig() || {};
-            return { enabled: config.for_you_web_save_video_enabled === true, reported: config.for_you_save_video_share_enabled === true };
-        },
         /** The web has chats for this account (the share sheet's chats row). */
         chatsEnabled() {
             const config = getConfig() || {};

@@ -1,9 +1,14 @@
 // WhosDownStripModel: only the viewer's authorized response is grouped.
 // Four people and an overflow circle replace five when there are more.
 import { serverClock } from "../server-clock.js";
-import { uiIcon } from "../ui-icons.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
-import { activities, shortWhen, whenText } from "./model.js";
+import { activities, whenText } from "./model.js";
+
+// WhosDownStartButton uses hand.wave.fill, drawn here for the web.
+const wave = `<span class="pl-wave" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path fill="currentColor" transform="rotate(-25 12 12)" d="M7.4 14V5.4a1.2 1.2 0 0 1 2.4 0v5.1a.35.35 0 0 0 .7 0V3.7a1.2 1.2 0 0 1 2.4 0v6.8a.35.35 0 0 0 .7 0V4.8a1.2 1.2 0 0 1 2.4 0v6.5a.35.35 0 0 0 .7 0V7.6a1.15 1.15 0 0 1 2.3 0v7.8a6.4 6.4 0 0 1-6.5 6.5c-2.7 0-4.4-1.2-5.9-3.4l-3.2-5.1a1.35 1.35 0 0 1 2.2-1.5l1.8 2.1Z"/>
+    <path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M16 2a9 9 0 0 1 5 5M3 17a9 9 0 0 0 5 5"/>
+</svg></span>`;
 
 const date = card => Date.parse(card.created_at) || 0;
 const newest = (a,b) => date(b) - date(a);
@@ -55,58 +60,48 @@ export function friendCards(cards,person) {
     return cards.filter(card => live(card) && friend(card) && card.organizer.user_id === person).sort(newest);
 }
 
-const person = card => card.mine ? "You" : card.organizer.first_name || card.organizer.username || "Friend";
-const who = card => !card.mine && card.hangout?.title || person(card);
-const when = card => card.hangout ? "📸 "+(card.hangout.pics || 0) : shortWhen(card.when);
-export function joinedLine(card) {
-    const names = (card.in || []).map(p => p.first_name?.trim() || p.username || "Someone");
-    if (names.length < 2) return names.length ? names[0]+" is in" : "";
-    return names.length === 2 ? names.join(" and ")+" are in" : names.slice(0,2).join(", ")+" and "+(names.length-2)+" more are in";
-}
-export const detailLine = card => [whenText(card.when),joinedLine(card)].filter(Boolean).join(" · ");
+const who = card => card.mine ? "You" : card.hangout?.title || card.organizer.first_name || card.organizer.username || "Friend";
+const when = card => card.hangout ? "📸 "+(card.hangout.pics || 0) : whenText(card.when) || "Soon";
 const picture = (card,api) => {
     const src = safeMediaURL(card.shot?.image_url,api);
     return `<span class="pl-art" aria-hidden="true">${esc(card.activity?.emoji || activities.other[0])}${src ? `<img src="${esc(src)}" alt="" decoding="async" loading="lazy">` : ""}</span>`;
 };
 
-// WhosDownAllSheet: one row per plan, in the strip's order.
 export function allPlans(cards,api) {
-    return `<div class="pl-all">${circles(cards).flat().map(card => {
-        const what = [card.activity?.emoji,card.activity?.label].filter(Boolean).join(" ") || "Hangout";
-        return `<button type="button" class="pl-all-row" data-plan="${destination(card)}" data-id="${esc(card.plan_id)}">
-        ${picture(card,api)}<span class="pl-summary">${esc(person(card))}<small>${esc(what+" · "+shortWhen(card.when))}</small></span>${uiIcon("next")}</button>`;
-    }).join("")}</div>`;
+    return circles(cards).flat().map(card => `<button type="button" class="pl-row" data-plan="${destination(card)}" data-id="${esc(card.plan_id)}">
+        ${picture(card,api)}<span class="pl-summary">${esc(title(card))}<small>${esc(when(card))}</small></span></button>`).join("");
 }
 
-export function stripItems(data,api) {
+export function stripItems(data,api,chats = false) {
     if (!data) return [];
     const groups = circles(data.plans), items = [];
-    function add(key,id,label,visual,name,detail = "",hint = "") {
-        items.push({key:"down:"+key+":"+id,html:`<button type="button" class="pl-bubble" aria-label="${esc(label)}"${hint ? ` aria-description="${esc(hint)}"` : ""}
-            data-down="${key}" data-id="${esc(id)}">
-            ${visual}<span>${esc(name)}</span><small>${esc(detail) || "&nbsp;"}</small></button>`});
+    function add(key,id,label,visual,name,detail = "") {
+        items.push({key:"down:"+key+":"+id,html:`<button type="button" class="pl-bubble" aria-label="${esc(label)}"
+            ${chats ? "data-down" : "data-plan"}="${key}" data-id="${esc(id)}">
+            ${visual}<span>${esc(name)}</span>${detail ? `<small>${esc(detail)}</small>` : ""}</button>`});
     }
+    if (chats && data.open_plans_left > 0) add("start","","Who's down?",wave,"Who's down?");
     const shown = groups.length > 5 ? groups.slice(0,4) : groups;
     for (const group of shown) {
         const card = group[0], more = group.length - 1;
-        const label = [card.headline || title(card),detailLine(card),more ? more+" more" : ""].filter(Boolean).join(", ");
+        const description = card.hangout ? "Hangout, "+title(card) : card.headline || who(card)+", "+title(card);
+        const label = [description,when(card),more ? more+" more "+(more === 1 ? "plan" : "plans") : ""].filter(Boolean).join(", ");
         const visual = `<span class="pl-ring${card.hangout && !card.hangout.unseen ? " seen" : ""}">${picture(card,api)}
-            <i aria-hidden="true">${esc(card.activity?.emoji || activities.other[0])}</i>${more ? `<b aria-hidden="true">+${more}</b>` : ""}</span>`;
-        add(card.mine && more ? "mine" : destination(card),card.plan_id,label,visual,who(card),when(card),
-            card.hangout ? "Opens the Hangout" : card.mine ? "Opens your plan" : "Opens it full screen");
+            ${more ? `<b>+${more}</b>` : ""}${card.shot?.image_url && card.activity?.emoji ? `<i>${esc(card.activity.emoji)}</i>` : ""}</span>`;
+        add(card.mine && more ? "mine" : destination(card),card.plan_id,label,visual,who(card),when(card));
     }
     const count = groups.length - shown.length;
-    if (count) add("all","","Who's down? "+count+(count === 1 ? " more person" : " more people"),`<span class="pl-ring pl-more"><span>+${count}</span></span>`,"Who's down?");
+    if (count) add("all","","Who's down? "+count+" more people",`<span class="pl-wave">+${count}</span>`,"Who's down?");
     return items;
 }
 
 export function inboxCard(cards,api) {
     const card = cards.filter(c=>live(c) && friend(c)).sort(newest)[0];
     if (!card) return "";
-    return `<button type="button" data-down="friend" data-id="${esc(card.plan_id)}" aria-description="Opens it full screen">${picture(card,api)}
-        <span><span class="pl-headline">${esc(title(card))}</span><small>${esc(detailLine(card))}</small></span></button>
+    return `<button type="button" data-down="friend" data-id="${esc(card.plan_id)}">${picture(card,api)}
+        <span>${esc(title(card))}<small>${esc(when(card))}</small></span></button>
         <button type="button" data-down="join" data-id="${esc(card.plan_id)}">I'm in</button>
-        <button type="button" data-down="hide" data-id="${esc(card.plan_id)}" aria-label="Not now">${uiIcon("close")}</button>`;
+        <button type="button" data-down="hide" data-id="${esc(card.plan_id)}" aria-label="Not now">×</button>`;
 }
 
 let styles;

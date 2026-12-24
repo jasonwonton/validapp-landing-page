@@ -15,9 +15,6 @@ export const PROFILE_MORE_COPY = Object.freeze({
     shareProfile: "Share profile",
     bellOn: (handle) => `You’ll get a notification when @${handle} posts.`,
     bellOff: (handle) => `You won’t get notifications for @${handle}’s posts.`,
-    bellFailed: "Couldn’t update notifications. Please try again.",
-    bellBlocked: "Allow notifications for Valid in your browser settings.",
-    bellNotEnabled: "Notifications were not enabled.",
     bellLabel: (handle) => `Post notifications for @${handle}`,
     loadFailedTitle: "Couldn't load profile",
     loadFailedDetail: "Check your connection, then try again.",
@@ -76,44 +73,13 @@ export function loadFailedMarkup() {
     </div>`;
 }
 
-/** A tap: `{ on }` once the server saved it, else `{ error }`. */
 export async function setBell(api, profile, followerIdentityId) {
     const on = !(profile.post_notifications === true);
     try {
         const answer = await api.setPostBell(profile.id, { followerIdentityId, on });
         return { on: answer?.on === true };
-    } catch (error) {
-        return { error };
+    } catch (_) {
+        return null;
     }
-}
-
-/**
- * The bell was tapped on: whether this browser will show those notifications.
- * It may be asked only inside the tap, so call this before anything is awaited.
- * Refused, the bell stays on (it is the account's, and its iPhone still
- * alerts), and the line says how to allow them here instead of promising one.
- *
- * Until the server sends the bell to browsers there is nothing to ask for or
- * promise: `/config` `web_push_post_bell_enabled` says whether it does, for
- * this account (six7 app/config/web_push.py post_bell_reaches_browsers).
- * @param {object} config the signed-in /config
- * @param {object|null} bridge app.js chatNotificationBridge
- * @returns {Promise<"on"|"blocked"|"off"|null>} null: say nothing
- */
-export async function bellAlerts(config, bridge) {
-    if (!bridge || config?.web_push_post_bell_enabled !== true) return null;
-    let permission = bridge.permission();
-    // iPhone Safari outside the Home Screen app: notifications start with Add to Home Screen.
-    if (permission === "install") { void bridge.install?.(); return null; }
-    if (permission === "unsupported") return null;
-    if (permission === "default") {
-        const answer = await bridge.enable();
-        permission = answer.permission;
-        if (permission === "granted" && !answer.subscribed) return "off";
-    } else if (permission === "granted") {
-        await bridge.ensureSubscribed("for_you_bell").catch(() => false);
-        if (!bridge.subscribed()) return "off";
-    }
-    return permission === "granted" ? "on" : permission === "denied" ? "blocked" : "off";
 }
 

@@ -3,7 +3,7 @@
 // loaded; Enter searches all history through POST /users/{id}/search.
 
 export const ALL_CATEGORIES = Object.freeze(["polls", "chats", "messages", "asks", "tbhs"]);
-export { LIMIT_PER_TYPE, appendPage, requestBody } from "./paging.js";
+export const LIMIT_PER_TYPE = 8;
 
 /** The categories Enter searches: the Inbox filter's scope, or polls on School. */
 export function searchScope(feedType, inboxFilter) {
@@ -65,9 +65,25 @@ export function presentation({ hasResults, loading, error, submitted }) {
     return submitted ? "remoteEmpty" : "localEmpty";
 }
 
+/** The request body (APIClient.searchUserContent). */
+export function requestBody({ query, scope, types, cursorType = null, cursor = null, timezone }) {
+    const body = { q: query, scope, types, limit_per_type: LIMIT_PER_TYPE, timezone: timezone || "UTC" };
+    if (cursorType && cursor) Object.assign(body, { cursor_type: cursorType, cursor });
+    return body;
+}
+
 /** The categories a response still has pages of (not one whose last page failed: it waits for Enter). */
 export function categoriesWithMore(response, types, failed = []) {
     return types.filter((type) => Boolean(response?.[type]?.next_cursor) && !failed.includes(type));
+}
+
+/** UnifiedContentSearchResponse.appending(_:for:). */
+export function appendPage(response, page, category) {
+    const current = response?.[category] || { items: [] };
+    const incoming = page?.[category] || { items: [] };
+    const key = (item) => (category === "polls" ? String(item.question_answer_id) : `${item.result_type}:${item.id}`);
+    const seen = new Set(current.items.map(key));
+    return { ...response, [category]: { items: [...current.items, ...incoming.items.filter((item) => !seen.has(key(item)))], next_cursor: incoming.next_cursor || null } };
 }
 
 /** Every row of a response, newest first (displayRows): polls and content results together. */

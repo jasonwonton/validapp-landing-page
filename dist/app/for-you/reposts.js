@@ -1,6 +1,6 @@
 import { readReactionCard } from "./api.js";
 import { COPY } from "./model.js";
-import { isWebOff, profileChanged } from "./contract.js";
+import { isWebOff } from "./contract.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
 
 // Saves are account actions. Visibility and rate limits are shared with
@@ -104,7 +104,7 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
                 // A queued tap must never publish under a different profile.
                 if (!enabled() || (verifyActor && profile !== publicProfile())) throw new Error("Repost unavailable");
                 writing = true;
-                await api.setRepost(id, saved, profile);
+                await api.setRepost(id, saved, Boolean(profile));
             } catch (error) {
                 // A lost reply can leave a public repost behind. A rejected
                 // Undo cannot prove that the first write never committed.
@@ -112,16 +112,11 @@ export function createReposts({ api, config, selection, ensureSelection, actorCh
                 const ambiguous = writing && saved !== entry.saved && (status === 0 || status === 408 || status >= 500);
                 if (ambiguous) entry.uncertain = true;
                 if (current() && isWebOff(error)) turnOff();
-                // Nothing was written: show the profile that is selected now,
-                // so the notice below asks for a fresh tap as that one.
-                if (current() && writing && profileChanged(error)) await actorCheck?.(true);
                 failed = true;
                 // saved_by_me establishes an account save only. False is also
                 // the server default with saves disabled, so it cannot prove
                 // a removal. Keep an unacknowledged Undo explicitly retryable.
-                // The account owns the save. Switching the acting profile
-                // blocks replaying a public write, but not confirming a PUT.
-                const recoverable = () => current() && entry.preview === preview && enabled();
+                const recoverable = () => current() && entry.preview === preview && enabled() && !wrongProfile(profile);
                 if (ambiguous && saved && recoverable()) {
                     const read = entry.read = new AbortController();
                     try {

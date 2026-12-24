@@ -165,19 +165,6 @@ export const PRIVACY_COPY = Object.freeze({
     forYouBlocksSubtitle: "See and unblock For You profiles",
 });
 
-/** Friends and For You: Privacy's first row and what it opens, while For You profiles are on (ProfilePrivacyExplanation). */
-export const PROFILE_PRIVACY_COPY = Object.freeze({
-    title: "Friends and For You",
-    subtitle: "How your profiles and followers work",
-    info: [
-        "Your main profile is for people you know, school, polls and Aura. Your privacy settings control who can add or message you and see your posts.",
-        "Each For You profile has its own handle, posts and followers. Following helps you see that profile’s available posts in For You; each person chooses whom to follow.",
-        "When two For You profiles follow each other, they’re mutuals. This doesn’t make their main profiles friends, add anyone to polls or give access to friends-only main-profile content.",
-        "If you’re under 18, your school and grade aren’t shown on profiles or people lists. People may still infer your school from classmates and school-based features.",
-    ],
-    audienceNote: "Friends here means friends on your main profile. Mutuals on For You are separate.",
-});
-
 /** The Settings row's subtitle (SettingsPreferencesCard.privacySubtitle). */
 export function privacyRowSubtitle({ showsActivityStatus }) {
     return showsActivityStatus ? "Posts, adds, messages, activity, blocked" : "Posts, adds, messages, blocked";

@@ -19,8 +19,7 @@ export function createChatDemo(people, params, error) {
                     peer_avatar_url: `/tests/fixtures/for-you/photo${i + 1}.jpg`, state: i === 0 ? "request_received" : "open",
                     unread_count: i === 0 ? 1 : 0, can_send: i !== 2, opener_early_messages: 3, opener_warning_scopes: ["any", "request"] };
                 const messages = ["Look at this", "Want to draw together?", "Loved your latest sketch!"].map((text, index) =>
-                    ({ id: String(index + 1), sequence: index + 1, body: text, sender_identity_id: peer.id,
-                        created_at: new Date(Date.now() - (3 - index) * 60_000).toISOString() }));
+                    ({ id: String(index + 1), sequence: index + 1, body: text, sender_identity_id: peer.id }));
                 if (i === 1) messages.splice(1, 1, { ...messages[1], notice: "solicitation", notice_kind: "unsafe", body: "Hidden fixture" });
                 return { room, messages, sent: new Map() };
             }));
@@ -54,15 +53,7 @@ export function createChatDemo(people, params, error) {
             if (body.body === "refused fixture") throw error(409, { code: "dm_not_allowed", message: "Leave out contact details." });
             const key = body.client_request_id;
             if (sent.has(key)) return sent.get(key);
-            const next = { id: key, body: body.body, sender_identity_id: actor, sequence: (messages.at(-1)?.sequence || 0) + 1,
-                created_at: new Date().toISOString() };
-            const original = messages.find(m => m.id === body.reply_to_message_id);
-            if (original) {
-                const text = original.body.trim().replace(/\s+/g, " ");
-                const chars = Array.from(text);
-                next.reply_to = { id: original.id, from_me: original.sender_identity_id === actor,
-                    body_preview: chars.length > 120 ? chars.slice(0, 119).join("").trimEnd() + "…" : text };
-            }
+            const next = { id: key, body: body.body, sender_identity_id: actor, sequence: (messages.at(-1)?.sequence || 0) + 1 };
             sent.set(key, next);
             messages.push(next);
             if (lost) { lost = false; throw error(503, {}); }

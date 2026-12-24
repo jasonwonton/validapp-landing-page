@@ -144,31 +144,6 @@ export function createPostAPI({ getAPI, getUserId, getConfig = null }) {
         contentAudience() { return call(`/users/${u()}/content-audience`).catch(() => null); },
         discover() { return call(`/users/${u()}/discover`); },
 
-        // ---- sounds (post-sound.js; six7 ios ForYouDiscoverAPI.swift, app/api/discover.py) ----
-        /** The library from a random place, page by page; `tail`: one page of its long tail (the random sound). */
-        soundCatalog({ cursor = null, tail = false } = {}) {
-            const query = tail ? "?tail=true" : cursor ? `?cursor=${enc(cursor)}` : "";
-            return call(`/users/${u()}/sound-catalog${query}`);
-        },
-        savedSounds() { return call(`/users/${u()}/saved-sounds`).then((answer) => answer?.sounds || []); },
-        searchSounds(text) { return call(`/users/${u()}/sounds?${new URLSearchParams({ q: text })}`).then((answer) => answer?.sounds || []); },
-        /** A sound's page: whether it can be used, and a short-lived link to its audio. */
-        sound(soundId) { return call(`/users/${u()}/sounds/${enc(soundId)}`); },
-        soundImpressions(requestId, sections) { return call(`/users/${u()}/sound-picker/impressions`, { method: "POST", body: { request_id: requestId, sections } }); },
-        /**
-         * The sound's bytes, to mix into a video. Needs the media host to
-         * let this site read them (CORS); playing it doesn't.
-         */
-        async soundFile(detail) {
-            const owner = getUserId();
-            if (isDemo()) return (await demoBackend()).soundFile(detail.audio_url);
-            const response = await fetch(detail.audio_url, { mode: "cors", credentials: "omit", headers: detail.audio_request_headers || {}, signal: AbortSignal.timeout(30_000) });
-            if (!response.ok) throw failure("sound", response.status);
-            const file = await response.blob();
-            if (getUserId() !== owner) throw failure("The account changed", 0);
-            return file;
-        },
-
         /**
          * One photo (or a video with its poster) to the profile's media:
          * reserve, PUT, finalize, then wait for it to be ready. The same

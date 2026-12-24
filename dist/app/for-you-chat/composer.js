@@ -1,7 +1,7 @@
 import { esc } from "../for-you/view.js";
 import { warningKind } from "./safety.js";
 
-export function composer({ form, valid, remember, send, sentCount, room, onMessage, onRefusal, onDelivery, mine }) {
+export function composer({ form, valid, send, sentCount, room, onMessage, onRefusal }) {
     form.innerHTML = `<div data-reply hidden></div><div role="status" hidden></div>
         <div class="dm-input"><textarea aria-label="Message" placeholder="Message" rows="1" maxlength="2000"></textarea>
         <button aria-label="Send" type="submit" disabled>
@@ -12,12 +12,6 @@ export function composer({ form, valid, remember, send, sentCount, room, onMessa
     const reply = form.querySelector("[data-reply]");
     const status = form.querySelector("[role=status]");
     let sending = false, target, pending, warned, nudged;
-    let delivery;
-    function setDelivery(next) {
-        if (delivery === next) return;
-        delivery = next;
-        onDelivery(next);
-    }
     const body = () => text.value.trim();
     function update() {
         text.readOnly = sending;
@@ -27,14 +21,8 @@ export function composer({ form, valid, remember, send, sentCount, room, onMessa
         status.hidden = true;
         status.replaceChildren();
         pending = null;
-        setDelivery(null);
         if (!body()) warned = nudged = null;
         update();
-    }
-    function clear() {
-        text.value = "";
-        clearReply();
-        resetWarning();
     }
     function clearReply() {
         target = null;
@@ -49,7 +37,7 @@ export function composer({ form, valid, remember, send, sentCount, room, onMessa
         if (sending) return;
         target = message;
         reply.hidden = !message;
-        reply.innerHTML = message ? `<span>Replying to ${mine(message) ? "yourself" : "@" + esc(room().peer_username)} · ${esc(message.body)}</span><button type="button" aria-label="Cancel reply">×</button>` : "";
+        reply.innerHTML = message ? `<span>Replying to · ${esc(message.body)}</span><button type="button" aria-label="Cancel reply">×</button>` : "";
         if (message) reply.querySelector("button").onclick = () => replyTo(null);
         resetWarning();
         text.focus();
@@ -72,23 +60,20 @@ export function composer({ form, valid, remember, send, sentCount, room, onMessa
     async function deliver() {
         if (!valid() || sending || form.hidden || !pending) return;
         const payload = pending;
-        // A lost acknowledgement can mean it was sent. Only the original
-        // retry key may resend this body, never a restored text draft.
-        remember("");
         sending = true;
         status.hidden = true;
-        setDelivery({ body: payload.body, replyId: payload.reply_to_message_id,
-            created_at: delivery?.created_at || new Date().toISOString(), sending: true });
         update();
-        let message;
         try {
-            message = await send(payload);
+            const message = await send(payload);
+            if (!valid()) return;
+            text.value = "";
+            clearReply();
+            resetWarning();
+            window.ValidPreferences?.haptic?.("success");
+            onMessage(message);
         } catch (error) {
-            if (!valid() || !room()) return;
+            if (!valid()) return;
             const detail = error?.detail;
-            const retryable = !error.status || error.status >= 500 || error.status === 408;
-            if (!retryable && ![401, 403, 404].includes(error.status)) remember(text.value);
-            setDelivery(retryable ? { ...delivery, sending: false } : null);
             if (error.status === 409 && detail?.code === "dm_putdown_nudge") {
                 nudged = true;
                 warn([detail.title, detail.message].filter(Boolean).join(" · ") || "This might be hurtful.", () => {
@@ -106,38 +91,22 @@ export function composer({ form, valid, remember, send, sentCount, room, onMessa
                     delete pending.reply_to_message_id;
                     status.innerHTML = "<p>That message can’t be replied to. Tap to send without the reply.</p>";
                     onRefusal(error, payload.reply_to_message_id);
-                } else {
-                    status.textContent = detail?.message || (retryable ? "" : "Couldn't send your message.");
-                    status.hidden = !status.textContent;
-                }
-                if (unavailable) {
+                } else status.textContent = detail?.message || "Couldn't send your message.";
+                if (unavailable || !error.status || error.status >= 500 || error.status === 408) {
                     const retry = document.createElement("button");
                     retry.type = "button";
                     retry.textContent = "Try again";
                     retry.onclick = deliver;
                     status.append(retry);
-                } else if (!retryable) {
+                } else {
                     pending = null;
                     if (onRefusal(error)) resetWarning();
                 }
             }
-            return;
         } finally { sending = false; update(); }
-
-        // A local render failure after server acknowledgement must never
-        // turn a delivered message into a second send.
-        if (!valid() || !room()) return;
-        delivery = null;
-        clear();
-        onMessage(message);
-        window.ValidPreferences?.haptic?.("success");
     }
 
-    text.oninput = () => {
-        if (!valid() || form.hidden || sending) return;
-        remember(text.value);
-        resetWarning();
-    };
+    text.oninput = resetWarning;
     text.onkeydown = event => {
         if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
         event.preventDefault();
@@ -158,15 +127,5 @@ export function composer({ form, valid, remember, send, sentCount, room, onMessa
         if (kind) warn("This might make someone uncomfortable. Are you sure you want to send it?", deliver);
         else void deliver();
     };
-    return {
-        replyTo, reconcileReply, busy: () => sending,
-        restore(value) {
-            if (!value || text.value) return;
-            text.value = value;
-            update();
-        },
-        clear,
-        retry() { if (delivery && !delivery.sending) return deliver(); },
-        discard() { if (delivery && !sending) clear(); },
-    };
+    return { replyTo, reconcileReply, busy: () => sending };
 }

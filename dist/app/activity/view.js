@@ -6,7 +6,6 @@
 // in the whole list, for paging). No inline styles (the CSP allows none).
 
 import { uiIcon } from "../ui-icons.js";
-import { faceLetter, isForYouProfile } from "./model.js";
 import { mediaImageMarkup } from "../media-url.js";
 
 function escapeHTML(value) {
@@ -23,17 +22,17 @@ export function bellMarkup({ label, shown }) {
 }
 
 /** The screen's frame; the list goes in [data-activity-list]. */
-export function screenFrameMarkup({ copy, titleId = "activityScreenTitle" }) {
+export function screenFrameMarkup({ copy }) {
     return `<header class="detail-screen-header activity-screen-header">
         <button class="detail-back-button activity-back" type="button" data-activity-action="close" aria-label="${escapeHTML(copy.back)}" data-focus-on-open>${uiIcon("back")}</button>
-        <h1 id="${titleId}">${escapeHTML(copy.title)}</h1>
+        <h1 id="activityScreenTitle">${escapeHTML(copy.title)}</h1>
     </header>
     <div class="detail-screen-content activity-content" data-activity-list></div>`;
 }
 
-function face({ url, letter, size }, index = 0) {
+function face({ url, letter, size }) {
     const image = url ? mediaImageMarkup([url], { alt: "", initials: letter }) : "";
-    return `<span class="activity-face activity-face-${size}" data-activity-avatar="${index}" aria-hidden="true">${image || `<span>${escapeHTML(letter)}</span>`}</span>`;
+    return `<span class="activity-face activity-face-${size}" aria-hidden="true">${image || `<span>${escapeHTML(letter)}</span>`}</span>`;
 }
 
 function facesMarkup(faces) {
@@ -41,7 +40,7 @@ function facesMarkup(faces) {
         return `<span class="activity-faces"><span class="activity-symbol${faces.pink ? " is-pink" : ""}" aria-hidden="true">${escapeHTML(faces.symbol)}</span></span>`;
     }
     if (faces.kind === "two") {
-        return `<span class="activity-faces activity-faces-two">${face(faces.back, 1)}${face(faces.front)}</span>`;
+        return `<span class="activity-faces activity-faces-two">${face(faces.back)}${face(faces.front)}</span>`;
     }
     const badge = faces.badge
         ? `<span class="activity-action-badge tone-${faces.badge.tone}" aria-hidden="true">${uiIcon(faces.badge.icon)}</span>`
@@ -60,26 +59,14 @@ function dot(isUnread) {
     return isUnread ? `<span class="activity-unread-dot" aria-hidden="true"></span>` : "";
 }
 
-export function personMarkup(actor, name, api, index, enabled) {
-    const url = !isForYouProfile(actor) && actor?.profile_picture_url ? api?.assetURL?.(actor.profile_picture_url) : null;
-    const body = face({ url, letter: faceLetter(actor), size: "one" }, index) + `<span>${escapeHTML(name)}</span>`;
-    return enabled
-        ? `<button class="activity-person" type="button" data-haptic="selection" data-person="${index}">${body}${uiIcon("next")}</button>`
-        : `<div class="activity-person">${body}</div>`;
-}
-
-/** Each action has its own button. The sentence also covers the row's empty space. */
+/** An Activity row (ActivityInboxRow). */
 export function activityRowMarkup(row) {
     const profileLine = row.profileLine ? `<span class="activity-profile-line">${escapeHTML(row.profileLine)}</span>` : "";
-    const stack = facesMarkup(row.faces);
-    const faces = row.faceAction
-        ? `<button type="button" data-activity-faces data-haptic="selection" aria-label="${escapeHTML(row.faceAction)}">${stack}</button>` : stack;
-    return `<div class="activity-row${row.isUnread ? " is-unread" : ""}" role="group" data-activity-row="${escapeHTML(row.id)}" data-activity-index="${row.index}" aria-label="${escapeHTML(row.label)}">
-        ${faces}
-        <button type="button" class="activity-text" data-haptic="selection" aria-label="${escapeHTML(row.label)}">${sentenceMarkup(row.sentence, row.time)}${profileLine}</button>
-        ${row.follow || (row.thumbnail ? '<span data-activity-thumbnail aria-hidden="true"></span>' : "")}
+    return `<button class="activity-row${row.isUnread ? " is-unread" : ""}" type="button" data-activity-row="${escapeHTML(row.id)}" data-activity-index="${row.index}" aria-label="${escapeHTML(row.label)}">
+        ${facesMarkup(row.faces)}
+        <span class="activity-text">${sentenceMarkup(row.sentence, row.time)}${profileLine}</span>
         ${dot(row.isUnread)}
-    </div>`;
+    </button>`;
 }
 
 /** A new friendship's row (NotificationRow). */

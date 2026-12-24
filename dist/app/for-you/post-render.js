@@ -9,7 +9,6 @@
 import { canvasBlob, chatPhotoProfile, decodePhoto, encodeWithBudget, imageSize, renderPhoto } from "../camera/photo-pipeline.js";
 import { REVIEW_FILTERS, applyReviewFilter } from "../camera/review-filters.js";
 import { CANVAS, fitsByDefault, newEdit, placement } from "./post-model.js";
-import { burnTexts, readyFonts } from "./post-text-render.js";
 
 const PREVIEW_EDGE = 1280;
 const THUMB = { width: 112, height: 140 };
@@ -85,14 +84,9 @@ function compose(target, source, full, edit) {
     context.restore();
 }
 
-/**
- * The photo as it will post, drawn into a 9:16 canvas of any size (a page, a
- * thumbnail). `texts`: its texts burned in too (the composer draws them live
- * instead, so they can be taken and moved).
- */
-export function drawPreview(target, photo, edit = photo.edit, { texts = false } = {}) {
+/** The photo as it will post, drawn into a 9:16 canvas of any size (a page, a thumbnail). */
+export function drawPreview(target, photo, edit = photo.edit) {
     compose(target, previewSource(photo), photo.size, edit);
-    if (texts && edit.texts?.length) burnTexts(target.getContext("2d"), edit.texts, target.width, target.height);
 }
 
 /** A photo saved in a draft, ready for the composer again (its kept JPEG, size and edits). */
@@ -138,10 +132,6 @@ export async function renderPosted(photo, config) {
         source = scaledCopy(decoded.image, Math.max(photo.size.width, photo.size.height));
         applyReviewFilter(source, lookOf(photo.edit.look));
         compose(target, source, photo.size, photo.edit);
-        if (photo.edit.texts?.length) {
-            await readyFonts();
-            burnTexts(target.getContext("2d"), photo.edit.texts, target.width, target.height);
-        }
         const encoded = await encodeWithBudget(target, profile);
         return encoded.blob.type === "image/jpeg" ? encoded.blob : new Blob([encoded.blob], { type: "image/jpeg" });
     } finally {

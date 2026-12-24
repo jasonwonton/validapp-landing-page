@@ -4,7 +4,7 @@ import { reportAuthFailure } from './auth-reliability.js';
 import { authStage, authRejectionCode } from './auth-diagnostics.js';
 import { apiErrorMessage, validationMessage } from './user-message.js';
 import { CLIENT_INSTANCE_HEADER, clientInstanceHash, readyClientInstanceHash } from './installation-id.js';
-import { chatReportBody, reportQuery } from './safety/report-request.js';
+import { chatReportBody, reportQuery } from './safety/report-model.js';
 import { measuringFetch } from './server-clock.js';
 
 function apiBaseURL() {
@@ -61,16 +61,6 @@ function webClientVersion() {
     return cachedWebClientVersion;
 }
 
-function reactorParams(offset, limit, cursor) {
-    const params = new URLSearchParams();
-    if (cursor?.reacted_at && cursor.user_id) {
-        params.set("before_reacted_at", cursor.reacted_at);
-        params.set("before_user_id", cursor.user_id);
-    } else if (offset != null) params.set("offset", offset);
-    if (limit != null) params.set("limit", limit);
-    return params;
-}
-
 export class ValidAPI {
     constructor() {
         this.baseURL = apiBaseURL();
@@ -111,7 +101,6 @@ export class ValidAPI {
         const silentAuthFailure = options.silentAuthFailure === true;
         const fetchOptions = { ...options };
         delete fetchOptions.includeResponseHeaders;
-        delete fetchOptions.retryAfterOnUnavailable;
         delete fetchOptions.silentAuthFailure;
         delete fetchOptions.validationOnly;
         delete fetchOptions.earlyAnswer;
@@ -204,7 +193,7 @@ export class ValidAPI {
                 }
             }
             const detail = payload?.detail ?? payload;
-            const waitSeconds = response.status === 429 || (response.status === 503 && options.retryAfterOnUnavailable)
+            const waitSeconds = response.status === 429
                 ? retryAfterSeconds(response.headers.get("retry-after"))
                 : null;
             const detailIsHTML = typeof detail === "string" && /<!doctype|<html|<body|<head/i.test(detail);
@@ -433,16 +422,13 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed?${params}`);
     }
 
-    getSchoolFeed(userId, cursor = null, search = "", sort = "recent", limit = 20, moved = null) {
+    getSchoolFeed(userId, cursor = null, search = "", sort = "recent", limit = 20) {
         const params = new URLSearchParams({ limit: String(limit) });
         if (cursor?.timestamp) params.set("before_ts", cursor.timestamp);
         if (cursor?.id) params.set("before_id", String(cursor.id));
         if (search.trim()) params.set("search", search.trim());
         if (sort !== "recent") params.set("sort", sort);
-        if (moved) params.set("include_memento_posts", "true");
-        return this.request(`/users/${userId}/feed/school?${params}`, moved ? {
-            headers: { "X-School-Moved-Hangouts": moved.join(",") || "none" },
-        } : undefined);
+        return this.request(`/users/${userId}/feed/school?${params}`);
     }
 
     getUserVotes(userId, cursor = null) {
@@ -467,8 +453,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}`, { method: "DELETE" });
     }
 
-    getFeedReactors(userId, questionAnswerId, reactionType = "", offset, limit, cursor) {
-        const params = reactorParams(offset, limit, cursor);
+    getFeedReactors(userId, questionAnswerId, reactionType = "") {
+        const params = new URLSearchParams();
         if (reactionType) params.set("reaction_type", reactionType);
         const query = params.size ? `?${params}` : "";
         return this.request(`/users/${userId}/feed/reactions/${questionAnswerId}${query}`);
@@ -597,8 +583,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments/${commentId}/reaction`, { method: "DELETE" });
     }
 
-    getPollCommentReactors(userId, questionAnswerId, commentId, offset = 0, limit = 50, cursor) {
-        const params = reactorParams(offset, limit, cursor);
+    getPollCommentReactors(userId, questionAnswerId, commentId, offset = 0, limit = 50) {
+        const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
         return this.request(`/users/${userId}/feed/polls/${questionAnswerId}/comments/${commentId}/reactors?${params}`);
     }
 
@@ -624,8 +610,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/activities/${activityId}/reaction`, { method: "DELETE" });
     }
 
-    getFeedActivityReactors(userId, activityId, reactionType = "", offset, limit, cursor) {
-        const params = reactorParams(offset, limit, cursor);
+    getFeedActivityReactors(userId, activityId, reactionType = "") {
+        const params = new URLSearchParams();
         if (reactionType) params.set("reaction_type", reactionType);
         const query = params.size ? `?${params}` : "";
         return this.request(`/users/${userId}/feed/activities/${activityId}/reactions${query}`);
@@ -664,8 +650,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/feed/activities/${activityId}/comments/${commentId}/reaction`, { method: "DELETE" });
     }
 
-    getFeedActivityCommentReactors(userId, activityId, commentId, offset = 0, limit = 50, cursor) {
-        const params = reactorParams(offset, limit, cursor);
+    getFeedActivityCommentReactors(userId, activityId, commentId, offset = 0, limit = 50) {
+        const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
         return this.request(`/users/${userId}/feed/activities/${activityId}/comments/${commentId}/reactors?${params}`);
     }
 
@@ -849,18 +835,14 @@ export class ValidAPI {
         return this.request(`/users/${userId}/classmates?${params}`);
     }
 
-    async getClassmatesWithMetadata(userId, search = "", limit = 500, { signal } = {}) {
-        // The school picker explicitly requests the full roster. Profile previews stay bounded.
-        const params = new URLSearchParams();
-        if (limit !== null) params.set("limit", String(limit));
+    async getClassmatesWithMetadata(userId, search = "", limit = 500) {
+        const params = new URLSearchParams({ limit: String(limit) });
         if (search.trim()) params.set("search", search.trim());
-        const path = `/users/${userId}/classmates` + (params.size ? `?${params}` : "");
-        const response = await this.request(path, { includeResponseHeaders: true, signal });
+        const response = await this.request(`/users/${userId}/classmates?${params}`, { includeResponseHeaders: true });
         const activeHeader = response.headers.get("x-active-classmates-this-week");
         const activeThisWeekCount = activeHeader === null ? null : Number(activeHeader);
         return {
             classmates: response.data,
-            headers: response.headers,
             activeThisWeekCount: Number.isFinite(activeThisWeekCount) ? activeThisWeekCount : null,
         };
     }
@@ -895,7 +877,7 @@ export class ValidAPI {
 
     answerQuestion(userId, payload) {
         return this.request(`/users/${userId}/question-answers`, {
-            method: "POST", retryAfterOnUnavailable: true,
+            method: "POST",
             body: JSON.stringify(payload),
         });
     }
@@ -940,10 +922,10 @@ export class ValidAPI {
     // A completed share (the share sheet resolved, or the link was copied).
     // The server credits a signup to an invite only once its send is
     // recorded; the same sendEventId makes a retry a no-op.
-    recordInviteSent(userId, inviteId, { sendEventId = crypto.randomUUID(), recipients = [] } = {}) {
+    recordInviteSent(userId, inviteId, { sendEventId = crypto.randomUUID(), recipientCount = 1 } = {}) {
         return this.request(`/users/${userId}/invites/${inviteId}/sent`, {
             method: "POST", keepalive: true,
-            body: JSON.stringify({ send_event_id: sendEventId, recipient_count: Math.max(1, recipients.length), recipient_phone_numbers: recipients }),
+            body: JSON.stringify({ send_event_id: sendEventId, recipient_count: recipientCount, recipient_phone_numbers: [] }),
         });
     }
 
@@ -1120,12 +1102,11 @@ export class ValidAPI {
         return this.request(`/users/${userId}/anonymous-inbox?${params}`);
     }
 
-    getTbhRequestTargets(userId, search = "", cursor = null, { signal } = {}) {
+    getTbhRequestTargets(userId, search = "") {
         const params = new URLSearchParams();
         if (search.trim()) params.set("search", search.trim());
-        if (cursor) params.set("cursor", cursor);
         const query = params.size ? `?${params}` : "";
-        return this.request(`/users/${userId}/tbh-request-targets${query}`, { signal });
+        return this.request(`/users/${userId}/tbh-request-targets${query}`);
     }
 
     createTbhRequest(userId, recipientUserId, promptKey, idempotencyKey) {
@@ -1139,9 +1120,8 @@ export class ValidAPI {
         });
     }
 
-    getPendingTbhRequests(userId, cursor = null) {
-        const query = cursor ? "?" + new URLSearchParams({ limit: 20, cursor }) : "";
-        return this.request(`/users/${userId}/tbh-requests/pending${query}`);
+    getPendingTbhRequests(userId) {
+        return this.request(`/users/${userId}/tbh-requests/pending`);
     }
 
     openTbhRequest(userId, requestId) {
@@ -1163,14 +1143,12 @@ export class ValidAPI {
         });
     }
 
-    getTbhInbox(userId, page = null) {
-        const query = page ? "?" + new URLSearchParams(page) : "";
-        return this.request(`/users/${userId}/tbh-inbox${query}`);
+    getTbhInbox(userId) {
+        return this.request(`/users/${userId}/tbh-inbox`);
     }
 
-    getSentTbhs(userId, page = null) {
-        const query = page ? "?" + new URLSearchParams(page) : "";
-        return this.request(`/users/${userId}/tbh-sent${query}`);
+    getSentTbhs(userId) {
+        return this.request(`/users/${userId}/tbh-sent`);
     }
 
     getTbhSchoolFeed(userId, sort = "recent") {
@@ -1320,9 +1298,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/calls/${callId}/acknowledge-missed`, { method: "POST" });
     }
 
-    getChat(userId, chatId, { activeCall = false } = {}) {
+    getChat(userId, chatId) {
         const params = new URLSearchParams({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" });
-        if (activeCall) params.set("include", "active_call");
         return this.request(`/users/${userId}/chats/${chatId}?${params}`);
     }
 
@@ -1446,14 +1423,6 @@ export class ValidAPI {
         });
     }
 
-    // 2 to 8 finalized photos as one block (chat_photo_groups_enabled).
-    sendChatPhotos(userId, chatId, payload) {
-        return this.request(`/users/${userId}/chats/${chatId}/photo-messages`, {
-            method: "POST",
-            body: JSON.stringify({ ...payload, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }),
-        });
-    }
-
     createChatMediaUpload(userId, { contentType, sizeBytes, thumbnailSizeBytes = null, durationMs = null, previewHash = null, viewOnce = false, clientRequestId = crypto.randomUUID() }) {
         const payload = {
             content_type: contentType,
@@ -1520,12 +1489,11 @@ export class ValidAPI {
         return this.request("/camera-filters/featured");
     }
 
-    setChatMessageReaction(userId, chatId, messageId, reactionType, stickerId) {
+    setChatMessageReaction(userId, chatId, messageId, reactionType) {
         return this.request(`/users/${userId}/chats/${chatId}/messages/${messageId}/reaction`, {
-            method: "PUT", retryAfterOnUnavailable: true,
+            method: "PUT",
             body: JSON.stringify({
                 reaction_type: reactionType || null,
-                sticker_id: stickerId || undefined,
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
             }),
         });
@@ -1571,23 +1539,12 @@ export class ValidAPI {
         });
     }
 
-    getActiveChatCall(userId, chatId) {
-        return this.request(`/users/${userId}/chats/${chatId}/calls/active`);
-    }
-
     getCall(userId, callId) {
         return this.request(`/users/${userId}/calls/${callId}`);
     }
 
-    removeCallParticipant(userId, callId, participantUserId) {
-        return this.request(`/users/${userId}/calls/${callId}/participants/${participantUserId}`, { method: "DELETE" });
-    }
-
-    acceptCall(userId, callId, clientJoinRequestId) {
-        return this.request(`/users/${userId}/calls/${callId}/accept`, {
-            method: "POST",
-            ...(clientJoinRequestId ? { body: JSON.stringify({ client_join_request_id: clientJoinRequestId }) } : {}),
-        });
+    acceptCall(userId, callId) {
+        return this.request(`/users/${userId}/calls/${callId}/accept`, { method: "POST" });
     }
 
     declineCall(userId, callId, { keepalive = false } = {}) {
@@ -1630,14 +1587,13 @@ export class ValidAPI {
         });
     }
 
-    createDailyHighlightUpload(userId, sizeBytes, clientRequestId = crypto.randomUUID(), secondarySizeBytes = null, signal, frontIsPrimary = null) {
+    createDailyHighlightUpload(userId, sizeBytes, clientRequestId = crypto.randomUUID(), secondarySizeBytes = null, signal) {
         const body = {
             content_type: "image/jpeg",
             size_bytes: sizeBytes,
             client_request_id: clientRequestId,
         };
         if (secondarySizeBytes !== null && secondarySizeBytes !== undefined) body.secondary_size_bytes = secondarySizeBytes;
-        if (frontIsPrimary !== null) body.front_is_primary = frontIsPrimary;
         // Direct to storage; each part also gets a same-origin relay URL
         // (proxy_*) that putDirectUpload falls back to when R2 is unreachable.
         return this.request(`/users/${userId}/daily-highlight-uploads`, {

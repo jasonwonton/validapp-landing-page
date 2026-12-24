@@ -6,7 +6,7 @@ import { showToast } from "../toast.js";
 
 // A room names an alternate identity, never a main account. Only make the
 // title actionable once the room has verified the peer for this visit.
-export function peerTitle({ host, screen, actor, valid, back, push = false }) {
+export function peerTitle({ host, screen, actor, valid, back }) {
     const title = screen.querySelector("header strong");
     const acting = "For You · " + title.querySelector("small").textContent;
     const button = document.createElement("button");
@@ -36,22 +36,14 @@ export function peerTitle({ host, screen, actor, valid, back, push = false }) {
         }
         if (title.isConnected) title.replaceWith(button);
     }
-    function intro(prompt) {
-        if (!peer) return '<div class="dm-intro"></div>';
-        return `<div class="dm-intro">
-            <button type="button" data-do="peer" data-haptic="selection" aria-label="${esc(button.getAttribute("aria-label"))}">
-                ${avatarMarkup(peer, { size: "profile" })}<strong>@${esc(peer.username)}</strong>
-            </button>${prompt ? `<p>${esc(prompt)}</p>` : ""}
-        </div>`;
-    }
-    async function open(trigger) {
+    button.onclick = async () => {
         if (opening || !peer || !inFront() || !valid()) return;
         const owner = peer;
         const current = () => valid() && !document.hidden && peer?.user_id === owner.user_id && inFront();
         opening = true;
         try {
             const selection = await currentForYouSelection();
-            if (!current() || (!push && (selection?.for_you_mode !== "profile" || selection.identity_id !== actor))) return;
+            if (!current() || selection?.for_you_mode !== "profile" || selection.identity_id !== actor) return;
             await host.openProfile(owner, {
                 current,
                 opened(profile) {
@@ -66,9 +58,8 @@ export function peerTitle({ host, screen, actor, valid, back, push = false }) {
             child = null;
             opening = false;
             screen.inert = false;
-            if (current()) (trigger.isConnected ? trigger : button).focus({ preventScroll: true });
+            if (current()) button.focus({ preventScroll: true });
         }
-    }
-    button.onclick = () => open(button);
-    return { update, clear, intro, open };
+    };
+    return { update, clear };
 }

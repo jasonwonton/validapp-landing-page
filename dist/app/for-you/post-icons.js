@@ -54,7 +54,7 @@ export const POST_ICONS = {
     // play.fill
     play: svg('<path d="M7 4.5v15l12.5-7.5L7 4.5Z" fill="currentColor"/>'),
     // music.note
-    music: svg(`<path d="M11 17.2a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM11 17.2V3.5c.5 3.4 6 3.9 6 8.5" ${stroke} stroke-width="2"/>`),
+    music: svg(`<path d="M15 3v11.3a3.3 3.3 0 1 1-2-3V6.8L9 7.9" ${stroke} stroke-width="2"/>`),
     // pencil
     pencil: svg(`<path d="m4 20 1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5 4 20Z" ${stroke} stroke-width="2"/>`),
     // tray.and.arrow.down

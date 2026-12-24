@@ -11,7 +11,6 @@
 import { confirmSheet } from "../ui-dialogs.js";
 import { drawPreview, renderPosted } from "./post-render.js";
 import { frameAt } from "./post-video.js";
-import { readyFonts } from "./post-text-render.js";
 import {
     COMMENTS_FROM, COMMENTS_FROM_DETAILS, COMMENTS_FROM_TITLES, POST_COPY, asksForCaption, audienceTitle, beginToken,
     captionCountLine, captionCutLine, captionHighlights, captionTags, clampCaption, composerState, fitCaption, goPublicMessage,
@@ -21,10 +20,6 @@ import {
 import { AUDIENCE_ICON, POST_ICONS } from "./post-icons.js";
 import { openPostSheet } from "./post-sheets.js";
 import { esc } from "./view.js";
-import { carouselTextPayloads } from "./post-editor-model.js";
-import { projectTexts } from "./post-project.js";
-import { soundFields } from "./post-sound-model.js";
-import { SOUND_COPY, createSoundLoop } from "./post-sound.js";
 
 const RECENT_KEEP = 12;
 // ForYouPostOptions.reshareLine: a public video can be saved outside Valid.
@@ -75,7 +70,7 @@ export function createPostStep(flow, { model, back }) {
     let loading = true;
     let validating = false;
     let posting = false;
-    let message = null;
+    let message = model.draftError || null;
     let askedForCaption = false;
     let asking = false;
     let editing = null;
@@ -85,10 +80,6 @@ export function createPostStep(flow, { model, back }) {
     const recent = readList(RECENT_KEY(userId));
     const avatars = new Map();
     const followers = new Map();
-
-    // A video's sound is in the video; photos play theirs over them, as on the posted post.
-    const loop = video ? null : createSoundLoop({ onFail: () => { if (root && !message) { message = SOUND_COPY.previewFailed; render(); } } });
-    const sound = () => (video ? model.project?.sound : model.sound) || null;
 
     const state = () => {
         if (loading && !failed) return { kind: "loading" };
@@ -189,7 +180,7 @@ export function createPostStep(flow, { model, back }) {
         return `<div class="fy-step" data-fy-step>
             <div class="fy-step-media" data-fy-step-media>${video
         ? `<div class="fy-step-page is-video" data-fy-step-video-host></div>`
-        : model.photos.map((photo, index) => `<div class="fy-step-page" data-fy-step-page="${photo.id}" role="img" aria-label="${esc([`Photo ${index + 1} of ${model.photos.length}`, ...(photo.edit.texts || []).map((text) => text.text)].join(". "))}"><canvas></canvas></div>`).join("")}</div>
+        : model.photos.map((photo, index) => `<div class="fy-step-page" data-fy-step-page="${photo.id}" role="img" aria-label="Photo ${index + 1} of ${model.photos.length}"><canvas></canvas></div>`).join("")}</div>
             <div class="fy-step-scrim" aria-hidden="true"></div>
             <div class="fy-step-chrome" data-fy-step-chrome>
                 <div class="fy-step-top">
@@ -204,7 +195,6 @@ export function createPostStep(flow, { model, back }) {
                 <div class="fy-step-body">
                     <div class="fy-step-meta">
                         <strong class="fy-step-handle" data-fy-step-handle></strong>
-                        <p class="fy-step-sound" data-fy-step-sound hidden>${POST_ICONS.music}<span></span></p>
                         <div data-fy-step-caption-host></div>
                         <div data-fy-step-chips-host></div>
                     </div>
@@ -236,9 +226,6 @@ export function createPostStep(flow, { model, back }) {
         root.querySelector("[data-fy-step-back]").disabled = busy();
         root.querySelector("[data-fy-step-save]").disabled = busy();
         root.querySelector("[data-fy-step-handle]").textContent = current.identity ? `@${current.identity.username}` : POST_COPY.yourPost;
-        const playing = root.querySelector("[data-fy-step-sound]");
-        playing.hidden = !sound();
-        playing.lastElementChild.textContent = sound()?.title || "";
         const caption = model.caption;
         root.querySelector("[data-fy-step-caption-host]").innerHTML = caption
             ? `<button type="button" class="fy-step-caption" data-fy-step-caption aria-label="Caption, ${esc(caption)}" title="${POST_COPY.captionHint}" ${busy() ? "disabled" : ""}><span>${captionMarkup(caption)}</span></button>`
@@ -283,7 +270,7 @@ export function createPostStep(flow, { model, back }) {
             const ratio = Math.min(2, window.devicePixelRatio || 1);
             canvas.width = Math.max(1, Math.round(box.width * ratio));
             canvas.height = Math.round(canvas.width * 16 / 9);
-            drawPreview(canvas, photo, photo.edit, { texts: true });
+            drawPreview(canvas, photo);
         }
     }
 
@@ -630,8 +617,6 @@ export function createPostStep(flow, { model, back }) {
         posting = true;
         render();
         try {
-            // The random sound may still be on its way: Post waits a few seconds rather than go out silent.
-            if (!video && !model.sound && !model.keepsSilent) model.sound = await flow.sounds?.settledAuto() || null;
             const media = [];
             if (video) {
                 // The cover picked, else the first poster drawn.
@@ -647,13 +632,7 @@ export function createPostStep(flow, { model, back }) {
                 media.push({ blob, contentType: "image/jpeg", requestId: crypto.randomUUID() });
             }
             const picked = keepAudience(current, model.audience);
-            // The words burned into the pixels go too, each with its place and time, for moderation to read
-            // (PostTextOverlayPayload.swift; app/api/posts_models.py PostTextOverlay).
-            const body = {
-                caption: model.caption, audience: picked,
-                text_overlays: video ? (model.project ? projectTexts(model.project) : []) : carouselTextPayloads(model.photos),
-                ...soundFields(sound(), video ? null : model.keepsSilent ? "removed" : flow.sounds?.skipped),
-            };
+            const body = { caption: model.caption, audience: picked, text_overlays: [] };
             const comments = model.commentsByProfile[current.id];
             if (comments) body.comments_from = comments;
             // A video reply (ForYouReplyRecorderTarget): to a comment, or to a post.
@@ -827,9 +806,7 @@ export function createPostStep(flow, { model, back }) {
             window.addEventListener("resize", onResize);
             render();
             requestAnimationFrame(drawPages);
-            void readyFonts().then(drawPages);
             mountVideo();
-            if (loop && model.sound?.playURL) void loop.play(model.sound);
             root.querySelector("[data-fy-step-back]").focus({ preventScroll: true });
             void load();
             void api.contentAudience().then((value) => { setting = value; });
@@ -841,7 +818,6 @@ export function createPostStep(flow, { model, back }) {
         leave() {
             window.removeEventListener("resize", onResize);
             video?.video.pause();
-            loop?.close();
             if (editing) closeEditor();
             root = null;
         },

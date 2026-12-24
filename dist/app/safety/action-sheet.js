@@ -7,12 +7,11 @@ import { actionSheetMarkup } from "./action-sheet-view.js";
 import { ensureSafetyStylesheet } from "./report.js";
 
 /**
- * @param {{ title: string, message?: string, actions: { value: string, label: string, destructive?: boolean, icon?: string }[], cancelLabel?: string, className?: string, signal?: AbortSignal }} options
+ * @param {{ title: string, message?: string, actions: { value: string, label: string, destructive?: boolean, icon?: string }[], cancelLabel?: string, className?: string }} options
  * @returns {Promise<string|null>}
  */
-export async function actionSheet({ title, message = "", actions = [], cancelLabel = "Cancel", className = "", signal }) {
+export async function actionSheet({ title, message = "", actions = [], cancelLabel = "Cancel", className = "" }) {
     await ensureSafetyStylesheet();
-    if (signal?.aborted) return null;
     const previousFocus = document.activeElement;
     const dialog = document.createElement("dialog");
     dialog.className = `ui-sheet safety-action-sheet ${className}`.trim();
@@ -34,13 +33,10 @@ export async function actionSheet({ title, message = "", actions = [], cancelLab
                 if (outside) dialog.close();
             }
         });
-        const dismiss = () => dialog.close();
-        signal?.addEventListener("abort", dismiss, { once: true });
         dialog.addEventListener("close", () => {
-            signal?.removeEventListener("abort", dismiss);
             dialog.remove();
             if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
-            resolve(signal?.aborted ? null : choice);
+            resolve(choice);
         }, { once: true });
         document.body.append(dialog);
         dialog.showModal();

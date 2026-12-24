@@ -9,22 +9,12 @@ const planCircle = {
         <span class="chat-recent-name">Hang out</span></button>`,
 };
 
-// WhosDownStartButton: always the first circle while Who's down is on. Drawn
-// here so the strip never waits for the optional discovery module.
-const startCircle = {
-    key: "plans:start",
-    html: `<button type="button" class="chat-recent-link" data-down="start" aria-label="Who's down?" aria-description="Show your friends what you're up to">
-        <span class="chat-recent-avatar"><span><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path fill="currentColor" transform="rotate(-25 12 12)" d="M7.4 14V5.4a1.2 1.2 0 0 1 2.4 0v5.1a.35.35 0 0 0 .7 0V3.7a1.2 1.2 0 0 1 2.4 0v6.8a.35.35 0 0 0 .7 0V4.8a1.2 1.2 0 0 1 2.4 0v6.5a.35.35 0 0 0 .7 0V7.6a1.15 1.15 0 0 1 2.3 0v7.8a6.4 6.4 0 0 1-6.5 6.5c-2.7 0-4.4-1.2-5.9-3.4l-3.2-5.1a1.35 1.35 0 0 1 2.2-1.5l1.8 2.1Z"/>
-            <path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M16 2a9 9 0 0 1 5 5M3 17a9 9 0 0 0 5 5"/></svg></span></span>
-        <span class="chat-recent-name">Who's down?</span></button>`,
-};
-
 // The room list outlives a login. Keep all social surfaces scoped to one viewer.
 export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlocked, ensureBlocks, getConfig, getForYou, softHaptic, openChat, demoMode,
     openChatFromElsewhere, openDetailScreen, closeDetailScreen, store, showToast, refreshRecent, renderChatList, listVisible }) {
     const viewer = userId();
     const recent = $(".chat-recent");
+    const plansLink = $(".chat-plans-link");
     let unread;
     const clearUnread = () => { unread?.stop(); unread = null; };
     window.addEventListener("valid:for-you-profiles", clearUnread);
@@ -46,7 +36,7 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
             const {createDiscovery} = await import("../plans/discovery.js");
             if (!canDiscover() || !listVisible()) return;
             discovery ||= createDiscovery({api,viewer,enabled:canDiscover,visible:listVisible,
-                root:recent,refreshRecent,openPlans:openRecent,closePlans:()=>plans?.closeDiscovery(),softHaptic,showToast});
+                root:recent,refreshRecent,openPlans:openRecent,closePlans:()=>plans?.closeDiscovery(),softHaptic});
         }
         discovery.refresh();
     }
@@ -55,9 +45,9 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
         try {
             const { createPlans } = await import("../plans/index.js");
             // A tap can beat the optional strip import on a cold connection.
-            if (!discovery && (options?.open || options?.history === false)) await syncDiscovery().catch(()=>{});
+            if (!discovery && options?.history === false) await syncDiscovery().catch(()=>{});
             if (!enabled("plans_enabled") || options?.isCurrent?.() === false) return;
-            plans ||= createPlans({ getDiscovery: () => discovery, getAPI: () => api, getUserId: userId, getConfig, demoMode, showToast,
+            plans ||= createPlans({ getDiscovery: () => discovery, getAPI: () => api, getUserId: userId, getConfig, demoMode,
                 openChat: openChatFromElsewhere, openScreen: screen => openDetailScreen(screen),
                 closeScreen: (screen, { leaving = false } = {}) => closeDetailScreen(screen, { fromHistory: leaving }) });
             await plans.open(options);
@@ -123,12 +113,12 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
             await openInbox(actor, eligible);
         } catch { /* A failed check leaves the main inbox available. */ }
     }
-    async function openInbox(identityId, eligible = () => true, target = {}) {
+    async function openInbox(identityId, eligible = () => true) {
         const session = api.sessionRevision;
         const fy = await getForYou();
         const stillOpen = () => session === api.sessionRevision && canChoose() && listVisible() && !document.hidden && eligible();
-        if (!stillOpen()) return false;
-        return await fy?.openChat({ ...(identityId ? { identityId } : {}), ...target, stillOpen, chooseAccount, mainUnread }) === true;
+        if (!stillOpen()) return;
+        await fy?.openChat({ ...(identityId ? { identityId } : {}), stillOpen, chooseAccount, mainUnread });
     }
     async function chooseAccount(currentId, back, valid = () => true) {
         const revision = api.sessionRevision;
@@ -154,22 +144,24 @@ export function createChatSocial({ $, api, userId, getProfile, mainUnread, isBlo
         finally { picking = false; }
     }
     function click(event) {
-        const start = event.target.closest("[data-down=start]");
-        if ((!start && !event.target.closest("[data-plans]")) || !enabled("plans_enabled") || !listVisible()) return;
+        if (!event.target.closest("[data-plans]") || !enabled("plans_enabled") || !listVisible()) return;
         softHaptic();
-        void openRecent(start ? { compose: true, open: true } : { history: false });
+        void openRecent({ history: false });
     }
     recent.addEventListener("click", click);
 
     function recentItems() {
-        // One circle either way: Who's down? with it on, else Make a plan.
-        // Your plans are one tap inside both.
+        // Who's Down owns the first circle when the server offers a slot.
+        // Keep existing invitations and albums reachable without opening a camera.
+        const start = discovery?.hasStart() ?? false;
+        plansLink.hidden = !start;
+        plansLink.toggleAttribute("data-plans", start);
         if (!enabled("plans_enabled")) return [];
-        const start = canDiscover() && discovery?.available() !== false;
-        return [start ? startCircle : planCircle, ...(discovery?.rows() || [])];
+        const rows = discovery?.rows() || [];
+        return start ? rows : [planCircle, ...rows];
     }
     return {
-        openPlans, restoreAccount, openInbox, cancelRecent,
+        openPlans, restoreAccount, cancelRecent,
         resumeMatches() {
             if (matches && !closed && !document.hidden && navigator.onLine !== false && listVisible()) void matches.resume();
         },

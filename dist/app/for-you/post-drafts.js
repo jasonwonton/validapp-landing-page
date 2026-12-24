@@ -45,12 +45,6 @@ function detail(draft) {
 const spoken = (draft) => `${draft.kind === "carousel" ? "Photo draft" : "Video draft"}, ${detail(draft)}, saved ${dateLine(draft.updatedAt)}`;
 
 async function coverOf(model) {
-    if (model.project) {
-        const [clip] = model.project.model.clips;
-        const source = clip && model.project.sources.get(clip.source);
-        const { coverFrame } = await import("./post-editor-sources.js");
-        return source ? coverFrame(source, clip.trimStart + Math.min(1, (clip.trimEnd - clip.trimStart) / 2)) : null;
-    }
     const photo = model.photos?.[0];
     if (photo?.thumb) {
         // The local JPEG thumbnail is a data URL. CSP forbids fetch(data:).
@@ -66,20 +60,16 @@ async function coverOf(model) {
  * the iPhone's line when it can't be kept.
  */
 export async function saveDraft(userId, model) {
-    const id = model.draftId || model.project?.post.draftId || crypto.randomUUID();
-    // A video made of clips keeps its clips, texts and sound, never the made video: it opens in the clip editor again.
-    const project = model.project ? (await import("./post-project.js")).projectRecord(model.project) : null;
-    const { sound } = model;
+    const id = model.draftId || crypto.randomUUID();
     const record = {
         id, userId, updatedAt: Date.now(),
-        kind: model.video || project ? "video" : "carousel", project,
-        sound: sound ? { ...sound, playURL: null } : null, keepsSilent: model.keepsSilent === true,
+        kind: model.video ? "video" : "carousel",
         // Preserve the reply restriction without storing someone else's text or handle.
         reply: model.reply ? { kind: "reply", target: model.reply.target, post_id: model.reply.post_id, comment_id: model.reply.comment_id } : null,
         caption: model.caption || "", audience: model.audience || null,
         identityId: model.identityId ?? null, commentsByProfile: { ...(model.commentsByProfile || {}) },
         photos: (model.photos || []).map((photo) => ({ id: photo.id, data: photo.data, size: photo.size, edit: { ...photo.edit } })),
-        video: model.video && !project ? {
+        video: model.video ? {
             file: model.video.file, name: model.video.file.name || "video", type: model.video.file.type || "video/mp4",
             recorded: model.recorded === true, durationMs: model.video.durationMs, path: model.videoPath || "direct", coverSeconds: model.video.coverSeconds ?? null, poster: model.video.poster || null,
         } : null,
@@ -91,31 +81,21 @@ export async function saveDraft(userId, model) {
         throw Object.assign(new Error("draft not saved"), { userMessage: DRAFT_COPY.cantSave });
     }
     model.draftId = id;
-    if (model.project) model.project.post.draftId = id;
     return id;
 }
 
 export const removeDrafts = (ids) => store.remove(ids);
 export const listDrafts = (userId) => store.list(userId);
 
-/** A saved draft back into a composer's model (`project` for a video made of clips); null when it can't be read. */
-export async function openDraft(userId, id, config = {}) {
+/** A saved draft back into a composer's model; null when it can't be read. */
+export async function openDraft(userId, id) {
     const draft = await store.get(userId, id);
     if (!draft) return null;
     const model = {
         draftId: draft.id, opensSaved: true, reply: draft.reply, caption: draft.caption, audience: draft.audience,
         identityId: draft.identityId ?? undefined, commentsByProfile: { ...draft.commentsByProfile }, photos: [],
-        keepsSilent: draft.keepsSilent === true,
     };
     try {
-        if (draft.sound) model.sound = (await import("./post-sound.js")).reopenSound(draft.sound);
-        if (draft.project) {
-            const { openProject } = await import("./post-project.js");
-            const { photos, sound, keepsSilent, ...post } = model;
-            model.project = await openProject(config, draft.project, draft.reply);
-            Object.assign(model.project.post, post);
-            return model;
-        }
         if (draft.kind === "carousel") {
             const { restorePhoto } = await import("./post-render.js");
             for (const saved of draft.photos) model.photos.push(await restorePhoto(saved));
@@ -215,12 +195,6 @@ export function draftsSheet(userId) {
 
 /** A saved post enters the editor directly, without opening the camera first. */
 export async function editDraft(flow, model, back) {
-    if (model.project) {
-        const { createRecorder } = await import("./post-recorder.js");
-        flow.onClose(model.project.close);
-        const missing = model.project.needsSound ? "That sound isn't available anymore. Pick another sound to post this video." : null;
-        return flow.show(createRecorder(flow, { entry: model.reply, project: model.project, edit: true, message: missing }));
-    }
     if (model.video) {
         const { createPostStep } = await import("./post-step.js");
         return flow.show(createPostStep(flow, { model, back: () => { model.video.release(); return back(); } }));

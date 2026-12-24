@@ -154,9 +154,9 @@
 .ask-preview-host[hidden] { display: none; }
 .ask-preview-card {
     display: grid;
-    gap: 4px;
-    margin: 0 0 8px;
-    padding: 4px 13px 13px;
+    gap: 12px;
+    margin: 0 0 10px;
+    padding: 16px;
     border: 3px solid var(--outline);
     border-radius: 12px;
     background: var(--white);
@@ -172,8 +172,7 @@
     font-size: 14px;
     cursor: pointer;
 }
-/* As iPhone's row: whoever is there, one to four, shares the full width evenly. */
-.ask-preview-people { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.ask-preview-people { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .ask-preview-person {
     min-width: 0;
     display: grid;

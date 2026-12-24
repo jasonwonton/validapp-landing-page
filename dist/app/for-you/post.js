@@ -14,7 +14,6 @@ import { createPostAPI } from "./post-api.js";
 import { connectPostQueue, enqueuePost, postQueueDebug, resetPostQueue } from "./post-queue.js";
 import { POST_COPY } from "./post-model.js";
 import { POST_ICONS } from "./post-icons.js";
-import { GENERIC_ERROR_MESSAGE } from "../user-message.js";
 
 // ForYouPostQueue+Job.swift:121: the post couldn't be kept on the device.
 const SAVE_FAILED = "Your post couldn't be saved on this phone. Free up some space and try again.";
@@ -121,7 +120,6 @@ export async function openPostFlow(context, { entry = null } = {}) {
     let closing = false;
     let posted = false;
     let finished;
-    const closers = [];
     const closed = new Promise((resolve) => { finished = resolve; });
 
     const current = {
@@ -129,9 +127,6 @@ export async function openPostFlow(context, { entry = null } = {}) {
         userId: owner,
         api: postAPI,
         entry: replyEntry(entry),
-        /** Use this sound: ready before the camera opens. */
-        sound: entry?.kind === "sound" ? entry.sound : null,
-        sounds: null,
         config: () => app.getConfig?.() || {},
         /** The shutter shows only while the server converts browser recordings. */
         recordingAvailable: () => conversionAvailable(app),
@@ -146,10 +141,6 @@ export async function openPostFlow(context, { entry = null } = {}) {
             screen.replaceChildren();
             await next.enter(screen);
         },
-        /** Shows `next` and waits for its `result`. */
-        async showResult(next) { await current.show(next); return next.result; },
-        /** `run` once when the flow closes, however it does. */
-        onClose(run) { closers.push(run); },
         /** Hands a post to the queue; the flow closes. */
         async post(job) {
             if (!(await enqueuePost({ ...job, userId: owner }))) {
@@ -172,7 +163,6 @@ export async function openPostFlow(context, { entry = null } = {}) {
         observer.disconnect();
         void stage?.leave?.();
         stage = null;
-        for (const run of closers.splice(0)) run();
         if (flow === current) flow = null;
         setTimeout(() => screen.remove(), 250);
         finished({ posted });
@@ -180,13 +170,9 @@ export async function openPostFlow(context, { entry = null } = {}) {
 
     app.openScreen(screen);
     observer.observe(screen, { attributes: true, attributeFilter: ["class"] });
-    const { createSounds } = await import("./post-sound.js");
-    if (flow !== current) return closed;
-    current.sounds = createSounds({ api: postAPI, userId: owner });
-    current.onClose(current.sounds.close);
     if (entry?.kind === "draft") {
         const { editDraft, openDraft, DRAFT_COPY } = await import("./post-drafts.js");
-        const model = await openDraft(owner, entry.id, current.config());
+        const model = await openDraft(owner, entry.id);
         if (flow !== current || app.getUserId() !== owner) return closed;
         if (model && (!model.reply || (replyEntry(model.reply) && conversionAvailable(app)))) {
             await editDraft(current, model, current.close);
@@ -201,29 +187,6 @@ export async function openPostFlow(context, { entry = null } = {}) {
     if (flow === current && app.getUserId() === owner) await current.show(createRecorder(current, { entry: current.entry }));
     else current.close();
     return closed;
-}
-
-/**
- * Use this sound (SoundPageScreen.swift use): the sound got ready, then the
- * camera with it. `sound` is its page's answer. Resolves the line to show
- * when it can't be used, else null.
- */
-export async function useThisSound(sound, { startSeconds = 0 } = {}) {
-    const app = appContext;
-    const owner = app?.getUserId();
-    if (!owner || flow) return null;
-    postAPI ||= createPostAPI(app);
-    const { createSounds } = await import("./post-sound.js");
-    const sounds = createSounds({ api: postAPI, userId: owner });
-    try {
-        const ready = await sounds.prepare(sound, { pick: { source: "sound_page" }, startSeconds });
-        await openPostFlow(app, { entry: { kind: "sound", sound: ready } });
-        return null;
-    } catch (error) {
-        return error?.userMessage || GENERIC_ERROR_MESSAGE;
-    } finally {
-        sounds.close();
-    }
 }
 
 /** The server converts browser videos for posts: announced, and not refused this session. */

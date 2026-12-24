@@ -1,7 +1,6 @@
 // Like InviteSendQueue on iOS, only completed shares are recoverable. One
 // key per event keeps two tabs from overwriting each other's new receipts.
-// No link, invite token, recipient or contact data is stored: a number an
-// invite went to is sent with its receipt and kept in memory only until then.
+// No link, invite token, recipient or contact data is stored.
 const MAX_AGE = 7 * 86400_000;
 const MAX_EVENTS = 100;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -59,7 +58,7 @@ export function inviteReceipts({ api, owner, current, prefix, keys }) {
                 } catch { /* Still try the idempotent endpoint. */ }
             }
             try {
-                await api.recordInviteSent(owner, item.id, { sendEventId:key.slice(prefix.length), recipients:item.recipients });
+                await api.recordInviteSent(owner, item.id, { sendEventId:key.slice(prefix.length) });
                 discard(key);
             } catch (error) {
                 const status = Number(error?.status);
@@ -95,7 +94,7 @@ export function inviteReceipts({ api, owner, current, prefix, keys }) {
     }
     return {
         flush,
-        record(id, recipients = []) {
+        record(id) {
             if (!live() || !id) return;
             const key = prefix + crypto.randomUUID();
             const entry = { id, at:Date.now() };
@@ -106,7 +105,7 @@ export function inviteReceipts({ api, owner, current, prefix, keys }) {
                     stored = true;
                 }
             } catch { /* Quota or storage policy: retain the in-page retries. */ }
-            pending.set(key, { ...entry, recipients, stored, attempts:0 });
+            pending.set(key, { ...entry, stored, attempts:0 });
             fresh.add(key);
             trim();
             return flush();

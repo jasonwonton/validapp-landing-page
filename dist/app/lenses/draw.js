@@ -13,10 +13,6 @@ export function drawLens(ctx, lens, faces, images, time) {
     for (const face of faces) {
         if (lens.kind === 'puppy' || lens.kind === 'cat' || lens.kind === 'bear') drawPet(ctx, lens.kind, face, images);
         else if (lens.kind === 'crying') drawCrying(ctx, face, time);
-        else if (lens.kind === 'tung') drawTung(ctx, face, images, time);
-        else if (lens.kind === 'johnPork') drawJohnPork(ctx, face, images);
-        // These change the picture itself (gl-effects.js).
-        else if (lens.needsPicture) continue;
         else drawAccessory(ctx, lens.kind, face, images.art, time);
     }
     ctx.restore();
@@ -157,69 +153,4 @@ export function drawCrying(ctx, face, time) {
 function ellipse(ctx, fill, x, y, rx, ry) {
     ctx.fillStyle = fill;
     ctx.beginPath(); ctx.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2); ctx.fill();
-}
-
-/** drawJohnPork: the pig's head round the face, its snout on the nose. */
-export function drawJohnPork(ctx, face, { head, snout }) {
-    const { rect } = face;
-    const nose = face.nose ?? { x: rect.x + rect.width / 2, y: rect.y + rect.height * 0.56 };
-    const width = rect.width * 1.72;
-    ctx.globalAlpha = 0.98;
-    ctx.drawImage(head, rect.x + rect.width / 2 - width / 2, rect.y - rect.height * 0.37, width, rect.height * 1.62);
-    const size = naturalSize(snout), across = rect.width * 0.39, tall = across * size.height / size.width;
-    ctx.globalAlpha = 0.97;
-    ctx.drawImage(snout, nose.x - across / 2, nose.y - tall * 0.48, across, tall);
-    ctx.globalAlpha = 1;
-}
-
-/** drawNightDrummer without a tracked body: three hits, the last one harder. */
-export function tungBeat(time) {
-    const position = (time * 2.15) % 3, index = Math.min(2, Math.floor(position));
-    return { accent: index === 2, hit: Math.max(0, 1 - Math.abs(position - index - 0.12) / 0.12) * (index === 2 ? 1 : 0.48) };
-}
-export function drawTung(ctx, face, { body, bat, head }, time) {
-    const { rect } = face;
-    const right = rect.x + rect.width, bottom = rect.y + rect.height, middle = rect.x + rect.width / 2;
-    const { accent, hit } = tungBeat(time);
-    const bob = Math.sin(time * 2.8) * rect.height * 0.012;
-    const trunk = naturalSize(body), trunkHeight = rect.height * 2.7, trunkWidth = trunkHeight * trunk.width / trunk.height;
-    ctx.globalAlpha = 0.97;
-    ctx.drawImage(body, middle - trunkWidth * 0.58, bottom - rect.height * 0.14 + bob, trunkWidth, trunkHeight);
-    // The bat swings about the fist that holds it.
-    const club = naturalSize(bat), batWidth = rect.width * 1.78, batHeight = batWidth * club.height / club.width;
-    const fist = { x: right - rect.width * 0.04, y: bottom + rect.height * 0.42 + bob };
-    const angle = -0.035 + hit * (accent ? 0.18 : 0.09);
-    ctx.save();
-    ctx.translate(fist.x, fist.y);
-    ctx.rotate(angle);
-    ctx.drawImage(bat, -batWidth * 0.36, -batHeight * 0.72, batWidth, batHeight);
-    ctx.restore();
-    // The head's three openings go over the eyes and the mouth.
-    let eyes = { x: middle, y: rect.y + rect.height * 0.36 }, width = rect.width * 1.34;
-    if (face.leftEye && face.rightEye) {
-        eyes = { x: (face.leftEye.x + face.rightEye.x) / 2, y: (face.leftEye.y + face.rightEye.y) / 2 };
-        width = Math.min(rect.width * 1.62, Math.max(rect.width * 1.18, Math.hypot(face.leftEye.x - face.rightEye.x, face.leftEye.y - face.rightEye.y) / 0.33));
-    }
-    const drop = Math.max(rect.height * 0.34, (face.mouth?.y ?? rect.y + rect.height * 0.74) - eyes.y);
-    const height = Math.min(rect.height * 1.72, Math.max(rect.height * 1.18, drop / 0.32));
-    ctx.globalAlpha = 0.98;
-    ctx.drawImage(head, eyes.x - width / 2, eyes.y - height * 0.43 + bob + hit * rect.height * 0.008, width, height);
-    ctx.globalAlpha = 1;
-    if (hit <= 0.02) return;
-    const dx = batWidth * 0.5, dy = -batHeight * 0.6, radius = rect.width * (0.07 + hit * 0.11);
-    const tip = { x: fist.x + dx * Math.cos(angle) - dy * Math.sin(angle), y: fist.y + dx * Math.sin(angle) + dy * Math.cos(angle) };
-    ctx.strokeStyle = rgba(1, 0.68, 0.22, hit * 0.78);
-    ctx.lineWidth = Math.max(2, rect.width * 0.025 * hit);
-    ctx.beginPath();
-    ctx.arc(tip.x, tip.y, radius, 0, Math.PI * 2);
-    ctx.stroke();
-    if (!accent || hit <= 0.18) return;
-    ctx.font = `900 ${Math.max(13, rect.width * 0.16)}px system-ui, sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.lineWidth = Math.max(1, rect.width * 0.005);
-    ctx.fillStyle = rgba(1, 0.72, 0.27, hit);
-    ctx.strokeStyle = rgba(0, 0, 0, hit * 0.72);
-    ctx.fillText('TUNG', tip.x - rect.width * 0.18, tip.y + radius * 0.72);
-    ctx.strokeText('TUNG', tip.x - rect.width * 0.18, tip.y + radius * 0.72);
 }
