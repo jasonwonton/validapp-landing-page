@@ -3,7 +3,8 @@ import { modulePath } from "./fixtures/app-modules.js";
 
 // A photo from the library, or pasted, stays in the chat; one just taken with
 // the camera opens once. Videos keep opening once (CaptureReviewItem.startsViewOnce).
-test.use({ launchOptions: async ({ browserName }, use) => use(browserName === "chromium" ? { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : {}) });
+// Added to the project's own options: the DGX names a browser there that plays MP4.
+test.use({ launchOptions: async ({ launchOptions, browserName }, use) => use(browserName === "chromium" ? { ...launchOptions, args: [...(launchOptions.args || []), "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : launchOptions) });
 test.skip(({ browserName }) => browserName !== "chromium", "Synthetic hardware capture is Chromium-only.");
 
 const PHOTO = "assets/AppIconV2.png";
