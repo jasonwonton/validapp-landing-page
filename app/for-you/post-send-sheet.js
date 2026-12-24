@@ -177,7 +177,7 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
         const focused = document.activeElement?.matches?.("[data-fy-send-caption]") && root.contains(document.activeElement);
         const caret = focused ? document.activeElement.selectionEnd : null;
         root.innerHTML = `<div class="fy-send-row${selected ? " is-on" : ""}" role="button" tabindex="0" data-fy-send-toggle aria-label="${POST_COPY.postToForYou}" aria-pressed="${selected}">
-                <span class="fy-send-icon">${POST_ICONS.stack}</span>
+                <span class="fy-send-icon">${POST_ICONS.forYou}</span>
                 <span class="fy-send-words"><strong>${POST_COPY.postToForYou}</strong>
                 ${canChange ? `<button type="button" class="fy-send-change" data-fy-send-change aria-label="Change profile" ${goingPublic ? "disabled" : ""}>${esc(text)}<b> · Change</b></button>` : `<small>${esc(text)}</small>`}</span>
                 <span class="fy-send-mark">${selected ? POST_ICONS.checkOn : POST_ICONS.radioOff}</span>

@@ -111,7 +111,7 @@ export function feedTab(ctx) {
     }
 
     async function options(card) {
-        const choice = await actionSheet({ title: COPY.optionsTitle, message: card.question_text, cancelLabel: VIEW_COPY.cancel, actions: [{ value: "report", label: COPY.reportPoll, icon: "flag", destructive: true }] });
+        const choice = await actionSheet({ title: COPY.optionsTitle, message: card.question_text, cancelLabel: VIEW_COPY.cancel, actions: [{ value: "report", label: COPY.reportPoll, icon: "flag-line", destructive: true }] });
         if (choice === "report" && ctx.alive()) await openReport({ client, childId, target: { kind: "feed_item", itemId: card.question_answer_id, summary: card.question_text } });
     }
 

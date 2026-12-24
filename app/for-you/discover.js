@@ -13,6 +13,7 @@
 // contract (browser-playable media, 404 for_you_web_off): see the server's
 // docs/for-you-web.md. The words are the iPhone's.
 
+import { uiIcon } from "../ui-icons-more.js";
 import { COPY, formatShort } from "./model.js";
 import { createSearchAccounts } from "./discover-accounts.js";
 import { ICONS, esc, onAvatarError } from "./view.js";
@@ -105,9 +106,9 @@ export function forgetRecents(userId, storage = globalThis.localStorage) {
     try { storage?.removeItem(recentsKey(userId)); } catch (_) { /* nothing kept */ }
 }
 
-const ICON_CLOCK = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.8h3.8M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const ICON_UP = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6 20 18H4Z" fill="currentColor"/></svg>';
-const ICON_PAUSE = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>';
+const ICON_CLOCK = uiIcon("clock-back", "fy-icon");
+const ICON_UP = uiIcon("triangle-up", "fy-icon");
+const ICON_PAUSE = uiIcon("pause", "fy-icon");
 
 // ChallengeCard's own colour, with dark text on a light one and white on a dark one.
 function tintChallenge(card, color) {
@@ -454,7 +455,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             const saved = detail.saved === true;
             save.setAttribute("aria-pressed", String(saved));
             save.setAttribute("aria-label", saved ? DISCOVER_COPY.savedRemove : DISCOVER_COPY.saveSound);
-            save.innerHTML = `<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v19l-6-4-6 4Z" fill="${saved ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>${saved ? DISCOVER_COPY.saved : DISCOVER_COPY.save}</span>`;
+            save.innerHTML = `${uiIcon(saved ? "bookmark-filled" : "bookmark", "fy-icon")}<span>${saved ? DISCOVER_COPY.saved : DISCOVER_COPY.save}</span>`;
         }
         function paintName() {
             const host = screen.querySelector("[data-fy-sound-name]");

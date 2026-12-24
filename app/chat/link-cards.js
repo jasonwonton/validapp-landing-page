@@ -6,7 +6,7 @@
 import { formatShort } from "../for-you/model.js";
 import { isCovered, needsAccess, onReplyAccess } from "../for-you/reply-access.js";
 import { mediaImageMarkup } from "../media-url.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { escapeChatHTML as esc, safeMediaURL } from "./models.js";
 
 // ChatSharedLinkPreviews: one read per link, kept 4 minutes (its media links expire).

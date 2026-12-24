@@ -42,7 +42,7 @@ export function openPostSheet({ className = "", label, html, onReady = () => {} 
  * and Cancel. Resolves the chosen action's `value`, or null.
  */
 export function actionSheet({ title, message = "", actions, cancelLabel = "Cancel", className = "" }) {
-    const rows = actions.map((action, index) => `<button type="button" class="fy-post-action${action.role ? ` is-${action.role}` : ""}" data-fy-post-choice="${index}">${esc(action.label)}</button>`).join("");
+    const rows = actions.map((action, index) => `<button type="button" class="fy-post-action${action.role ? ` is-${action.role}` : ""}" data-fy-post-choice="${index}">${action.icon || ""}${esc(action.label)}</button>`).join("");
     return openPostSheet({
         className: `fy-post-action-sheet ${className}`,
         label: title,

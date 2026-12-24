@@ -530,7 +530,7 @@ function mountBanner() {
         if (!offersRetry(status)) { posted = null; render(); return; }
         const choice = await actionSheet({
             title: status.kind === "dailyLimit" ? POST_COPY.dailyLimitTitle : POST_COPY.didntGoThrough,
-            actions: [{ label: POST_COPY.tryAgain, value: "retry", role: "primary" }, { label: POST_COPY.discard, value: "discard", role: "destructive" }],
+            actions: [{ label: POST_COPY.tryAgain, value: "retry", role: "primary", icon: ICONS.retry }, { label: POST_COPY.discard, value: "discard", role: "destructive", icon: ICONS.trash }],
         });
         if (choice === "retry") retryFailed();
         if (choice === "discard") discardFailed();

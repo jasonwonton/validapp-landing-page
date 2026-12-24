@@ -1,7 +1,7 @@
 // WhosDownStripModel: only the viewer's authorized response is grouped.
 // Four people and an overflow circle replace five when there are more.
 import { serverClock } from "../server-clock.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
 import { activities, shortWhen, whenText } from "./model.js";
 

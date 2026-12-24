@@ -2,6 +2,7 @@
 // A normal click/keyboard activation remains the accessible toggle fallback.
 // iOS ChatVoiceGesturePolicy: 86 pt left arms "Release to cancel", 76 pt up
 // arms "Release to lock", and the lock happens on release (ChatVoiceRecordingHint).
+import { uiIcon } from "../ui-icons-more.js";
 export const VOICE_CANCEL_DISTANCE = 86;
 export const VOICE_LOCK_DISTANCE = 76;
 const HOLD_HINT = 'Slide left to cancel · up to lock';
@@ -61,7 +62,7 @@ export function bindVoiceGesture(button, { canStart, begin, recording, stop, dis
 }
 
 // The message field's voice button is the "waveform" symbol, not a microphone.
-export const VOICE_GLYPH = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2.5 10.5v3M6.3 7v10M10.1 3.5v17M13.9 8v8M17.7 5.5v13M21.5 10.5v3"/></svg>';
+export const VOICE_GLYPH = uiIcon("waveform");
 
 // iOS ChatVoiceWaveform: a note is drawn as 42 bars. Until it has been heard
 // here the shape comes from its id, so it never changes between visits.

@@ -1,7 +1,7 @@
 // School email's markup (SchoolEmailProfileRow, SchoolEmailBadge and
 // SchoolEmailVerificationSheet.swift). Every word comes from the model's COPY;
 // everything is escaped. Styles in ./school-email.css.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { COPY } from "./school-email-model.js";
 
 export const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -24,7 +24,7 @@ export function profileRowMarkup(kind, { hint = false } = {}) {
 
 /** SF Symbol book, drawn for the web, in Settings' row. */
 export function settingsRowMarkup(kind) {
-    return `<span class="settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6.4C9.5 4.6 6.3 4.2 3 4.8v13.4c3.3-.6 6.5-.2 9 1.6 2.5-1.8 5.7-2.2 9-1.6V4.8c-3.3-.6-6.5-.2-9 1.6Zm0 0v13.4"/></svg></span><span><strong>${escapeHTML(COPY.settingsTitle)}</strong><small>${escapeHTML(kind === "verified" ? COPY.settingsVerified : COPY.settingsVerify)}</small></span><span aria-hidden="true">›</span>`;
+    return `<span class="settings-icon" aria-hidden="true">${uiIcon("book")}</span><span><strong>${escapeHTML(COPY.settingsTitle)}</strong><small>${escapeHTML(kind === "verified" ? COPY.settingsVerified : COPY.settingsVerify)}</small></span><span aria-hidden="true">${uiIcon("next")}</span>`;
 }
 
 const title = (text) => `<h2 id="schoolEmailTitle" tabindex="-1">${escapeHTML(text)}</h2>`;

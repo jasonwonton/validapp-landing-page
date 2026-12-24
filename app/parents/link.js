@@ -234,7 +234,7 @@ async function openDetail(context) {
             h("p", { class: "privacy-footer", text: COPY.cannot(scope) }),
             awaitsUnlink(status) ? h("div", { class: "privacy-card" },
                 h("p", { class: "parents-waiting", role: "status" }, h("span", { class: "privacy-row-icon" }, icon("hourglass")), COPY.waiting),
-                action(COPY.cancelRequest, "close", "cancel", () => void change("DELETE", COPY.cancelFailed)))
+                action(COPY.cancelRequest, "cancel", "cancel", () => void change("DELETE", COPY.cancelFailed)))
                 : status.can_unlink && h("div", { class: "privacy-card" }, action(COPY.askToUnlink, "personMinus", "ask", () => void ask())),
             state.error && errorLine(state.error),
             status.permission_status && unlinkKeepsPermission(status) && h("p", { class: "privacy-footer", text: COPY.keepsPermission }),

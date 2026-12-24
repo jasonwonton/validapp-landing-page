@@ -29,9 +29,9 @@
 .settings-ios .settings-row > span:nth-child(2), .settings-ios .fy-settings-switch > span:nth-child(2) { display: grid; gap: 3px; }
 .settings-ios .settings-row strong, .settings-ios .fy-settings-switch > span:nth-child(2) > span { font-size: 17px; font-weight: 400; }
 .settings-ios :is(.settings-row, .haptics-control) small { color: var(--muted); font-size: 13px; }
-.settings-ios .settings-row > span:last-child:not(.fy-row-spinner) { color: var(--muted); font-size: 1.4rem; font-weight: 700; line-height: 1; }
+.settings-ios .settings-row > span:last-child:not(.fy-row-spinner) { display: grid; color: var(--muted); font-size: 1.4rem; font-weight: 700; line-height: 1; }
 .settings-ios :is(.settings-icon, .fy-settings-icon) { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 0; background: none; color: var(--dark-teal); }
-.settings-ios :is(.settings-icon, .fy-settings-icon) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.settings-ios :is(.settings-icon, .fy-settings-icon) svg { width: 22.5px; height: 22.5px; }
 
 /* The For You feed switch and its row, in the account card. */
 #profileSettingsScreen .settings-ios #forYouSettings { display: grid; gap: 14px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
@@ -41,7 +41,7 @@
 .settings-ios .fy-settings-switch > span:nth-child(2) { padding-inline-end: 34px; }
 .settings-ios .fy-settings-info { position: absolute; top: calc(50% - 22px); inset-inline-end: 64px; display: grid; place-items: center; }
 .settings-ios .fy-settings-info::before { content: none; }
-.settings-ios .fy-settings-info svg { width: 18px; height: 18px; }
+.settings-ios .fy-settings-info svg { width: 18.75px; height: 18.75px; }
 .settings-ios .fy-settings-locked, .settings-ios .fy-settings-error { padding: 14px; border-radius: 14px; background: var(--settings-tile); font-size: 14px; }
 
 /* Your activity: its name above the card. */
@@ -62,7 +62,7 @@
 .settings-help-screen .detail-screen-header { grid-template-columns: 52px 1fr 52px; padding-inline: 12px; }
 .settings-help-screen .detail-screen-header strong { align-self: center; padding: 0; }
 .settings-help-screen .detail-back-button { justify-content: center; }
-.settings-help-screen .detail-back-button svg { width: 23px; height: 23px; }
+.settings-help-screen .detail-back-button svg { width: 22.5px; height: 22.5px; --weight: 10.5; }
 
 /* No passkey to add: neither row (app.js keeps #addPasskeyButton's state). */
 .profile-v4:has(#addPasskeyButton.hidden) [data-settings-action="passkey"] { display: none; }

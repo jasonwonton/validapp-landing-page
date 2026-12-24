@@ -3,6 +3,7 @@
 // follow button, Block, and the 3-column grid whose posts open in the same
 // player as the feed. Loaded the first time a profile opens.
 
+import { uiIcon } from "../ui-icons-more.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { isOffAnswer, isWebOff } from "./contract.js";
@@ -47,11 +48,10 @@ export function whenHidden(screen) {
 }
 
 /** Your own profile's tabs (ForYouOwnProfileTab) and lines (OwnForYouProfileScreen). */
-const ownIcon = (body) => `<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
-const LIKED_ICON = ownIcon('<path d="M12 20.5 10.6 19.3C5.6 14.8 2.5 12 2.5 8.4 2.5 5.6 4.7 3.5 7.4 3.5c1.7 0 3.4.8 4.6 2.1 1.2-1.3 2.9-2.1 4.6-2.1 2.7 0 4.9 2.1 4.9 4.9 0 3.6-3.1 6.4-8.1 10.9L12 20.5Z" fill="none" stroke="currentColor" stroke-width="2"/>');
-const EYE_ICON = ownIcon('<path d="M12 5.5c4.6 0 8.3 3.3 9.5 6.5-1.2 3.2-4.9 6.5-9.5 6.5S3.7 15.2 2.5 12C3.7 8.8 7.4 5.5 12 5.5Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>');
+const LIKED_ICON = uiIcon("heart", "fy-icon");
+const EYE_ICON = uiIcon("eye", "fy-icon");
 // SF Symbol bubble.left.fill (ForYouMessageProfileButton).
-const BUBBLE = ownIcon('<path d="M12 3.5c5.5 0 9.5 3.3 9.5 7.7s-4 7.7-9.5 7.7c-.9 0-1.8-.1-2.6-.3L4.5 21.5l.9-4.3c-1.8-1.4-2.9-3.5-2.9-6C2.5 6.8 6.5 3.5 12 3.5Z" fill="currentColor"/>');
+const BUBBLE = uiIcon("bubble-filled", "fy-icon");
 const OWN_COPY = {
     onlyYouLiked: "Only you can see what you liked",
     onlyYouReposts: "Only you can see reposts with a lock",
@@ -69,7 +69,7 @@ function tileMarkup(post, index, handle, privateRepost = false) {
     return `<button class="fy-tile" type="button" data-fy-tile="${index}" aria-label="${esc(label)}">
         ${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}
         ${post.pinned ? `<span class="fy-tile-pinned">${COPY.pinned}</span>` : privatePost || privateRepost ? `<span class="fy-tile-lock">${ICONS.lock}</span>` : ""}
-        ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}
+        ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${uiIcon("stack-line", "fy-icon")}</span>` : ""}
         <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
     </button>`;
 }
@@ -289,7 +289,7 @@ export function createProfileScreens({ api, mediaKeys, sound, hooks, selection, 
             // Late counts and avatar reads can repaint the header mid-tap.
             // Keep the actual pressed button while the handle is unchanged.
             if (title.querySelector("[data-fy-switcher]")?.getAttribute("aria-label") !== `For You, ${handle}`) {
-                title.innerHTML = `<button class="fy-title-switch" type="button" data-fy-switcher data-haptic="selection" aria-haspopup="dialog" aria-label="${esc(`For You, ${handle}`)}" aria-description="Switches accounts"><span class="fy-title-tag" aria-hidden="true">For You</span><span>${esc(handle)}</span><svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>`;
+                title.innerHTML = `<button class="fy-title-switch" type="button" data-fy-switcher data-haptic="selection" aria-haspopup="dialog" aria-label="${esc(`For You, ${handle}`)}" aria-description="Switches accounts"><span class="fy-title-tag" aria-hidden="true">For You</span><span>${esc(handle)}</span>${uiIcon("chevron-down", "fy-icon")}</button>`;
             }
         } else {
             title.textContent = handle;

@@ -10,7 +10,7 @@
 import { badgeHandle, canvasFile, download, drawCard, loadImage } from "../memento/share.js";
 import { shareCardFile } from "../votes-are-in/model.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { ownPhoto, storyTitle } from "./model.js";
 
 /**

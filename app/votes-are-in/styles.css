@@ -104,6 +104,9 @@
 }
 
 .votes-header { display: flex; }
+.votes-round-button .ui-icon { width: 23.75px; height: 23.75px; --weight: 10.5; }
+.votes-share-icon .ui-icon { width: 18.75px; height: 18.75px; --weight: 10.5; }
+.votes-entry small .ui-icon { width: 15px; height: 15px; --weight: 6.4; }
 .votes-round-button {
     width: 44px;
     height: 44px;
@@ -240,14 +243,7 @@
     letter-spacing: clamp(-.4px, calc(1cqw - 3px), 0px);
 }
 
-.votes-step[data-votes-action="next"]::after, .votes-chat::after {
-    content: "";
-    flex: 0 0 7px;
-    height: 7px;
-    border: solid currentColor;
-    border-width: 2.5px 2.5px 0 0;
-    transform: rotate(45deg);
-}
+.votes-step .ui-icon { flex: none; width: 17.5px; height: 17.5px; --weight: 10.5; }
 
 .votes-step.primary, .votes-open {
     border: 2.5px solid #000;
