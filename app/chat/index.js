@@ -1603,7 +1603,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     const closeRowMenus = () => document.querySelectorAll("dialog.chat-row-menu, dialog.chat-block-sheet, dialog.report-flow").forEach((dialog) => dialog.open ? dialog.close() : dialog.remove());
 
     let listGeneration = 0;
-    const mainUnread = () => store.state.chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0);
+    // ChatNotificationBadgeStore, and the server's chat_badge_total_sql: unread
+    // messages plus one for each waiting invitation. app.js counts it so at launch.
+    const mainUnread = () => store.state.chats.reduce((total, chat) => total + (chat.membership_status === "invited" ? 1 : Number(chat.unread_count || 0)), 0);
     let social;
     let socialEpoch = 0;
     function resetSocial() {

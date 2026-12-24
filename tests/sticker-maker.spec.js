@@ -86,15 +86,8 @@ test("sticker maker offers an accessible center cut and sends the saved sticker 
 });
 
 test("touch and mouse users can replace the center cut with a bounded lasso", async ({ page }) => {
-    await signInToDemo(page);
-    await page.getByRole("button", { name: "Chats", exact: true }).click();
-    await page.getByRole("button", { name: /Noah Williams/ }).click();
-    await page.getByRole("button", { name: "Send a sticker" }).click();
-    const fileChooserPromise = page.waitForEvent("filechooser");
-    await page.getByRole("dialog", { name: "Send a sticker" }).getByRole("button", { name: "Make a sticker" }).click();
-    await (await fileChooserPromise).setFiles("assets/AppIconV2.png");
-
-    const maker = page.getByRole("dialog", { name: "Make a sticker" });
+    const maker = await makeSticker(page, "assets/AppIconV2.png");
+    await expect(maker.locator(".sticker-subject")).toHaveCount(0, { timeout: 20_000 });
     const canvas = maker.getByRole("img", { name: "Photo with selected sticker cutout" });
     const box = await canvas.boundingBox();
     const positions = [
@@ -158,6 +151,7 @@ test("saved sticker deletion is confirmed and leaves existing chat messages inta
 
 // ---- The subject, found and cut out ("We found the subject") -------------------
 // tests/fixtures/lenses holds invented portraits, not real people.
+const NO_MODEL = "The other test engines have no WebGL in a worker: there the photo is drawn around.";
 async function makeSticker(page, file, query = "") {
     await signInToDemo(page, query);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
@@ -165,7 +159,10 @@ async function makeSticker(page, file, query = "") {
     await page.getByRole("button", { name: "Send a sticker" }).click();
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("dialog", { name: "Send a sticker" }).getByRole("button", { name: "Make a sticker" }).click();
+    // The search is on once the face model is asked for: before that nothing is over the photo either.
+    const searching = page.waitForRequest(/\/face_detector\.tflite$/);
     await (await chooser).setFiles(typeof file === "function" ? await file(page) : file);
+    await searching;
     return page.getByRole("dialog", { name: "Make a sticker" });
 }
 
@@ -179,21 +176,24 @@ const picture = (width, height, places) => async (page) => ({ name: "photo.png",
     return canvas.toDataURL("image/png").split(",")[1];
 }, [width, height, places]), "base64") });
 
-test("the person in the photo is found and cut out, and Use this cut sends the sticker once", async ({ page }) => {
+test("the person in the photo is found and cut out, and Use this cut sends the sticker once", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", NO_MODEL);
     const maker = await makeSticker(page, "tests/fixtures/lenses/solo.jpg");
-    await expect(maker.getByRole("heading", { name: "We found the subject" })).toBeVisible({ timeout: 20_000 });
+    await expect(maker.getByText("We found the subject")).toBeVisible({ timeout: 20_000 });
     await expect(maker.getByText("Use this cut, or draw your own loop.")).toBeVisible();
     await maker.getByRole("button", { name: "Use this cut" }).click();
     await expect(maker).toBeHidden();
     await expect(page.locator(".chat-message.mine").filter({ has: page.getByRole("img", { name: "Sticker" }) })).toHaveCount(1);
 });
 
-test("a photo of any width is searched: the model itself stops at one that isn't a multiple of four", async ({ page }) => {
+test("a photo of any width is searched: the model itself stops at one that isn't a multiple of four", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", NO_MODEL);
     const maker = await makeSticker(page, picture(547, 729, [[0, 0, 547, 729]]));
-    await expect(maker.getByRole("heading", { name: "We found the subject" })).toBeVisible({ timeout: 20_000 });
+    await expect(maker.getByText("We found the subject")).toBeVisible({ timeout: 20_000 });
 });
 
-test("Draw my own loop leaves the photo to draw on, and Cancel always works", async ({ page }) => {
+test("Draw my own loop leaves the photo to draw on, and Cancel always works", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", NO_MODEL);
     const maker = await makeSticker(page, "tests/fixtures/lenses/solo.jpg");
     await maker.getByRole("button", { name: "Draw my own loop" }).click();
     await expect(maker.locator(".sticker-subject")).toHaveCount(0);

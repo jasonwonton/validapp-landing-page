@@ -8,6 +8,7 @@ const APP_SHELL = [
     "./",
     "./styles.css",
     "./feed-play-polish.css",
+    "./crash-reports.js",
     "./preferences.js",
     "./settings/appearance.js",
     "./settings/screen.css",

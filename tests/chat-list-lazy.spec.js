@@ -472,7 +472,7 @@ test("server pages update requests and unread totals, survive refresh and stop o
     await expect.poll(() => pageOffsets(page)).toEqual([0, 100]);
     await expect(page.locator("[data-open-requests]")).toBeVisible();
     await expect(page.locator('.chat-list [data-list-key="late-request"]')).toHaveCount(0);
-    const expected = await page.evaluate(() => window.__inbox.chats.slice(0, 200).reduce((sum, item) => sum + item.unread_count, 0));
+    const expected = await page.evaluate(() => window.__inbox.chats.slice(0, 200).reduce((sum, item) => sum + (item.membership_status === "invited" ? 1 : item.unread_count), 0));
     expect(await page.evaluate(() => window.__inbox.unread.at(-1))).toBe(expected);
     await page.evaluate(async () => {
         const { chats, view } = window.__inbox;

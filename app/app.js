@@ -10866,8 +10866,8 @@ async function refreshMementoDay({ force = false } = {}) {
         if (!current()) return;
         const chats = response?.items || response || [];
         mementoDay.setChats(chats);
-        // The Chats badge from the start; once Chats has opened, it counts its own.
-        if (!state.chatsCountUnread) renderChatUnreadBadge(chats.reduce((total, chat) => total + Number(chat.unread_count || 0), 0));
+        // The Chats badge from the start; once Chats has opened, it counts its own (mainUnread, the same way).
+        if (!state.chatsCountUnread) renderChatUnreadBadge(chats.reduce((total, chat) => total + (chat.membership_status === "invited" ? 1 : Number(chat.unread_count || 0)), 0));
     } catch (_) {
         mementoDayLoadedAt = 0;
     }
