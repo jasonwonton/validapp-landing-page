@@ -18,7 +18,6 @@ import {
     normalizeInbox, pageHasMore, sentItems, sentTimestamp, sortSent, upsertAnswer,
 } from "./model.js";
 import { createAskCard } from "./inbox-card.js";
-import { createMessageShare } from "./message-share.js";
 import { cardShown } from "./inbox-card-model.js";
 import { mountProfileAsk } from "./picture-card.js";
 import { createStoryPicture } from "./story-picture.js";
@@ -67,8 +66,6 @@ const SCREEN_ID = "askSentDetailScreen";
  * @param {(prompt: string, scale: number) => Promise<HTMLCanvasElement>} [options.drawStory] share-cards.js askStoryCanvas
  * @param {(text: string) => Promise<boolean>} [options.copyText]
  * @param {(link: object) => void} [options.onLinkChange] app.js keeps state.askLink
- * @param {() => object|null} [options.getLink] state.askLink
- * @param {(kind: string) => void} [options.haptic]
  * @param {() => void} [options.openLinkSettings] the Ask Me settings sheet (AskLinkSheet)
  * @param {(platform: string) => string} [options.shareIconMarkup]
  */
@@ -77,7 +74,7 @@ export function createAsks({
     escapeHTML, avatarMarkup, relativeTime, openScreen, closeScreen, openProfile,
     getProfile = () => null, openPlay = () => {}, onAuraEarned = () => {}, onAskSent = () => {},
     getConfig = () => null, shareStory = async () => {}, drawStory = async () => null, copyText = async () => false, onLinkChange = () => {},
-    openLinkSettings = () => {}, shareIconMarkup = () => "", getLink = () => null, haptic = () => {},
+    openLinkSettings = () => {}, shareIconMarkup = () => "",
 }) {
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
     /** Paging per loaded inbox object, so a stale page never lands in a newer inbox. */
@@ -495,7 +492,6 @@ export function createAsks({
         openReplyFromPush,
         openComposer,
         openDirectory,
-        messageShare: createMessageShare({ getAPI, getUserId, getLink, copyText, haptic }),
         mountProfileAsk: (host, card) => mountProfileAsk(host, { ...card, picture }),
         syncAskLink: (link) => askCard.syncLink(link),
         mountHiddenAskers,

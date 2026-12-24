@@ -4,10 +4,9 @@
 // "Share" with search and close; the account's chats in one row (pick, then
 // Send, each one Sending… then Sent, and the sheet closes once all are sent);
 // Copy link and the apps (Snapchat, Instagram, TikTok, Messages, More); then
-// Save video, Not interested and Report. A School Hangout with your own pic in
-// it starts with that pic's Story card, which the apps then share instead of
-// the link (plans/story.js). Every finished share is reported to the server
-// with its coarse destination (POST /post-shares), never a recipient or text.
+// Save video, Not interested and Report. Every finished share is reported to
+// the server with its coarse destination (POST /post-shares), never a
+// recipient or text.
 //
 // Save video needs the server to put the creator's badge on the copy, so its
 // row waits for /config's for_you_web_save_video_enabled (save-video.js).
@@ -17,7 +16,6 @@ import { alertSheet } from "../ui-dialogs.js";
 import { COPY } from "./model.js";
 import { ICONS, esc } from "./view.js";
 import { openSheet } from "./sheets.js";
-import { needsAccess, replyNow } from "./reply-access.js";
 
 const HOST = "validapp.lol";
 const TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -45,13 +43,6 @@ export const SHARE_COPY = Object.freeze({
     copyLink: "Copy link",
     copied: "Copied",
     linkFailed: "Couldn’t share the link. Try again.",
-    // HangoutStoryShareSection, HangoutStoryShareFlow
-    storyTitle: "Share your hangout photo",
-    storyPreview: "Story card preview",
-    storyMessage: "my pic from our hangout on Valid \u{1F4F8}",
-    storyLoadFailed: "Couldn't load your pic. Try again.",
-    storySheetFailed: "The share sheet couldn't open. Try again.",
-    storyFailed: "Your pic couldn't be prepared. Try again.",
     saveVideo: "Save video",
     downloading: "Downloading…",
     saving: "Saving…",
@@ -115,17 +106,18 @@ export function sendableChats(chats) {
 }
 
 /**
- * ForYouVideoDownload.allowed: anyone's public video, and your own. A video
- * that answers a post or comment also needs that source's yes, whoever may see
- * it (the server names it on every one). An unknown audience fails closed.
- * `main` owners are matched by account id: the server marks `is_mine` on For
- * You profiles only.
+ * ForYouVideoDownload.allowed: anyone's public video, and your own unless it
+ * answers someone else's post or comment and that source says no. An unknown
+ * audience fails closed. `main` owners are matched by account id: the server
+ * marks `is_mine` on For You profiles only.
  */
 export function canSaveVideo(post, viewerId) {
-    if (post?.kind !== "video" || (needsAccess(post) && post.reply_source_allows_export !== true)) return false;
+    if (post?.kind !== "video") return false;
     if (post.audience === "everyone") return true;
     const owner = post.owner || {};
-    return owner.is_mine === true || (owner.identity_kind !== "alt" && Boolean(viewerId) && owner.user_id === viewerId);
+    const mine = owner.is_mine === true || (owner.identity_kind !== "alt" && Boolean(viewerId) && owner.user_id === viewerId);
+    return mine && (post.reply_source_allows_export === true
+        || !(post.requires_online_access || post.reply_to_comment || post.reply_to));
 }
 
 const chatName = (chat) => String(chat.display_name || chat.name || "").trim();
@@ -149,12 +141,9 @@ const ICON_GROUP = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" 
  * @param {boolean} options.canNotInterested
  * @param {(shares: object[]) => void} [options.onShared] a finished share (report sent through `api`)
  */
-export async function shareSheet({ post = null, profile = null, api, chatsEnabled, canNotInterested = false, checkReply = null, onShared = () => {} }) {
+export function shareSheet({ post = null, profile = null, api, chatsEnabled, canNotInterested = false, checkReply = null, onShared = () => {} }) {
     const owner = api.account();
     const sameSession = api.shareSession(owner);
-    const cards = post?.hangout ? api.storyCard() : null;
-    const story = cards && await import("../plans/story.js").then(({ hangoutStory }) => hangoutStory(post, cards), () => null);
-    if (story && !sameSession()) return null;
     const style = api.linkStyle();
     // A profile's link carries no token and its shares are not reported (ForYouShareSheet.shared).
     const linkFor = (token) => (post ? postLink(post.id, { ...style, token }) : profileLink(profile.identityId, style));
@@ -163,12 +152,6 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
     const canSave = Boolean(post) && api.saveVideo().enabled && canSaveVideo(post, owner);
     const action = (choice, icon, label, destructive = false) => `<button class="fy-share-action${destructive ? " is-destructive" : ""}" type="button" data-fy-choice="${choice}"><span class="fy-share-circle">${icon}</span><span>${label}</span></button>`;
     const app = (name, art, label) => `<button class="fy-share-action" type="button" data-fy-app="${name}"><span class="fy-share-circle${art.startsWith("<img") ? " is-art" : ""} is-${name}">${art}</span><span data-fy-app-label>${label}</span></button>`;
-    const copy = `<button class="fy-share-action" type="button" data-haptic="manual" data-fy-copy><span class="fy-share-circle">${ICON_LINK}</span><span data-fy-copy-label>${SHARE_COPY.copyLink}</span></button>`;
-    const apps = `${app("snapchat", appArt("snapchat"), "Snapchat")}
-                ${app("instagram", appArt("instagram"), "Instagram")}
-                ${app("tiktok", appArt("tiktok"), "TikTok")}
-                ${app("messages", ICON_MESSAGE, "Messages")}
-                ${app("more", ICONS.more, "More")}`;
     return openSheet({
         className: "fy-share-sheet",
         label: post ? SHARE_COPY.title : SHARE_COPY.profileTitle,
@@ -184,23 +167,19 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
                 <label class="fy-share-search-field">${ICON_SEARCH}<input type="search" data-fy-query placeholder="${SHARE_COPY.searchChats}" aria-label="${SHARE_COPY.searchChats}" autocomplete="off" enterkeyhint="search"></label>
                 <button class="fy-sheet-text-button" type="button" data-fy-search-cancel>${SHARE_COPY.cancel}</button>
             </div>
-            ${story ? `<section class="fy-share-story" data-fy-story>
-                <h3>${SHARE_COPY.storyTitle}</h3>
-                <div class="fy-share-story-card" data-fy-story-card><i class="fy-spinner fy-spinner-dark" aria-hidden="true"></i></div>
-                <p class="fy-share-line" data-fy-story-note role="status" hidden></p>
-                <div class="fy-share-row" data-fy-story-apps hidden>${apps}</div>
-            </section>
-            <hr class="fy-share-divider">` : ""}
             ${chatsEnabled ? `<div class="fy-share-chats" data-fy-chats></div>` : ""}
-            ${story ? "" : `<div class="fy-share-row" data-fy-apps>
-                ${copy}
-                ${apps}
-            </div>`}
+            <div class="fy-share-row" data-fy-apps>
+                <button class="fy-share-action" type="button" data-haptic="manual" data-fy-copy><span class="fy-share-circle">${ICON_LINK}</span><span data-fy-copy-label>${SHARE_COPY.copyLink}</span></button>
+                ${app("snapchat", appArt("snapchat"), "Snapchat")}
+                ${app("instagram", appArt("instagram"), "Instagram")}
+                ${app("tiktok", appArt("tiktok"), "TikTok")}
+                ${app("messages", ICON_MESSAGE, "Messages")}
+                ${app("more", ICONS.more, "More")}
+            </div>
             <p class="fy-share-line" data-fy-link-failed hidden>${SHARE_COPY.linkFailed}</p>
-            ${post ? `<section data-fy-post-actions ${post.owner?.is_mine && !canSave && !story ? "hidden" : ""}>
-            ${story ? "" : '<hr class="fy-share-divider">'}
+            ${post ? `<section data-fy-post-actions ${post.owner?.is_mine && !canSave ? "hidden" : ""}>
+            <hr class="fy-share-divider">
             <div class="fy-share-row">
-                ${story ? copy : ""}
                 ${canSave ? `<button class="fy-share-action" type="button" data-fy-save><span class="fy-share-circle">${uiIcon("save-down")}</span><span data-fy-save-label aria-live="polite">${SHARE_COPY.saveVideo}</span></button>` : ""}
                 ${canNotInterested ? action("not_interested", ICONS.heartSlash, COPY.notInterested) : ""}
                 ${post.owner?.is_mine ? "" : action("report", ICONS.flag, COPY.report, true)}
@@ -229,7 +208,7 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
             let closing = false;
             // ForYouShareSends: picked, sending, sent, failed, and one request id per chat across retries.
             const sends = { selected: new Set(), sending: new Set(), sent: new Set(), failed: new Set(), requestIds: new Map() };
-            const save = { stage: null, done: false, note: "", file: null, until: Infinity, handOver: null, cancel: new AbortController() };
+            const save = { stage: null, done: false, note: "", file: null, handOver: null, cancel: new AbortController() };
             // Close, sign-out and a profile change all end here: the save stops and its file goes.
             dialog.addEventListener("close", () => { save.cancel.abort(); save.file = null; }, { once: true });
             const statusOf = (id) => (sends.sending.has(id) ? "sending" : sends.sent.has(id) ? "sent" : sends.failed.has(id) ? "failed" : sends.selected.has(id) ? "selected" : "idle");
@@ -334,8 +313,6 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
             async function saveVideo() {
                 if (save.stage || save.done) return;
                 const { signal } = save.cancel;
-                // A video reply's file waits for a second tap no longer than its minute.
-                if (save.until <= replyNow()) save.file = null;
                 // A file kept from an earlier tap goes over inside this one, with
                 // nothing awaited first: a browser opens its sheet only for a fresh tap.
                 const fresh = Boolean(save.file);
@@ -344,11 +321,10 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
                 try {
                     if (!fresh) {
                         renderSave(SHARE_COPY.downloading);
-                        const { checkReplyAgain, fetchSavedVideo, handOver } = await import("./save-video.js");
+                        const { fetchSavedVideo, handOver } = await import("./save-video.js");
                         const file = await fetchSavedVideo({ api, postId: post.id, signal });
-                        const until = needsAccess(post) ? await checkReplyAgain({ api, post, signal, allowed: (card) => canSaveVideo(card, owner) }) : Infinity;
                         if (!current()) return done(null);
-                        Object.assign(save, { file, until, handOver });
+                        Object.assign(save, { file, handOver });
                     }
                     renderSave(SHARE_COPY.saving);
                     outcome = await save.handOver(save.file, { fresh });
@@ -429,49 +405,7 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
                 report("copy_link", { share_token: token });
                 return;
             }
-            // The Story card is ready before a tap; its preview is the card itself.
-            async function showStory() {
-                const file = await story.card().catch(() => null);
-                if (!current()) return;
-                const host = $("[data-fy-story-card]");
-                if (!file) {
-                    host.replaceChildren();
-                    return storyNote(SHARE_COPY.storyLoadFailed, true);
-                }
-                const url = URL.createObjectURL(file);
-                dialog.addEventListener("close", () => URL.revokeObjectURL(url), { once: true });
-                host.innerHTML = `<img src="${url}" alt="${SHARE_COPY.storyPreview}" decoding="async">`;
-                $("[data-fy-story-apps]").hidden = false;
-            }
-            function storyNote(text, failed = false) {
-                const note = $("[data-fy-story-note]");
-                note.textContent = text;
-                note.hidden = !text;
-                note.classList.toggle("is-error", failed);
-            }
-            // HangoutStoryShareFlow.share. Messages carries the words and the link, More
-            // the link; the apps take the picture alone, as they open for one.
-            async function shareStory(name) {
-                if (busy || closing) return;
-                busy = true;
-                storyNote("");
-                const token = newShareToken();
-                const url = postLink(story.postId, { ...style, token });
-                try {
-                    const text = { messages: `${SHARE_COPY.storyMessage} ${url}`, more: url }[name];
-                    const result = await story.share(await story.card(), { text });
-                    if (result === "shared") {
-                        window.ValidPreferences?.haptic?.("success");
-                        report(name === "more" ? "other_app" : name, { share_token: token });
-                    } else if (result === "saved" && current()) storyNote(SHARE_COPY.downloadStarted);
-                } catch (error) {
-                    if (current()) storyNote(error?.name === "InvalidStateError" ? SHARE_COPY.storySheetFailed : SHARE_COPY.storyFailed, true);
-                } finally {
-                    busy = false;
-                }
-            }
             async function shareTo(name) {
-                if (story) return shareStory(name);
                 if (busy || closing) return;
                 busy = true;
                 $("[data-fy-link-failed]").hidden = true;
@@ -544,7 +478,6 @@ export async function shareSheet({ post = null, profile = null, api, chatsEnable
             dialog.addEventListener("click", event => {
                 if (event.target === dialog && dismissLocked()) event.stopImmediatePropagation();
             }, { capture: true });
-            if (story) void showStory();
             if (chatsEnabled) void loadChats();
             else renderSendBar();
         },

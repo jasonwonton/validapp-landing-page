@@ -171,12 +171,11 @@ export function shareMethods(nav, file) {
  * Hands the card to the share sheet ("shared", or "cancelled" when the
  * person closed it), else saves it ("saved"). A share the browser refuses
  * (no file support, the tap's activation spent) falls back to saving.
- * `text` goes with the card where the browser takes both.
  */
-export async function shareCardFile(file, { nav = globalThis.navigator, save, method = "share", text = "" } = {}) {
+export async function shareCardFile(file, { nav = globalThis.navigator, save, method = "share" } = {}) {
     if (method === "share" && shareMethods(nav, file).includes("share")) {
         try {
-            await nav.share(text && nav.canShare({ files: [file], text }) ? { files: [file], text } : { files: [file] });
+            await nav.share({ files: [file] });
             return "shared";
         } catch (error) {
             if (error?.name === "AbortError") return "cancelled";

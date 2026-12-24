@@ -4,7 +4,6 @@
 // box of the card's full size; this fills it when the row comes near, so a row
 // never moves or rebuilds when the data arrives.
 import { formatShort } from "../for-you/model.js";
-import { isCovered, needsAccess, onReplyAccess } from "../for-you/reply-access.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { uiIcon } from "../ui-icons.js";
 import { escapeChatHTML as esc, safeMediaURL } from "./models.js";
@@ -99,8 +98,6 @@ function linkFace(kind, data, api) {
  */
 export function createLinkCards({ api, timeline, forYou }) {
     let kept = new Map(), owner;
-    // Each card that drew a video reply, and the reply: it shows for a minute at a time.
-    const replies = new WeakMap();
 
     function cache() {
         const now = `${api.user?.id}:${api.sessionRevision}`;
@@ -116,11 +113,9 @@ export function createLinkCards({ api, timeline, forYou }) {
         return api.request(`/users/${encodeURIComponent(api.user.id)}/link-previews?url=${encodeURIComponent(url)}`);
     }
 
-    const usable = (entry) => Date.now() - entry.at < KEEP_MS && !isCovered(entry.data?.post);
-
     function lookup(kind, value, url) {
         const entries = cache(), key = `${kind}:${value}`, known = entries.get(key);
-        if (known && usable(known)) return known;
+        if (known && Date.now() - known.at < KEEP_MS) return known;
         const entry = { at: Date.now() };
         entry.ready = read(kind, value, url).then((data) => { entry.data = data; }, () => {
             // The card still opens its link; it asks again the next time it is drawn.
@@ -135,11 +130,6 @@ export function createLinkCards({ api, timeline, forYou }) {
 
     function draw(card, data) {
         const { linkCard: kind } = card.dataset;
-        if (needsAccess(data?.post)) replies.set(card, data.post);
-        else if (data !== undefined && !data?.failed) replies.delete(card);
-        // Over before it could be drawn (another app is in front): the plain card, as when it can't be read.
-        if (isCovered(data?.post)) data = { failed: true };
-        card.toggleAttribute("data-link-card-failed", Boolean(data?.failed));
         const face = kind === "post" ? postFace(data) : kind === "profile" ? profileFace(data) : linkFace(kind, data, api);
         card.innerHTML = face.html;
         card.classList.toggle("is-loading", data === undefined);
@@ -147,7 +137,6 @@ export function createLinkCards({ api, timeline, forYou }) {
         for (const image of card.querySelectorAll("img")) image.addEventListener("error", () => image.remove(), { once: true });
         const anchor = card.closest("a");
         if (face.label) anchor.setAttribute("aria-label", face.label);
-        else anchor.removeAttribute("aria-label");
         // An unavailable card opens nothing.
         anchor.classList.toggle("is-off", Boolean(face.off));
         if (face.off) { anchor.setAttribute("aria-disabled", "true"); anchor.tabIndex = -1; }
@@ -172,22 +161,13 @@ export function createLinkCards({ api, timeline, forYou }) {
     function scan() {
         for (const card of timeline.querySelectorAll("[data-link-card]:empty")) {
             const known = cache().get(`${card.dataset.linkCard}:${card.dataset.linkValue}`);
-            if (known?.data !== undefined && usable(known)) { draw(card, known.data); continue; }
+            if (known?.data !== undefined && Date.now() - known.at < KEEP_MS) { draw(card, known.data); continue; }
             draw(card, undefined);
             near.observe(card);
         }
     }
     new MutationObserver(scan).observe(timeline, { childList: true, subtree: true });
     scan();
-
-    // A video reply's minute is over: its card empties, and asks again once it is
-    // near (ChatPostLinkCard). One that couldn't be read tries when the page or the connection is back.
-    onReplyAccess((fresh) => {
-        for (const card of timeline.querySelectorAll('[data-link-card="post"]')) {
-            if (!isCovered(replies.get(card)) || card.classList.contains("is-loading")) continue;
-            if (fresh || !card.hasAttribute("data-link-card-failed")) card.replaceChildren();
-        }
-    });
 }
 
 // MARK: A shared Story

@@ -372,7 +372,7 @@ async function withRequest(options) {
 
 test("a friend request offers Add back only when the push says so, for a named account", async () => {
     const actions = async (data, options) => {
-        const worker = harness(options);
+        const worker = harness({ userAgent: COMPUTER, ...options });
         await worker.push(request(data));
         return plain(worker.showing[0].actions || []);
     };
@@ -406,11 +406,13 @@ test("Add back closes at once, accepts as the account the push was for, and take
     assert.deepEqual(worker.showing, []);
 });
 
-test("on a phone or tablet Add back opens the request instead: Android would accept from the lock screen", async () => {
+test("a phone or tablet has no Add back: its lock screen would accept without asking; a tap opens the request", async () => {
     // A tablet that asks for computer pages calls itself Linux.
     for (const userAgent of [ANDROID, "Mozilla/5.0 (X11; Linux x86_64) Chrome/140", ""]) {
         const worker = await withRequest({ userAgent });
-        await worker.tap(worker.showing[0], "add_back");
+        const [notification] = worker.showing;
+        assert.deepEqual(plain(notification.actions || []), []);
+        await worker.tap(notification);
         assert.deepEqual(worker.requests, []);
         assert.deepEqual(worker.opened, [`${ORIGIN}${request().url}`]);
         assert.deepEqual(worker.showing, []);

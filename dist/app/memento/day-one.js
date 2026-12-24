@@ -17,8 +17,7 @@ export const COPY = Object.freeze({
     onePic: "One pic a day: you + what you’re doing (both cameras, one tap)",
     lands: "Lands in your friends’ chats and on their home screen",
     streak: "Send one every day to keep your streak",
-    // MementoSequentialCameraView.hintText: here each photo is its own tap.
-    shutterHint: "Back camera first, then you",
+    shutterHint: "Tap once — we take the back, then you",
 });
 
 export function walkthroughTitle(hasPicks) {
@@ -211,7 +210,8 @@ function runCamera({ api, userId, isCurrent, friends, events, openCamera }) {
                     const hint = document.createElement("p");
                     hint.className = "day1-shutter-hint";
                     hint.textContent = COPY.shutterHint;
-                    dialog.querySelector(".live-camera-shutter-wrap").append(hint);
+                    // On the dialog itself: the camera redraws its own section.
+                    dialog.append(hint);
                     events.once("day1_memento.coach_shown", "coach_shutter");
                 }
                 if (name === "review") {

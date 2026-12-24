@@ -262,8 +262,7 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
             clearTimeout(send.timer);
             send.state = "failed";
             send.stalled = false;
-            // Not before the server's own Retry-After (429).
-            if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id, Date.now() + (error.retryAfterSeconds || 0) * 1000).catch(() => null);
+            if (chatTextSendIsRetryable(error)) await markChatMediaOutboxAttempt(record.id).catch(() => null);
             // The server said no: only the person's own tap tries it again.
             else await patchChatMediaOutbox(record.id, { attempts: MAX_MEDIA_AUTOMATIC_ATTEMPTS }).catch(() => null);
             if (account.current() && sends.get(record.photo_group_id) === send) { show(send); room.failed(chatId); }

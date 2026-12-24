@@ -162,11 +162,5 @@ export function offerAdds({
     for (const change of ["valid:blocked-people-updated", "valid:config-refreshed"]) window.addEventListener(change, fill, { signal });
     void read();
 
-    /** Why an Add beside these rows, but not one of theirs, didn't go; null once one did. */
-    function say(message) {
-        error = message || null;
-        fill();
-    }
-
-    return { fill, action, say };
+    return { fill, action };
 }

@@ -4,7 +4,7 @@
 // to for-you/demo.js instead. Nothing here touches api.js.
 
 import { isAltOwner } from "./model.js";
-import { clientHeaders } from "./contract.js";
+import { clientVersion } from "./contract.js";
 
 const enc = encodeURIComponent;
 
@@ -17,23 +17,14 @@ export async function readReactionCard(api, post, signal) {
     if (card?.id === post.id) return card;
 }
 
-/**
- * Fresh copies of these posts by id. One that is missing is gone. The batch
- * endpoint deliberately leaves out main-account posts, so those are read singly.
- */
-export async function readCards(api, posts, signal) {
-    const ids = posts.filter(isAltOwner).map(post => post.id);
-    const main = posts.filter(post => !isAltOwner(post));
-    const [page, ...singles] = await Promise.all([
-        ids.length ? api.refreshPosts(ids, { signal }) : { posts: [] },
-        ...main.map(post => api.post(post.id, { signal })),
-    ]);
-    return new Map([...page.posts, ...singles].map(post => [post.id, post]));
-}
-
 export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, demo = null }) {
+    const headers = () => {
+        const version = clientVersion();
+        return version ? { "X-Client-Version": version } : {};
+    };
+
     async function call(path, { method = "GET", body, keepalive = false, signal, cache } = {}) {
-        const options = { method, headers: clientHeaders() };
+        const options = { method, headers: headers() };
         if (signal) options.signal = signal;
         if (cache) options.cache = cache;
         // A FormData body (a comment's photo) goes as it is: the browser writes its multipart boundary.
@@ -78,7 +69,7 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         userId: getUserId,
         /** setup-api.js's calls: the same headers, session and demo; a FormData body goes as is. */
         async raw(path, { method = "GET", body } = {}) {
-            const options = { method, headers: clientHeaders() };
+            const options = { method, headers: headers() };
             if (body !== undefined) options.body = body instanceof FormData ? body : JSON.stringify(body);
             const owner = getUserId();
             const answer = await (demo ? demo.request(path, { ...options, body }) : getAPI().request(path, options));
@@ -174,8 +165,6 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`, { signal });
         },
         saveSound(soundId, saved) { return call(`/users/${u()}/saved-sounds/${enc(soundId)}`, { method: saved ? "PUT" : "DELETE" }); },
-        /** Names one of the viewer's own sounds; answers with the name the server kept. */
-        renameSound(soundId, title) { return call(`/users/${u()}/sounds/${enc(soundId)}`, { method: "PATCH", body: { title } }); },
         /** Watch history (watch-history.js): the server's copy, newest first, and Clear. */
         watchedPosts(cursor = null) { return call(`/users/${u()}/watched-posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
         clearWatchedPosts() { return call(`/users/${u()}/watched-posts`, { method: "DELETE" }); },
@@ -226,10 +215,6 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         saveVideo() {
             const config = getConfig() || {};
             return { enabled: config.for_you_web_save_video_enabled === true, reported: config.for_you_save_video_share_enabled === true };
-        },
-        /** What a School Hangout's Story card needs (plans/story.js), or null while /config has it off. */
-        storyCard() {
-            return getConfig()?.memento_share_card_enabled === true ? { viewer: getUserId(), api: getAPI() } : null;
         },
         /** The web has chats for this account (the share sheet's chats row). */
         chatsEnabled() {

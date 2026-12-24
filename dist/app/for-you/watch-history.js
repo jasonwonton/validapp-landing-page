@@ -14,7 +14,6 @@ import { COPY } from "./model.js";
 import { ICONS, esc } from "./view.js";
 import { createPostPlayer } from "./controller.js";
 import { screenElement, whenHidden } from "./profile.js";
-import { replyTiles } from "./reply-tiles.js";
 
 export const WATCH_COPY = Object.freeze({
     title: "Watch history",
@@ -41,12 +40,6 @@ export function dayTitle(day, now = new Date()) {
     if (days < 7) return day.toLocaleDateString("en-US", { weekday: "long" });
     const sameYear = day.getFullYear() === now.getFullYear();
     return day.toLocaleDateString("en-US", sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
-}
-
-function tileMarkup(post, index) {
-    const media = post.media?.[0] || {};
-    const image = media.thumbnail_url || (post.kind === "carousel" ? media.url : null);
-    return `<button class="fy-tile" type="button" data-fy-watch-tile="${index}" aria-label="${esc(`Post by @${post.owner?.username || ""}`)}">${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}</button>`;
 }
 
 export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selection, sound, hooks, playable, openScreen, closeScreen, denies }) {
@@ -85,10 +78,6 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
             <div class="fy-watch-body" data-fy-watch></div>`;
         const host = screen.querySelector("[data-fy-watch]");
         let observer, generation = 0;
-        const replies = replyTiles({
-            screen, api, mediaKeys, hooks, draw: (post, tile) => tileMarkup(post, tile.dataset.fyWatchTile),
-            tiles: () => [...host.querySelectorAll("[data-fy-watch-tile]")].map((tile) => [tile, state.items[tile.dataset.fyWatchTile]?.post]),
-        });
         const current = () => owner === getUserId() && screen.isConnected && !screen.classList.contains("hidden");
         function prune() {
             if (!current()) return;
@@ -109,14 +98,15 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
             for (const [index, item] of state.items.entries()) {
                 const title = dayTitle(item.at);
                 if (sections.at(-1)?.title !== title) sections.push({ title, tiles: [] });
-                sections.at(-1).tiles.push(tileMarkup(item.post, index));
+                const media = item.post.media?.[0] || {};
+                const image = media.thumbnail_url || (item.post.kind === "carousel" ? media.url : null);
+                sections.at(-1).tiles.push(`<button class="fy-tile" type="button" data-fy-watch-tile="${index}" aria-label="${esc(`Post by @${item.post.owner?.username || ""}`)}">${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}${item.post.kind === "carousel" && (item.post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}</button>`);
             }
             host.innerHTML = `<p class="fy-watch-only-you">${ICONS.lock}<span>${WATCH_COPY.onlyYou}</span></p>
                 ${sections.map((section) => `<h2 class="fy-watch-day">${esc(section.title)}</h2><div class="fy-grid" role="list">${section.tiles.join("")}</div>`).join("")}
                 ${state.loading ? `<span class="fy-spinner fy-spinner-dark fy-more-spinner" role="status" aria-label="${WATCH_COPY.loadingOlder}"></span>`
                     : state.failed ? `<button class="fy-sheet-text-button fy-watch-older" type="button" data-fy-watch-retry>${WATCH_COPY.loadFailed}</button>`
                     : state.cursor ? `<span class="fy-more-spinner" data-fy-watch-more></span>` : ""}`;
-            replies.sync();
             const more = host.querySelector("[data-fy-watch-more]");
             if (more) {
                 observer = new IntersectionObserver((entries, source) => {
@@ -180,7 +170,6 @@ export function createWatchHistory({ api, getUserId, mediaKeys, outbox, selectio
         void load();
         await whenHidden(screen);
         grids.delete(prune);
-        replies.stop();
         observer?.disconnect();
         screen.remove();
     }

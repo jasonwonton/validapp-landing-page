@@ -24,22 +24,19 @@ export function createCallFloat({ onReturn }) {
         track = video = null;
         drag = null;
         node.hidden = true;
-        node.classList.remove("is-dragging", "is-away");
+        node.classList.remove("is-dragging");
         setRuntimeStyles(node, { translate: null });
     }
 
     function show(next, { mirrored, title }) {
         node.setAttribute("aria-label", `Return to call with ${title}`);
         if (track !== next) {
-            // The system's window closes with its element, so there the same one shows the next person.
-            const kept = node.classList.contains("is-away") ? video : null, before = track;
-            if (!kept) hide();
+            hide();
             track = next;
-            video = kept ? next.attach(kept) : next.attach();
-            if (kept) before.detach?.(kept);
+            video = next.attach();
             video.autoplay = video.playsInline = video.muted = true;
             void video.play?.()?.catch?.(() => {});
-            if (video !== kept) node.replaceChildren(video);
+            node.replaceChildren(video);
         }
         video.className = "call-video-track";
         video.classList.toggle("mirrored", mirrored);
@@ -75,10 +72,5 @@ export function createCallFloat({ onReturn }) {
         if (moved) { moved = false; return; }
         onReturn();
     });
-    return {
-        show, hide, shown: () => !node.hidden,
-        video: () => node.hidden ? null : video,
-        /** Out of sight while the system's own window shows the same picture. */
-        away: value => node.classList.toggle("is-away", value),
-    };
+    return { show, hide, shown: () => !node.hidden };
 }

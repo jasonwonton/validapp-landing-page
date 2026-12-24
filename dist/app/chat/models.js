@@ -111,8 +111,8 @@ function inboxMessagePreview(chat, regularUnreadCount) {
 }
 
 // ChatInboxRowModel.status (iOS 1.6033 status line), highest precedence first.
-// Returns { kind, type?, count?, text?, video?, firstName? }.
-export function chatInboxStatus(chat, { callsEnabled = false, hasSendFailure = false, isSending = false, hidesHistoryPreview = false } = {}) {
+// Returns { kind, type?, count?, text?, video? }.
+export function chatInboxStatus(chat, { callsEnabled = false, hasSendFailure = false, isSending = false } = {}) {
     if (hasSendFailure) return { kind: "failed" };
     if (chat.membership_status === "invited") {
         if (isGroupChatSummary(chat)) {
@@ -123,15 +123,9 @@ export function chatInboxStatus(chat, { callsEnabled = false, hasSendFailure = f
         if (preview) return { kind: "plain", text: preview === SAY_HI_WAVE ? `Said hi ${SAY_HI_WAVE} · Tap to wave back` : `${preview} · Tap to reply` };
         return { kind: "plain", text: `${invitedByDisplayName(chat)} invited you · Tap to review` };
     }
-    // isAwaitingTheirAcceptance: a 1:1 the viewer asked for, not accepted yet.
-    const waiting = Number(chat.accepted_count || 0) < 2 && Number(chat.pending_count || 0) > 0;
-    if (!isGroupChatSummary(chat) && (waiting || chat.people_request === "requested")) {
-        return { kind: "requested", firstName: String(chat.pair_display_name || chat.display_name || "").trim().split(/\s+/)[0] || "them" };
-    }
-    if (waiting) return { kind: "plain", text: "Waiting for them to accept" };
+    if (Number(chat.accepted_count || 0) < 2 && Number(chat.pending_count || 0) > 0) return { kind: "plain", text: "Waiting for them to accept" };
     if (callsEnabled && chat.unacknowledged_missed_call_id) return { kind: "missedCall", video: chat.unacknowledged_missed_call_media_type === "video" };
     const regularUnread = Math.max(0, Number(chat.regular_unread_count ?? chat.unread_count ?? 0));
-    if (hidesHistoryPreview) return { kind: "plain", text: regularUnread > 0 ? `${regularUnread} unread · Open chat` : "History cleared" };
     const separated = chat.last_regular_message_kind !== undefined;
     const latestIsMine = separated ? chat.last_regular_message_is_mine === true : chat.last_message_is_mine === true;
     const latestKind = separated ? chat.last_regular_message_kind : chat.last_message_kind;
@@ -146,7 +140,7 @@ export function chatInboxStatus(chat, { callsEnabled = false, hasSendFailure = f
         return newCount === 1 ? { kind: "new", type: newest } : { kind: "newCount", count: newCount, type: newest };
     }
     if (isSending) return { kind: "sending", type: latestType || "text" };
-    if (!latestKind) return { kind: "plain", text: isGroupChatSummary(chat) ? "No messages yet" : `Say hi ${SAY_HI_WAVE}` };
+    if (!latestKind) return { kind: "plain", text: "No messages yet" };
     if (!latestType) return { kind: "plain", text: inboxMessagePreview(chat, regularUnread) };
     if (!latestIsMine) return { kind: "yourMove", type: latestType };
     const opened = chat.last_regular_message_opened_count;
@@ -159,7 +153,7 @@ export function chatInboxStatus(chat, { callsEnabled = false, hasSendFailure = f
 
 // When the status line's event happened; null for lines with no time.
 export function chatInboxStatusDate(status, chat) {
-    if (["failed", "plain", "requested"].includes(status.kind)) return null;
+    if (status.kind === "failed" || status.kind === "plain") return null;
     if (status.kind === "missedCall") return chat.unacknowledged_missed_call_at || chat.last_message_at || chat.updated_at || null;
     return (chat.last_regular_message_kind !== undefined ? chat.last_regular_message_at : null) || chat.last_message_at || chat.updated_at || null;
 }
@@ -183,7 +177,6 @@ export function chatInboxStatusLabel(status, { isGroup = false, time = "" } = {}
     switch (status.kind) {
     case "failed": return "A message didn't send. Open the chat to retry.";
     case "plain": return status.text;
-    case "requested": return `Requested. Waiting for ${status.firstName} to accept.`;
     case "missedCall": return `Missed ${status.video ? "video" : "voice"} call${when}`;
     case "new": return `New ${noun}${when}`;
     case "newCount": return `${status.count} new, the newest a ${noun}${when}`;

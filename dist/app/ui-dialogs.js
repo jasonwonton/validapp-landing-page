@@ -23,8 +23,7 @@ function element(tag, properties = {}, children = []) {
     return node;
 }
 
-/** The card itself, for a screen with its own field in it (for-you/sound-name.js). */
-export function presentSheet({ signal, title, message, className = "", body = [], footer = [], confirmLabel, cancelLabel, destructive, prepare, result, cancelled, secondary }) {
+function presentSheet({ signal, title, message, className = "", body = [], footer = [], confirmLabel, cancelLabel, destructive, prepare, result, cancelled, secondary }) {
     const id = `ui-sheet-${++sheetSequence}`;
     const previousFocus = document.activeElement;
     const heading = element("h2", { id: `${id}-title`, text: title || "Are you sure?" });

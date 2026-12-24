@@ -140,13 +140,8 @@ export function friendsLikedMarkup(likes) {
         aria-label="${esc(likedByLine(friends, total, true))}" aria-description="Shows the friends who liked it"><span class="fy-liker-faces">${friends.map(friend => avatarMarkup(friend, { size: "liker" })).join("")}</span>${ICONS.heart}<span>${esc(likedByLine(friends, total))}</span></button>`;
 }
 
-/**
- * One post page. `watchOnlyLine`: the iOS watch-only line, when the viewer can't
- * interact. `covered`: a video reply whose minute is over (reply-access.js), so
- * the page is black and says nothing of it (ForYouReplyAccessView).
- */
-export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true, likes = null, covered = false } = {}) {
-    if (covered) return `<article class="fy-page" data-fy-page="${esc(post.id)}" aria-roledescription="post" aria-label="Post"><div class="fy-media" data-fy-media data-fy-covered></div></article>`;
+/** One post page. `watchOnlyLine`: the iOS watch-only line, when the viewer can't interact. */
+export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true, likes = null } = {}) {
     const owner = post.owner || {};
     const handle = ownerLine(owner);
     const tag = owner.is_mine ? null : relationTag(post.feed_source);

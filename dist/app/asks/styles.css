@@ -32,7 +32,7 @@
 .ask-segment-host:not([hidden]) ~ #feedList .feed-empty-artwork { margin: 0; }
 .ask-load-more[hidden] { display: none; }
 
-/* AskMessageFeedRow: photo and title open the profile, the rest opens the message. */
+/* The row and avatar shell share the Received geometry. Only the actions differ. */
 #feedList > .ask-sent-row { cursor: default; }
 .ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 .ask-sent-recipient, .ask-sent-asked-title {
@@ -243,37 +243,3 @@ button:is(.ask-sent-avatar, .ask-sent-title, .ask-sent-open, .ask-sent-chevron,
 
 /* AskLinkSheet: Done on the trailing side (confirmationAction). */
 .ask-link-settings-screen .ask-link-settings-done { justify-self: end; min-width: 44px; min-height: 44px; }
-
-/* An opened message (AnonymousQuestionDetailView): its share bar stays in view above the keyboard. */
-#anonymousAnswerForm { display: flex; flex-direction: column; }
-#anonymousAnswerForm > .anonymous-detail-content { flex: 1; padding-bottom: 16px; }
-.anonymous-share-bar {
-    position: sticky;
-    z-index: 2;
-    bottom: 0;
-    display: grid;
-    gap: 8px;
-    padding: 10px max(16px, calc((100% - 528px) / 2)) calc(8px + env(safe-area-inset-bottom));
-    border-top: 1px solid color-mix(in srgb, var(--outline) 15%, transparent);
-    background: var(--aqua);
-}
-.anonymous-share-bar > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.25; }
-.anonymous-share-bar > #anonymousShareNotice { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 15px; }
-.anonymous-share-bar > #anonymousShareNotice:empty { display: none; }
-.anonymous-copy-link {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 46px;
-    border: 2px solid var(--outline);
-    border-radius: 14px;
-    background: var(--white);
-    color: var(--ink);
-    font-size: 16px;
-    cursor: pointer;
-}
-.anonymous-copy-link .ui-icon, #anonymousShareNotice .ui-icon { flex: none; width: 20px; height: 20px; }
-.anonymous-copy-link .ui-icon { color: var(--peach); }
-.anonymous-copy-link.copied .ui-icon, #anonymousShareNotice .ui-icon { color: light-dark(#33b34d, #61d98f); }

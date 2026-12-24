@@ -7,10 +7,6 @@
 // the Story and For You together: `post()` hands the captured file to the
 // posting queue, whose pill shows it over every tab.
 //
-// A photo has no sound of its own, so it gets a random one that plays here
-// and can be taken off (CaptureSendSheet+Sound.swift); a video keeps its
-// audio, or the sound its review laid under it.
-//
 // The camera's own caption never reaches For You (CaptureFlowModel.swift
 // deliver(): the text overlay goes to chats and the Story only).
 
@@ -19,10 +15,8 @@ import {
     CAPTION_LIMIT, POST_COPY, audienceTitle, clampCaption, composerState, goPublicMessage, keepAudience,
     noFollowersLine, offeredAudiences, profileReach, readIdentity, showsParentLockLine,
 } from "./post-model.js";
-import { EDITOR_ICONS, soundStyles } from "./post-editor-style.js";
 import { AUDIENCE_ICON, POST_ICONS } from "./post-icons.js";
 import { openPostSheet } from "./post-sheets.js";
-import { soundFields } from "./post-sound-model.js";
 import { esc } from "./view.js";
 
 const EVERYONE_KEY = (userId) => `valid:forYou.everyoneConfirmed.${userId}`;
@@ -62,15 +56,6 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
     let setting = null;
     let goingPublic = false;
     let goPublicFailed = false;
-    // The photo's random sound: `sounds` finds it, `loop` plays it.
-    let sounds = null;
-    let loop = null;
-    let randomSound = null;
-    let randomOff = false;
-    let randomPlaying = false;
-    let opening = null;
-    let finding = null;
-    let destroyed = false;
     const followers = new Map();
     const root = document.createElement("div");
     root.className = "fy-send";
@@ -81,37 +66,6 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
         return composerState({ selection: selection && { ...selection, identity_id: id }, identities, failed });
     };
     const identity = () => state().identity || null;
-
-    const wantsRandomSound = () => selected && !isVideo && !randomOff && !destroyed;
-
-    const openSounds = () => opening ||= Promise.all([import("./post-sound.js"), soundStyles()]).then(([{ createSoundLoop, createSounds }]) => {
-        if (destroyed) return;
-        sounds = createSounds({ api, userId });
-        loop = createSoundLoop({ onChange: (on) => { randomPlaying = on; if (!destroyed) render(); } });
-    }).catch(() => { opening = null; });
-    /** Found once For You is ticked, and played as soon as it's here. */
-    async function findRandomSound() {
-        await openSounds();
-        if (!sounds) return;
-        const found = await sounds.autoForPhotos();
-        if (!found || randomSound || !wantsRandomSound()) return;
-        randomSound = found;
-        render();
-        void loop.play(randomSound);
-    }
-    /** Quiet when For You is unticked or the sound taken off. */
-    function followRandomSound() {
-        if (!wantsRandomSound()) return loop?.stop();
-        if (randomSound) return void loop.play(randomSound);
-        finding ||= findRandomSound().catch(() => null).finally(() => { finding = null; });
-    }
-    function randomSoundMarkup() {
-        if (!randomSound || !wantsRandomSound()) return "";
-        const title = esc(randomSound.title);
-        return `<div class="fy-send-sound"><button type="button" class="fy-send-sound-play" data-fy-send-sound="play" aria-label="Sound: ${title}" aria-description="${randomPlaying ? "Pause the sound" : "Play the sound"}">
-                <span class="fy-sound-disc-art${randomPlaying ? " is-spinning" : ""}" aria-hidden="true">${POST_ICONS.music}</span><span><strong>${title}</strong><small>Random sound for your photo</small></span>${randomPlaying ? EDITOR_ICONS.pause : POST_ICONS.play}</button>
-            <button type="button" class="fy-send-sound-off" data-fy-send-sound="off" aria-label="Post without a sound">${POST_ICONS.close}</button></div>`;
-    }
 
     async function load() {
         loading = true;
@@ -142,7 +96,6 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
         if (current.kind === "needsSetup") html += notice(POST_COPY.needsSetup, "setup", POST_COPY.createProfile);
         if (failed) html += notice(POST_COPY.profilesFailed, "retry", POST_COPY.retry);
         else if (current.kind === "unavailable") html += notice(POST_COPY.selectionGone);
-        html += randomSoundMarkup();
         const profile = current.identity;
         if (!profile) return html;
         const list = offeredAudiences(profile) || [];
@@ -194,11 +147,10 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
         if (state().kind === "needsSetup") return setup();
         selected = !selected;
         render();
-        followRandomSound();
     }
 
     async function setup() {
-        if (gate?.requireForYouProfile && await gate.requireForYouProfile("post")) { chosen = undefined; await load(); selected = true; render(); followRandomSound(); }
+        if (gate?.requireForYouProfile && await gate.requireForYouProfile("post")) { chosen = undefined; await load(); selected = true; render(); }
     }
 
     async function chooseAudience(choice) {
@@ -266,9 +218,6 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
         if (event.target.closest("[data-fy-send-change]")) { event.stopPropagation(); return void change(); }
         const choice = event.target.closest("[data-fy-send-audience]")?.dataset.fySendAudience;
         if (choice) return void chooseAudience(choice);
-        const sound = event.target.closest("[data-fy-send-sound]")?.dataset.fySendSound;
-        if (sound === "off") { randomOff = true; loop.stop(); return render(); }
-        if (sound) return void (randomPlaying ? loop.stop() : loop.play(randomSound));
         const notice = event.target.closest("[data-fy-send-notice]")?.dataset.fySendNotice;
         if (notice === "retry") return void load();
         if (notice === "setup") return void setup();
@@ -289,26 +238,18 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
         selected: () => selected,
         /** Post-able: on, a profile chosen and confirmed (not watch only, not loading). */
         ready: () => selected && !goingPublic && state().kind === "postingAs",
-        setSelected(on) { selected = Boolean(on) && state().kind !== "watchOnly"; render(); followRandomSound(); },
+        setSelected(on) { selected = Boolean(on) && state().kind !== "watchOnly"; render(); },
         /**
          * On Send: the captured file (drawings in it) to the queue with the
          * row's caption, audience, profile and comments. `textOverlay` is
-         * ignored: the camera's caption never reaches For You. `sound`: the
-         * one the review laid under a video, credited when it is Valid's.
+         * ignored: the camera's caption never reaches For You.
          */
-        async post({ blob, kind: mediaKind = kind, durationMs = null, poster = null, cameraFilterId = null, sound = null } = {}) {
+        async post({ blob, kind: mediaKind = kind, durationMs = null, poster = null, cameraFilterId = null } = {}) {
             const profile = identity();
             if (!selected || goingPublic || !profile || !blob) return false;
             const picked = keepAudience(profile, audience);
             const body = { caption, audience: picked, text_overlays: [] };
             if (cameraFilterId) body.camera_filter_id = cameraFilterId;
-            if (mediaKind === "video") {
-                if (sound && !sound.fromDevice) Object.assign(body, soundFields(sound));
-            } else {
-                // One still on its way is waited for a few seconds (settledRandomSound).
-                if (wantsRandomSound() && !randomSound) { await openSounds(); randomSound = await sounds?.settledAuto() || null; }
-                Object.assign(body, soundFields(wantsRandomSound() ? randomSound : null, randomOff ? "removed" : sounds?.skipped || "none_found"));
-            }
             let media;
             if (mediaKind === "video") {
                 const { inspectMP4, directLimits, ingestAnnounced } = await import("./post-video.js");
@@ -324,6 +265,6 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
             }
             return enqueue({ identityId: profile.id, kind: mediaKind === "video" ? "video" : "carousel", media, body, pickedAudience: picked, setting });
         },
-        destroy() { destroyed = true; loop?.close(); sounds?.close(); root.remove(); },
+        destroy() { root.remove(); },
     };
 }
