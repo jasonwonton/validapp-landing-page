@@ -343,10 +343,16 @@ const watch = () => {
     } catch { /* one missed look */ } finally { d.image.close(); } self.postMessage(out, move);
   };
 };
+/** How to turn the camera back on. The steps are in the web app's words for notifications (app/notification-help.js there). */
+function cameraOff(ua) {
+  const chrome = !/; wv\)|SamsungBrowser|EdgA|OPR/.test(ua) && Number(/ Chrome\/(\d+)/.exec(ua)?.[1]), phone = /Android/.test(ua);
+  // Chrome 154 has "Site controls" in its ⋮ menu; from 158 it is the only way in.
+  return `Camera access is off. ${!chrome ? 'Allow it in your browser settings, then try again.' : !phone ? 'Click the icon left of the address and turn on Camera.' : `Tap ${chrome >= 154 ? '⋮ next to the address, then Site controls,' : 'the icon left of the address,'} then Permissions, and turn on Camera.`}`;
+}
 class Camera {
   static async open(base, needs, clip = null) {
     if ((!clip && !navigator.mediaDevices?.getUserMedia) || typeof OffscreenCanvas === 'undefined') throw new Error('This browser can’t use the camera here. Try the newest Chrome or Safari.'); const me = new Camera(); me.needs = needs; me.clip = clip;
-    if (!clip) me.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: needs.sound ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false }).catch(e => { throw new Error(e.name === 'NotAllowedError' ? 'The camera is off for this page. Use the icon next to the web address to allow it.' : 'We couldn’t open a camera. Is another app using it?'); });
+    if (!clip) me.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: needs.sound ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false }).catch(e => { throw new Error(/dismissed/i.test(e.message) ? '' : e.name === 'NotAllowedError' ? cameraOff(navigator.userAgent) : 'We couldn’t open a camera. Is another app using it?'); });
     try { me.video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, loop: true, ...(clip ? { src: URL.createObjectURL(clip) } : { srcObject: me.stream }) }); await me.video.play(); const url = URL.createObjectURL(new Blob([`(${watch})()`], { type: 'text/javascript' })); me.worker = new Worker(url); URL.revokeObjectURL(url);
       await new Promise((yes, no) => { const slow = setTimeout(() => no(new Error('slow')), 60000); me.worker.onmessage = ({ data }) => { clearTimeout(slow); if (data.ready) yes(); else no(new Error(data.wrong)); }; me.worker.onerror = no; me.worker.postMessage({ asks: { base: new URL(base, location.href).href, ...needs } }); });
     } catch (e) { me.close(); throw new Error(clip && /source|support|decode/i.test(e.message) ? 'We couldn’t open that video. Try an MP4.' : 'We couldn’t start reading faces. Reload the page and try again.', { cause: e }); } me.begin(); return me;
@@ -489,7 +495,7 @@ async function contactSheet(player, people, { cell = 216, rest = () => new Promi
 const $ = id => document.getElementById(id), LOCAL = !!BUILT.local, PHONE_MS = 14, TOO_SLOW = 45, LONGEST = 15;
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const nice = n => { const w = n.replace(/([A-Z0-9]+)/g, ' $1').trim().toLowerCase(); return w[0].toUpperCase() + w.slice(1); };
-const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(toast.off); toast.off = setTimeout(() => { $('toast').hidden = true; }, 4200); };
+const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(toast.off); toast.off = setTimeout(() => { $('toast').hidden = true; }, Math.max(4200, t.length * 80)); };
 const state = (s, t) => { $('status').dataset.state = s; $('statusText').textContent = t; };
 
 /* ---------- Where the effect is kept ---------- */
@@ -631,7 +637,7 @@ async function takeLike(clip) {
 }
 const cover = (t, button) => { $('cover').hidden = !t; if (t) $('coverText').textContent = t; $('openCamera').hidden = !button; };
 async function openCamera(clip = null) {
-  const n = player.effect?.needs ?? {}, first = !cam, had = cam?.needs; if (clip === null && cam?.clip && who === 'clip') clip = cam.clip; cover(first ? clip ? 'Getting your video ready…' : 'Getting your camera ready…' : '', false); cam?.close(); cam = null; try { cam = await Camera.open(BUILT.reader, { cut: true, hands: !!(n.hands || had?.hands), sound: !!n.sound }, clip); who = clip ? 'clip' : 'camera'; player.reset(); cover(''); } catch (e) { who = 'photo'; cover(''); toast(e.message); } marks();
+  const n = player.effect?.needs ?? {}, first = !cam, had = cam?.needs; if (clip === null && cam?.clip && who === 'clip') clip = cam.clip; cover(first ? clip ? 'Getting your video ready…' : 'Getting your camera ready…' : '', false); cam?.close(); cam = null; try { cam = await Camera.open(BUILT.reader, { cut: true, hands: !!(n.hands || had?.hands), sound: !!n.sound }, clip); who = clip ? 'clip' : 'camera'; player.reset(); cover(''); } catch (e) { who = 'photo'; cover(''); if (e.message) toast(e.message); } marks();
 }
 let rec = null; async function record() {
   if (rec) return rec.stop(); const kind = ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(k => window.MediaRecorder?.isTypeSupported(k)); if (!kind) return toast('This browser can’t record. Try Chrome or Safari.'); const bits = [], from = performance.now(); rec = new MediaRecorder($('screen').captureStream(30), { mimeType: kind, videoBitsPerSecond: 9e6 }); rec.ondataavailable = e => e.data.size && bits.push(e.data);
