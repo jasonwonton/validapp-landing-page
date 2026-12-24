@@ -17,6 +17,26 @@ export function senderEmoji(value) {
     return '';
 }
 
+// RelativeTimeText.abbreviated, on every Inbox and School row: "8m ago", "2h ago", "3w ago", "1mo ago".
+export function rowTime(value, now = new Date()) {
+    const then = new Date(value);
+    if (!Number.isFinite(then.getTime())) return '';
+    const elapsed = Math.max(0, (now - then) / 1000);
+    if (elapsed < 60) return `${Math.floor(elapsed)}s ago`;
+    if (elapsed < 3_600) return `${Math.floor(elapsed / 60)}m ago`;
+    if (elapsed < 86_400) return `${Math.floor(elapsed / 3_600)}h ago`;
+    if (elapsed < 604_800) return `${Math.floor(elapsed / 86_400)}d ago`;
+    const months = (now.getFullYear() - then.getFullYear()) * 12 + now.getMonth() - then.getMonth() - (now.getDate() < then.getDate() ? 1 : 0);
+    if (months < 1) return `${Math.floor(elapsed / 604_800)}w ago`;
+    return months < 12 ? `${months}mo ago` : `${Math.floor(months / 12)}y ago`;
+}
+
+// AnonymousQuestionFeedRow.sender: who an Ask Me message is from, once.
+export function askSender({ provenance_label: label, source_platform: platform }) {
+    if (platform) return `From ${platform[0].toUpperCase()}${platform.slice(1).toLowerCase()}`;
+    return String(label || '').startsWith('From ') ? label : 'Anonymous';
+}
+
 const article = grade => /^(?:[aeiou8]|11|18)/i.test(grade) ? 'an' : 'a';
 
 export function senderGradeIsSafe(value, classmates = []) {

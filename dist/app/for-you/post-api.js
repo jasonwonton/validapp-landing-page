@@ -10,7 +10,7 @@
 // browser": the PUT target and headers come from the server's session and
 // go straight to storage, as chat media and Stories do.
 
-import { clientVersion } from "./contract.js";
+import { clientHeaders, clientVersion } from "./contract.js";
 import { IngestFailedError, ingestBaseType, uploadIngest, waitForIngest } from "../media-ingest.js";
 
 // The server's caps for a post's ingest, as its last create answered them
@@ -49,9 +49,7 @@ export function createPostAPI({ getAPI, getUserId, getConfig = null }) {
 
     async function call(path, { method = "GET", body, timeoutMs } = {}) {
         const owner = getUserId();
-        const headers = {};
-        const version = clientVersion();
-        if (version) headers["X-Client-Version"] = version;
+        const headers = clientHeaders();
         const options = { method, headers };
         if (body !== undefined) options.body = JSON.stringify(body);
         if (timeoutMs) options.timeoutMs = timeoutMs;

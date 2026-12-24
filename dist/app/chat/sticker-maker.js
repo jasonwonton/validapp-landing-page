@@ -129,20 +129,36 @@ async function renderSticker(image, points, bounds, maximumDimension) {
     return { blob: await canvasPNG(canvas), width, height };
 }
 
+// The largest size the server takes; null when none is small enough.
+async function fittedPNG(render) {
+    for (const size of OUTPUT_SIZES) {
+        const blob = await render(size);
+        if (blob.size <= MAX_STICKER_BYTES) return new File([blob], "sticker.png", { type: "image/png", lastModified: Date.now() });
+    }
+    return null;
+}
+
 export async function prepareStickerPNG(image, points) {
     const normalized = validPoints(points);
     if (!normalized) throw new Error("Draw a complete loop around the sticker.");
     const bounds = polygonBounds(normalized);
-    for (const size of OUTPUT_SIZES) {
-        const rendered = await renderSticker(image, normalized, bounds, size);
-        if (rendered.blob.size <= MAX_STICKER_BYTES) {
-            return new File([rendered.blob], "sticker.png", {
-                type: "image/png",
-                lastModified: Date.now(),
-            });
-        }
-    }
-    throw new Error("That sticker is too detailed. Try a smaller loop.");
+    const file = await fittedPNG(async (size) => (await renderSticker(image, normalized, bounds, size)).blob);
+    if (!file) throw new Error("That sticker is too detailed. Try a smaller loop.");
+    return file;
+}
+
+/** The found subject's cut (sticker-subject.js), as a drawn one is saved. */
+async function prepareCutPNG(cut) {
+    const file = await fittedPNG((size) => {
+        const scale = Math.min(1, size / Math.max(cut.width, cut.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(16, Math.round(cut.width * scale));
+        canvas.height = Math.max(16, Math.round(cut.height * scale));
+        canvas.getContext("2d").drawImage(cut, 0, 0, canvas.width, canvas.height);
+        return canvasPNG(canvas);
+    });
+    if (!file) throw new Error("That sticker could not be prepared.");
+    return file;
 }
 
 export function createStickerMaker({
@@ -165,6 +181,7 @@ export function createStickerMaker({
     let drawing = false;
     let saving = false;
     let generation = 0;
+    let offering = null;
 
     canvas.width = DISPLAY_SIZE;
     canvas.height = DISPLAY_SIZE;
@@ -276,6 +293,7 @@ export function createStickerMaker({
     async function close({ force = false } = {}) {
         if (saving && !force) return;
         generation += 1;
+        offering?.abort();
         drawing = false;
         saving = false;
         points = [];
@@ -309,17 +327,27 @@ export function createStickerMaker({
         } catch (error) {
             setStatus(userMessage(error, "That photo could not be read."));
             setReady(false);
+            return;
         }
+        offering = new AbortController();
+        const { signal } = offering;
+        // The person in the photo, already cut out; without one, the loop.
+        const cut = await import("./sticker-subject.js").then(({ offerSubjectCut }) => offerSubjectCut({ host: dialog, image, signal })).catch(() => null);
+        if (cut && generation === currentGeneration) await save(() => prepareCutPNG(cut));
     }
 
-    form.addEventListener("submit", async (event) => {
+    form.addEventListener("submit", (event) => {
         event.preventDefault();
-        if (!image || saving || !validPoints(points)) return;
+        if (image && validPoints(points)) void save(() => prepareStickerPNG(image, points));
+    });
+
+    async function save(prepare) {
+        if (saving) return;
         saving = true;
         setReady(false);
         setStatus("Saving your sticker…");
         try {
-            const file = await prepareStickerPNG(image, points);
+            const file = await prepare();
             const sticker = await saveSticker(file);
             await close({ force: true });
             successHaptic?.();
@@ -335,7 +363,7 @@ export function createStickerMaker({
             setReady(true);
             setStatus(userMessage(error, "That sticker could not be saved."));
         }
-    });
+    }
 
     resetButton.addEventListener("click", useCenterCut);
     cancelButton.addEventListener("click", close);

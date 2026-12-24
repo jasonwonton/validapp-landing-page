@@ -100,6 +100,11 @@ export class ValidAPI {
         globalThis.navigator?.serviceWorker?.controller?.postMessage({ type: "VALID_CLEAR_MEDIA_CACHE" });
     }
 
+    /** A request failed at or after `time` (performance.now()), and none has been answered since. */
+    failingSince(time) {
+        return this.lastFailureAt >= time && !(this.lastAnswerAt > this.lastFailureAt);
+    }
+
     async request(path, options = {}) {
         // Which device this account is used on: the hashed installation id, as
         // iOS sends it. Detection only. Without it the request goes as before;
@@ -162,6 +167,7 @@ export class ValidAPI {
             }, { fetcher, retry, signal: options.signal, timeoutMs: options.timeoutMs || 15000 }));
         } catch (error) {
             if (options.signal?.aborted) throw error;
+            this.lastFailureAt = performance.now();
             const failure = ['AbortError', 'TimeoutError'].includes(error.name)
                 ? new APIError('That request took too long. Check your connection and try again.', 408)
                 : new APIError(navigator.onLine === false ? 'You’re offline. Reconnect, then try again.' : 'Could not reach Valid. Check your connection and try again.', 0);
@@ -175,6 +181,8 @@ export class ValidAPI {
             throw failure;
         }
 
+        // Any status below 500 is an answer (ConnectionIndicatorSource).
+        this[response.status < 500 ? "lastAnswerAt" : "lastFailureAt"] = performance.now();
         const contentType = response.headers.get("content-type") || "";
         if (!response.ok) {
             let sessionInvalid = false;
@@ -200,7 +208,7 @@ export class ValidAPI {
                 sessionInvalid = sessionInvalid && requestRevision === this.sessionRevision;
                 if (sessionInvalid && !options.validationOnly) {
                     this.clearSession();
-                    if (!silentAuthFailure) window.dispatchEvent(new CustomEvent("valid:session-expired"));
+                    if (!silentAuthFailure) window.dispatchEvent(new CustomEvent("valid:session-expired", { detail: payload.detail }));
                 }
             }
             const detail = payload?.detail ?? payload;
@@ -387,6 +395,10 @@ export class ValidAPI {
             auth: false,
             body: JSON.stringify(payload),
         });
+    }
+
+    searchSchools(query, limit = 20) {
+        return this.request(`/highschools/search?${new URLSearchParams({ q: query, limit: String(limit) })}`, { auth: false });
     }
 
     getNearbySchools(zipCode, limit = 50) {
@@ -1072,6 +1084,12 @@ export class ValidAPI {
         return this.request(`/users/${userId}/votes-are-in/reveal`, { method: "POST" });
     }
 
+    // The Memento camera's header: who posted today (memento/camera-prompt.js).
+    getMementoWidgetFeed(userId) {
+        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        return this.request(`/users/${userId}/memento-widget-feed?timezone=${encodeURIComponent(timezone)}`);
+    }
+
     // The Memento share card's link (POST /memento-shares; MementoTimeAPI.swift).
     createMementoShare(userId, { destination, timezone, ledger_date = null, owner_user_id = null }) {
         const body = { destination, timezone };
@@ -1195,6 +1213,10 @@ export class ValidAPI {
 
     openAnonymousQuestion(userId, questionId) {
         return this.request(`/users/${userId}/anonymous-questions/${questionId}/open`, { method: "POST" });
+    }
+
+    recordAnonymousReplyShare(userId, questionId, body) {
+        return this.request(`/users/${userId}/anonymous-questions/${questionId}/reply-share-events`, { method: "POST", body: JSON.stringify(body) });
     }
 
     answerAnonymousQuestion(userId, questionId, answerText) {
@@ -1405,6 +1427,11 @@ export class ValidAPI {
     recordChatHistoryViews(userId, chatId, sequences, ended) {
         return this.request(`/users/${userId}/chats/${chatId}/history/viewed`, { method: "POST", keepalive: true,
             body: JSON.stringify({ sequences, ended, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }) });
+    }
+
+    /** Tells the chat a photo or video was saved: { capture_kind, target_message_id, client_request_id }. */
+    recordChatCapture(userId, chatId, body) {
+        return this.request(`/users/${userId}/chats/${chatId}/captures`, { method: "POST", body: JSON.stringify(body) });
     }
 
     saveChatMessage(userId, chatId, messageId, saved) {
