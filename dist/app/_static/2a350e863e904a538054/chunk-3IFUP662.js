@@ -1,0 +1,4 @@
+import{r as c,s as n}from"./chunk-MKSJ4AQA.js";function d(a,o,s=()=>!1){let e=document.createElement("dialog");e.className="fy-setup fy-privacy-screen",e.dataset.forYouSetup="",e.setAttribute("aria-label",a),e.innerHTML=`<header class="fy-setup-bar fy-edit-bar">
+        <button type="button" class="fy-setup-text-button" aria-label="Back">${n.back}</button><h2>${c(a)}</h2></header>
+        <div class="fy-setup-scroll"><div class="fy-setup-body"></div></div>`;let t=()=>e.close();return o?.addEventListener("close",t,{once:!0}),e.addEventListener("close",()=>{o?.removeEventListener("close",t),e.remove()},{once:!0}),e.addEventListener("cancel",r=>{s()&&r.preventDefault()}),e.querySelector("header button").onclick=()=>{s()||t()},document.body.append(e),e.showModal(),e}export{d as a};
+//# sourceMappingURL=chunk-3IFUP662.js.map

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "valid-web-";
-const CACHE_NAME = `${CACHE_PREFIX}v156`;
+const CACHE_NAME = `${CACHE_PREFIX}v158`;
 // Every module the startup graph imports statically must be listed here, or the
 // installed app cannot start offline; scripts/tests/service-worker-shell.test.mjs
 // walks the import graph and enforces it. Dynamic imports that need the network
@@ -652,9 +652,13 @@ async function presentCallEnded(payload, url) {
 // it was read; one cut to size (web_push.py) doesn't. An invitation's chat
 // takes neither until it is accepted. A friend request has Add back when the
 // push says it may (friend_request_push.py: someone they may know).
+// The iPhone's Add back needs the phone unlocked. Android runs a button on the
+// lock screen without asking, and won't let one open a page either, so a phone
+// gets none: a tap opens the request, unlocking first (tried on Android 15).
+const ON_A_COMPUTER = /Macintosh|Windows NT|CrOS/;
 function notificationActions({ type, chatId, recipientId, sequence, requesterId }) {
     const most = Number(self.Notification?.maxActions) || 0;
-    if (most && requesterId && recipientId) return [{ action: "add_back", title: "Add back" }];
+    if (most && requesterId && recipientId && ON_A_COMPUTER.test(self.navigator?.userAgent || "")) return [{ action: "add_back", title: "Add back" }];
     if (!most || !type.startsWith("chat_") || type === "chat_invitation" || !chatId || !recipientId) return [];
     const actions = [];
     if ("reply" in (self.NotificationEvent?.prototype || {})) actions.push({ action: "reply", type: "text", title: "Reply", placeholder: "Message" });

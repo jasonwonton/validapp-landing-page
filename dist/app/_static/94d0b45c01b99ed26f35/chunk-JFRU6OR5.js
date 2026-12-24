@@ -1,2 +1,0 @@
-import{a,b,c,d,e,f,g,h,i,j,k}from"./chunk-YE3KEYRY.js";import"./chunk-3ANLFJ5F.js";export{a as SCHOOL_DETAILS_COPY,i as SCHOOL_DETAILS_ROW_ICON,b as SCHOOL_DETAILS_VALUES,f as forgetSchoolDetails,g as loadSchoolDetails,e as onSchoolDetailsChange,k as openSchoolDetailsSheet,c as schoolDetailsState,j as schoolDetailsSubtitle,h as setSchoolDetails,d as showsSchoolOnProfile};
-//# sourceMappingURL=chunk-JFRU6OR5.js.map

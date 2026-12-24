@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "sources": ["../../routes/play.js"],
+  "mappings": "4BAAO,SAASA,EAAS,CAAE,UAAAC,EAAW,KAAAC,CAAK,EAAG,CAC1C,GAAID,EAAU,EAAG,OAAOC,EAAK,CACjC",
+  "names": ["activate", "isCurrent", "load"]
+}

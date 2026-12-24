@@ -1,0 +1,8 @@
+import{r as c}from"./chunk-JXWNBBTE.js";function p({className:a="",label:i,html:l,onReady:d=()=>{}}){let t=document.createElement("dialog");t.className=`ui-sheet fy-sheet fy-post-sheet ${a}`.trim(),t.setAttribute("aria-label",i),t.innerHTML=l;let s=document.activeElement;return new Promise(o=>{let n=null,r=e=>{n=e,t.open&&t.close()};t.addEventListener("click",e=>{if(e.target!==t)return;let u=t.getBoundingClientRect();(e.clientX<u.left||e.clientX>u.right||e.clientY<u.top||e.clientY>u.bottom)&&r(null)}),t.addEventListener("close",()=>{t.remove(),s instanceof HTMLElement&&s.isConnected&&s.focus({preventScroll:!0}),o(n)},{once:!0}),document.body.append(t),t.showModal(),t.tabIndex=-1,t.focus({preventScroll:!0}),d({dialog:t,done:r})})}function y({title:a,message:i="",actions:l,cancelLabel:d="Cancel",className:t=""}){let s=l.map((o,n)=>`<button type="button" class="fy-post-action${o.role?` is-${o.role}`:""}" data-fy-post-choice="${n}">${c(o.label)}</button>`).join("");return p({className:`fy-post-action-sheet ${t}`,label:a,html:`<div class="fy-sheet-body fy-post-action-body">
+            <span class="ui-sheet-grabber" aria-hidden="true"></span>
+            <h2 class="fy-post-action-title">${c(a)}</h2>
+            ${i?`<p class="fy-post-action-message">${c(i)}</p>`:""}
+            <div class="fy-post-action-list">${s}</div>
+            <button type="button" class="fy-post-action is-cancel" data-fy-post-choice="cancel">${c(d)}</button>
+        </div>`,onReady:({dialog:o,done:n})=>{o.addEventListener("click",r=>{let e=r.target.closest("[data-fy-post-choice]")?.dataset.fyPostChoice;e!==void 0&&n(e==="cancel"?null:l[Number(e)].value)})}})}export{p as a,y as b};
+//# sourceMappingURL=chunk-LGVQFW7E.js.map

@@ -27,8 +27,6 @@ const paths = {
     'view-once': '<circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="m10 9 2-2v10" stroke="#ffb15e"/>',
     'camera-filled': '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M8 4h8l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3l2-3Zm4 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z"/>',
     camera: '<path d="M8 5h8l2 3h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h2Z"/><circle cx="12" cy="14" r="4"/>',
-    hand: '<path d="M7.5 12V5.5a1.4 1.4 0 0 1 2.8 0V11m0-1V3.6a1.4 1.4 0 0 1 2.8 0V11m0-6.2a1.4 1.4 0 0 1 2.8 0V12m0-4.4a1.4 1.4 0 0 1 2.8 0v7.6c0 4-2.700 6.600-6.300 6.600-3 0-4.700-1.300-6.200-3.800l-2.900-4.800c-1-1.700 1.200-3 2.400-1.600L7.500 14"/>',
-    'grid-filled': '<g fill="currentColor" stroke="none"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></g>',
     flip: '<path d="M4 9a8 8 0 0 1 13-4l3 3M20 3v5h-5M20 15a8 8 0 0 1-13 4l-3-3M4 21v-5h5"/>',
     link: '<path d="M9.5 14.5 14.5 9M8 17H6.5a4.5 4.5 0 0 1 0-9H10M16 7h1.5a4.5 4.5 0 0 1 0 9H14"/>',
     chat: '<path d="M4 4h16v12H9l-5 4z"/><path d="M8 8h8M8 12h5"/>',

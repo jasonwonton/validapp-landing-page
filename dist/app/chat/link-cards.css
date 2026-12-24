@@ -1,0 +1,81 @@
+/* Shared links and Stories in a chat (link-cards.js). The card stands alone
+   under the message's own words, with no bubble around it. */
+.chat-message.has-card .chat-bubble, :root[data-theme="dark"] .chat-message.has-card .chat-bubble { display: grid; gap: 6px; padding: 0; overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.chat-message.has-card.mine .chat-bubble { justify-items: end; }
+.chat-message.has-card.theirs .chat-bubble { justify-items: start; }
+.chat-message.has-card .chat-bubble > p:not(.chat-card-link) { padding: 9px 11px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); }
+.chat-message.has-card.mine .chat-bubble > p:not(.chat-card-link) { background: var(--chat-appearance-color); }
+.chat-message.has-card .chat-bubble > time { color: var(--muted); }
+
+.chat-message .chat-bubble p a.chat-valid-card:has(> .chat-link-card) { display: block; width: 200px; min-height: 0; margin: 0; color: var(--ink); }
+.chat-valid-card.is-off { pointer-events: none; }
+.chat-valid-card .chat-link-card, .chat-valid-card .chat-link-card:first-child { position: relative; display: block; width: 200px; height: auto; overflow: hidden; border: 1.5px solid var(--outline); border-radius: 16px; background: var(--white); color: var(--ink); font-size: 13px; line-height: 1.25; }
+.chat-link-card b { font-weight: 400; }
+.chat-link-card .ui-icon { width: 18px; height: 18px; }
+.chat-link-card img { display: block; }
+
+/* A For You post: 3:4, like its grid tile. */
+.chat-valid-card .chat-link-card.post:first-child { aspect-ratio: 3 / 4; background: var(--mint); }
+.chat-link-card.post > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.chat-valid-card .chat-link-card .chat-post-note { position: absolute; inset: 0; width: auto; height: auto; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; border-radius: 0; background: transparent; color: var(--dark-teal); font-size: 14px; }
+.chat-link-card.is-off .chat-post-note { color: var(--muted); }
+.chat-post-stack { position: absolute; top: 8px; right: 8px; color: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+.chat-post-play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; filter: drop-shadow(0 1px 4px rgba(0,0,0,.45)); }
+.chat-link-card .chat-post-play .ui-icon { width: 34px; height: 34px; }
+.chat-post-words { position: absolute; inset: auto 0 0; display: grid; gap: 2px; padding: 26px 10px 28px; background: linear-gradient(transparent, rgba(0,0,0,.7)); color: #fff; }
+.chat-post-words b { overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.chat-post-words span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+.chat-post-views { position: absolute; left: 10px; bottom: 8px; display: flex; align-items: center; gap: 3px; color: #fff; font-size: 12px; }
+.chat-link-card .chat-post-views .ui-icon { width: 11px; height: 11px; }
+.chat-card-spinner { width: 20px; height: 20px; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: chat-card-spin .8s linear infinite; }
+@keyframes chat-card-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .chat-card-spinner { animation: none; } }
+
+/* A For You profile. */
+.chat-valid-card .chat-link-card.profile:first-child { height: 211px; padding: 16px 12px 12px; text-align: center; }
+.chat-valid-card .chat-link-card .chat-profile-photo { display: grid; place-items: center; width: 64px; height: 64px; margin: 0 auto 8px; overflow: hidden; border: 2px solid var(--outline); border-radius: 50%; background: var(--aqua); color: var(--dark-teal); }
+.chat-profile-photo img { width: 100%; height: 100%; object-fit: cover; }
+.chat-profile-photo .ui-icon { width: 28px; height: 28px; }
+.chat-link-card.profile > b { display: block; overflow: hidden; margin-bottom: 4px; font-size: 16px; line-height: 20px; white-space: nowrap; text-overflow: ellipsis; }
+.chat-card-detail { display: -webkit-box; height: 34px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--muted); font-size: 13px; line-height: 17px; }
+.chat-card-pill { display: grid; place-items: center; height: 34px; margin-top: 11px; padding: 0 8px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); font-size: 14px; white-space: nowrap; }
+
+/* A poll, TBH, Ask Me or Add me. */
+.chat-valid-card .chat-link-card.link:first-child { height: 282px; }
+.chat-card-picture, .chat-valid-card .chat-link-card .chat-card-picture { width: 100%; height: 120px; display: grid; place-items: center; border-radius: 0; background: linear-gradient(135deg, rgb(255,214,170), rgb(255,184,214)); font-size: 54px; line-height: 1; color: var(--muted); }
+.chat-valid-card .chat-link-card .chat-card-picture.is-photo { background: #fff; }
+.chat-valid-card .chat-link-card .chat-card-picture.is-avatar { background: var(--aqua); }
+.chat-valid-card .chat-link-card .chat-card-picture.is-off { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.chat-card-picture.is-off .ui-icon { width: 34px; height: 34px; }
+.chat-card-picture > img { width: 100%; height: 120px; object-fit: contain; }
+.chat-valid-card .chat-link-card .chat-card-avatar { display: grid; place-items: center; width: 84px; height: 84px; overflow: hidden; border: 1.5px solid #000; border-radius: 50%; background: rgb(255,178,94); color: #000; font-size: 40px; }
+.chat-card-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.chat-card-words { display: block; padding: 10px 12px 12px; }
+.chat-valid-card .chat-card-words small { height: 15px; margin: 0 0 3px; color: var(--muted); font-size: 12px; line-height: 15px; text-transform: uppercase; }
+.chat-card-words b { display: -webkit-box; height: 40px; margin-bottom: 3px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 16px; line-height: 20px; }
+.chat-card-words .chat-card-pill { margin-top: 8px; border: 1.5px solid #000; background: rgb(255,178,94); color: #000; }
+.chat-link-card.is-off .chat-card-pill { border: 0; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+.chat-link-card.is-loading.link b { color: transparent; }
+.chat-link-card.is-loading.link b::before { content: ""; display: block; height: 15px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
+
+/* A Story, 218 by 286. */
+.chat-message .chat-story-card { width: 218px; height: 286px; aspect-ratio: auto; margin: 0; border-radius: 21px; background: linear-gradient(135deg, #003f42, #000); color: #fff; text-align: left; box-shadow: 0 3px 8px rgba(0,0,0,.16); }
+.chat-story-card::after { content: ""; position: absolute; inset: 0; border: 1px solid rgba(255,255,255,.22); border-radius: inherit; }
+.chat-story-card b, .chat-story-gone b { font-weight: 400; }
+.chat-story-card > span { position: absolute; z-index: 1; }
+.chat-story-card > .chat-story-shade { inset: 0; background: linear-gradient(rgba(0,0,0,.58), transparent 50%, rgba(0,0,0,.68)); }
+.chat-story-head { inset: 12px 12px auto; display: flex; align-items: center; gap: 8px; }
+.chat-story-head .chat-avatar { flex: 0 0 30px; width: 30px; height: 30px; font-size: 13px; }
+.chat-story-head > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.chat-story-head b { overflow: hidden; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+.chat-story-head small { color: rgba(255,255,255,.78); font-size: 12px; }
+.chat-story-head i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.42); }
+.chat-story-head i .ui-icon { width: 13px; height: 13px; }
+.chat-story-card > .chat-story-text { top: 50%; left: 50%; width: max-content; max-width: 194px; max-height: 68px; overflow: hidden; padding: 5px 8px; border-radius: 18px; background: rgba(0,0,0,.38); font-size: 15px; line-height: 1.25; text-align: center; transform: translate(-50%, -50%); }
+.chat-story-foot { inset: auto 12px 12px; display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.chat-story-foot .ui-icon { width: 16px; height: 16px; }
+.chat-story-gone { display: flex; align-items: center; gap: 11px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); border-radius: 17px; background: var(--white); color: var(--ink); }
+.chat-story-gone .ui-icon { width: 24px; height: 24px; color: var(--muted); }
+.chat-story-gone span { display: grid; gap: 2px; }
+.chat-story-gone b { font-size: 14px; }
+.chat-story-gone small { color: var(--muted); font-size: 12px; }
