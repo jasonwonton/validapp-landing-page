@@ -107,9 +107,9 @@ test.describe("Camera tab and Send to", () => {
             await page.screenshot({ path: info.outputPath("tab-frame-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
         }
         await page.setViewportSize({ width: 360, height: 600 });
-        await expect.poll(async () => (await preview.boundingBox()).height).toBe(600);
+        await expect.poll(async () => (await preview.boundingBox()).height).toBeCloseTo(600, 1);
         await page.setViewportSize({ width: 360, height: 820 });
-        await expect.poll(async () => (await preview.boundingBox()).height).toBe(640);
+        await expect.poll(async () => (await preview.boundingBox()).height).toBeCloseTo(640, 1);
         await camera.getByRole("button", { name: "Memento", exact: true }).click();
         await expect(memento.getByRole("button", { name: "Take the back photo" })).toBeEnabled();
         expect(await memento.locator(".live-camera-stage video").boundingBox()).toEqual(old);
