@@ -1,7 +1,7 @@
 import { createSayHi, dismissSayHiButton } from "./say-hi.js";
 import { createChatReactions } from "./reactions.js";
 import { createStickerReactions, withServerReactions } from "./sticker-reactions.js";
-import { cardFromDetail, planCards, planCardMarkup } from "./plan-card.js";
+import { addedPics, cardFromDetail, planCards, planCardMarkup } from "./plan-card.js";
 import { recapAvailable, recapButton } from "./plan-recap-card.js";
 import { appendPage, requestBody } from "../search/paging.js";
 import { cameraStreamRequest, releaseStreamRequest } from "../camera/stream-request.js";
@@ -197,6 +197,45 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (!getConfig()?.plans_enabled || chat?.id !== store.state.activeChatId) return;
         return planCards(items, chat, viewer, id => isBlocked(viewer, id), visible, planVersionAllowed);
     }
+    // HangoutExplainedGate: what a Hangout is, said once per account on this
+    // device, until the person closes it or leaves the room.
+    let explainedIn = null;
+    function explainsHangout() {
+        const key = `valid:hangout-explained:${userId()}`;
+        try {
+            if (!localStorage.getItem(key)) {
+                localStorage.setItem(key, "1");
+                explainedIn = roomGeneration;
+            }
+        } catch { /* Without storage the usual tip shows. */ }
+        return explainedIn === roomGeneration;
+    }
+    const cardHangout = planId => getConfig()?.plans_memento_enabled === true
+        ? { pics: addedPics(store.messages(), planId, userId()), explains: explainsHangout } : null;
+
+    // "It's time" above the message box, once a room has a plan (plan-prompt.js).
+    let planPrompt = null;
+    function renderPlanPrompt() {
+        if (planPrompt) return planPrompt();
+        const enabled = () => getConfig()?.plans_memento_enabled === true;
+        if (!enabled() || !store.messages().some(m => m.plan_message_role)) return;
+        planPrompt = () => {};
+        void import("./plan-prompt.js").then(({ createPlanPrompt }) => {
+            planPrompt = createPlanPrompt({ slot: $(".chat-plan-prompt-slot"), messages: () => store.messages(), cards: roomPlanCards, userId, enabled, add: addToHangout });
+            planPrompt();
+        }).catch(() => { planPrompt = null; });
+    }
+    // The Hangout's page has both ways to add: the camera and the camera roll.
+    async function addToHangout(planId) {
+        if (openingCard) return;
+        const visit = activation, viewer = userId(), generation = roomGeneration;
+        openingCard = true;
+        try {
+            await syncSocial();
+            await social?.openPlans({ hangoutId: planId, fromRoom: true, isCurrent: () => visit && visit === activation && visit.isCurrent() &&
+                userId() === viewer && generation === roomGeneration && !document.hidden });
+        } finally { openingCard = false; }
+    }
     let openingCard = false;
     async function openChatPlan(target) {
         if (openingCard || !target.isConnected) return;
@@ -209,6 +248,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         };
         const card = live();
         if (!card?.plan) return;
+        if (target.dataset.chatPlanAction === "hangout") return addToHangout(card.plan.id);
         let snapshot = card.plan;
         const sameVisit = () => visit && visit === activation && visit.isCurrent() && userId() === viewer &&
             api.sessionRevision === revision && generation === roomGeneration && store.state.activeChatId === chatId;
@@ -377,6 +417,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                 <div class="chat-typing hidden" aria-live="polite"><span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="chat-typing-text"></span></div>
                 <div class="chat-notification-nudge-slot" data-pending-call-slot hidden></div>
                 <div class="chat-notification-nudge-slot" data-nudge-slot="conversation" hidden></div>
+                <div class="chat-plan-prompt-slot"></div>
                 <div class="chat-memento-capture hidden"><button type="button" class="chat-memento-capture-button" data-open-memento aria-describedby="chatMementoCaptureHint"><img src="${MEMENTO_CAMERA_ART}" alt="" width="28" height="28" decoding="async"><span>Take a Memento</span></button><span class="visually-hidden" id="chatMementoCaptureHint">Opens the camera to share a photo with this chat</span></div>
                 <div class="chat-reply-draft hidden"><div><strong></strong><span></span></div><button type="button" data-cancel-reply aria-label="Cancel reply">${uiIcon('close')}</button></div>
                 <div class="chat-friendship-line hidden" role="note"></div>
@@ -2681,6 +2722,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     function renderDailyRow() {
         const card = $('.chat-memento-capture');
         card.classList.toggle('hidden', !offersMementoCapture() || mementoPublishing);
+        renderPlanPrompt();
         renderInviteReminder();
         renderMementoToolbar();
         if ($('[data-memento-gallery-dialog]').open) renderMementoGallery();
@@ -2803,6 +2845,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     function renderMessages(scrollToBottom = false, { focusMessageId = null, focusAlignment = "center", preservePosition = false } = {}) {
         const timeline = timelineElement;
         const position = timelineScroll.capture();
+        renderPlanPrompt();
         recap?.sync();
         messageReactors.sync();
         messageReaders.sync();
@@ -3175,7 +3218,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
                 return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}">${button}</article>`;
             }
             const card = context.planCards?.get(message.id);
-            if (card?.plan) return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}">${planCardMarkup(card, api)}</article>`;
+            if (card?.plan) return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}">${planCardMarkup(card, api, cardHangout(card.plan.id))}</article>`;
             if (card?.legacy) return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><button type="button" class="chat-plan-card" data-open-plan="${escapeChatHTML(message.plan_id)}"><strong>${escapeChatHTML(message.body || "Plans")}</strong><span>View plan</span></button></article>`;
         }
         if (message.kind === "system") return `<article class="chat-system-message" ${position} data-list-key="${escapeChatHTML(message.id)}"><span>${escapeChatHTML(message.body || "Chat updated")}</span></article>`;
@@ -7699,6 +7742,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         }
         if (target.dataset.chatAppearanceColor) return updateChatAppearance({ color: target.dataset.chatAppearanceColor });
         if (target.dataset.chatPlanAction) return openChatPlan(target);
+        if (target.matches("[data-chat-plan-tip]")) { explainedIn = null; return renderMessages(false, { preservePosition: true }); }
         if (target.dataset.planRecap) return openPlanRecap(target);
         if (target.dataset.openPlan) {
             await syncSocial();

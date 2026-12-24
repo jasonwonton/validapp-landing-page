@@ -69,6 +69,7 @@ const APP_SHELL = [
     "./chat/presence.js",
     "./chat/index.js",
     "./chat/plan-card.js",
+    "./chat/plan-prompt.js",
     "./plans/when.js",
     "./chat/plan-recap-card.js",
     "./chat/plan-recap.css",

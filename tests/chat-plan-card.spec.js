@@ -12,6 +12,7 @@ async function openRoom(page, mode = "ok") {
         api.getConfig = async function (...args) {
             const result = await config.apply(this, args);
             if (mode === "off") result.plans_enabled = false;
+            if (mode === "no-pics") result.plans_memento_enabled = false;
             return result;
         };
         api.getBlockedUsers = async () => mode === "blocked" ? [{ user_id: "classmate-2" }] : [];
@@ -32,11 +33,18 @@ async function openRoom(page, mode = "ok") {
                 add("boba-card", "card", plan, "Plan updated");
                 const latest = { ...plan, updated_at: "2026-12-01T02:00:00Z", where: "Secret cafe",
                     when: { kind: "this_weekend", confirmed: mode === "member" }, time_suggestion: mode === "member" ? null : suggestion };
+                // Starts 30 minutes before the plan: now, or three seconds from now.
+                if (["soon", "soon-added", "starting"].includes(mode)) Object.assign(latest, { time_suggestion: null,
+                    when: { kind: "exact", confirmed: true, at: new Date(Date.now() + (mode === "starting" ? 1_803_000 : 600_000)).toISOString() } });
                 if (mode === "moved") Object.assign(latest, { chat_id: "chat-friends", kind: "group" });
                 if (["expired", "cancelled"].includes(mode)) latest.status = mode;
                 if (mode === "stranger") latest.participants = people.slice(1);
                 add("notice", "notice", latest, "Time updated");
                 add("delayed", "notice", plan, "Earlier update");
+                const pics = { "added": 1, "soon-added": 1, "full": 20 }[mode] || 0;
+                for (let i = 0; i < pics; i++) items.push({ ...items.at(-1), id: "pic-" + i, client_request_id: "pic-" + i, kind: "photo", body: null,
+                    room_sequence: items.at(-1).room_sequence + 1, plan: null, plan_id: null, plan_message_role: null, sender_user_id: user,
+                    viewer_is_sender: true, photo_image_url: "../assets/AppIconV2.png", plan_memento: { plan_id: "boba" } });
                 window.plan = { ...latest, organizer, spots_left: 4, viewer_role: mode === "member" ? "member" : "organizer",
                     viewer_invite_state: "accepted", time_suggestions: mode === "stale" ? [] : [suggestion] };
                 if (mode === "revoked") window.plan.viewer_role = "invitee";
@@ -63,6 +71,8 @@ async function openRoom(page, mode = "ok") {
             }
             if (mode === "forbidden") throw { status: 403 };
             if (mode === "missing") throw { status: 404 };
+            if (url.endsWith("/hangout")) return { plan_id: "boba", view: "member", role: "organizer", title: "Boba", people: [], pics: [], videos: [],
+                chat_id: "chat-noah", can_add: true, can_add_from_library: true, pics_left: 20 };
             if (options?.method === "PUT") {
                 if (mode === "wrong-write") return { ...window.plan, chat_id: "chat-friends", where: "Other room" };
                 if (mode.startsWith("retry")) {
@@ -179,4 +189,57 @@ test("a fresher authorized notice can replace the rejected version on return", a
     await page.locator('#plansScreen [data-plan="back"]').click();
     await expect(card(page)).toContainText("Fresh location");
     expect(await requests(page)).toHaveLength(1);
+});
+
+test("the card says what a Hangout is once, then opens it to add a pic and comes back", async ({ page }) => {
+    await openRoom(page, "member");
+    await expect(card(page)).toContainText("Everyone's pics from the plan go into one Hangout.");
+    await card(page).getByRole("button", { name: "Got it" }).click();
+    await expect(card(page)).toContainText("📸 Add your pic to the Hangout when you're there");
+    await card(page).getByRole("button", { name: "Add to the Hangout" }).click();
+    const sheet = page.locator("#plansScreen");
+    await expect(sheet.getByRole("button", { name: "Add a pic" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Add from camera roll" })).toBeVisible();
+    expect(await requests(page)).toEqual([[expect.stringMatching(/\/plans\/boba\/hangout$/), "GET", null]]);
+    await sheet.locator('[data-plan="back"]').click();
+    await expect(sheet).toHaveCount(0);
+    await expect(card(page)).toBeVisible();
+});
+
+for (const [mode, words] of [["added", "Add another"], ["full", "In the Hangout"], ["no-pics", null]]) test("the card's Hangout button when " + mode, async ({ page }) => {
+    await openRoom(page, mode);
+    await expect(card(page).getByRole("button", { name: "Sounds good" })).toBeVisible();
+    await expect(card(page).getByRole("button", { name: /Add/ })).toHaveCount(mode === "added" ? 1 : 0);
+    if (words) await expect(card(page)).toContainText(words);
+    else await expect(card(page)).not.toContainText("Hangout");
+});
+
+const prompt = page => page.getByRole("region", { name: "It's time. Add to the Hangout for Get boba" });
+test("at the plan's time the chat asks for a pic, until Not now", async ({ page }) => {
+    await openRoom(page, "soon");
+    await expect(prompt(page)).toContainText("It's time — add to the Hangout");
+    await prompt(page).getByRole("button", { name: "Not now" }).click();
+    await expect(prompt(page)).toHaveCount(0);
+    // Closed for this plan and time, not only until the next draw.
+    await page.locator(".chat-room-screen [data-chat-list]").click();
+    await page.getByRole("button", { name: /Noah Williams/ }).first().click();
+    await expect(card(page)).toBeVisible();
+    await expect(prompt(page)).toHaveCount(0);
+});
+
+test("Take it now opens the Hangout, and the card comes by itself when it is time", async ({ page }) => {
+    await openRoom(page, "starting");
+    await expect(prompt(page)).toHaveCount(0);
+    await expect(prompt(page)).toBeVisible({ timeout: 6000 });
+    await prompt(page).getByRole("button", { name: "Take it now" }).click();
+    await expect(page.locator("#plansScreen").getByRole("button", { name: "Add a pic" })).toBeVisible();
+    await page.locator('#plansScreen [data-plan="back"]').click();
+    await expect(page.locator("#plansScreen")).toHaveCount(0);
+    await expect(prompt(page)).toHaveCount(0);
+});
+
+for (const mode of ["soon-added", "member"]) test("nobody is asked for a pic when " + mode, async ({ page }) => {
+    await openRoom(page, mode);
+    await expect(card(page).getByRole("button", { name: mode === "member" ? "Add to the Hangout" : "Add another" })).toBeVisible();
+    await expect(prompt(page)).toHaveCount(0);
 });

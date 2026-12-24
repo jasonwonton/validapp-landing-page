@@ -206,7 +206,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         const first = () => options.down ? fromChats(s,options)
             : "activityPlanId" in options ? openLink(s,undefined,options.activityPlanId)
             : "inviteToken" in options ? openLink(s,options.inviteToken)
-            : options.hangoutId ? showAlbum(s,options.hangoutId)
+            : options.hangoutId ? fromHangout(s,options)
             : options.chatCard ? openChatCard(s,options)
             : options.planId ? showPlan(s,options.planId)
             : options.compose || options.chatId || options.userId ? compose(s,{...options,first:true})
@@ -361,6 +361,11 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     function parent(s) {
         if (s.all) return () => showAll(s,s.all === "mine");
         return s.down ? null : () => list(s);
+    }
+    // A chat's own card leads back to that chat, not to the Plans list.
+    function fromHangout(s,{hangoutId,fromRoom}) {
+        s.down = fromRoom;
+        return showAlbum(s,hangoutId);
     }
     async function fromChats(s,{down,id,strip}) {
         if (getConfig().plans_whos_down_enabled !== true) return reset(false);

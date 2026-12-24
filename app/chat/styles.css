@@ -1596,11 +1596,34 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-plan-live small { display: block; color: var(--dark-teal); font-size: .875rem; }
 .chat-plan-live header small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-plan-live svg { flex: none; width: 18px; height: 18px; }
-.chat-plan-live [data-chat-plan-action=invite], .chat-plan-live > button {
+.chat-plan-live [data-chat-plan-action=invite], .chat-plan-live > button, .chat-plan-actions > * {
     border: var(--line); background: var(--white); justify-content: center; font-weight: 700;
 }
-.chat-plan-live > button { margin-top: 3px; background: var(--peach); color: var(--on-peach); }
+.chat-plan-live > button, .chat-plan-actions button:not([data-chat-plan-action=time]) { background: var(--peach); color: var(--on-peach); }
+.chat-plan-live > button { margin-top: 3px; }
+.chat-plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 3px; }
+.chat-plan-live .chat-plan-actions > * { flex: 1 1 auto; padding: 0 10px; white-space: nowrap; }
+.chat-plan-actions > span { min-height: 44px; display: flex; align-items: center; gap: 6px; border: none; background: none; color: var(--dark-teal); }
+.chat-plan-live .chat-plan-tip { display: flex; align-items: center; justify-content: space-between; }
+.chat-plan-tip button { flex: none; margin: -10px -8px -10px 0; justify-content: center; }
+.chat-plan-tip svg { width: 14px; height: 14px; }
 .chat-plan-live button:active { opacity: .68; }
+
+/* "It's time" above the composer (ChatPlanMementoPromptCard). The iPhone shows
+   the notification card first when both could show. */
+.chat-plan-prompt-slot { flex: 0 0 auto; padding: 10px 4px 0; }
+.chat-plan-prompt-slot:empty, .chat-notification-nudge-slot:not([hidden]) ~ .chat-plan-prompt-slot,
+.chat-room-screen:has(.chat-composer.hidden) > .chat-plan-prompt-slot { display: none; }
+.chat-plan-prompt {
+    display: flex; align-items: center; gap: 10px; padding: 12px; color: var(--dark-teal);
+    border: 1.5px solid var(--outline); border-radius: 22px; background: color-mix(in srgb, var(--aqua) 60%, var(--white));
+}
+.chat-plan-prompt i { font: normal 26px/1 sans-serif; }
+.chat-plan-prompt div { flex: 1; min-width: 0; }
+.chat-plan-prompt strong { display: block; font-size: 1rem; line-height: 1.2; }
+.chat-plan-prompt button { min-height: 44px; padding: 0 14px; border: none; border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.chat-plan-prompt div button { min-height: 28px; padding: 0; background: none; color: var(--muted); font-size: .875rem; font-weight: 400; }
+.chat-plan-prompt button:active { opacity: .68; }
 
 .chat-active-call:not([hidden]) {
     display: flex; align-items: center; gap: 12px; padding: 10px 16px;
