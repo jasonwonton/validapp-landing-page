@@ -37,6 +37,25 @@ for (const theme of ["light", "dark"]) test(`shared colors, line height and the 
     expect(await read(page, ".ui-sheet .primary-button", "minHeight", "borderTopColor", "boxShadow", "fontSize")).toEqual(["56px", "rgb(0, 0, 0)", "rgb(0, 0, 0) 3px 4px 0px 0px", "17px"]);
 });
 
+// Where the iPhone's own grey is too pale to read, the web keeps a darker one.
+for (const theme of ["light", "dark"]) test(`small quiet text reads at 4.5 to 1 on the page, a card and mint, ${theme}`, async ({ page }) => {
+    await open(page, theme);
+    const low = await page.evaluate(() => {
+        const canvas = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+        const value = (name) => getComputedStyle(document.documentElement).getPropertyValue(name);
+        const paint = (...colors) => { for (const color of colors) { canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); } return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+        const light = (rgb) => rgb.map((part) => (part /= 255) <= .03928 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4).reduce((sum, part, index) => sum + part * [.2126, .7152, .0722][index], 0);
+        const found = [];
+        for (const text of ["--text-quiet", "--placeholder", "--muted"]) for (const back of ["--aqua", "--white", ...(text === "--placeholder" ? [] : ["--mint"])]) {
+            const [high, less] = [light(paint(value(back), value(text))), light(paint(value(back)))].sort((one, two) => two - one);
+            const ratio = (high + .05) / (less + .05);
+            if (ratio < 4.5) found.push(`${text} on ${back}: ${ratio.toFixed(2)}`);
+        }
+        return found;
+    });
+    expect(low).toEqual([]);
+});
+
 test("a plain confirm is the phone's own sheet; a card keeps its outline", async ({ page }) => {
     await open(page, "light");
     await confirm(page, { title: "Block Noah?", message: "They won't be able to message you.", confirmLabel: "Block", destructive: true });

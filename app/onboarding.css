@@ -140,7 +140,7 @@
 .signup-username-warning { color: var(--danger-text); }
 .signup-username-suggestion { display: grid; justify-items: center; gap: 12px; padding: 16px; border: 2px solid var(--outline-quiet); border-radius: 10px; background: rgba(var(--surface-rgb),.9); }
 .signup-username-suggestion p { color: var(--danger-text); }
-.signup-username-suggestion small { color: var(--gray); font-size: 14px; }
+.signup-username-suggestion small { color: var(--text-quiet); font-size: 14px; }
 .signup-username-suggestion div { display: flex; align-items: center; gap: 12px; }
 .signup-username-suggestion strong { padding: 8px 12px; border-radius: 8px; background: var(--white); font-size: 18px; font-weight: 400; }
 .signup-username-suggestion button { min-height: 36px; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--link); color: var(--on-peach); cursor: pointer; font: inherit; font-size: 16px; }
@@ -191,7 +191,7 @@
 .friends-classmates-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .friends-classmates-copy { min-width: 0; display: grid; gap: 4px; }
 .friends-classmates-copy strong { overflow: hidden; overflow: clip visible; min-width: 0; font-size: 18px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.friends-classmates-copy small { color: var(--gray); font-size: 14px; }
+.friends-classmates-copy small { color: var(--text-quiet); font-size: 14px; }
 .friends-classmates-copy em { color: var(--link); font-size: 12px; font-style: normal; }
 .friends-classmates-add { min-height: 44px; justify-self: center; padding: 0 12px; border: 2px solid #000; border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 16px; white-space: nowrap; }
 .friends-classmates-add:disabled { opacity: var(--button-disabled-opacity); }

@@ -12,7 +12,7 @@
 .creator-offer h2 { margin: 0; font-size: 1.75rem; font-weight: 400; }
 .creator-pitch { margin: 0; color: var(--muted); font-size: 1.125rem; }
 .creator-pitch.small { font-size: 1rem; }
-.creator-fine { margin: 0; color: var(--muted); font-size: .9375rem; opacity: .8; }
+.creator-fine { margin: 0; color: var(--muted); font-size: .9375rem; }
 .creator-actions { width: 100%; display: grid; gap: 12px; margin-top: 4px; }
 .creator-actions .secondary-button { font-size: 1.375rem; }
 .creator-text-link { min-height: 44px; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }

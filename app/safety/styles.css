@@ -178,7 +178,6 @@
     color: var(--ink);
 }
 
-.report-flow textarea::placeholder { color: color-mix(in srgb, var(--ink) 50%, transparent); opacity: 1; }
 
 .report-flow .report-flow-photo { display: grid; gap: 6px; }
 
