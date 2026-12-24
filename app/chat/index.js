@@ -976,6 +976,24 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         chatCamera?.close();
         $('[data-chat-media-dialog]').classList.remove('is-capturing');
     }
+    // Challenges use the camera themselves, so this one lets go of it until they close.
+    async function exploreChallenges() {
+        const token = chatCameraToken;
+        const { openChallenges } = await import('../weekly-game/challenges.js');
+        // Gone, already open, or a photo was taken while this loaded.
+        if (token !== chatCameraToken || !$('[data-chat-media-dialog]').open) return;
+        chatCameraToken++;
+        chatCamera?.close();
+        openChallenges({
+            onClose: () => { if ($('[data-chat-media-dialog]').open) void startChatCamera(); },
+            // A finished round is reviewed and sent like any other video. Without the ingest only a short MP4 can be.
+            onVideo: ingestEnabled(getConfig()) ? async ({ file, durationMs, poster, game }) => {
+                if (!$('[data-chat-media-dialog]').open) return;
+                await prepareSelectedChatMedia(file, { durationMsHint: durationMs, poster });
+                if (selectedChatMedia) selectedChatMedia.cameraChallenge = { game };
+            } : null,
+        });
+    }
     async function startChatCamera() {
         if (chatMediaPublishing) return;
         resetChatMediaComposer();
@@ -993,6 +1011,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                     maxDimension: 3840,
                     haptic: cameraHaptic,
                     onCapture: async ([bitmap]) => { showChatMediaReview(); await prepareSelectedChatMedia(bitmap); },
+                    // The same switch as the app's Explore.
+                    onExplore: getConfig()?.camera_filter_directory_enabled === true ? exploreChallenges : null,
                     onFallback: ({ failed }) => {
                         phoneCameraSince = failed ? Date.now() : 0;
                         void openLibrary();
@@ -5912,7 +5932,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     // the camera's text is not carried there, as on the iPhone.
     function forYouMediaOf(payload, media) {
         if (!["photo", "video"].includes(payload?.kind) || !payload.file) return null;
-        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null, sound: media?.sound || null };
+        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null, sound: media?.sound || null, cameraChallenge: media?.cameraChallenge || null };
     }
 
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every

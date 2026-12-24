@@ -39,7 +39,7 @@ test('Scuba intro: title, instruction GIF, practice policy, and the package scri
         expect(await frame.getAttribute('sandbox')).toBe('allow-scripts');
         // Opaque origin: the package can't reach the signed-in page, and the page can't reach into it.
         expect(await frame.evaluate(f=>f.contentDocument)).toBeNull();
-    } else await expect(d.locator('[data-status]')).toContainText('Chrome');
+    } else await expect(d.locator('[data-status]')).toContainText(/Chrome|Update your browser/);
     await d.getByRole('button',{name:'Close game'}).click();await expect(d).toHaveCount(0);await expect(page.locator('iframe.weekly-game-sandbox')).toHaveCount(0);
     await expect(page.getByRole('dialog',{name:'Game of the Week'}).locator('[data-ranking-list]')).toContainText('Taylor');
 });

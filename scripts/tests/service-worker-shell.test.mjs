@@ -29,6 +29,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["weekly-game/web-game.js", "loaded by the weekly game"],
     ["weekly-game/camera.js", "loaded by the weekly game"],
     ["weekly-game/home.js", "the game home (Best, Rank, Play, leaderboard) reads the live leaderboard"],
+    ["weekly-game/challenges.js", "opened from the camera; its games and pictures are downloaded"],
     ["weekly-game/demo-release.js", "demo fixture"],
     ["chat/active-call.js", "Joining an ongoing call requires fresh server permission and a live media session"],
     ["chat/pending-call.js", "asked right before a call to a group, which needs the network; without it the call simply starts"],

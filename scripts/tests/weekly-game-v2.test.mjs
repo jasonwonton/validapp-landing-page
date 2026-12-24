@@ -4,8 +4,9 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
 import {verifyPackage,validateRelease} from '../../app/weekly-game/package.js';
-import {webPlayable,weeklyGameEntry,MIRRORED_PACKAGES,CAMERA_MODES} from '../../app/weekly-game/compat.js';
+import {webPlayable,weeklyGameEntry,MIRRORED_PACKAGES,CAMERA_MODES,SCRIPT_HASHES} from '../../app/weekly-game/compat.js';
 import {CAMERA_HOSTS} from '../../app/weekly-game/camera-hosts.js';
+import {CHALLENGES} from '../../app/weekly-game/challenges-list.js';
 import {parseOutput,parseSprite,advanceSprite} from '../../app/weekly-game/package-engine.js';
 import {CameraEvidence} from '../../app/weekly-game/scoring.js';
 import {WristContinuity} from '../../app/weekly-game/tracker.js';
@@ -14,13 +15,14 @@ const root=new URL('../../',import.meta.url);
 const release=JSON.parse(await readFile(new URL('tests/fixtures/weekly-game-v2/release.json',root)));
 const bytes=await readFile(new URL(`assets/weekly-game/packages/${release.bundle.sha256}.six7game.json`,root));
 const hex=b=>createHash('sha256').update(b).digest('hex');
+const files=new Map(await Promise.all(CHALLENGES.map(async({release:{bundle}})=>[bundle.sha256,await readFile(new URL(`assets/weekly-game/packages/${bundle.sha256}.six7game.json`,root))])));
 const b64=b=>createHash('sha256').update(b).digest('base64');
 
 test('the live Scuba Challenge (hand-package-v2) is mirrored, reviewed and playable on the web',()=>{
     assert.equal(release.id,'2e0f74ae08171f189fcdcf32bc954a0ae45ce7fe768f3255eca9f8681f3f57a4');
     assert.ok(MIRRORED_PACKAGES.has(release.bundle.sha256));
     assert.equal(webPlayable(release),true);assert.equal(weeklyGameEntry(release),'play');
-    assert.deepEqual(CAMERA_MODES,['hand-package-v1','hand-package-v2']);
+    assert.deepEqual(CAMERA_MODES,['hand-package-v1','hand-package-v2','hand-package-v4']);
 });
 
 test('v2 games the web cannot run still get a friendly entry; the update notice does not',()=>{
@@ -28,8 +30,11 @@ test('v2 games the web cannot run still get a friendly entry; the update notice 
     // Not mirrored/reviewed (e.g. next week's game before a web release).
     assert.equal(webPlayable({...release,id,bundle:{...release.bundle,sha256:'b'.repeat(64)}}),false);
     assert.equal(weeklyGameEntry({...release,id,bundle:{...release.bundle,sha256:'b'.repeat(64)}}),'app-only');
-    // The iOS-only "hands" tracking profile (hand centres, not wrists).
-    assert.equal(weeklyGameEntry({...release,rules:{...release.rules,camera_tracking:{version:1,sample_rate_hz:30,profile:'hands'}}}),'app-only');
+    // A way of following hands this player hasn't been taught.
+    assert.equal(weeklyGameEntry({...release,rules:{...release.rules,camera_tracking:{version:1,sample_rate_hz:30,profile:'feet'}}}),'app-only');
+    // A game that can only be played by naming a sound; one that watches the face too still plays.
+    const listening=game=>webPlayable({...release,rules:{...release.rules,game}});
+    assert.equal(listening({hands:0,sound:true,listen:['cow_moo']}),false);assert.equal(listening({hands:0,face:true,sound:true,listen:['laughter']}),true);
     // Touch games run in the iOS web view only.
     assert.equal(weeklyGameEntry({id,runtime:'web-v1',renderer_version:1,game_id:'tap-rush',title:'Tap Rush',score_validator:'self-reported-v1'}),'app-only');
     assert.equal(weeklyGameEntry({id,runtime:'web-v1',renderer_version:1,game_id:'update-required',title:'Update Valid',score_validator:'update-required-v1'}),null);
@@ -99,4 +104,58 @@ test('Scuba through the web host path: a real wave scores and a still pair score
         }
         if(moving)assert.ok(score>=45 && score<=50,`2.5 Hz wave for 10 s is ~50 flips, got ${score}`);else assert.equal(score,0);
     }
+});
+
+const published=JSON.parse(await readFile(new URL('scripts/weekly-game/published.json',root)));
+test('every published camera game is here byte for byte, with a page that runs only its own script',async()=>{
+    assert.ok(published.length>=25);
+    for(const {game,sha256,byte_size,camera_mode,script_sha256} of published){
+        const file=await readFile(new URL(`assets/weekly-game/packages/${sha256}.six7game.json`,root));
+        assert.equal(hex(file),sha256,game);assert.equal(file.length,byte_size,game);assert.ok(MIRRORED_PACKAGES.has(sha256),game);
+        const {script}=JSON.parse(file);assert.equal(hex(script),script_sha256,game);
+        assert.doesNotMatch(script,/\bfetch\s*\(|\b(?:XMLHttpRequest|WebSocket|WebTransport|EventSource|sendBeacon|importScripts|Worker|(?:webkit)?RTC[A-Z]\w+)\b/,`${game} mentions the network`);
+        if(camera_mode==='hand-package-v1'){assert.ok(SCRIPT_HASHES.has(script_sha256),`${game}: only the reviewed v1 script is reimplemented here`);continue;}
+        const {host,script:pinned}=CAMERA_HOSTS[sha256];assert.equal(pinned,script_sha256,game);
+        const html=await readFile(new URL(host.slice(1),root),'utf8');assert.equal(host,`/assets/weekly-game/camera/${hex(html).slice(0,20)}/index.html`,game);
+        const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);assert.equal(scripts.length,2,game);
+        const csp=html.match(/content="([^"]+)"/)[1];assert.equal(csp.match(/script-src ([^;]+)/)[1],scripts.map(s=>`'sha256-${b64(s)}'`).join(' '),game);
+        for(const directive of ["default-src 'none'","connect-src 'none'","media-src 'none'","frame-src 'none'","worker-src 'none'","form-action 'none'"])assert.ok(csp.includes(directive),`${game}: ${directive}`);
+    }
+});
+
+test('the Challenges list offers every challenge the web can play, in our order',()=>{
+    assert.equal(CHALLENGES.length,17);
+    const missing=CHALLENGES.filter(({release})=>!webPlayable(release)).map(({release})=>release.game_id);
+    assert.deepEqual(missing,['zoo-tryouts'],'waits until the web can name a sound');
+    for(const {dare,uses,sheet,release} of CHALLENGES){
+        assert.equal(validateRelease(release),release,release.game_id);assert.ok(dare && ['voice','face','hands'].includes(uses),release.game_id);
+        assert.match(sheet.url,/^https:\/\/validappcdn\.com\/games\/challenges\//);assert.ok(sheet.frames<=sheet.columns*sheet.rows);
+    }
+});
+
+test('every challenge starts and answers inside the player’s limits',()=>{
+    for(const {release} of CHALLENGES){
+        const sandbox=vm.createContext({}),pkg=JSON.parse(files.get(release.bundle.sha256));vm.runInContext(pkg.script,sandbox,{timeout:2000});
+        const game=sandbox.Six7Camera,{face,sound}=release.rules.game??{};
+        const first=game.start({protocol:1,seed:7,rules:release.rules,tracking:release.rules.camera_tracking});assert.ok(parseOutput(JSON.stringify(first)),release.game_id);
+        let score=0;
+        for(let ms=33;ms<4000;ms+=33){
+            const out=parseOutput(JSON.stringify(game.frame({elapsed_ms:ms,samples:[],hands:[[ms,2,3000,6000,7000,6000]],...(face?{face:[[ms,5000,5500,4000,0,0,500,300,200,1000]]}:{}),...(sound?{sound:[[ms,400,220]],heard:[]}:{})})),score);
+            assert.ok(out,`${release.game_id} at ${ms} ms`);score=out.score;
+        }
+    }
+});
+
+test('the hand games in the Feed’s row score from the hands the web sees',async()=>{
+    // One full round, with a hand put where `at` says from the last picture; returns the score.
+    const play=async(name,at)=>{
+        const {sha256}=published.find(p=>p.game===name),pkg=JSON.parse(await readFile(new URL(`assets/weekly-game/packages/${sha256}.six7game.json`,root))),sandbox=vm.createContext({});vm.runInContext(pkg.script,sandbox,{timeout:2000});
+        let out=sandbox.Six7Camera.start({protocol:1,seed:7,rules:{duration_seconds:20,game:{}}});
+        for(let ms=33;ms<20_000;ms+=33){const hand=at(ms,out);out=sandbox.Six7Camera.frame({elapsed_ms:ms,samples:[],hands:hand?[[ms,1,...hand.map(Math.round)]]:[]});}
+        return out.score;
+    };
+    const fly=(_,out)=>{const spot=out.sprites.find(([name])=>String(name).startsWith('fly_'));return spot?[spot[1],spot[2]]:null;};
+    const caught=await play('firefly',fly);assert.ok(caught>100);assert.ok(await play('firefly',()=>[500,500])<caught/4);
+    const circle=(squash=1)=>ms=>{const a=ms/2500*Math.PI*2;return[5000+2200*Math.cos(a),5800+2200*Math.sin(a)*9/16*squash];};
+    const round=await play('air-circle',circle());assert.ok(round>=90);assert.ok(await play('air-circle',circle(.5))<round);assert.equal(await play('air-circle',()=>[5000,2000]),0);
 });

@@ -1150,6 +1150,18 @@ test("the send sheet refuses an unconvertible recording or a failed queue write"
     expect((await demo(page)).posts).toEqual([]);
 });
 
+test("the send sheet: a challenge's video keeps its game, for the Play button on the post", async ({ page }) => {
+    await openForYou(page);
+    await waitForPostingBridge(page);
+    await page.evaluate(() => window.__validForYouPost.mountSend("video"));
+    await page.locator("#fy-send-test [data-fy-send-toggle] strong").click();
+    expect(await page.evaluate(async () => {
+        const read = async (path) => (await fetch(`/tests/fixtures/for-you/${path}`)).blob();
+        return window.__fySend.post({ blob: await read("post/portrait.mp4"), poster: await read("clip1-poster.jpg"), kind: "video", durationMs: 2000, cameraChallenge: { game: "hand-ninja" } });
+    })).toBe(true);
+    await expect.poll(async () => (await demo(page)).requests.find((request) => request.method === "POST" && request.path.endsWith("/posts"))?.body.camera_challenge, { timeout: 15_000 }).toEqual({ game: "hand-ninja" });
+});
+
 test("the send sheet cannot change profiles while making one public", async ({ page }) => {
     await openForYou(page, "&fypost=private,many&foryoudelay=650");
     await waitForPostingBridge(page);

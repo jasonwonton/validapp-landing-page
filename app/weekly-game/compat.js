@@ -6,29 +6,35 @@ import { CAMERA_HOSTS } from './camera-hosts.js';
 
 // Public CDN package responses lack browser CORS headers, so only packages
 // mirrored on the PWA origin (hash-verified, unmodified) can be downloaded.
-export const MIRRORED_PACKAGES = new Set(['75eeb783b361dfbf063465a6b87aac862db76831d31aeab601488d2b2e8cfa46', ...Object.keys(CAMERA_HOSTS)]);
+export const MIRRORED_PACKAGES = new Set(['75eeb783b361dfbf063465a6b87aac862db76831d31aeab601488d2b2e8cfa46', 'efca11cd071ea4b3e94ad74a54e511973dce56bb92c819f88d12d05215da355c', ...Object.keys(CAMERA_HOSTS)]);
 // Reviewed hand-package-v1 mechanics. The web player reimplements them and
 // never runs package code, so an unknown script means an unsupported game.
 export const SCRIPT_HASHES = new Set(['b05b1f7576b857ed281e12f89270844846475dc99cc0a0fead717adf5a457560']);
 // Camera modes this player can host; sent as X-Easter-Egg-Camera-Modes. For a
 // mode missing here the server substitutes its update notice.
-export const CAMERA_MODES = ['hand-package-v1', 'hand-package-v2'];
+export const CAMERA_MODES = ['hand-package-v1', 'hand-package-v2', 'hand-package-v4'];
+/** Modes whose own script runs in a sandbox host. */
+export const isSandboxed = release => ['hand-package-v2', 'hand-package-v4'].includes(release?.camera_mode);
+export const TRACKING_PROFILES = ['responsive', 'balanced', 'hands'];
 
 const releaseShape = release => Boolean(release) && /^[a-f0-9]{64}$/.test(release.id || '') && release.renderer_version === 1;
 const webTracking = rules => {
     const tracking = rules?.camera_tracking;
-    // The web tracker follows wrists; the iOS-only "hands" profile follows hand centres.
-    return tracking === undefined || ['responsive', 'balanced'].includes(tracking?.profile);
+    return tracking === undefined || TRACKING_PROFILES.includes(tracking?.profile);
 };
+
+// The web hears loudness and pitch, but can't name a sound (a moo, a bark) yet. A game
+// that also watches the face still plays without that; one that only listens can't.
+const needsNamedSounds = rules => Boolean(rules?.game?.listen?.length) && rules.game.face !== true;
 
 export function webPlayable(release) {
     if (!releaseShape(release)) return false;
     if (release.runtime === 'camera-v1') {
         if (release.camera_mode === 'hand-package-v1') return release.score_validator === 'hand-motion-v1' && MIRRORED_PACKAGES.has(release.bundle?.sha256);
-        // hand-package-v2 scripts run in a prebuilt sandbox host, which exists
-        // only for reviewed, mirrored packages.
-        return release.camera_mode === 'hand-package-v2' && release.score_validator === 'self-reported-v1'
-            && Number.isInteger(release.max_score) && Boolean(CAMERA_HOSTS[release.bundle?.sha256]) && webTracking(release.rules);
+        // v2 and v4 scripts run in a prebuilt sandbox host, which exists only
+        // for our published, mirrored packages.
+        return isSandboxed(release) && release.score_validator === 'self-reported-v1'
+            && Number.isInteger(release.max_score) && Boolean(CAMERA_HOSTS[release.bundle?.sha256]) && webTracking(release.rules) && !needsNamedSounds(release.rules);
     }
     if (release.runtime === 'web-v1') {
         // Update notices (update-required-v1), touch games (self-reported-v1) and
