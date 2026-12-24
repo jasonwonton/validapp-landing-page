@@ -19,6 +19,7 @@ import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { readCards } from "./api.js";
 import { accessUntil, announce, isCovered, keepAsking, needsAccess, onReplyAccess, renewReply, replyNow } from "./reply-access.js";
 import { showToast } from "../toast.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
 
 const TICK_MS = 250;
@@ -392,6 +393,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const pill = page?.querySelector("[data-fy-pill]");
         if (!pill) return;
         pill.textContent = text || "";
+        if (text) pill.insertAdjacentHTML("afterbegin", uiIcon("refresh-circle-filled", "fy-icon"));
         pill.hidden = !text;
     }
 

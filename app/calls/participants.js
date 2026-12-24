@@ -23,7 +23,7 @@ export function openConnectedPeople({ api, viewer, callId, room, current, getCon
         <header><h2>Connected people</h2><button type="button" data-done>Done</button></header>
         <div class="call-roster-list"></div>
         <p role="status" hidden></p>
-        <button type="button" class="danger-button" data-leave>Leave call</button>
+        <button type="button" class="danger-button" data-leave>${uiIcon("hangup")}Leave call</button>
     </div>`;
     const list = sheet.querySelector(".call-roster-list");
     const status = sheet.querySelector("[role=status]");

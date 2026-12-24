@@ -174,7 +174,8 @@ span.fy-manage-stat { cursor: default; }
 .fy-auto-profile button { display: flex; align-items: center; justify-content: center; padding: 0 5px; border: 0; color: inherit; background: none; font: inherit; font-weight: bold; min-height: 44px; min-width: 44px; cursor: pointer; }
 .fy-auto-profile [data-auto-edit]::before, .fy-auto-profile [data-auto-import]::before { content: "·"; color: #fff9; margin-right: 7px; }
 .fy-auto-profile [data-auto-import] { color: #ffb15e; }
-.fy-auto-profile [data-auto-dismiss] { font-size: 20px; font-weight: 400; }
+.fy-auto-profile [data-auto-dismiss] { color: rgb(255 255 255 / 75%); }
+.fy-auto-profile [data-auto-dismiss] .fy-icon { width: 13.75px; height: 13.75px; --weight: 10.5; }
 .fy-auto-profile button:active { opacity: .65; }
 @media (max-width: 420px) {
     .fy-auto-profile { font-size: 13px; }

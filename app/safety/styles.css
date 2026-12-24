@@ -63,7 +63,7 @@
     cursor: pointer;
 }
 
-.report-flow .report-flow-icon-button svg { width: 36px; height: 36px; padding: 9px; border: 1px solid var(--outline); border-radius: 50%; background: var(--mint); --weight: 10.5; }
+.report-flow .report-flow-icon-button svg { width: 36px; height: 36px; padding: 7.6px; border: 1px solid var(--outline); border-radius: 50%; background: var(--mint); --weight: 10.5; }
 
 .report-flow .report-flow-categories,
 .safety-action-sheet .safety-action-list,
@@ -270,7 +270,7 @@
     cursor: pointer;
 }
 
-.sign-out-sheet .sign-out-close svg { width: 36px; height: 36px; padding: 8px; border: 1px solid var(--outline); border-radius: 50%; background: var(--mint); --weight: 10.5; }
+.sign-out-sheet .sign-out-close svg { width: 36px; height: 36px; padding: 7.6px; border: 1px solid var(--outline); border-radius: 50%; background: var(--mint); --weight: 10.5; }
 
 .sign-out-sheet .sign-out-items { display: grid; gap: 10px; min-height: 0; margin: 0; padding: 14px 16px; overflow-y: auto; border-radius: 18px; background: var(--mint); list-style: none; }
 .sign-out-sheet .sign-out-items li { display: flex; gap: 10px; font-size: 16px; line-height: 1.3; }

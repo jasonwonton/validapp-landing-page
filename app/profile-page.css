@@ -119,7 +119,7 @@
 .known-tiles .profile-poll-copy svg { color: var(--heart-pink); height: 13.75px; width: 13.75px; }
 .visitor-v4 #backToClassmatesButton { background: var(--white); border-radius: 50%; border: 2px solid var(--outline); justify-content: center; }
 .visitor-v4 #backToClassmatesButton span { display: none; }
-.visitor-v4 .detail-overflow-button { width: 44px; height: 44px; background: var(--white); }
+.visitor-v4 .detail-overflow-button { width: 44px; height: 44px; border: 2px solid var(--outline); background: var(--white); }
 .visitor-v4 .classmate-profile-page-content { padding-top: 8px; gap: 0; }
 .visitor-v4 .visitor-actions .poke-profile-row > .poke-round-button { flex: 1; }
 
@@ -347,7 +347,7 @@
 .visitor-v4 .visitor-cards > :only-child > :not(:first-child) { grid-column: 2; }
 .visitor-v4 .classmate-profile-polls { margin: 0; padding: 16px; border: 3px solid var(--outline); border-radius: 18px; background: rgba(var(--surface-rgb),.85); gap: 12px; }
 .visitor-v4 .classmate-profile-polls:not(:has(#classmateWeeklyPolls)) { display: grid; }
-.visitor-v4 .detail-overflow-button { grid-auto-flow: column; place-content: center; }
+.visitor-v4 .detail-overflow-button .ui-icon { width: 22.5px; height: 22.5px; }
 .visitor-v4 #backToClassmatesButton { width: 44px; height: 44px; min-height: 44px; padding: 0 2px 4px 0; }
 .visitor-v4 .visitor-actions .poke-round-button { height: 46px; box-shadow: 2px 3px 0 var(--outline); }
 #classmateKnownAll[hidden] { display: none; }

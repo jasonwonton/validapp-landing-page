@@ -8,6 +8,8 @@ import { setRuntimeStyles } from "../runtime-style.js";
 import { showToast } from "../toast.js";
 import { userMessage } from "../user-message.js";
 
+const BADGE_ICONS = { pending: "clock-filled", approved: "checkmark-circle-filled", rejected: "close-circle-filled", inactive: "pause-circle-filled" };
+
 function readFileDataURL(file) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -415,11 +417,11 @@ export function createQuestionScreen({
             const canRemove = question.status === "pending" || (question.status === "approved" && question.question_is_active !== false);
             const removalLabel = question.status === "approved" ? "Deactivate question" : "Delete submission";
             return `<article class="question-history-card" data-question-submission="${escapeHTML(question.id)}" tabindex="-1">
-                <header><span class="question-history-badge ${status.kind}">${escapeHTML(status.label)}</span><time datetime="${escapeHTML(question.submitted_at || "")}">Submitted ${escapeHTML(questionSubmissionDate(question.submitted_at))}</time></header>
-                <div class="question-history-summary">${imageURL ? mediaImageMarkup(imageURL) : `<span class="question-history-image-placeholder" aria-hidden="true">▧</span>`}<div><strong>${escapeHTML(question.question_text || "Question")}</strong><small>${question.is_anonymous ? "Posted anonymously" : "Posted with your name"}</small></div></div>
+                <header><span class="question-history-badge ${status.kind}">${uiIcon(BADGE_ICONS[status.kind])}${escapeHTML(status.label)}</span><time datetime="${escapeHTML(question.submitted_at || "")}">Submitted ${escapeHTML(questionSubmissionDate(question.submitted_at))}</time></header>
+                <div class="question-history-summary">${imageURL ? mediaImageMarkup(imageURL) : `<span class="question-history-image-placeholder" aria-hidden="true">${uiIcon("photo")}</span>`}<div><strong>${escapeHTML(question.question_text || "Question")}</strong><small>${uiIcon(question.is_anonymous ? "eye-slash-filled" : "person-filled")}${question.is_anonymous ? "Posted anonymously" : "Posted with your name"}</small></div></div>
                 ${questionSubmissionStateMarkup(question)}
                 ${questionPollActivityMarkup(question)}
-                ${canRemove ? `<button class="question-history-remove" type="button" data-remove-question-submission="${escapeHTML(question.id)}">${escapeHTML(removalLabel)}</button>` : ""}
+                ${canRemove ? `<button class="question-history-remove" type="button" data-remove-question-submission="${escapeHTML(question.id)}">${uiIcon(question.status === "approved" ? "pause-circle" : "trash")}${escapeHTML(removalLabel)}</button>` : ""}
             </article>`;
         }).join("");
     }

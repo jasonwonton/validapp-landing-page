@@ -7800,7 +7800,7 @@ async function saveAnonymousAnswer() {
         renderAnonymousInbox();
         renderAnonymousQuestionDialog();
         const confirmationButton = $("#anonymousAnswerButton");
-        confirmationButton.textContent = "✓ Reply sent";
+        confirmationButton.innerHTML = `${uiIcon("check")}Reply sent`;
         clearTimeout(saveAnonymousAnswer.confirmationTimer);
         saveAnonymousAnswer.confirmationTimer = setTimeout(() => {
             if (String(state.selectedAnonymousQuestionId) !== String(question.id)) return;
@@ -8915,7 +8915,7 @@ function renderPlay() {
     const named = submitter.kind === "named" && !question.is_anonymous;
     const actions = submitter.kind !== "none" || question.is_user_submitted === true
         ? `<div class="detail-overflow play-overflow"><button class="detail-overflow-button play-overflow-button" type="button" data-toggle-play-menu aria-label="More question actions" aria-expanded="false">${uiIcon("more")}</button>
-            <div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${!named ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${!named ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${PERSON_SAFETY_COPY.block}</button>`}</div></div>` : "";
+            <div class="detail-overflow-menu hidden" role="menu" aria-label="Question actions"><button type="button" role="menuitem" data-play-question-action="report">${uiIcon("flag-filled")}${!named ? "Report a Safety Issue" : PERSON_SAFETY_COPY.report}</button>${!named ? "" : `<button type="button" role="menuitem" data-play-question-action="block">${uiIcon("hand-filled")}${PERSON_SAFETY_COPY.block}</button>`}</div></div>` : "";
     const attribution = submitter.kind === "none" ? actions
         : `<div class="question-attribution">${submitterAttributionContent(submitter, question.submitted_by_avatar_url, question.submitted_by_user_id)}${reveal}${actions}</div>`;
     const remainingSkips = Math.max(0, Number(state.config?.max_skips_per_set ?? 3) - state.skipsUsedInSet);
@@ -9568,6 +9568,7 @@ function renderAskSafetyHistory() {
     const list = $("#askSafetyHistoryList");
     if (!state.askSafetyNoticeHistory.length) {
         list.innerHTML = `<div class="empty-card"><svg data-icon="shield-check"></svg><strong>No safety notices</strong><p>You do not have any Ask Me warnings or restrictions.</p></div>`;
+        fillIcons(list);
         return;
     }
     list.innerHTML = state.askSafetyNoticeHistory.map((notice) => `<article class="ask-safety-history-card">

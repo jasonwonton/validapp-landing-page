@@ -57,11 +57,11 @@
     margin-bottom: 6px;
 }
 .school-photo [data-sm=plan] .ui-icon { width: 20px; flex-shrink: 0; }
-.sm-actions [aria-pressed=true] .ui-icon { color: #e52e60; fill: currentColor; }
+.sm-actions .ui-icon { width: 18.75px; height: 18.75px; --weight: 6.4; }
+.sm-actions [aria-pressed=true] .ui-icon { color: #ff3b30; }
 .sm-menu:not([hidden]) { position: absolute; z-index: 1; top: 54px; right: 12px; display: grid; background: var(--white); border: 1.5px solid var(--outline); border-radius: 14px; padding: 2px 14px; }
 .sm-menu button { text-align: left; }
 .sm-menu button + button { border-top: 1px solid var(--muted); }
-.sm-actions [aria-pressed=false] .ui-icon { fill: none; }
 
 .sm-photo {
     position: relative;

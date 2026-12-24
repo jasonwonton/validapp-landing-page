@@ -111,7 +111,7 @@ const ICON_PAUSE = uiIcon("pause", "fy-icon");
 
 function trendMark(trend) {
     if (trend === "up") return `<span class="fy-trend" role="img" aria-label="${DISCOVER_COPY.rising}">${ICON_UP}</span>`;
-    if (trend === "new") return `<span class="fy-trend" role="img" aria-label="${DISCOVER_COPY.new}">new</span>`;
+    if (trend === "new") return `<span class="fy-trend" role="img" aria-label="${DISCOVER_COPY.new}">${ICON_UP}new</span>`;
     return "";
 }
 

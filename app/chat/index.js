@@ -4130,6 +4130,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             feedback('warning');
             const names = new Intl.ListFormat(undefined, { type: 'conjunction' }).format(blocked.map(person => person.name));
             const ok = await confirmSheet({
+                mark: "hand-filled",
                 title: blocked.length === 1 ? "You blocked this person" : "You blocked some people",
                 message: creation.mode === 'direct' && creationSendsSeparately() ? `You blocked ${names}. Unblock them before sending these invites?` : `You blocked ${names}. Unblock them before inviting them to chat?`,
                 confirmLabel: current.mode === "add" ? "Unblock & Invite" : "Unblock & Start",
@@ -4156,6 +4157,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         feedback('warning');
         const unavailable = !creation.contactsKnown;
         const confirmed = await confirmSheet({
+            mark: "person-question",
             title: unavailable || unknown.length !== 1 ? "Do you know everyone here?" : `Do you know ${unknown[0]}?`,
             message: unavailable ? "Valid couldn't verify these people against your contacts. Only continue if you know everyone."
                 : unknown.length === 1 ? `${unknown[0]} isn't in your contacts. Only continue if you know them.`
@@ -5757,7 +5759,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
 
     function updateVoiceRecordingButton() {
         const elapsedSeconds = Math.floor(voiceRecordingElapsed() / 1000);
-        $("[data-record-voice]").textContent = '■';
+        $("[data-record-voice]").innerHTML = uiIcon("stop");
         $("[data-record-voice]").setAttribute('aria-label', 'Stop recording and preview');
         $('.chat-voice-status').textContent = `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, "0")}`;
         syncVoiceComposer();
@@ -6533,7 +6535,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         button.disabled = Boolean(pending);
         button.setAttribute("aria-pressed", String(saved));
         button.setAttribute("aria-description", saved ? "Unsave this for everyone in the chat" : "Keep this in the chat for everyone");
-        button.querySelector("span").textContent = saved ? "Saved in chat" : "Save in chat";
+        button.innerHTML = `${uiIcon(saved ? "bookmark-filled" : "bookmark")}<span>${saved ? "Saved in chat" : "Save in chat"}</span>`;
         // Save to Photos, under it (ChatViewerCapsuleLabel). Only an iPhone or
         // iPad has Photos: elsewhere it says Save, as in Memories.
         const phone = $("[data-viewer-phone]"), copy = viewerSave.copy;

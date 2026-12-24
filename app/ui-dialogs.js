@@ -25,8 +25,15 @@ function element(tag, properties = {}, children = []) {
     return node;
 }
 
+/** Its drawing comes with fillIcons. A mark is the red circle above a warning's title. */
+function icon(name, className = "") {
+    const holder = element("span", { className, "aria-hidden": "true" });
+    holder.innerHTML = `<svg data-icon="${name}"></svg>`;
+    return className ? holder : holder.firstChild;
+}
+
 /** The card itself, for a screen with its own field in it (for-you/sound-name.js). */
-export function presentSheet({ signal, title, message, className = "", body = [], footer = [], confirmLabel, cancelLabel, confirmIcon, cancelIcon, destructive, prepare, result, cancelled, secondary }) {
+export function presentSheet({ signal, title, message, className = "", body = [], footer = [], confirmLabel, cancelLabel, mark, confirmIcon, cancelIcon, destructive, prepare, result, cancelled, secondary }) {
     const id = `ui-sheet-${++sheetSequence}`;
     const previousFocus = document.activeElement;
     const heading = element("h2", { id: `${id}-title`, text: title || "Are you sure?" });
@@ -37,10 +44,10 @@ export function presentSheet({ signal, title, message, className = "", body = []
         text: confirmLabel || "OK",
     });
     const cancel = element("button", { type: "button", value: "cancel", className: "secondary-button ui-sheet-cancel", text: cancelLabel || "Cancel" });
-    for (const [button, icon] of [[confirm, confirmIcon], [cancel, cancelIcon]]) if (icon) button.insertAdjacentHTML("afterbegin", `<svg data-icon="${icon}"></svg>`);
+    for (const [button, name] of [[confirm, confirmIcon], [cancel, cancelIcon]]) if (name) button.prepend(icon(name));
     const form = element("form", { method: "dialog", className: "ui-sheet-content" }, [
         element("span", { className: "ui-sheet-grabber", "aria-hidden": "true" }),
-        heading, ...(description ? [description] : []), ...body,
+        ...(mark ? [icon(mark, "ui-sheet-mark")] : []), heading, ...(description ? [description] : []), ...body,
         // ConfirmationModal: side by side, Cancel on the left.
         element("div", { className: "ui-sheet-actions" }, [cancel, confirm]),
         ...footer,
@@ -96,9 +103,9 @@ export function presentSheet({ signal, title, message, className = "", body = []
  * @returns {Promise<boolean>} true only when the confirm button is chosen;
  *   Escape, Cancel, and a backdrop tap resolve false.
  */
-export function confirmSheet({ signal, title, message = "", confirmLabel = "OK", cancelLabel = "Cancel", confirmIcon, cancelIcon, destructive = false, className = "", manualHaptic = false } = {}) {
+export function confirmSheet({ signal, title, message = "", confirmLabel = "OK", cancelLabel = "Cancel", mark, confirmIcon, cancelIcon, destructive = false, className = "", manualHaptic = false } = {}) {
     if (signal?.aborted) return Promise.resolve(false);
-    return presentSheet({ signal, title, message, className, confirmLabel, cancelLabel, confirmIcon, cancelIcon, destructive, result: () => true, cancelled: false,
+    return presentSheet({ signal, title, message, className, confirmLabel, cancelLabel, mark, confirmIcon, cancelIcon, destructive, result: () => true, cancelled: false,
         prepare: ({ confirm }) => { if (manualHaptic) confirm.dataset.haptic = "manual"; },
     });
 }

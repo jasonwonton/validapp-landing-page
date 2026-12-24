@@ -722,7 +722,7 @@ test("anonymous inbox supports private answers and safety controls", async ({ pa
     await expect(answerDialog).not.toContainText("Their identity");
     await answerDialog.getByLabel("Your reply").fill("Helping my friends through a hard semester.");
     await answerDialog.getByRole("button", { name: "Send reply" }).click();
-    await expect(answerDialog.getByRole("button", { name: "✓ Reply sent" })).toBeVisible();
+    await expect(answerDialog.getByRole("button", { name: "Reply sent" })).toBeVisible();
     await expect(answerDialog.getByRole("button", { name: "Share answer to Snapchat" })).toBeVisible();
     await expect(answerDialog.getByRole("button", { name: "Share answer to Instagram" })).toBeVisible();
     await expect(answerDialog.getByRole("button", { name: "Share answer to TikTok" })).toBeVisible();

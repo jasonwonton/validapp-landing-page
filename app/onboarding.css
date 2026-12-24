@@ -1,13 +1,11 @@
 /* Onboarding, sign-in and notification asks (iOS flows 1, 2 and 10). */
 
 :root { --onboarding-success: #34c759; --onboarding-error: #ff3b30; --onboarding-gray-medium: rgba(0, 0, 0, .1); }
-:root[data-theme="dark"] { --onboarding-success: #30d158; --onboarding-error: #ff7a78; --onboarding-gray-medium: rgba(255, 255, 255, .14); }
+:root[data-theme="dark"] { --onboarding-success: #61d98f; --onboarding-error: #ff7a78; --onboarding-gray-medium: rgba(255, 255, 255, .14); }
 
 /* SessionRecoveryView */
 .session-recovery-card { justify-self: center; }
 .session-recovery-icon svg { width: 80px; height: 80px; color: var(--ink); }
-.session-recovery-icon .session-recovery-badge { fill: var(--ink); stroke: none; }
-.session-recovery-icon .session-recovery-hands { stroke: var(--aqua); stroke-width: 1.6; }
 .session-recovery-card .passkey-copy h1 { font-size: clamp(2rem, 9vw, 2.6rem); line-height: 1.05; }
 .session-recovery-card .passkey-copy p { max-width: 330px; }
 .session-recovery-switch { min-height: 44px; color: var(--muted); font-size: 1rem; }
@@ -54,9 +52,7 @@
 .signup-contacts-privacy a { color: var(--dark-teal); white-space: nowrap; }
 .signup-contacts-panel .primary-button { max-width: 340px; }
 .signup-contacts-continue { min-height: 44px; color: var(--muted); }
-.onboarding-check-icon svg { width: 80px; height: 80px; display: block; color: #33b34d; }
-.onboarding-check-icon circle { fill: var(--onboarding-success); stroke: none; }
-.onboarding-check-icon path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.onboarding-check-icon svg { width: 80px; height: 80px; display: block; color: var(--onboarding-success); }
 
 /* SchoolSelectionView: search first, ZIP card, results, add a school */
 .signup-school-step:not(.hidden) { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
@@ -109,8 +105,6 @@
 .add-school-grades legend { padding: 0; font-size: 1.05rem; }
 .add-school-done { justify-items: center; text-align: center; padding-top: 34px; }
 .add-school-done .onboarding-check-icon svg { width: 100px; height: 100px; color: var(--peach); }
-.add-school-done .onboarding-check-icon circle { fill: var(--peach); }
-.add-school-done .onboarding-check-icon path { stroke: var(--on-peach); }
 .add-school-done p { margin: 0; color: var(--muted); font-size: 1.05rem; line-height: 1.35; }
 
 /* PhoneNumberEntryView / PhoneVerificationCodeView */

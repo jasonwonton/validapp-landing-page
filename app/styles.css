@@ -157,14 +157,14 @@ body:not(.authenticated) .app-update-prompt[popover] { bottom: calc(18px + var(-
 @keyframes app-banner-in { from { opacity: 0; transform: translate(-50%, -100px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .app-banner-body { min-width: 0; min-height: 60px; flex: 1 1 auto; display: flex; align-items: center; gap: 12px; padding: 12px 8px 12px 14px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
 button.app-banner-body { cursor: pointer; }
-.app-banner-icon { flex: 0 0 36px; width: 36px; height: 25px; }
+.app-banner-icon { flex: 0 0 36px; width: 36px; height: 25px; --weight: 6.4; }
 .app-banner-copy { min-width: 0; flex: 1 1 auto; display: grid; gap: 2px; }
 .app-banner-copy strong { overflow: hidden; font-size: 16px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .app-banner-copy small { display: -webkit-box; overflow: hidden; font-size: 13px; opacity: .85; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .app-banner-chevron { flex: 0 0 auto; font-size: 22px; font-weight: 700; opacity: .7; }
 .app-banner-close { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; margin-right: 6px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
-.app-banner-close svg { width: 22.5px; height: 22.5px; opacity: .8; }
-.app-banner-close path { fill: none; stroke: var(--peach); stroke-width: 2.4; stroke-linecap: round; }
+.app-banner-close svg { width: 22.5px; height: 22.5px; opacity: .8; --weight: 6.4; }
+.app-banner-chevron .ui-icon { --weight: 8.8; }
 @media (prefers-reduced-motion: reduce) { .app-banner { animation: none; } .app-banner.leaving { transition: none; } }
 .pull-refresh-indicator.dragging { transition: none; }
 .pull-refresh-indicator.ready span { transform: rotate(180deg); }
@@ -1212,6 +1212,8 @@ body.play-active .play-actions { margin: 0; }
 .ui-sheet::backdrop { background: rgba(0,0,0,.45); animation: modal-backdrop-enter .18s ease-out; }
 @keyframes ui-sheet-enter { from { opacity: .4; translate: 0 40px; } to { opacity: 1; translate: 0 0; } }
 .ui-sheet-content { display: grid; gap: 18px; padding: 24px; text-align: center; }
+.ui-sheet-mark { width: 56px; height: 56px; display: grid; place-items: center; justify-self: center; border-radius: 50%; background: rgb(255 59 48 / 15%); color: #ff3b30; }
+.ui-sheet-mark .ui-icon { width: 30px; height: 30px; --weight: 10.5; }
 .ui-sheet-grabber { display: none; }
 .ui-sheet h2 { margin: 0; font-size: 24px; font-weight: 400; line-height: 1.15; overflow-wrap: anywhere; }
 .ui-sheet-message { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
@@ -1414,7 +1416,9 @@ body.play-active .play-actions { margin: 0; }
 .question-history-card.notification-target::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; box-shadow: 0 0 0 5px var(--peach); pointer-events: none; animation: question-target 1.4s ease both; }
 .question-history-card > header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .question-history-card time { color: var(--muted); font-size: .75rem; white-space: nowrap; }
-.question-history-badge { padding: 5px 9px; border-radius: 999px; background: rgba(5,9,20,.1); font-size: .75rem; }
+.question-history-badge { display: flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px; background: rgba(5,9,20,.1); font-size: .75rem; }
+.question-history-badge .ui-icon, .question-history-summary small .ui-icon { width: 15px; height: 15px; --weight: 6.4; }
+.question-history-image-placeholder .ui-icon { width: 21.25px; height: 21.25px; --weight: 6.4; color: var(--muted); }
 .question-history-badge.pending { background: rgba(240,153,28,.22); }
 .question-history-badge.approved { background: rgba(47,171,99,.22); }
 .question-history-badge.rejected { background: rgba(220,50,70,.18); }
@@ -1422,8 +1426,9 @@ body.play-active .play-actions { margin: 0; }
 .question-history-summary > img, .question-history-image-placeholder { width: 64px; height: 64px; display: grid; place-items: center; object-fit: cover; border: 2px solid var(--outline); border-radius: 11px; background: var(--mint); font-size: 2rem; }
 .question-history-summary > div { min-width: 0; display: grid; gap: 6px; }
 .question-history-summary strong { overflow-wrap: anywhere; font-size: 1.08rem; line-height: 1.25; }
-.question-history-summary small { color: var(--muted); }
-.question-history-state { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 4px; padding: 11px; border-radius: 10px; background: rgba(5,9,20,.07); font-size: .85rem; line-height: 1.35; }
+.question-history-summary small { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.question-history-state { display: grid; gap: 4px; padding: 11px; border-radius: 10px; background: rgba(5,9,20,.07); font-size: .85rem; line-height: 1.35; }
+.question-history-state { grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; }
 .question-history-state .ui-icon { grid-row: 1 / 3; width: 21.25px; height: 21.25px; margin-top: 2px; color: var(--muted); }
 .question-history-state span { color: var(--muted); }
 .question-history-state.pending { background: rgba(240,153,28,.12); }
@@ -1438,7 +1443,8 @@ body.play-active .play-actions { margin: 0; }
 .question-result-list { display: grid; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--aqua) 55%, var(--white)); }
 .question-result-list > div { padding: 9px 11px; border-bottom: 1px solid color-mix(in srgb, var(--outline) 12%, transparent); }
 .question-result-list > div:last-child { border-bottom: 0; }
-.question-history-remove { min-height: 44px; border: 0; border-radius: 10px; background: rgba(220,50,70,.12); color: var(--danger-text); cursor: pointer; }
+.question-history-remove .ui-icon { width: 17.5px; height: 17.5px; --weight: 6.4; }
+.question-history-remove { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border: 0; border-radius: 10px; background: rgba(220,50,70,.12); color: var(--danger-text); cursor: pointer; }
 .question-removal-content { display: grid; gap: 14px; padding: 24px; }
 .question-removal-content h2, .question-removal-content p { margin: 0; }
 .question-removal-content > p:not(.status-message) { color: var(--muted); line-height: 1.4; }
@@ -1641,8 +1647,7 @@ html:not([data-contacts-offered]) [data-choose-friends] { display: none; }
 #feedDetailRevealedSender strong { font-size: 20px; font-weight: 400; }
 #feedDetailDialog .feed-detail-back { font-size: 0; }
 #feedDetailDialog .feed-detail-back svg { width: 22.5px; height: 22.5px; --weight: 10.5; }
-#feedDetailDialog .feed-detail-menu-button::before { content: none; }
-#feedDetailDialog .feed-detail-menu-button svg { width: 25px; height: 25px; }
+
 #feedDetailDialog .danger-menu-item { color: var(--danger-text); }
 .feed-detail-share { display: grid; gap: 0; padding: 0 10px 4px; }
 /* QuestionDetailView.swift BottomCTAContainer + revealSenderButton. */
@@ -1663,11 +1668,12 @@ html:not([data-contacts-offered]) [data-choose-friends] { display: none; }
 #feedDetailDialog .detail-overflow { align-self: center; }
 #feedDetailDialog .detail-overflow-button { width: 44px; height: 44px; border: 0; }
 .detail-overflow { position: relative; justify-self: end; align-self: end; }
-.detail-overflow-button { width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 2px solid var(--outline); border-radius: 50%; background: transparent; color: var(--ink); cursor: pointer; font-size: 0; letter-spacing: 0; }
-/* Drawn, not typed: each phone's font puts typed dots at another height. */
-.detail-overflow-button::before { content: ""; position: absolute; inset: 0; width: 4px; height: 4px; margin: auto; border-radius: 50%; background: currentColor; box-shadow: -7px 0, 7px 0; }
+.detail-overflow-button { width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); cursor: pointer; font-size: 0; letter-spacing: 0; }
+.detail-overflow-button .ui-icon { width: 25px; height: 25px; }
+.detail-overflow-button [data-ui-icon="more"] { width: 20px; height: 20px; --weight: 10.5; }
 .detail-overflow-menu { position: absolute; z-index: 8; top: calc(100% + 8px); right: 0; min-width: 190px; overflow: hidden; border: 2px solid var(--outline); border-radius: 15px; background: var(--white); box-shadow: 0 8px 24px rgba(0,0,0,.2); }
-.detail-overflow-menu button { width: 100%; min-height: 46px; display: block; padding: 10px 14px; border: 0; border-bottom: 1px solid rgba(0,0,0,.12); background: var(--white); color: var(--danger-text); cursor: pointer; font-family: var(--app-font); font-size: .95rem; font-weight: 600; line-height: 1.2; text-align: left; }
+.detail-overflow-menu .ui-icon { flex: none; width: 22.5px; height: 22.5px; --weight: 10.5; }
+.detail-overflow-menu button { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 0; border-bottom: 1px solid rgba(0,0,0,.12); background: var(--white); color: var(--danger-text); cursor: pointer; font-family: var(--app-font); font-size: .95rem; font-weight: 600; line-height: 1.2; text-align: left; }
 .detail-overflow-menu button:last-child { border-bottom: 0; }
 .detail-overflow-menu button:active { background: #fff0f2; }
 .feed-detail-art .artwork-placeholder img { width: 70px; height: 70px; }
@@ -2490,8 +2496,7 @@ button.classmate-picker-row:active { background: #fff8ef; }
 }
 /* PlayView.errorView: "Unable to Load Questions" and Try Again. */
 .play-load-failure { min-height: 100%; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px 32px; text-align: center; }
-.play-load-failure-icon svg { width: 60px; height: 60px; color: var(--peach); }
-.play-load-failure-icon .play-load-failure-mark { stroke: var(--on-peach); stroke-width: 2.2; stroke-linecap: round; fill: none; }
+.play-load-failure-icon svg { width: 60px; height: 60px; color: var(--peach); --weight: 6.4; }
 .play-load-failure h2 { margin: 0; font-size: 1.375rem; }
 .play-load-failure p { margin: 0; color: var(--muted); font-size: 1.0625rem; }
 .play-load-failure .primary-button { min-width: 180px; }

@@ -34,10 +34,15 @@ async function sources() {
     const files = (await readdir(APP, { recursive: true })).filter((file) => /\.(js|html)$/.test(file) && !OTHERS.test(file));
     return Promise.all(files.map(async (file) => ({ file, text: await readFile(new URL(file, APP), "utf8") })));
 }
-// The names a file asks for: uiIcon("a"), uiIcon(on ? "a" : "b") and index.html's <svg data-icon="a">.
-function asked(text) {
-    const found = [...text.matchAll(/<svg data-icon="([a-z0-9-]+)"/g)].map((match) => match[1]);
-    for (const [, name] of text.matchAll(/\b(?:confirm|cancel)Icon: "([a-z0-9-]+)"/g)) found.push(name);
+async function rules() {
+    const files = (await readdir(APP, { recursive: true })).filter((file) => file.endsWith(".css") && !OTHERS.test(file));
+    return (await Promise.all(files.map(async (file) => [...(await readFile(new URL(file, APP), "utf8")).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .map(([, selector, body]) => ({ file, selector: selector.replace(/\/\*[\s\S]*?\*\//g, "").trim(), body }))))).flat();
+}
+// The names a file asks for: uiIcon("a"), uiIcon(on ? "a" : "b"), index.html's <svg data-icon="a">, and a sheet's.
+// The last two wait for a drawing that comes with ui-icons-more.js; a call can't.
+function asked(text, calls = false) {
+    const found = calls ? [] : [...text.matchAll(/<svg data-icon="([a-z0-9-]+)"|\b(?:confirmIcon|cancelIcon|mark): "([a-z0-9-]+)"/g)].map((match) => match[1] || match[2]);
     for (const { index } of text.matchAll(/\buiIcon\(/g)) {
         let end = index + 7;
         for (let depth = 1; depth && end < text.length; end++) {
@@ -123,21 +128,31 @@ test("no letter or symbol stands in for an icon", async () => {
         for (const match of text.matchAll(/<(span|i|b|button)\b[^<>]*>\s*(×|✕|✖|‹|›|→|←|•••|⋯|\+|↑|↓|▶|⌄|⌃)\s*<\/\1>/g)) found.push(`${file}: ${match[0]}`);
         for (const match of text.matchAll(/.{0,40}[?:] ?["'`][+×‹›→←▣⋯]["'`]\}.{0,20}/g)) found.push(`${file}: ${match[0]}`);
         // These are never words, wherever they stand.
-        for (const match of text.replace(/^\s*(\/\/|\*|\/\*).*$/gm, "").matchAll(/.{0,30}[⇄⇆↔❝❞✕✖⌄⌃↪↩▣].{0,20}/g)) found.push(`${file}: ${match[0]}`);
+        for (const match of text.replace(/^\s*(\/\/|\*|\/\*).*$/gm, "").matchAll(/.{0,30}[⇄⇆↔❝❞✕✖⌄⌃↪↩▣▧■▲].{0,20}/g)) found.push(`${file}: ${match[0]}`);
     }
     // Nor one a stylesheet draws: a turned corner of a border, or a character.
-    const styles = (await readdir(APP, { recursive: true })).filter((file) => file.endsWith(".css") && !OTHERS.test(file));
-    for (const file of styles) for (const [, selector, body] of (await readFile(new URL(file, APP), "utf8")).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const { file, selector, body } of await rules()) {
         const corner = /\bborder(-[a-z]+)*:/.test(body) && /rotate(: ?|\()-?(45|135|225)deg/.test(body);
         const mark = /\bcontent: ?["'][!?+×✕✓✔‹›→←↪↩↑↓▶…]["']/.test(body);
-        if (corner || mark) found.push(`${file}: ${selector.trim().split("\n").at(-1)}`);
+        if (corner || mark) found.push(`${file}: ${selector}`);
     }
     expect(found, "use uiIcon(name)").toEqual([]);
 });
 
+test("no stylesheet repaints a drawing", async () => {
+    // A size, a color and a --weight are a screen's to set. A fill or a line of
+    // its own blanks the parts of a drawing it was not written for.
+    const pictures = /voice-wave|inbox-glyph|chat-media-marker|school-email|theme-preview|review-sound|streak-hourglass|sign-in-(face|button)-icon|passkey-face-icon/;
+    const found = (await rules()).filter(({ selector, body }) => /(^|[;\s])(fill|stroke(-width)?):/.test(body)
+        && !/^\[data-ui-icon\]( \.(w\d|pen))?$/.test(selector) && !pictures.test(selector));
+    expect(found.map(({ file, selector }) => `${file}: ${selector}`)).toEqual([]);
+});
+
 test("no icon's code is printed as text", async () => {
     // Without templates, a ${ that is left stands in a plain string.
+    // The build's own tool: a shared test machine may have it for another system.
     const { transformSync } = await import("esbuild");
+    try { transformSync(""); } catch { test.skip(true, "esbuild isn't installed for this machine"); }
     const found = [];
     for (const { file, text } of await sources()) if (file.endsWith(".js"))
         for (const match of transformSync(text, { supported: { "template-literal": false } }).code.matchAll(/.{0,40}\$\{.{0,40}/g)) found.push(`${file}: ${match[0]}`);
@@ -173,6 +188,6 @@ test("every name has one drawing, every drawing has a use, and the first load ho
     }
     expect([...first], "ui-icons-more.js loads later").not.toContain("ui-icons-more.js");
     const early = [];
-    for (const file of first) if (!LIBRARY.includes(file)) for (const name of asked(byFile.get(file))) if (more.includes(name)) early.push(`${file}: ${name}`);
+    for (const file of first) if (!LIBRARY.includes(file)) for (const name of asked(byFile.get(file), true)) if (more.includes(name)) early.push(`${file}: ${name}`);
     expect(early, `move the drawing to ui-icons.js (it has ${startup.length})`).toEqual([]);
 });

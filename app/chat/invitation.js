@@ -111,7 +111,7 @@ export function createInvitationReview({
         const current = invitation;
         if (invitationHasBlockedMembers(current)) {
             feedback('warning');
-            if (!await confirmSheet({ title: "Someone you blocked is here", message: `Do you still want to join ${current.chat.display_name}?`, confirmLabel: "Join anyway", cancelLabel: "Not now" })) return;
+            if (!await confirmSheet({ mark: "warning-filled", title: "Someone you blocked is here", message: `Do you still want to join ${current.chat.display_name}?`, confirmLabel: "Join anyway", cancelLabel: "Not now" })) return;
         }
         if (!sameInvitation(current)) return;
         // A known friend request accepts in one tap, unless it carries a
@@ -138,7 +138,7 @@ export function createInvitationReview({
             const message = review.unavailable ? "Valid couldn't verify these people against your contacts. Only accept invitations from people you know."
                 : review.names.length === 1 ? `${review.names[0]} isn't in your contacts. Only accept invitations from people you know.`
                 : `${new Intl.ListFormat(undefined, { type: 'conjunction' }).format(review.names)} aren't in your contacts. Only accept invitations from people you know.`;
-            if (!await confirmSheet({ title, message, confirmLabel: "Yes, accept", cancelLabel: "No" })) return;
+            if (!await confirmSheet({ mark: "person-question", title, message, confirmLabel: "Yes, accept", cancelLabel: "No" })) return;
         }
         if (sameInvitation(current)) await acceptInvitation();
     }

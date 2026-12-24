@@ -155,7 +155,6 @@
 .call-active-actions button[aria-pressed="true"] { background: #fff; color: #000; }
 .call-active-actions [hidden] { display: none; }
 .call-active-actions .call-hangup { width: 62px; height: 62px; }
-:is(.call-hangup, .call-decline, .call-accept, .call-compact-end) path, .call-active-actions rect { fill: currentColor; }
 .call-active-actions .call-hangup, .call-incoming-actions .call-decline { background: #ff3b30; }
 /* The two buttons and their words of the phone's own incoming call screen. */
 .call-incoming-actions { width: min(300px, 80%); justify-content: space-between; padding: 0 0 44px; }
@@ -467,7 +466,8 @@ body.call-minimized .chat-room-screen:not(.hidden) { padding-top: calc(max(0px, 
 /* All four: two and two, not one alone on a second line. */
 .call-roster-actions:has(:nth-child(4)):not([hidden], :has([hidden])) { display: grid; grid-template-columns: 1fr 1fr; }
 .call-roster-actions button:not(.danger-button) { color: var(--ink); }
-.call-roster [data-leave] { min-height: 48px; border: none; border-radius: 24px; background: #ca223a; color: white; font-size: 18px; }
+.call-roster [data-leave] { min-height: 48px; border: none; border-radius: 24px; background: #ca223a; color: white; font-size: 18px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.call-roster [data-leave] .ui-icon { width: 22.5px; height: 22.5px; --weight: 6.4; }
 .call-roster [data-leave]:active { background: #9c192c; }
 .call-deadline {
     align-self: center;
