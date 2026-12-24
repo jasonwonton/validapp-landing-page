@@ -13,14 +13,13 @@ import { bindOpenedTimes, createRoomClock, openedStatusMarkup, quoteAuthor, quot
 import { presenceLabel } from "./presence.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { ingestEnabled, ingestSegmentCount, photoPipeline, prepareChatMedia, prepareMementoImages } from "./media.js";
-import { bindMessagePeople } from './reactors.js';
 import { bindPhotoPaste } from './photo-paste.js';
 import { displayRow, groupMarkup, groupOf, groupStatusMarkup, photoGroupsEnabled, reactedPhoto, reactionTarget, roomRows, rowFor, rowKey, rowSequence } from './photo-groups.js';
 import { createPhotoStickers } from './photo-stickers.js';
 import { bindVoiceGesture, createVoiceWaveform, voicePath, voicePlaceholder, voiceWaveMarkup, VOICE_GLYPH, VOICE_LOCKED_HINT } from './voice-interaction.js';
 import {
     chatAttentionPriority, chatInboxStatus, dayHeaderMarkup, displayMember, escapeChatHTML,
-    friendInvitationOpener, invitedByDisplayName, isGroupChatSummary, KNOWN_MESSAGE_KINDS, linkifyChatText, mementoIsHidden,
+    invitedByDisplayName, isGroupChatSummary, KNOWN_MESSAGE_KINDS, linkifyChatText, mementoIsHidden,
     messageTime, normalizeMessage, quotePreview, startsNewDay, recentConversations, requestEntries, requestsRowSubtitle, newFollowersLine, closePhoneNumberWarning, isPhoneNumberHeld, isPhoneNumberWarning, PHONE_HELD_REASON, phoneNumberNoticeMarkup, safeMediaURL, SAY_HI_WAVE, streakAtRisk, streakBroken,
     streakCountdown, streakAccessibilityLabel, streakIsFinalHour, streakTimeLeft,
     VIDEO_PROCESSING_MESSAGE, VIDEO_UNAVAILABLE_MESSAGE, videoPlaybackState, videoRefreshDelay,
@@ -58,7 +57,6 @@ import {
     loadChatAppearance,
     saveChatAppearance,
 } from "./appearance.js";
-import { createStickerMaker } from "./sticker-maker.js";
 const loadSendTo = () => import("../camera/send-to.js");
 const loadCaptureQueue = () => import("../camera/capture-queue.js");
 const loadReviewSound = () => import("../camera/review-sound.js");
@@ -467,11 +465,28 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         enabled: () => getConfig()?.chat_sticker_reactions_enabled === true,
         message: id => reactionTarget(groupOf(store.messages(), id).map(reactions.display)),
     });
-    const messageReactors = bindMessagePeople({
+    // Who reacted and who has seen a message (reactors.js), loaded ahead (warmSheets).
+    const loadMessagePeople = () => import("./reactors.js");
+    function messagePeople(options) {
+        let people = null, turn = 0;
+        return {
+            close() { turn++; people?.close(); },
+            sync() { people?.sync(); },
+            show(scope) {
+                if (people) return people.show(scope);
+                const wanted = ++turn;
+                void loadMessagePeople().then(({ bindMessagePeople }) => {
+                    people ||= bindMessagePeople(options);
+                    if (wanted === turn) people.show(scope);
+                }).catch((error) => { if (wanted === turn && scope.current()) showToast?.(userMessage(error)); });
+            },
+        };
+    }
+    const messageReactors = messagePeople({
         dialog: $("[data-chat-reactors-dialog]"), api, ensureBlocks, isBlocked, openProfile, offerAdds,
         mark: stickerReactions.personMark, onDrawn: () => stickerReactions.paint(),
     });
-    const messageReaders = bindMessagePeople({
+    const messageReaders = messagePeople({
         dialog: $("[data-chat-readers-dialog]"), api, ensureBlocks, isBlocked, openProfile,
     });
     const notificationNudge = createNotificationNudge({
@@ -1042,7 +1057,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     $('.chat-search-form').addEventListener('keydown', event => {
         if (event.key === 'Escape') { event.preventDefault(); closeSearch(); }
     });
-    const stickerMaker = createStickerMaker({
+    // Cutting a sticker out of a photo (sticker-maker.js), loaded ahead (warmSheets).
+    let stickerMaker = null;
+    const loadStickerMaker = () => stickerMaker ||= import("./sticker-maker.js").then(({ createStickerMaker }) => createStickerMaker({
         dialog: $("[data-sticker-maker-dialog]"),
         saveSticker: (file) => api.createSticker(file),
         onCreated: async (sticker) => {
@@ -1064,7 +1081,22 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         },
         softHaptic,
         successHaptic,
+    })).catch((error) => {
+        stickerMaker = null;
+        throw error;
     });
+    async function openStickerMaker(file) {
+        const viewer = userId(), chatId = store.state.activeChatId;
+        const maker = await loadStickerMaker();
+        if (viewer === userId() && chatId === store.state.activeChatId) await maker.open(file);
+    }
+    // Sheets only a deliberate tap opens: fetched while the page is quiet, so that tap doesn't wait.
+    function warmSheets() {
+        if (navigator.connection?.saveData) return;
+        const warm = () => { for (const load of [loadStickerMaker, loadMessagePeople, loadInvitationReview]) void load().catch(() => null); };
+        if (typeof requestIdleCallback === "function") requestIdleCallback(warm, { timeout: 5_000 });
+        else setTimeout(warm, 1_000);
+    }
     const userId = () => getUser()?.id;
     const dailyLedgerEnabled = () => getConfig()?.enable_chat_daily_ledger === true
         && getConfig()?.enable_web_mementos === true;
@@ -1636,6 +1668,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         void retryPendingMediaUploads();
         void retryPendingMessages(null);
         void startFriendsRequests();
+        warmSheets();
         const requestedChatId = new URLSearchParams(location.search).get("chat");
         if (!requestedChatId && new URLSearchParams(location.search).get("requests") === "1") return void openRequests({ updateHistory: false });
         if (requestedChatId) await openChat(requestedChatId, { updateHistory: false });
@@ -4297,6 +4330,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     // summary also works for requests below the first page of the inbox.
     async function prepareFriendReview(card) {
         const viewer = userId(), revision = api.sessionRevision;
+        void loadInvitationReview().catch(() => null);
         const [detail, answer] = await Promise.all([
             api.getChat(viewer, card.chat_id), requestCards(viewer), ensureBlocks?.({ feed: true }),
         ]);
@@ -4599,10 +4633,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         } else retryInvitationCard();
     });
 
-    function invitationWarningLines(current = invitation) {
-        return current?.card && current.friends ? current.friends.warningLines(current.card) : [];
-    }
-
     async function loadInvitationPeople() {
         const current = invitation;
         if (!current || current.loadingPeople) return;
@@ -4618,14 +4648,23 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         }
     }
 
-    function invitationAvatar(chat) {
-        return `<span class="chat-avatar chat-invite-avatar">${conversationAvatarMarkup(chat)}</span>`;
-    }
-
     // ChatInvitationReviewModel.isFriendRequest: a 1:1 that is a pending
     // friend (people) request to the viewer.
     function invitationIsFriendRequest(chat) {
         return !isGroupChatSummary(chat) && (chat?.friend_request === 'incoming' || chat?.people_request === 'added_you');
+    }
+
+    // Its card, the check before accepting and the "…" menu (invitation.js), loaded ahead (warmSheets).
+    let invitationReview = null, invitationReviewLoad = null;
+    function loadInvitationReview() {
+        return invitationReviewLoad ||= import("./invitation.js").then(({ createInvitationReview }) => {
+            return invitationReview = createInvitationReview({
+                api, userId, getConfig, feedback, showToast, friends: () => friendsInstance,
+                currentInvitation: () => invitation, sameInvitation, sameInvitationSession, senderUnavailable, invitationIsFriendRequest,
+                conversationAvatarMarkup, loadInvitationPeople, acceptInvitation, blockInSheet,
+                clearInvitation, renderInvitation, leaveInvitationScreen, removeChatRow, loadChats,
+            });
+        }).catch((error) => { invitationReviewLoad = null; throw error; });
     }
 
     function renderInvitation() {
@@ -4638,122 +4677,12 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         $('[data-invite-more]').classList.toggle('hidden', !friendRequest);
         $('[data-invite-more]').disabled = Boolean(invitation?.working || invitation?.actionsOpen);
         if (!invitation) { body.innerHTML = ''; return; }
-        const { chat } = invitation;
-        // `working`: accepting or declining (the labels say so); `busy`: also
-        // while the "…" sheet is open, which only holds the buttons.
-        const working = invitation.working;
-        const busy = working || invitation.actionsOpen === true;
-        const inviter = invitedByDisplayName(chat);
-        const opener = !friendRequest && friendInvitationOpener(chat);
-        if (opener) {
-            body.innerHTML = `<div class="chat-invite-card friend">${invitationAvatar(chat)}<h2>${escapeChatHTML(opener === SAY_HI_WAVE ? `${inviter} said hi` : inviter)}</h2><p class="chat-invite-opener ${opener === SAY_HI_WAVE ? 'wave' : ''}">${escapeChatHTML(opener)}</p><div class="chat-invite-actions-stack"><button type="button" class="chat-invite-primary" data-wave-back ${busy ? 'disabled' : ''}>${working ? 'Waving…' : `${SAY_HI_WAVE} Wave back`}</button><button type="button" class="chat-invite-secondary" data-invite-open ${busy ? 'disabled' : ''}>Open chat</button><button type="button" class="chat-invite-decline-link" data-invite-decline ${busy ? 'disabled' : ''}>Decline</button></div></div>`;
-            return;
-        }
-        const summary = chat.invitation_story_context === 'reply' ? `${inviter} replied to your Story`
-            : chat.invitation_story_context === 'share' ? `${inviter} sent you a Story`
-            : isGroupChatSummary(chat) ? `${inviter} invited you · ${Number(chat.accepted_count || 0) + Number(chat.pending_count || 0)} people`
-            : friendRequest ? `${chat.invited_by_first_name || inviter} wants to be friends`
-            : `${inviter} invited you to chat`;
-        const detail = chat.invitation_story_context ? "Accept to see the Story and message. The usual chat safety rules still apply."
-            : friendRequest ? "Accept to be friends and chat." : "Accept to start chatting.";
-        // Their first message, quoted (requestCard.latestMessagePreview ??
-        // invitation_preview); "No message" when there is none or their
-        // messages are held (FriendsCopy.requestNoMessage).
-        const card = invitation.card;
-        const held = card ? (typeof card.messages_held === "boolean" ? card.messages_held : card.held === true) : chat.people_request_messages_held === true;
-        const quote = friendRequest && invitation.cardLoaded && !invitation.preview && !chat.invitation_story_context && !held
-            ? String((card && invitation.friends ? invitation.friends.requestPreview(card) : null) ?? chat.invitation_preview ?? '').trim() : '';
-        const noMessage = !friendRequest || !invitation.cardLoaded || chat.invitation_story_context ? ''
-            : quote ? `<p class="chat-invite-opener chat-invite-request-preview">${escapeChatHTML(quote)}</p>`
-            : `<p class="chat-invite-no-message">No message</p>`;
-        // PeopleRequestWarningBox above the buttons: no connection with them, or an adult.
-        const warning = friendRequest ? invitationWarningLines() : [];
-        const warningBox = warning.length ? `<div class="chat-invite-warning" role="note">${warning.map((line) => `<p>${escapeChatHTML(line)}</p>`).join('')}</div>` : '';
-        // ValidDecisionButtons: Remove / Follow back for a person, Decline / Join for a group.
-        const declineLabel = friendRequest ? 'Remove' : 'Decline';
-        const acceptLabel = isGroupChatSummary(chat) ? 'Join' : 'Follow back';
-        const members = (invitation.detail?.members || []).filter(member => String(member.user_id) !== String(userId()));
-        const people = !isGroupChatSummary(chat) ? '' : `<section class="chat-invite-people"><h3>Who's in this group</h3>${invitation.loadingPeople && !invitation.detail ? `<p role="status">Loading people…</p>`
-            : invitation.peopleError ? `<p role="status">${escapeChatHTML(invitation.peopleError)}</p><button type="button" data-invite-retry-people>Try again</button>`
-            : members.map(member => {
-                const image = safeMediaURL(member.profile_picture_url, api);
-                const initial = displayMember(member).slice(0, 1).toUpperCase();
-                const tag = member.is_blocked_by_viewer === true ? `<em class="blocked">Blocked</em>` : member.role === 'owner' ? `<em>Owner</em>` : '';
-                return `<div class="chat-invite-person"><span class="chat-avatar">${image ? mediaImageMarkup(image, { initials: initial }) : `<span>${escapeChatHTML(initial)}</span>`}</span><span><strong>${escapeChatHTML(displayMember(member))}</strong><small>${member.status === 'accepted' ? 'In the group' : 'Invited'}</small></span>${tag}</div>`;
-            }).join('')}</section>`;
-        const blocked = invitationHasBlockedMembers() ? `<p class="chat-invite-blocked" role="note"><span aria-hidden="true">!</span>Someone you blocked is in this group.</p>` : '';
-        const decisions = `<div class="chat-invite-actions"><button type="button" class="chat-invite-decline" data-invite-decline ${busy ? 'disabled' : ''}>${uiIcon('close')}<span>${declineLabel}</span></button><button type="button" class="chat-invite-accept" data-invite-accept ${busy || (friendRequest && (!invitation.cardReady || senderUnavailable(invitation))) || (isGroupChatSummary(chat) && invitation.loadingPeople) ? 'disabled' : ''}>${working ? '<span>Accepting…</span>' : `${uiIcon('check')}<span>${acceptLabel}</span>`}</button></div>`;
-        if (friendRequest && invitation.preview?.count) {
-            const previous = body.querySelector(".chat-request-timeline");
-            const fromBottom = previous ? previous.scrollHeight - previous.scrollTop - previous.clientHeight : 0;
-            body.innerHTML = `<div class="chat-request-timeline" role="region" tabindex="0" aria-label="Messages">${invitation.preview.html}</div>
-                <div class="chat-invite-card chat-request-footer">
-                    <div class="chat-request-byline">${invitationAvatar(chat)}<div><strong>${escapeChatHTML(chat.invited_by_first_name || inviter)} wants to be friends</strong>
-                    <p>They won't know you've seen this until you accept.</p></div></div>
-                    ${warningBox}${decisions}
-                </div>`;
-            const timeline = body.firstElementChild;
-            timeline.scrollTop = timeline.scrollHeight - timeline.clientHeight - fromBottom;
-            return;
-        }
-        body.innerHTML = `<div class="chat-invite-card">${invitationAvatar(chat)}<h2>${escapeChatHTML(chat.display_name)}</h2><p class="chat-invite-summary">${escapeChatHTML(summary)}</p><p class="chat-invite-detail">${escapeChatHTML(detail)}</p>${noMessage}${people}${blocked}${warningBox}${decisions}</div>`;
-    }
-
-    function invitationHasBlockedMembers() {
-        return invitation?.chat?.has_viewer_blocked_member === true
-            || (invitation?.detail?.members || []).some(member => String(member.user_id) !== String(userId()) && member.is_blocked_by_viewer === true);
-    }
-
-    // Whether the viewer knows everyone they would join, from the contacts
-    // they uploaded (ChatInvitationReviewModel.reviewBeforeAccepting).
-    async function reviewInvitationContacts(current) {
-        const chat = current.chat;
-        let contacts = [];
-        try { contacts = await api.getAllContacts(userId()); } catch (_) { return { unavailable: true, names: [] }; }
-        const known = new Set((contacts || []).filter(contact => contact.user_id).map(contact => String(contact.user_id)));
-        if (!known.size) return { unavailable: true, names: [] };
-        if (isGroupChatSummary(chat)) {
-            const names = (current.detail?.members || []).filter(member => String(member.user_id) !== String(userId()) && !known.has(String(member.user_id))).map(displayMember);
-            return { unavailable: false, names };
-        }
-        return { unavailable: false, names: known.has(String(chat.owner_user_id)) ? [] : [invitedByDisplayName(chat)] };
-    }
-
-    async function reviewAndAcceptInvitation() {
-        if (!sameInvitation(invitation) || invitation.working || senderUnavailable(invitation)) return;
+        if (invitationReview) return invitationReview.draw(body, invitation);
         const current = invitation;
-        if (invitationHasBlockedMembers()) {
-            feedback('warning');
-            if (!await confirmSheet({ title: "Someone you blocked is here", message: `Do you still want to join ${current.chat.display_name}?`, confirmLabel: "Join anyway", cancelLabel: "Not now" })) return;
-        }
-        if (!sameInvitation(current)) return;
-        // A known friend request accepts in one tap, unless it carries a
-        // warning: then the Requests list's "Do you know them?". A stranger's
-        // (held) keeps the contacts check (reviewContactAndAccept).
-        if (invitationIsFriendRequest(current.chat) && current.card?.held === false) {
-            const lines = invitationWarningLines(current);
-            if (lines.length) {
-                const { friends } = current;
-                feedback('warning');
-                if (!await confirmSheet({ title: friends.checkTitle(friends.firstName(current.card)), message: friends.acceptCheckMessage(lines), confirmLabel: "Follow back", cancelLabel: "Cancel" })) return;
-            }
-            if (!sameInvitation(current)) return;
-            return acceptInvitation();
-        }
-        if (isGroupChatSummary(current.chat) && !current.detail) await loadInvitationPeople();
-        if (!sameInvitation(current)) return;
-        if (isGroupChatSummary(current.chat) && !current.detail) return showToast?.("Couldn't verify everyone in this group. Try loading the people again before accepting.");
-        const review = await reviewInvitationContacts(current);
-        if (!sameInvitation(current)) return;
-        if (review.unavailable || review.names.length) {
-            feedback('warning');
-            const title = review.unavailable || review.names.length !== 1 ? "Do you know everyone here?" : `Do you know ${review.names[0]}?`;
-            const message = review.unavailable ? "Valid couldn't verify these people against your contacts. Only accept invitations from people you know."
-                : review.names.length === 1 ? `${review.names[0]} isn't in your contacts. Only accept invitations from people you know.`
-                : `${new Intl.ListFormat(undefined, { type: 'conjunction' }).format(review.names)} aren't in your contacts. Only accept invitations from people you know.`;
-            if (!await confirmSheet({ title, message, confirmLabel: "Yes, accept", cancelLabel: "No" })) return;
-        }
-        if (sameInvitation(current)) await acceptInvitation();
+        const waiting = () => invitation === current && sameInvitationSession(current);
+        void loadInvitationReview().then(() => { if (waiting()) renderInvitation(); }).catch((error) => {
+            if (waiting()) body.innerHTML = `<p class="chat-invite-no-message" role="status">${escapeChatHTML(userMessage(error))}</p>`;
+        });
     }
 
     // Accept → the room appears in place. With a wave, the wave goes first.
@@ -4789,52 +4718,6 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
             if (invitation === current) renderInvitation();
             showToast?.(userMessage(error, "Couldn't update invitation. Try again."));
         }
-    }
-
-    // The "…" on a friend request (ChatInvitationReviewView.showActions →
-    // PersonActionsSheet, relation addedYou): Report or Block. Either ends the
-    // request and closes this screen (a user report blocks them too).
-    async function inviteMoreActions() {
-        const current = invitation;
-        if (!current || current.working || current.actionsOpen || !invitationIsFriendRequest(current.chat)) return;
-        const chat = current.chat;
-        const personId = String(chat.owner_user_id || '');
-        if (!personId) return;
-        const first = chat.invited_by_first_name || invitedByDisplayName(chat);
-        // Busy from the first tap until the sheet is done (PersonActionsSheet
-        // isWorking): one sheet, and no Follow back racing a block.
-        if (current.actionsOpen) return;
-        current.actionsOpen = true;
-        renderInvitation();
-        const done = () => { current.actionsOpen = false; if (invitation === current) renderInvitation(); };
-        let safety;
-        try { safety = await import("../safety/index.js"); } catch (_) { done(); return showToast?.(SAFETY_FLOWS_UNAVAILABLE); }
-        if (!sameInvitation(current)) return;
-        const choice = await safety.actionSheet({
-            title: invitedByDisplayName(chat),
-            actions: [
-                { value: "report", label: "Report", icon: "flag" },
-                { value: "block", label: "Block", icon: "block", destructive: true },
-            ],
-        });
-        if (!sameInvitation(current) || !choice) return done();
-        if (choice === "report") {
-            const sent = await safety.reportPerson({
-                api, viewerId: userId(), reportedUserId: personId, firstName: first,
-                photosEnabled: getConfig()?.enable_report_photos === true, userMessage,
-            });
-            if (!sent) return done();
-        } else if (choice === "block") {
-            if (!await blockInSheet(first, personId)) return done();
-        } else return done();
-        // The server withdraws a pending request on a block (and a user report blocks).
-        if (sameInvitationSession(current)) friendsInstance?.store.forget(personId);
-        if (!sameInvitation(current)) return;
-        invitation = null;
-        removeChatRow(chat.id);
-        renderInvitation();
-        leaveInvitationScreen(current);
-        await loadChats({ quiet: true });
     }
 
     // The Friends page is under this request (its navigation stack on iOS).
@@ -5500,7 +5383,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (!file) return;
         $("[data-sticker-library-dialog]").close();
         try {
-            await stickerMaker.open(file);
+            await openStickerMaker(file);
         } catch (error) {
             $("[data-sticker-library-dialog]").showModal();
             $(".chat-sticker-status").textContent = userMessage(error, "That photo could not be opened.");
@@ -5594,6 +5477,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         // video, opens once (CaptureReviewItem.startsViewOnce). Each starts from
         // its own default, and the sender's switch holds from here on.
         setChatViewOnce(!(isPhotoSource && fromLibrary));
+        // Its Cut out button is one tap away, also where Chats was never opened (the camera).
+        if (isPhotoSource) void loadStickerMaker().catch(() => null);
         photoStickers.reset();
         releaseSelectedChatMedia();
         selectedChatMediaSourceFile = null;
@@ -7630,9 +7515,12 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (target.matches("[data-search-more]")) return moreSearchResults(target);
         if (target.matches("[data-wave-back]")) return acceptInvitation({ wave: true });
         if (target.matches("[data-invite-open]")) return acceptInvitation();
-        if (target.matches("[data-invite-accept]")) return reviewAndAcceptInvitation();
+        if (target.matches("[data-invite-accept]")) return invitationReview?.accept();
         if (target.matches("[data-invite-decline]")) return declineInvitation();
-        if (target.matches("[data-invite-more]")) return inviteMoreActions();
+        if (target.matches("[data-invite-more]")) {
+            const current = invitation;
+            return loadInvitationReview().then((review) => invitation === current && review.more(), () => null);
+        }
         if (target.matches("[data-invite-retry-people]")) return loadInvitationPeople();
         if (target.matches("[data-open-requests]")) return openRequests();
         if (target.matches("[data-requests-back]")) return closeRequests();
@@ -7698,7 +7586,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
             photoStickerMode = true;
             stickerReactionFor = null;
             $('[data-save-sticker]').textContent = 'Save and add';
-            return selectedPhotoSourceFile().then(file => stickerMaker.open(file)).catch(error => { $('.chat-media-status').textContent = userMessage(error, "That photo could not be cut out."); });
+            return selectedPhotoSourceFile().then(openStickerMaker).catch(error => { $('.chat-media-status').textContent = userMessage(error, "That photo could not be cut out."); });
         }
         if (target.matches("[data-close-memento]")) return $("[data-memento-dialog]").close();
         if (target.matches("[data-save-chat-media]")) return saveChatMedia();
