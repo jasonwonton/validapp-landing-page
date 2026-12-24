@@ -1,6 +1,6 @@
 import { times } from "./when.js";
 import { timeZone } from "../friends/model.js";
-export { times, whenText } from "./when.js";
+export { times, shortWhen, whenText } from "./when.js";
 
 // six7 app/config/plans_rules.py. The server still screens text and rechecks
 // every invitation and join against the whole group.
@@ -37,11 +37,11 @@ export function schoolChoice(answer) {
 }
 
 export function sentNotice(body,plan) {
-    if (!body.post_hangout_to_school) return "Sent! We'll ping you when someone's in.";
+    if (!body.post_hangout_to_school) return "Posted to your friends";
     const shared = plan.whos_down?.post_hangout_to_school;
-    if (shared === true) return "Sent! School sharing is on for you.";
-    if (shared === false) return "Sent! School sharing is off for you.";
-    return "Sent! We couldn't confirm your School sharing setting.";
+    if (shared === true) return "Posted to your friends. School sharing is on for you.";
+    if (shared === false) return "Posted to your friends. School sharing is off for you.";
+    return "Posted to your friends. We couldn't confirm your School sharing setting.";
 }
 
 export function createPayload(draft) {

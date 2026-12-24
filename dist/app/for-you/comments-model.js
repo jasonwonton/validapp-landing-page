@@ -223,7 +223,7 @@ export class CommentsModel {
      * @param {(identityId: string) => void} [options.onBlocked] For You drops the profile's posts
      * @param {(state: CommentsModel) => void} [options.onChange]
      */
-    constructor({ userId, post, data, onCountChange = () => {}, onBlocked = () => {}, onChange = () => {}, cached = null }) {
+    constructor({ userId, post, data, canWriteLike = () => true, onCountChange = () => {}, onBlocked = () => {}, onChange = () => {}, cached = null }) {
         this.userId = String(userId);
         this.postId = String(post.id);
         this.railCount = Number(post.counts?.comments) || 0;
@@ -253,6 +253,8 @@ export class CommentsModel {
         this.countDelta = 0;
         this.hiddenForViewer = 0;
         this.pendingActions = new Set();
+        this.likeWrites = new Map();
+        this.canWriteLike = canWriteLike;
         this.notice = null;
         this.draft = "";
         this.nudge = null;
@@ -850,18 +852,45 @@ export class CommentsModel {
     }
 
     toggleLike(comment) {
-        const current = this.find(comment.id);
-        if (!current || current.held || current._pending) return;
-        const was = { liked: Boolean(current.liked), count: Number(current.like_count) || 0 };
-        const liked = !was.liked;
-        this.#update(current.id, (item) => { item.liked = liked; item.like_count = Math.max(0, was.count + (liked ? 1 : -1)); });
+        const id = String(comment.id);
+        const current = this.find(id);
+        const actor = this.canWriteLike();
+        if (!actor || !current || current.held || current._pending) return;
+        const entry = this.likeWrites.get(id) || {
+            actor, liked: Boolean(current.liked), count: Number(current.like_count) || 0,
+        };
+        if (entry.actor !== actor) return;
+        entry.wanted = !current.liked;
+        this.#update(id, item => {
+            item.liked = entry.wanted;
+            item.like_count = Math.max(0, entry.count + Number(entry.wanted) - Number(entry.liked));
+        });
         this.changed();
-        return this.data.setLike(String(current.id), liked).then((count) => {
-            this.#update(current.id, (item) => { item.like_count = count; });
-        }, (error) => {
-            this.#update(current.id, (item) => { item.liked = was.liked; item.like_count = was.count; });
-            this.profileRefusal = profileRefusal(error);
-        }).finally(() => this.changed());
+        if (!entry.pending) {
+            this.likeWrites.set(id, entry);
+            entry.pending = this.#sendLike(id, entry);
+        }
+        return entry.pending;
+    }
+
+    // Keep only the final intent during an outstanding write. The API returns
+    // a fresh count including likes by other viewers.
+    async #sendLike(id, entry) {
+        try {
+            while (this.find(id) && entry.actor === this.canWriteLike() && entry.wanted !== entry.liked) {
+                const liked = entry.wanted;
+                entry.count = await this.data.setLike(id, liked);
+                entry.liked = liked;
+            }
+        } catch (error) {
+            if (entry.actor === this.canWriteLike()) this.profileRefusal = profileRefusal(error);
+        } finally {
+            this.likeWrites.delete(id);
+            if (entry.actor === this.canWriteLike()) {
+                this.#update(id, item => { item.liked = entry.liked; item.like_count = entry.count; });
+                this.changed();
+            }
+        }
     }
 
     /** Deletes a comment (yours, or any on your post); a top comment takes its replies. */

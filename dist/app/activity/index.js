@@ -7,6 +7,7 @@
 // is never looked up.
 
 import { createFeatureRequest } from "../feature-request.js";
+import { createActivityBanner } from "./banner.js";
 import { chatRealtime } from "../chat/realtime.js";
 import { getActivityPage, getActivitySummary, getRecentFriends, markActivityRead } from "./api.js";
 import {
@@ -14,6 +15,10 @@ import {
     faces, isForYouProfile, isNewFriendship, lastVisitKey, merge, newFriendCount, profileLine, readRequest,
     sections, sentence, shownCount,
 } from "./model.js";
+import { createActivityMedia } from "./media.js";
+import { changeFollow, followButton } from "./follow.js";
+import { createPeople, faceAction } from "./people.js";
+import { alertSheet } from "../ui-dialogs.js";
 import { bellMarkup, listMarkup, screenFrameMarkup } from "./view.js";
 
 const SCREEN_ID = "activityScreen";
@@ -28,19 +33,48 @@ const ROUTE_PARAMS = ["tab", "chat", "message", "call", "answer", "story", "view
     "anonymous_question_id", "anonymous_answer_id", "manage"];
 
 /** Loaded with this module, on demand, so neither joins the startup shell. */
-function ensureStylesheet() {
+export function ensureStylesheet() {
     const existing = document.querySelector("link[data-activity-styles]");
-    if (existing) return existing.sheet ? Promise.resolve() : new Promise((resolve) => existing.addEventListener("load", resolve, { once: true }));
+    if (existing) return existing.sheet ? Promise.resolve() : new Promise((resolve) => {
+        existing.addEventListener("load", resolve, { once: true });
+        existing.addEventListener("error", resolve, { once: true });
+    });
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = new URL("./styles.css", import.meta.url).href;
     link.dataset.activityStyles = "";
     const loaded = new Promise((resolve) => {
         link.addEventListener("load", resolve, { once: true });
-        link.addEventListener("error", resolve, { once: true });
+        link.addEventListener("error", () => { link.remove(); resolve(); }, { once: true });
     });
     document.head.append(link);
     return loaded;
+}
+
+export const PROFILE_ACTIVITY_READ = "valid:profile-activity-read";
+
+// The profile inbox already identifies the profile in its header.
+export function activityEntry(item, id, index, api, at, isUnread, line, canOpen = () => false) {
+    const words = sentence(item);
+    const shape = faces(item);
+    // For You photos arrive separately through the viewer's authorized media loader.
+    const faceOf = (actor) => ({
+        url: !isForYouProfile(actor) && actor.profile_picture_url ? api?.assetURL?.(actor.profile_picture_url) || null : null,
+        letter: faceLetter(actor),
+        name: actorName(actor),
+    });
+    const shaped = shape.kind === "one" ? { ...shape, face: { ...faceOf(shape.actor), size: "one" } }
+        : shape.kind === "two" ? { ...shape, front: { ...faceOf(shape.front), size: "two" }, back: { ...faceOf(shape.back), size: "two" } }
+            : shape;
+    const action = faceAction(item, canOpen);
+    const follow = item.follow_back && action && item.actors.length === 1 && canOpen(item.actors[0].user_id, true)
+        ? followButton(item) : "";
+    return {
+        follow, thumbnail: !follow && Boolean(item.thumbnail?.url) && (!item.profile || canOpen()),
+        type: "activity", id, index, isUnread, sentence: words, profileLine: line, faceAction: action,
+        time: compactTime(item.latest_at, at), faces: shaped,
+        label: [words.plain, line, abbreviatedTime(item.latest_at, at), isUnread ? COPY.unread : null].filter(Boolean).join(", "),
+    };
 }
 
 /**
@@ -55,13 +89,19 @@ function ensureStylesheet() {
  * @param {(chatId: string) => void} options.openChat
  * @param {(filter: "polls"|"tbhs"|"ask_me") => void} options.openInboxFilter the Feed Inbox on a filter
  * @param {(destination: object) => void} [options.openPokes] the Pokes list, once the web has one
- * @param {(destination: object) => void} [options.openForYou] For You screens, once the web has them
+ * @param {(destination: object) => void} [options.openForYou] For You screens
+ * @param {() => void} options.showChats
+ * @param {() => {permission: string, categories: object}} options.notificationReach
+ * @param {(destination: object) => boolean} options.bannerAllowed
  */
 export function createActivityInbox({
     getAPI, demoMode = false, getUserId, getConfig, openScreen, closeScreen, routeTo, openChat, openInboxFilter,
-    openPokes, openForYou, storage = globalThis.localStorage, now = () => new Date(),
+    openPokes, openForYou, getForYou, showChats, notificationReach, notifications, bannerAllowed, storage = globalThis.localStorage, now = () => new Date(),
 }) {
+    let people, forYou;
+    const canOpen = (id, writing) => Boolean(forYou?.activityActor(id, writing));
     let demoConfig = null;
+    let plans;
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
     const hooks = { openPokes, openForYou };
     const bells = new Set();
@@ -84,6 +124,7 @@ export function createActivityInbox({
             summaryTask: null,
             readGeneration: 0,
             items: [],
+            blockedProfiles: new Set(),
             nextCursor: null,
             hasLoadedFirstPage: false,
             isLoading: false,
@@ -104,6 +145,11 @@ export function createActivityInbox({
 
     const config = () => ({ ...(getConfig?.() || {}), ...(demoConfig || {}) });
     const activityEnabled = () => config().activity_log_enabled === true;
+    const banner = createActivityBanner({
+        notificationReach,
+        allowed: destination => activityEnabled() && bannerAllowed?.(destination),
+        open: openDestination,
+    });
     const friendsEnabled = () => config().friends_enabled === true;
 
     async function ready() {
@@ -237,6 +283,13 @@ export function createActivityInbox({
         }
     }
 
+    // A feed refresh replaces its block list. Keep session blocks across
+    // that reset, including when an older Activity page is still in flight.
+    function allowedItem(item) {
+        return item.anonymous || !item.actors?.some(actor => isForYouProfile(actor) &&
+            (store.blockedProfiles.has(actor.user_id) || forYou?.activityBlocked(actor.user_id)));
+    }
+
     async function loadFirstPage() {
         const userId = currentUser();
         if (!userId || !activityEnabled()) return;
@@ -249,7 +302,8 @@ export function createActivityInbox({
         try {
             const page = await getActivityPage(request, userId);
             if (generation !== store.generation) return;
-            store.items = Array.isArray(page?.items) ? page.items : [];
+            store.items = Array.isArray(page?.items) ? page.items.filter(allowedItem) : [];
+            people?.reconcile(store.items);
             store.nextCursor = page?.next_cursor || null;
             store.hasLoadedFirstPage = true;
             store.pagingStopped = false;
@@ -276,7 +330,7 @@ export function createActivityInbox({
             const page = await getActivityPage(request, userId, store.nextCursor);
             if (generation !== store.generation) return;
             const known = new Set(store.items.map((item) => item.id));
-            const fresh = (Array.isArray(page?.items) ? page.items : []).filter((item) => !known.has(item.id));
+            const fresh = (Array.isArray(page?.items) ? page.items : []).filter((item) => !known.has(item.id) && allowedItem(item));
             store.items.push(...fresh);
             store.nextCursor = page?.next_cursor || null;
             // The server filters after its limit: a page can be empty with more after it.
@@ -378,15 +432,40 @@ export function createActivityInbox({
         if (isOpen()) closeScreen(screen);
     }
 
+    function refreshProfiles() {
+        const visit = store.visit;
+        if (!visit) return;
+        const next = getForYou?.();
+        if (!next || !activityEnabled()) {
+            if (forYou || !activityEnabled()) people?.reset();
+            forYou = null;
+            return;
+        }
+        void next.then(fy => {
+            if (store.visit !== visit || next !== getForYou?.() || !activityEnabled()) return;
+            forYou = fy;
+            render();
+        }).catch(() => null);
+    }
+
     /** NotificationsHub.beginVisit: the friends part of the count clears now; dots stay for the visit. */
     function beginVisit() {
         if (store.visit) return;
-        store.visit = { seenThrough: store.lastVisitAt };
+        const visit = store.visit = { seenThrough: store.lastVisitAt };
+        const api = getAPI(), revision = api.sessionRevision, userId = store.userId;
+        visit.current = () => store.visit === visit && isOpen() && activityEnabled() &&
+            userId === getUserId() && api === getAPI() && revision === api.sessionRevision;
+        const context = { api, owner:userId, current:visit.current, canOpen, request:path => forYou?.activityPhoto(path) };
+        visit.media = createActivityMedia(context);
+        people = createPeople({ ...context, openScreen, closeScreen, openDestination: openForYou });
+        refreshProfiles();
         recordVisit();
         renderBells();
     }
 
     function endVisit() {
+        people?.reset();
+        store.visit?.media.reset();
         store.visit = null;
         store.newThisVisit = new Set();
         recordVisit();
@@ -413,31 +492,15 @@ export function createActivityInbox({
                     label: [title, detail, time, isUnread ? COPY.unread : null].filter(Boolean).join(", "),
                 };
             }
-            const item = entry.item;
-            const isUnread = item.unread === true || store.newThisVisit.has(item.id);
-            const words = sentence(item);
-            const line = profileLine(item);
-            const shape = faces(item);
-            // A person's photo; a For You profile's needs the account's headers, so its letter.
-            const faceOf = (actor) => ({
-                url: !isForYouProfile(actor) && actor.profile_picture_url ? api?.assetURL?.(actor.profile_picture_url) || null : null,
-                letter: faceLetter(actor),
-                name: actorName(actor),
-            });
-            const shaped = shape.kind === "one" ? { ...shape, face: { ...faceOf(shape.actor), size: "one" } }
-                : shape.kind === "two" ? { ...shape, front: { ...faceOf(shape.front), size: "two" }, back: { ...faceOf(shape.back), size: "two" } }
-                    : shape;
-            return {
-                type: "activity", id: entry.id, index, isUnread, sentence: words, profileLine: line,
-                time: compactTime(item.latest_at, at), faces: shaped,
-                label: [words.plain, line, abbreviatedTime(item.latest_at, at), isUnread ? COPY.unread : null].filter(Boolean).join(", "),
-            };
+            const { item, id } = entry;
+            return activityEntry(item, id, index, api, at, item.unread === true || store.newThisVisit.has(item.id), profileLine(item), canOpen);
         });
     }
 
     function render() {
         if (!list || !isOpen() && !store.visit) return;
-        const entries = merge(activityEnabled() ? store.items : [], friendsEnabled() ? store.friends : [], now());
+        const items = activityEnabled() ? store.items.filter(allowedItem) : [];
+        const entries = merge(items, friendsEnabled() ? store.friends : [], now());
         const loading = store.isLoading || store.isLoadingFriends;
         const phase = entries.length ? "list" : loading ? "loading" : "empty";
         const rows = entryRows(entries);
@@ -447,7 +510,12 @@ export function createActivityInbox({
             rows: section.rows.map(({ index }) => rows[index]),
         }));
         list.setAttribute("aria-busy", String(phase === "loading"));
+        store.visit?.media.clearRows();
         list.innerHTML = listMarkup({ copy: COPY, phase, sections: grouped, loadingMore: store.isLoadingMore });
+        if (store.visit) for (const row of list.querySelectorAll("[data-activity-index]")) {
+            const { item } = entries[Number(row.dataset.activityIndex)];
+            if (item) store.visit.media.mount(row, item);
+        }
         watchForPaging(entries.length);
     }
 
@@ -473,15 +541,72 @@ export function createActivityInbox({
     function onScreenClick(event) {
         if (event.target.closest("[data-activity-action='close']")) return close();
         const row = event.target.closest("[data-activity-row]");
-        if (row) openRow(row.dataset.activityRow);
+        if (!row) return;
+        people?.cancelTap();
+        const button = event.target.closest("[data-activity-follow]");
+        if (button) {
+            const visit = store.visit;
+            const find = () => store.items.find(candidate => "activity-" + candidate.id === row.dataset.activityRow);
+            const item = find();
+            if (!item || !visit?.current()) return;
+            visit.tap = null;
+            // Confirming cancellation must never unfollow a newly approved request.
+            const offered = item.follow_back;
+            const current = () => {
+                const newer = find();
+                return visit.current() && newer?.follow_back === offered && Boolean(followButton(newer)) &&
+                    newer.profile.id === item.profile.id && newer.actors[0].user_id === item.actors[0].user_id &&
+                    canOpen(item.actors[0].user_id, true);
+            };
+            void changeFollow({ item, owner:store.userId, current, button }).then(state => {
+                if (!state || button.isConnected || !(find() === item ? visit.current() : current())) return;
+                find().follow_back = state;
+                render();
+            });
+            return;
+        }
+        if (event.target.closest("[data-activity-faces]")) {
+            const item = store.items.find(candidate => "activity-" + candidate.id === row.dataset.activityRow);
+            if (item && store.visit) {
+                store.visit.tap = null;
+                void people.open(item);
+            }
+            return;
+        }
+        openRow(row.dataset.activityRow);
     }
 
     function leave() {
         if (isOpen()) closeScreen(screen, { leaving: true });
     }
 
+    async function openPlan(planId, current) {
+        const isCurrent = () => {
+            const flags = getConfig();
+            return Boolean(current() && flags?.plans_enabled === true && flags.enable_chats && flags.enable_web_chats);
+        };
+        if (!isCurrent()) return;
+        try {
+            const { createPlans } = await import("../plans/index.js");
+            if (!isCurrent()) return;
+            plans ||= createPlans({ getAPI, getUserId, getConfig, demoMode, openChat, closeScreen,
+                openScreen: next => { leave(); openScreen(next); } });
+            await plans.open({ activityPlanId: planId, isCurrent });
+            // A session change while loading discards the read. Retire its loading screen too.
+            plans.sync();
+        } catch {
+            if (isCurrent()) void alertSheet({ title: "Couldn’t load. Try again." });
+        }
+    }
+
     /** NotificationsScreen.open: the row's dot clears, then its route runs. */
     function openRow(id) {
+        const visit = store.visit, api = getAPI(), revision = api?.sessionRevision;
+        if (!visit || !api) return;
+        // A late destination cannot cover a newer tap, even on the same row.
+        const tap = visit.tap = {};
+        const current = () => visit === store.visit && visit.tap === tap && isOpen() && store.userId &&
+            store.userId === getUserId() && api === getAPI() && revision === api.sessionRevision;
         if (id.startsWith("new-friend-")) {
             const friend = store.friends.find((candidate) => `new-friend-${candidate.user_id}` === id);
             if (!friend) return;
@@ -503,7 +628,11 @@ export function createActivityInbox({
         store.newThisVisit.delete(item.id);
         renderBells();
         render();
-        const action = destinationAction(item.destination);
+        openDestination(item.destination, current);
+    }
+
+    function openDestination(destination, current) {
+        const action = destinationAction(destination);
         if (action.type === "link") {
             routeTo?.(appURL(action.params));
         } else if (action.type === "inbox") {
@@ -512,10 +641,17 @@ export function createActivityInbox({
         } else if (action.type === "chat") {
             leave();
             openChat?.(action.chatId);
+        } else if (action.type === "plan") {
+            void openPlan(action.planId, current);
         } else if (action.type === "hook") {
             const hook = hooks[action.name];
             // Until the web has that screen, the row stays put, as an unknown route.
-            if (typeof hook === "function") hook(item.destination);
+            if (typeof hook === "function") hook(destination, current);
+        } else if (action.type === "none" && !isOpen() && current()) {
+            // MainTabView.showInbox sends a removed post or a future
+            // destination back to Activity, now in the Chats bell.
+            showChats?.();
+            void open();
         }
     }
 
@@ -531,35 +667,85 @@ export function createActivityInbox({
     // MARK: - Lifecycle
 
     function onVisibilityChange() {
+        plans?.sync();
+        if (document.hidden) banner.reset();
         if (document.hidden || !currentUser()) return;
         // Back in the foreground: the summary (30 s reuse) and recent friendships.
-        void refreshSummary();
+        void refreshSummary().then(offerReprompt);
         void loadFriends();
+    }
+
+    /** About weekly: what was missed while notifications can't reach them (./reprompt.js). */
+    async function offerReprompt() {
+        const { summary, userId, generation } = store;
+        if (!summary || !notifications?.canShow()) return;
+        const current = () => generation === store.generation && userId === getUserId?.();
+        try { await (await import("./reprompt.js")).offerReprompt({ summary, userId, current, notifications }); } catch (_) { /* The next foreground tries again. */ }
     }
 
     /** Right after sign-in: the count, then the friendships 3 s later, and live updates. */
     async function start() {
-        if (!currentUser()) return;
+        const user = currentUser(), api = getAPI(), revision = api?.sessionRevision, generation = store.generation;
+        if (!user || !api) return;
+        const current = () => user === getUserId() && api === getAPI() && revision === api.sessionRevision && generation === store.generation;
         await ready();
+        if (!current()) return;
         if (!started) {
             started = true;
             document.addEventListener("visibilitychange", onVisibilityChange);
+            window.addEventListener("valid:config-refreshed", () => { refreshProfiles(); if (store.visit) render(); });
+            window.addEventListener("valid:for-you-owner-blocked", event => {
+                if (!store.userId || store.userId !== getUserId()) return;
+                if (event.detail?.profileId) store.blockedProfiles.add(event.detail.profileId);
+                store.items = store.items.filter(allowedItem);
+                people?.reconcile(store.items);
+                if (store.visit) render();
+            });
+            window.addEventListener("pagehide", banner.reset);
+            window.addEventListener("valid:session-expired", banner.reset);
+            window.addEventListener(PROFILE_ACTIVITY_READ, () => {
+                if (currentUser() && activityEnabled()) live.receive({ type: "activity_changed" });
+            });
         }
         if (!realtimeOff) {
             try {
                 const stream = chatRealtime({ api: getAPI(), getUser: () => ({ id: getUserId?.() }) });
-                realtimeOff = stream.subscribe((event) => {
-                    if (currentUser() && activityEnabled()) live.receive(event);
+                const unsubscribe = stream.subscribe(event => {
+                    if (!current() || !activityEnabled() || !live.receive(event)) return;
+                    // Ignore an old account's queued copy, even if the same
+                    // browser signed back in before the stream reconnected.
+                    if (typeof event.id === "string" && event.id.startsWith("activity:") && !event.id.startsWith(`activity:${user}:`)) return;
+                    banner.receive(event, current);
                 });
+                // Calls may be off and Chats may not have opened yet. start()
+                // is idempotent on this account's one shared connection.
+                const sync = () => {
+                    banner.reset();
+                    if (current() && activityEnabled() && bannerAllowed?.()) stream.start();
+                };
+                window.addEventListener("valid:config-refreshed", sync);
+                realtimeOff = () => {
+                    unsubscribe();
+                    window.removeEventListener("valid:config-refreshed", sync);
+                    // Stop only on sign-out, never on muting Activity: the
+                    // shared stream may still be carrying calls or chats.
+                    if (!getUserId() || user === getUserId()) stream.stop();
+                };
+                sync();
             } catch (_) { /* No live stream: the foreground and 30 s rule still hold. */ }
         }
-        void refreshSummary();
+        void refreshSummary().then(offerReprompt);
         clearTimeout(launchFriendsTimer);
         launchFriendsTimer = setTimeout(() => void loadFriends(), LAUNCH_FRIENDS_DELAY_MS);
     }
 
     /** Signed out: nothing of the account stays. */
     function reset() {
+        people?.reset();
+        store.visit?.media.reset();
+        forYou = null;
+        banner.reset();
+        plans?.reset();
         clearTimeout(launchFriendsTimer);
         headerObserver?.disconnect();
         headerObserver = null;

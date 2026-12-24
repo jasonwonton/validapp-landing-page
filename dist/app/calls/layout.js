@@ -12,12 +12,22 @@ const pinIcon = `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fil
     <path class="call-pin-slash" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="m3 3 18 18"/>
 </svg>`;
 
+const CALL_ICONS = {
+    'chevron-down': '<path d="m5 9 7 7 7-7"/>',
+    'chevron-up': '<path d="m5 15 7-7 7 7"/>',
+    pip: '<path d="M21 11V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h5M7 9l4 4m0-4v4H7"/><rect x="13.5" y="14.5" width="8" height="6" rx="1.5" fill="currentColor"/>',
+    reconnect: '<path d="M4 11a8 8 0 0 1 14-4l2 2m0-5v5h-5M20 13a8 8 0 0 1-14 4l-2-2m0 5v-5h5"/>',
+    poor: '<path d="M2 9.5a15 15 0 0 1 20 0M5.5 14a10 10 0 0 1 3.5-2.2M15 11.8a10 10 0 0 1 3.5 2.2M12 10v5"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>',
+};
+export const callIcon = name => `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${CALL_ICONS[name]}</svg>`;
+
 export function createCallTile(isLocal) {
     const card = document.createElement("article");
     card.className = "call-participant";
     card.classList.toggle("is-local", isLocal);
     card.innerHTML = `<b class="call-participant-avatar" aria-hidden="true"></b>
-        <span aria-hidden="true"><i class="call-speaking"></i>${uiIcon("mic-off")}<strong></strong></span>
+        <i class="call-camera-off" aria-hidden="true">${uiIcon("video-off")}</i>
+        <span aria-hidden="true"><i class="call-speaking"></i>${uiIcon("mic-off")}<strong></strong><i class="call-poor">${callIcon("poor")}</i></span>
         <button type="button" class="call-pin" hidden>${pinIcon}</button>`;
     return {
         card, isLocal, tracks: new Map(), avatar: card.querySelector("b"),

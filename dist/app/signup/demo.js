@@ -25,6 +25,7 @@ export function createDemo(api) {
     let kindFailures = 0;
 
     function schoolName(id) {
+        if (String(api.profile?.school_id) === String(id)) return api.profile.school_name;
         const all = [...(api.resolvedSchools || []), ...(api.nearbySchools || [])];
         return all.find((school) => String(school.id) === String(id))?.name || "";
     }

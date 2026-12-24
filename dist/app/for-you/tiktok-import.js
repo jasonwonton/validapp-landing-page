@@ -48,6 +48,16 @@ function handleLine(s, current, match) {
     }
 }
 
+// TikTokImportCopy.profileNote. A preview can say a handle is available
+// and lose it before the actual import. Never infer a match from post counts.
+function profileNote(status, current) {
+    const reason = status.profile?.notes?.name;
+    const handle = status.profile?.handle || status.handle;
+    if (reason === "taken" && handle) return `@${handle} was taken on Valid, so you’re still @${current}.`;
+    if (["invalid", "refused", "taken"].includes(reason)) return `Your handle didn’t change, so you’re still @${current}.`;
+    return "";
+}
+
 function cover(item, chosen) {
     const enabled = item.state === "listed" && !item.reason;
     const seconds = Math.round(item.duration_ms / 1000);
@@ -87,16 +97,47 @@ export async function importTikTok({ api, identity, current }) {
             const dismiss = dialog.querySelector("[data-import-done]");
             const bound = () => Boolean(previewId && previewId === status?.import_id && lastPreview?.id === previewId
                 && lastPreview.owner === owner && lastPreview.identity === identity.id);
+            // /current is account-wide. Keep another known profile's jobs read-only.
+            // After a restart only allow stop/undo for an explicitly named source.
+            const otherProfile = () => lastPreview?.owner === owner && lastPreview.id === status?.import_id
+                && lastPreview.identity !== identity.id;
+            const sourceHandle = () => status?.handle;
+            const canManage = () => bound() || (!otherProfile() && Boolean(sourceHandle()));
+            const scope = () => {
+                if (bound()) return "";
+                if (otherProfile()) return "Switch to the For You profile that started this import to manage it.";
+                const source = sourceHandle() ? ` from @${sourceHandle()}` : "";
+                return `This import${source} may belong to another For You profile on your account.`;
+            };
             const note = dialog.querySelector("[role=status]");
             let timer, status, requestId, previewId, previousText;
             let busy = false;
+            let failedPolls = 0, pollAt = 0;
+            function schedulePoll() {
+                const delay = Math.max(1500, Number(status.poll_after_ms) || 2000);
+                pollAt = Date.now() + delay * 2 ** failedPolls;
+                syncPoll();
+            }
+            // Preserve the server's delay and the transient backoff across a
+            // background trip. Only a pending read can resume on return.
+            function syncPoll() {
+                clearTimeout(timer);
+                if (document.hidden) return;
+                if (!active()) return close();
+                if (pollAt) timer = setTimeout(() => void run("poll"), Math.max(0, pollAt - Date.now()));
+            }
             const active = () => dialog.open && owner === api.userId() && current();
             const path = () => base + "/" + encodeURIComponent(status.import_id);
             const selected = () => [...host.querySelectorAll("[data-video]:checked")].map((input) => input.value);
             const close = () => done(null);
+            const checkAccess = () => { if (!active()) close(); };
+            document.addEventListener("visibilitychange", syncPoll);
+            window.addEventListener("valid:config-refreshed", checkAccess);
             window.addEventListener(PROFILES_CHANGED, close);
             dialog.addEventListener("close", () => {
                 clearTimeout(timer);
+                document.removeEventListener("visibilitychange", syncPoll);
+                window.removeEventListener("valid:config-refreshed", checkAccess);
                 window.removeEventListener(PROFILES_CHANGED, close);
             }, { once: true });
 
@@ -168,7 +209,7 @@ export async function importTikTok({ api, identity, current }) {
                             <div aria-hidden="true" class="fy-import-videos">${'<div class="fy-import-cover"></div>'.repeat(6)}</div>
                             <p>This can take a minute. You can close this and come back.</p>`;
                     } else {
-                        changed = true;
+                        if (!otherProfile()) changed = true;
                         const chosen = items.filter(item => item.state !== "listed");
                         const profileState = s.profile?.state;
                         const profile = ["applied", "partial"].includes(profileState) ? "Profile updated to match your TikTok"
@@ -178,8 +219,9 @@ export async function importTikTok({ api, identity, current }) {
                             <progress aria-label="Importing" max="${chosen.length || 1}" value="${count + Number(s.counts?.skipped || 0) + Number(s.counts?.failed || 0)}"></progress>
                             ${rows(chosen)}</div><p>You can close this. We’ll keep going.</p>`;
                     }
-                    footer.innerHTML = button("stop", s.state === "resolving" ? "Stop" : "Stop importing");
-                    timer = setTimeout(() => void run("poll"), Math.max(1500, Number(s.poll_after_ms) || 2000));
+                    if (!bound()) host.insertAdjacentHTML("beforeend", `<p>${esc(scope())}</p>`);
+                    if (canManage()) footer.innerHTML = button("stop", s.state === "resolving" ? "Stop" : "Stop importing");
+                    schedulePoll();
                     return;
                 }
                 if (s.failure_code === "tiktok_handle_taken") {
@@ -195,16 +237,18 @@ export async function importTikTok({ api, identity, current }) {
                         ${button("another", "Try again")}`;
                     return;
                 }
+                const nameNote = bound() && count && s.profile?.use_profile ? profileNote(s, identity.username) : "";
                 const summary = [count + " posted"];
                 if (s.counts?.skipped) summary.push(s.counts.skipped + " skipped");
                 if (s.counts?.failed) summary.push(s.counts.failed + " failed");
                 const failed = items.filter(item => item.state === "failed" || (item.state === "skipped" && item.reason !== "cancelled"));
                 host.innerHTML = `<div class="fy-import-card fy-import-center">
                     ${removed && !count ? `<h3>Removed ${removed} ${removed === 1 ? "post" : "posts"}</h3><p>Your imported TikToks are off your profile.</p>`
-                        : `<h3>${esc(summary.join(" · "))}</h3>${count ? "<p>They’re on your For You profile now.</p>" : ""}`}</div>
+                        : `<h3>${esc(summary.join(" · "))}</h3>${count ? `<p>${esc(scope() || "They’re on your For You profile now.")}</p>` : ""}`}
+                    ${nameNote ? `<p>${esc(nameNote)}</p>` : ""}</div>
                     ${failed.length ? `<div class="fy-import-card">${rows(failed)}</div>` : ""}
                     ${s.can_retry && bound() ? button("confirm-retry", "Try again") : ""}`;
-                footer.innerHTML = button("done", "Done", "primary") + (s.can_undo ? button("remove", "Remove imported posts") : button("another", "Import more"));
+                footer.innerHTML = button("done", "Done", "primary") + (s.can_undo && canManage() ? button("remove", "Remove imported posts") : button("another", "Import more"));
             }
 
             async function verifyDestination(audience) {
@@ -217,8 +261,10 @@ export async function importTikTok({ api, identity, current }) {
             }
 
             async function run(action) {
-                if (busy || !active()) return;
+                if (!active()) return close();
+                if (busy || (action === "poll" && document.hidden)) return;
                 clearTimeout(timer);
+                pollAt = 0;
                 note.textContent = "";
                 if (action === "done") return close();
                 if (action === "another") {
@@ -239,15 +285,17 @@ export async function importTikTok({ api, identity, current }) {
                     return;
                 }
                 if (action === "remove" || action === "stop" || action === "report" || action === "confirm-retry") {
+                    const destructive = action === "remove" || action === "stop";
+                    if (destructive && !canManage()) return;
                     const posted = status.counts?.posted || 0;
                     const [message, next, label] = {
                         "confirm-retry": ["Post the failed videos again with the same settings?", "retry", "Retry failed videos"],
-                        remove: ["They come off your profile. Your name, photo and bio stay as they are.", "undo", `Remove ${posted} ${posted === 1 ? "post" : "posts"}`],
+                        remove: ["Only the imported posts will be removed. The profile’s name, photo and bio stay the same.", "undo", `Remove ${posted} ${posted === 1 ? "post" : "posts"}`],
                         stop: ["Videos already posted stay on your profile.", "cancel", "Stop"],
                         report: ["Report this TikTok account as yours?", "report-holder", "Report it"],
                     }[action];
                     const heading = action === "remove" ? "Remove imported posts?" : action === "stop" ? "Stop importing?" : "";
-                    host.innerHTML = `<div class="fy-import-card">${heading ? `<h3>${heading}</h3>` : ""}<p>${message}</p></div>`;
+                    host.innerHTML = `<div class="fy-import-card">${heading ? `<h3>${heading}</h3>` : ""}${destructive && !bound() ? `<p>${esc(scope())}</p>` : ""}<p>${message}</p></div>`;
                     footer.innerHTML = button(next, label) + button("back", "Cancel");
                     return;
                 }
@@ -263,10 +311,18 @@ export async function importTikTok({ api, identity, current }) {
                         if (text !== previousText) requestId = crypto.randomUUID();
                         previousText = text;
                         if (!(await verifyDestination()) || !active()) return close();
-                        answer = await api.request(base, { method: "POST", body: { text, client_request_id: requestId } });
-                        if (owner !== api.userId() || !current()) return;
-                        previewId = answer.import_id;
-                        lastPreview = { owner, identity: identity.id, id: previewId };
+                        try {
+                            answer = await api.request(base, { method: "POST", body: { text, client_request_id: requestId } });
+                            if (owner !== api.userId() || !current()) return;
+                            previewId = answer.import_id;
+                            lastPreview = { owner, identity: identity.id, id: previewId };
+                        } catch (error) {
+                            if (error?.detail?.code !== "tiktok_import_busy" || !active()) throw error;
+                            // Another tab may have started it. Never bind that job to this profile.
+                            answer = await api.request(base + "/current");
+                            if (!answer || answer.import_id !== error.detail.import_id) throw error;
+                            previewId = lastPreview?.id;
+                        }
                     } else if (action === "start") {
                         const ids = selected();
                         const audience = host.querySelector("select").value;
@@ -277,22 +333,36 @@ export async function importTikTok({ api, identity, current }) {
                         answer = await api.request(path() + "/start", { method: "POST", body: { source_video_ids: ids, use_profile: useProfile, audience } });
                     } else if (action === "current") answer = await api.request(base + "/current");
                     else if (action === "poll") answer = await api.request(path());
-                    else if (action === "cancel") answer = await api.request(path(), { method: "DELETE" });
-                    else if (["undo", "retry", "report-holder"].includes(action)) {
+                    else if (action === "cancel" || action === "undo") {
+                        if (!canManage() || !(await verifyDestination()) || !active()) return close();
+                        changed = true;
+                        answer = action === "cancel" ? await api.request(path(), { method: "DELETE" })
+                            : await api.request(path() + "/undo", { method: "POST" });
+                    } else if (action === "retry" || action === "report-holder") {
                         if (action === "retry" && (!bound() || !(await verifyDestination(lastPreview.choice?.audience)) || !active())) return close();
-                        if (action === "retry" || action === "undo") changed = true;
+                        if (action === "retry") changed = true;
                         answer = await api.request(path() + "/" + action, { method: "POST" });
                         if (action === "report-holder") answer = { ...status, reported_holder: true, can_report_holder: false };
                     } else return;
-                    if (!active()) return;
+                    if (!active()) return close();
                     if (action === "current") {
                         previewId = lastPreview?.id;
                         if (answer?.state === "cancelled") answer = null;
                     }
+                    failedPolls = 0;
                     status = answer;
                     render();
                 } catch (error) {
-                    if (!active()) return;
+                    if (!active()) return close();
+                    const transient = error?.status === 0 || error?.status === 408 || error?.status >= 500;
+                    // A lost Stop reply leaves the job's state unknown. Resume
+                    // status reads, never the DELETE or its confirmation.
+                    if (action === "cancel" && transient) render();
+                    if (action === "poll" && failedPolls < 2 && transient) {
+                        failedPolls++;
+                        schedulePoll();
+                        return;
+                    }
                     note.textContent = error?.detail?.message || "Couldn’t load your import. Try again.";
                     if (action === "poll" || action === "current") {
                         footer.textContent = "";

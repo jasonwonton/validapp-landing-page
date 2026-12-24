@@ -74,7 +74,6 @@ export async function exportVideo({ model, sources, sound = null, canvas, host, 
             audio = new AudioContext();
             output = audio.createMediaStreamDestination();
             stream.addTrack(output.stream.getAudioTracks()[0]);
-            await audio.resume();
         }
         const chunks = [];
         recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: total > 60 ? 5_000_000 : 7_000_000, audioBitsPerSecond: 128_000 });
@@ -128,7 +127,8 @@ export async function exportVideo({ model, sources, sound = null, canvas, host, 
                 onError: reject,
             });
             alive();
-            player.load({ clips, sound }).then(() => {
+            // Sound that never starts (no speaker, a busy one) ends here, by Close or as stuck.
+            Promise.resolve(audio?.resume()).then(() => player.load({ clips, sound })).then(() => {
                 draw(0);
                 recorder.start(1000);
                 recorder.pause();

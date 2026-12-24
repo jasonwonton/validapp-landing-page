@@ -1,13 +1,17 @@
 /* School email (settings/school-email.js): the profile row, the badge and the sheet. */
 
 /* SchoolEmailBadgeColors: mint pages and pill; the outline is the app's dark teal. */
-.school-email-slot, .school-email-sheet { --school-email-pages: #d9f7eb; --school-email-pill: #d9f7eb; --school-email-action: #8e8e93; }
-:root[data-theme="dark"] :is(.school-email-slot, .school-email-sheet) { --school-email-pages: #1c4a45; --school-email-pill: #173838; --school-email-action: #a1b0b3; }
+.school-email-slot, .school-email-sheet, .school-email-badged { --school-email-pages: #d9f7eb; --school-email-pill: #d9f7eb; --school-email-action: #8e8e93; }
+:root[data-theme="dark"] :is(.school-email-slot, .school-email-sheet, .school-email-badged) { --school-email-pages: #1c4a45; --school-email-pill: #173838; --school-email-action: #a1b0b3; }
 
 .school-email-mark { width: 20px; height: 16px; flex: none; fill: none; stroke: var(--dark-teal); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .school-email-mark.is-verified .school-email-book { fill: var(--school-email-pages); }
 .school-email-mark.is-action { stroke: var(--school-email-action); }
 .school-email-check { stroke-width: 2.5; }
+
+.school-email-badged { display: inline-flex; align-items: center; flex: none; vertical-align: -1px; margin-left: 4px; }
+.school-email-badged .school-email-mark { width: 16px; height: 13px; }
+:is(.school-email-slot, .school-email-badged)[hidden] { display: none; }
 
 /* Its own row under the school, before the bio. */
 .school-email-slot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; min-width: 0; }

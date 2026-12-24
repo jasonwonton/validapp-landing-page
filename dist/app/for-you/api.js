@@ -3,9 +3,19 @@
 // (cookie session, timeouts, friendly errors); on the localhost demo they go
 // to for-you/demo.js instead. Nothing here touches api.js.
 
+import { isAltOwner } from "./model.js";
 import { clientVersion } from "./contract.js";
 
 const enc = encodeURIComponent;
+
+// Reconcile an ambiguous reaction using the exact post in this session.
+// Profile posts are only readable through the profile refresh endpoint.
+export async function readReactionCard(api, post, signal) {
+    const card = isAltOwner(post)
+        ? (await api.refreshPosts([post.id], { signal })).posts.find(item => item.id === post.id)
+        : await api.post(post.id, { signal });
+    if (card?.id === post.id) return card;
+}
 
 export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, demo = null }) {
     const headers = () => {
@@ -13,8 +23,10 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         return version ? { "X-Client-Version": version } : {};
     };
 
-    async function call(path, { method = "GET", body, keepalive = false } = {}) {
+    async function call(path, { method = "GET", body, keepalive = false, signal, cache } = {}) {
         const options = { method, headers: headers() };
+        if (signal) options.signal = signal;
+        if (cache) options.cache = cache;
         // A FormData body (a comment's photo) goes as it is: the browser writes its multipart boundary.
         if (body !== undefined) options.body = body instanceof FormData ? body : JSON.stringify(body);
         if (keepalive && !demo) return beacon(path, options);
@@ -42,6 +54,15 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
 
     const u = () => enc(getUserId());
 
+    // As on iOS, likes and reports on a profile post address its author.
+    // The server resolves the actor from the signed-in viewer's selection.
+    function actionPath(post) {
+        const profile = isAltOwner(post) ? `/posting-identities/${enc(post.owner.user_id)}` : "";
+        return `/users/${u()}${profile}/posts/${enc(post.id)}`;
+    }
+
+    const acting = (joiner, actor) => (actor ? `${joiner}acting_identity_id=${enc(actor)}` : "");
+
     return {
         /** A call on this API's terms (comments-api.js). */
         request: call,
@@ -55,29 +76,33 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             if (getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
             return answer;
         },
-        page({ cursor = null, entry = null } = {}) {
+        page({ cursor = null, entry = null, signal } = {}) {
             const query = new URLSearchParams({ ring: "for_you" });
             if (cursor) query.set("cursor", cursor);
             if (entry) query.set("entry", entry);
-            return call(`/users/${u()}/for-you?${query}`);
+            return call(`/users/${u()}/for-you?${query}`, { signal });
         },
-        refreshPosts(postIds) {
-            return call(`/users/${u()}/for-you-profile-posts/refresh`, { method: "POST", body: { post_ids: postIds } });
+        refreshPosts(postIds, { signal } = {}) {
+            return call(`/users/${u()}/for-you-profile-posts/refresh`, { method: "POST", body: { post_ids: postIds }, signal });
         },
         postEvents(body, { keepalive = false } = {}) {
             return call(`/users/${u()}/post-events`, { method: "POST", body, keepalive });
         },
-        like(post) { return call(`/users/${u()}/posts/${enc(post.id)}/like`, { method: "PUT" }); },
-        unlike(post) { return call(`/users/${u()}/posts/${enc(post.id)}/like`, { method: "DELETE" }); },
-        setRepost(postId, saved, publicRepost) {
-            const query = saved && publicRepost ? "?public=true" : "";
+        // A like and a public repost name the profile this page shows. When
+        // another device has since picked a different one, the server writes
+        // nothing and answers 409 `for_you_profile_changed`.
+        like(post, actor) { return call(`${actionPath(post)}/like${acting("?", actor)}`, { method: "PUT" }); },
+        unlike(post, actor) { return call(`${actionPath(post)}/like${acting("?", actor)}`, { method: "DELETE" }); },
+        /** `profile`: whose public repost it is; none keeps the save private. */
+        setRepost(postId, saved, profile) {
+            const query = saved && profile ? `?public=true${acting("&", profile)}` : "";
             return call(`/users/${u()}/posts/${enc(postId)}/save${query}`, { method: saved ? "PUT" : "DELETE" });
         },
         report(post, reason, details = "") {
             const body = { reason };
             const trimmed = String(details || "").trim().slice(0, 500);
             if (trimmed) body.details = trimmed;
-            return call(`/users/${u()}/posts/${enc(post.id)}/reports`, { method: "POST", body });
+            return call(`${actionPath(post)}/reports`, { method: "POST", body });
         },
         comments(post, { cursor = null } = {}) {
             const query = new URLSearchParams(cursor ? { cursor } : { offset: "0" });
@@ -133,16 +158,22 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
             if (cursor) params.set("cursor", cursor);
             return call(`/users/${u()}/hashtags/${enc(tag)}/posts?${params}`);
         },
-        sound(soundId) { return call(`/users/${u()}/sounds/${enc(soundId)}`); },
-        soundPosts(soundId, { cursor = null } = {}) { return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
+        sound(soundId, { audioOnly = false, signal } = {}) {
+            return call(`/users/${u()}/sounds/${enc(soundId)}${audioOnly ? "?fields=audio" : ""}`, { signal });
+        },
+        soundPosts(soundId, { cursor = null, signal } = {}) {
+            return call(`/users/${u()}/sounds/${enc(soundId)}/posts${cursor ? `?cursor=${enc(cursor)}` : ""}`, { signal });
+        },
         saveSound(soundId, saved) { return call(`/users/${u()}/saved-sounds/${enc(soundId)}`, { method: saved ? "PUT" : "DELETE" }); },
         /** Watch history (watch-history.js): the server's copy, newest first, and Clear. */
         watchedPosts(cursor = null) { return call(`/users/${u()}/watched-posts${cursor ? `?cursor=${enc(cursor)}` : ""}`); },
         clearWatchedPosts() { return call(`/users/${u()}/watched-posts`, { method: "DELETE" }); },
         /** One post on its own (a link, a notification): GET /users/{u}/posts/{p}. */
-        post(postId) { return call(`/users/${u()}/posts/${enc(postId)}`); },
+        post(postId, { signal, cache } = {}) { return call(`/users/${u()}/posts/${enc(postId)}`, { signal, cache }); },
+        /** Creator feedback on the viewer's own post (post-insight.js): `{ insight }`, or null in it. */
+        postInsight(postId) { return call(`/users/${u()}/posts/${enc(postId)}/insight`); },
         /** Settings (settings.js): the For You feed switch and Refresh your For You. */
-        feedSettings() { return call(`/users/${u()}/for-you-feed`); },
+        feedSettings({ playEndCard = false } = {}) { return call(`/users/${u()}/for-you-feed${playEndCard ? "?play_end_card=true" : ""}`); },
         setFeedSettings(enabled) { return call(`/users/${u()}/for-you-feed`, { method: "PUT", body: { enabled } }); },
         refresh(requestId) { return call(`/users/${u()}/for-you-refresh`, { method: "POST", body: { request_id: requestId } }); },
         /** The share sheet (share.js): the account's chats, a send, and the finished shares. */
@@ -167,12 +198,24 @@ export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, dem
         },
         /** Who is signed in now: a long task (a send round) notes it when it starts. */
         account() { return getUserId(); },
+        /** A queued share must not resume if the same user signs in again. */
+        shareSession(owner) {
+            const account = getAPI(), revision = account?.sessionRevision;
+            return () => owner && getUserId() === owner && getAPI() === account && account?.sessionRevision === revision;
+        },
         /** One chat send for `owner` (the account the round started for); refused once it has signed out. */
         async sendToChat(chatId, body, requestId, owner = getUserId()) {
             if (!owner || getUserId() !== owner) throw Object.assign(new Error("The account changed"), { status: 0, staleAccount: true });
             return getAPI().sendChatMessage(owner, chatId, { body, client_request_id: requestId, reply_to_message_id: null });
         },
         reportShares(shares) { return call(`/users/${u()}/post-shares`, { method: "POST", body: { shares } }); },
+        /** One step of Save video: `ready` with a short link, `processing` or `failed` (save-video.js polls it). */
+        savedVideo(postId, { signal } = {}) { return call(`/users/${u()}/posts/${enc(postId)}/saved-video`, { method: "POST", signal }); },
+        /** /config's Save video row, and whether the server takes its share report. */
+        saveVideo() {
+            const config = getConfig() || {};
+            return { enabled: config.for_you_web_save_video_enabled === true, reported: config.for_you_save_video_share_enabled === true };
+        },
         /** The web has chats for this account (the share sheet's chats row). */
         chatsEnabled() {
             const config = getConfig() || {};

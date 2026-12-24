@@ -1,40 +1,33 @@
 import { mediaImageMarkup } from "../media-url.js";
 import { uiIcon } from "../ui-icons.js";
 import { userMessage } from "../user-message.js";
-import { CHAT_REACTIONS, compactChatTime, displayMember, escapeChatHTML as esc, safeMediaURL } from "./models.js";
+import { compactChatTime, displayMember, escapeChatHTML as esc, safeMediaURL } from "./models.js";
 
-function personRow(person, index, api, kind) {
+function personRow(person, index, api, kind, mark) {
     const name = displayMember(person);
     const initial = Array.from(name)[0].toUpperCase();
     const image = safeMediaURL(person.profile_picture_url_thumb, api) || safeMediaURL(person.profile_picture_url, api);
     const avatar = image ? mediaImageMarkup(image, { initials: initial }) : esc(initial);
     const time = compactChatTime(person.reacted_at);
-    const reaction = CHAT_REACTIONS.find(([key]) => key === person.reaction_type)?.[1];
-    const seen = kind === "readers" || (kind === "views" && person.opened);
     const label = kind === "readers" ? ` aria-label="${esc(name)}, seen"` : "";
-    const detail = kind === "views" ? `<small>${person.opened ? Number(person.view_count || 1) + "×" : "Not opened"}</small>`
-        : time ? `<time datetime="${esc(person.reacted_at)}">${time}</time>` : "";
-    const badge = kind === "reactions" ? reaction || uiIcon("smile") : seen ? uiIcon("checkmark-circle-filled") : "";
-    return `<button type="button" data-message-person="${index}"${label}>
+    const detail = time ? `<time datetime="${esc(person.reacted_at)}">${time}</time>` : "";
+    const badge = kind === "reactions" ? mark?.(person) || uiIcon("smile") : uiIcon("checkmark-circle-filled");
+    return `<div class="chat-reactor-row"><button type="button" data-message-person="${index}"${label}>
         <span class="chat-avatar" aria-hidden="true">${avatar}</span>
-        <span><strong>${esc(name)}</strong>${detail}</span>
+        <span><strong>${esc(name)}</strong>${detail}</span></button>
         <b>${badge}</b>
-    </button>`;
+        ${kind === "reactions" ? `<span class="add-slot" data-add-slot="${esc(person.user_id)}" hidden></span>` : ""}
+    </div>`;
 }
 
 async function fetchPeople(api, item) {
     if (item.kind === "readers") return item.readers();
-    if (item.kind === "views") {
-        const response = await api.getChatViewOnceReceipts(item.viewer, item.chatId, item.messageId);
-        if (response?.message_id !== item.messageId || !Array.isArray(response.members)) throw new Error();
-        return response.members;
-    }
     return api.getChatMessageReactors(item.viewer, item.chatId, item.messageId);
 }
 
 // Each opening owns its requests, including when someone closes and reopens
-// the same message or switches from media receipts to ordinary readers.
-export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openProfile }) {
+// the same message or switches from reactions to readers.
+export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openProfile, mark, onDrawn, offerAdds }) {
     dialog.innerHTML = `<div class="chat-reactors-content">
         <header><span></span><strong></strong><button type="button" data-close-people>Done</button></header>
         <section aria-live="polite"></section></div>`;
@@ -43,6 +36,7 @@ export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openPr
     let active = null;
 
     function close() {
+        active?.life.abort();
         active = null;
         heading.textContent = "";
         body.replaceChildren();
@@ -64,7 +58,7 @@ export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openPr
     async function load(item) {
         if (!sync(item)) return;
         const reactions = item.kind === "reactions";
-        heading.textContent = reactions ? "Reactions" : item.kind === "views" ? "Opened by" : "Seen by";
+        heading.textContent = reactions ? "Reactions" : "Seen by";
         body.innerHTML = `<p class="chat-reactors-status">${reactions ? "Loading reactions…" : "Loading…"}</p>`;
         try {
             const ready = await ensureBlocks({ feed: true });
@@ -74,10 +68,11 @@ export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openPr
             if (!sync(item)) return;
             item.people = people.filter(person => allowed(item, person));
             if (item.kind === "readers") heading.textContent = "Seen by " + item.people.length;
-            const empty = item.kind === "views" ? "No recipients yet." : "No one has read this yet.";
-            body.innerHTML = item.people.length ? item.people.map((person, index) => personRow(person, index, api, item.kind)).join("")
+            body.innerHTML = item.people.length ? item.people.map((person, index) => personRow(person, index, api, item.kind, mark)).join("")
                 : reactions ? `<div class="chat-reactors-status">${uiIcon("smile")}<strong>No reactions yet</strong>Reactions to this message will appear here.</div>`
-                : `<p class="chat-reactors-status">${empty}</p>`;
+                : `<p class="chat-reactors-status">No one has read this yet.</p>`;
+            onDrawn?.();
+            item.adds?.fill();
         } catch (error) {
             if (!sync(item)) return;
             body.innerHTML = `<div class="chat-reactors-status"><strong>${reactions ? "Couldn't load reactions" : "Couldn't load receipts"}</strong>
@@ -107,9 +102,15 @@ export function bindMessagePeople({ dialog, api, ensureBlocks, isBlocked, openPr
 
     return { close, sync, show(scope) {
         if (!scope.current()) return;
-        active = { ...scope, people: [] };
+        active?.life.abort();
+        const item = active = { ...scope, people: [], life: new AbortController() };
         dialog.showModal();
         body.scrollTop = 0;
-        void load(active);
+        void load(item);
+        if (item.kind !== "reactions") return;
+        void offerAdds?.({
+            root: body, noticesAfter: body, signal: item.life.signal, current: () => active === item && dialog.open && item.current(),
+            find: id => { const person = item.people.find(reactor => reactor.user_id === id); return person ? { person } : null; },
+        })?.then(adds => { item.adds = adds; }, () => null);
     } };
 }

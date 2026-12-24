@@ -4,13 +4,15 @@
 // "Share" with search and close; the account's chats in one row (pick, then
 // Send, each one Sending… then Sent, and the sheet closes once all are sent);
 // Copy link and the apps (Snapchat, Instagram, TikTok, Messages, More); then
-// Not interested and Report. Every finished share is reported to the server
-// with its coarse destination (POST /post-shares), never a recipient or text.
+// Save video, Not interested and Report. Every finished share is reported to
+// the server with its coarse destination (POST /post-shares), never a
+// recipient or text.
 //
-// Not here, and why (parity-list 2.4, 2.5): Save video brands the video with
-// the creator's handle on the iPhone (ForYouBrandedVideoExport), which a
-// browser can't re-encode; Reply with video needs posting.
+// Save video needs the server to put the creator's badge on the copy, so its
+// row waits for /config's for_you_web_save_video_enabled (save-video.js).
 
+import { uiIcon } from "../ui-icons.js";
+import { alertSheet } from "../ui-dialogs.js";
 import { COPY } from "./model.js";
 import { ICONS, esc } from "./view.js";
 import { openSheet } from "./sheets.js";
@@ -41,6 +43,18 @@ export const SHARE_COPY = Object.freeze({
     copyLink: "Copy link",
     copied: "Copied",
     linkFailed: "Couldn’t share the link. Try again.",
+    saveVideo: "Save video",
+    downloading: "Downloading…",
+    saving: "Saving…",
+    saved: "Saved",
+    keepOpen: "Keep this screen open while the video is saved.",
+    // The web's own words: a browser may need a second tap (the Vault's save, vault/index.js),
+    // and never says what became of a download (share-cards.js). The iPhone has neither.
+    videoReady: "Your video is ready",
+    downloadStarted: "Download started.",
+    saveFailedTitle: "Couldn't save video",
+    downloadFailed: "The video couldn't be downloaded. Please try again.",
+    ok: "OK",
 });
 const sendLabel = (count) => (count === 1 ? "Send" : `Send to ${count}`);
 const failureMessage = (names) => (names.length === 1 && names[0] ? `Couldn't send to ${names[0]}. Tap Retry.` : `Couldn't send to ${names.length} chats. Tap Retry.`);
@@ -91,6 +105,21 @@ export function sendableChats(chats) {
         && chat.people_request_messages_held !== true && chat.has_viewer_blocked_member !== true);
 }
 
+/**
+ * ForYouVideoDownload.allowed: anyone's public video, and your own unless it
+ * answers someone else's post or comment and that source says no. An unknown
+ * audience fails closed. `main` owners are matched by account id: the server
+ * marks `is_mine` on For You profiles only.
+ */
+export function canSaveVideo(post, viewerId) {
+    if (post?.kind !== "video") return false;
+    if (post.audience === "everyone") return true;
+    const owner = post.owner || {};
+    const mine = owner.is_mine === true || (owner.identity_kind !== "alt" && Boolean(viewerId) && owner.user_id === viewerId);
+    return mine && (post.reply_source_allows_export === true
+        || !(post.requires_online_access || post.reply_to_comment || post.reply_to));
+}
+
 const chatName = (chat) => String(chat.display_name || chat.name || "").trim();
 const isPhone = () => /iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent || "");
 const APP_ART = { snapchat: "snapchat-logo.webp", instagram: "instagram.webp", tiktok: "tiktok-icon-black-square.webp" };
@@ -112,12 +141,15 @@ const ICON_GROUP = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" 
  * @param {boolean} options.canNotInterested
  * @param {(shares: object[]) => void} [options.onShared] a finished share (report sent through `api`)
  */
-export function shareSheet({ post = null, profile = null, api, chatsEnabled, canNotInterested = false, onShared = () => {} }) {
+export function shareSheet({ post = null, profile = null, api, chatsEnabled, canNotInterested = false, checkReply = null, onShared = () => {} }) {
+    const owner = api.account();
+    const sameSession = api.shareSession(owner);
     const style = api.linkStyle();
     // A profile's link carries no token and its shares are not reported (ForYouShareSheet.shared).
     const linkFor = (token) => (post ? postLink(post.id, { ...style, token }) : profileLink(profile.identityId, style));
     const line = post ? shareLine(post) : `@${profile.handle} on Valid`;
     const internalLink = linkFor(null);
+    const canSave = Boolean(post) && api.saveVideo().enabled && canSaveVideo(post, owner);
     const action = (choice, icon, label, destructive = false) => `<button class="fy-share-action${destructive ? " is-destructive" : ""}" type="button" data-fy-choice="${choice}"><span class="fy-share-circle">${icon}</span><span>${label}</span></button>`;
     const app = (name, art, label) => `<button class="fy-share-action" type="button" data-fy-app="${name}"><span class="fy-share-circle${art.startsWith("<img") ? " is-art" : ""} is-${name}">${art}</span><span data-fy-app-label>${label}</span></button>`;
     return openSheet({
@@ -145,11 +177,14 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 ${app("more", ICONS.more, "More")}
             </div>
             <p class="fy-share-line" data-fy-link-failed hidden>${SHARE_COPY.linkFailed}</p>
-            ${post && !post.owner?.is_mine ? `<hr class="fy-share-divider">
+            ${post ? `<section data-fy-post-actions ${post.owner?.is_mine && !canSave ? "hidden" : ""}>
+            <hr class="fy-share-divider">
             <div class="fy-share-row">
+                ${canSave ? `<button class="fy-share-action" type="button" data-fy-save><span class="fy-share-circle">${uiIcon("save-down")}</span><span data-fy-save-label aria-live="polite">${SHARE_COPY.saveVideo}</span></button>` : ""}
                 ${canNotInterested ? action("not_interested", ICONS.heartSlash, COPY.notInterested) : ""}
-                ${action("report", ICONS.flag, COPY.report, true)}
-            </div>` : ""}
+                ${post.owner?.is_mine ? "" : action("report", ICONS.flag, COPY.report, true)}
+            </div>
+            <p class="fy-share-line fy-share-keep-open" data-fy-save-note role="status" hidden></p></section>` : ""}
             <div class="fy-share-send" data-fy-send-bar hidden>
                 <p class="fy-share-send-error" data-fy-send-error role="alert" hidden></p>
                 <button class="primary-button fy-share-send-button" type="button" data-haptic="manual" data-fy-send></button>
@@ -157,6 +192,15 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
         </div>`,
         onReady: ({ dialog, done }) => {
             const $ = (selector) => dialog.querySelector(selector);
+            const current = () => dialog.open && sameSession();
+            // A stale feed card cannot authorize a camera entry. Sharing itself never waits.
+            if (post && checkReply) void checkReply().then(allowed => {
+                if (!allowed || !current() || closing || sends.sending.size) return;
+                const actions = $("[data-fy-post-actions]");
+                actions.querySelector(".fy-share-row").insertAdjacentHTML("afterbegin", action("video_reply", uiIcon("video"), "Reply with video"));
+                actions.hidden = false;
+                renderSendBar();
+            }).catch(() => {});
             let chats = [];
             let query = "";
             let loadState = "loading";
@@ -164,10 +208,14 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
             let closing = false;
             // ForYouShareSends: picked, sending, sent, failed, and one request id per chat across retries.
             const sends = { selected: new Set(), sending: new Set(), sent: new Set(), failed: new Set(), requestIds: new Map() };
+            const save = { stage: null, done: false, note: "", file: null, handOver: null, cancel: new AbortController() };
+            // Close, sign-out and a profile change all end here: the save stops and its file goes.
+            dialog.addEventListener("close", () => { save.cancel.abort(); save.file = null; }, { once: true });
             const statusOf = (id) => (sends.sending.has(id) ? "sending" : sends.sent.has(id) ? "sent" : sends.failed.has(id) ? "failed" : sends.selected.has(id) ? "selected" : "idle");
 
             function report(destination, extra = {}) {
-                if (!post) return;
+                // A system share or clipboard prompt can outlive this session.
+                if (!post || !sameSession()) return;
                 const share = {
                     client_share_id: crypto.randomUUID(), post_id: post.id, destination,
                     ...(post.recommendation?.token ? { impression_token: post.recommendation.token } : {}), ...extra,
@@ -184,7 +232,8 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 const caption = status === "sending" ? SHARE_COPY.sending : status === "sent" ? SHARE_COPY.sent : status === "failed" ? SHARE_COPY.retry : name;
                 const state = { idle: "select", selected: "selected", sending: "sending", sent: "sent", failed: "not sent, selected to retry" }[status];
                 const group = chat.name != null || Number(chat.accepted_count || 0) >= 3;
-                return `<button class="fy-share-chat is-${status}" type="button" data-haptic="selection" data-fy-chat="${esc(chat.id)}" aria-label="${esc(`${name}, ${state}`)}">
+                const locked = sends.sending.size || status === "sent" || closing;
+                return `<button class="fy-share-chat is-${status}" type="button" data-haptic="selection" data-fy-chat="${esc(chat.id)}" aria-label="${esc(`${name}, ${state}`)}"${locked ? " disabled" : ""}>
                     <span class="fy-share-chat-photo">${photo ? `<img src="${esc(photo)}" alt="" decoding="async">` : (group ? ICON_GROUP : ICON_PERSON)}</span>
                     <span class="fy-share-chat-mark" aria-hidden="true">${status === "failed" ? "!" : status === "selected" || status === "sent" ? ICONS.check : ""}</span>
                     <span class="fy-share-chat-name">${esc(caption)}</span>
@@ -211,8 +260,10 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                     const found = [];
                     for (let offset = 0; offset < MAX_CHATS; offset += CHAT_PAGE) {
                         const page = await api.chats(offset);
+                        if (!current()) return done(null);
+                        const before = seen.size;
                         for (const chat of page) if (chat?.id && !seen.has(chat.id)) { seen.add(chat.id); found.push(chat); }
-                        if (page.length < CHAT_PAGE) break;
+                        if (page.length < CHAT_PAGE || seen.size === before) break;
                         // A long list: the newest chats show while the rest load.
                         chats = sendableChats(found);
                         loadState = "ready";
@@ -221,7 +272,7 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                     chats = sendableChats(found);
                     loadState = "ready";
                 } catch (error) {
-                    if (error?.staleAccount) return done(null);
+                    if (error?.staleAccount || !current()) return done(null);
                     loadState = chats.length ? "ready" : "failed";
                 }
                 renderChats();
@@ -236,31 +287,84 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 bar.hidden = !(picked || closing || !$("[data-fy-send-error]").hidden);
                 const retry = picked > 0 && [...sends.selected].every((id) => sends.failed.has(id));
                 button.innerHTML = closing ? `${ICONS.check}<span>${SHARE_COPY.sent}</span>` : esc(sending ? SHARE_COPY.sending : retry ? SHARE_COPY.retry : sendLabel(picked));
-                button.disabled = sending || closing;
+                // Sending closes the sheet, which would cancel a save without a word.
+                button.disabled = sending || closing || Boolean(save.stage);
                 button.setAttribute("aria-busy", String(sending));
                 button.hidden = !(picked || closing);
+                for (const action of dialog.querySelectorAll("[data-fy-choice], [data-fy-app], [data-fy-copy], [data-fy-save]")) {
+                    // A save holds every way out but Close, which cancels it.
+                    const held = save.stage && action.dataset.fyChoice !== "";
+                    action.disabled = sending || closing || Boolean(held) || (save.done && "fySave" in action.dataset);
+                }
+            }
+
+            // ---- Save video (save-video.js) ------------------------------------------
+            function renderSave(stage) {
+                save.stage = stage;
+                const button = $("[data-fy-save]");
+                button.setAttribute("aria-busy", String(Boolean(stage)));
+                button.querySelector(".fy-share-circle").innerHTML = stage ? '<i class="fy-spinner fy-spinner-dark" aria-hidden="true"></i>' : save.done ? ICONS.check : uiIcon("save-down");
+                button.querySelector("[data-fy-save-label]").textContent = stage || (save.done ? SHARE_COPY.saved : SHARE_COPY.saveVideo);
+                const note = $("[data-fy-save-note]");
+                note.textContent = stage ? SHARE_COPY.keepOpen : save.note;
+                note.hidden = !note.textContent;
+                renderSendBar();
+            }
+            async function saveVideo() {
+                if (save.stage || save.done) return;
+                const { signal } = save.cancel;
+                // A file kept from an earlier tap goes over inside this one, with
+                // nothing awaited first: a browser opens its sheet only for a fresh tap.
+                const fresh = Boolean(save.file);
+                let outcome = null;
+                let problem = null;
+                try {
+                    if (!fresh) {
+                        renderSave(SHARE_COPY.downloading);
+                        const { fetchSavedVideo, handOver } = await import("./save-video.js");
+                        const file = await fetchSavedVideo({ api, postId: post.id, signal });
+                        if (!current()) return done(null);
+                        Object.assign(save, { file, handOver });
+                    }
+                    renderSave(SHARE_COPY.saving);
+                    outcome = await save.handOver(save.file, { fresh });
+                } catch (error) {
+                    if (signal.aborted) return;
+                    problem = error?.saveProblem || SHARE_COPY.downloadFailed;
+                }
+                if (!current()) return done(null);
+                save.done = outcome === "shared";
+                save.note = { refused: SHARE_COPY.videoReady, downloaded: SHARE_COPY.downloadStarted }[outcome] || "";
+                renderSave(null);
+                if (save.done) {
+                    save.file = null;
+                    window.ValidPreferences?.haptic?.("success");
+                    // Only a finished save is reported, and only once the server knows the destination.
+                    if (api.saveVideo().reported) report("save_video");
+                } else if (problem) {
+                    await alertSheet({ title: SHARE_COPY.saveFailedTitle, message: problem, confirmLabel: SHARE_COPY.ok });
+                }
             }
             async function sendToChats() {
-                const round = [...sends.selected].filter((id) => !sends.sending.has(id));
+                const round = [...sends.selected];
                 if (!round.length) return;
                 const error = $("[data-fy-send-error]");
                 error.hidden = true;
                 for (const id of round) { sends.sending.add(id); sends.failed.delete(id); if (!sends.requestIds.has(id)) sends.requestIds.set(id, crypto.randomUUID()); }
                 renderChats();
                 const queue = round.slice();
-                // The round belongs to the account it started for: a sign-out (or another
-                // account signing in) stops what is still queued, and nothing more is reported.
-                const owner = api.account();
+                // A dismissed sheet can still have sends in flight. No new
+                // sends or reports belong to a later profile or sign-in.
                 async function worker() {
                     while (queue.length) {
-                        if (api.account() !== owner) { queue.length = 0; return; }
+                        if (!current()) return;
                         const chatId = queue.shift();
                         let sent = false;
                         try {
                             await api.sendToChat(chatId, internalLink, sends.requestIds.get(chatId), owner);
                             sent = true;
                         } catch (_) { sent = false; }
-                        if (api.account() !== owner) { queue.length = 0; return; }
+                        if (!current()) return;
                         sends.sending.delete(chatId);
                         if (sent) {
                             sends.selected.delete(chatId);
@@ -272,9 +376,9 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                     }
                 }
                 await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_SENDS, round.length) }, worker));
-                if (api.account() !== owner) return done(null);
+                if (!current()) return done(null);
                 const failed = round.filter((id) => sends.failed.has(id));
-                if (dialog.open) window.ValidPreferences?.haptic?.(failed.length ? "error" : "success");
+                window.ValidPreferences?.haptic?.(failed.length ? "error" : "success");
                 if (!failed.length) {
                     closing = true;
                     renderChats();
@@ -328,15 +432,16 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
             }
 
             dialog.addEventListener("click", (event) => {
+                if (!current()) return done(null);
+                // A fast failure stays selected until the whole round has finished.
+                if ((sends.sending.size || closing) && !event.target.closest("[data-fy-search], [data-fy-search-cancel]")) return;
+                if (event.target.closest("[data-fy-save]")) return void saveVideo();
                 const choice = event.target.closest("[data-fy-choice]");
-                if (choice) {
-                    if (sends.sending.size || closing) return;
-                    return done(choice.dataset.fyChoice || null);
-                }
+                if (choice) return done(choice.dataset.fyChoice || null);
                 const chat = event.target.closest("[data-fy-chat]");
                 if (chat) {
                     const id = chat.dataset.fyChat;
-                    if (sends.sending.has(id) || sends.sent.has(id) || closing) return;
+                    if (sends.sent.has(id)) return;
                     if (sends.selected.has(id)) { sends.selected.delete(id); sends.failed.delete(id); } else sends.selected.add(id);
                     $("[data-fy-send-error]").hidden = true;
                     return renderChats();
@@ -365,8 +470,14 @@ export function shareSheet({ post = null, profile = null, api, chatsEnabled, can
                 query = event.target.value;
                 renderChats();
             });
-            // A send under way finishes before the sheet can close (iOS interactiveDismissDisabled).
-            dialog.addEventListener("cancel", (event) => { if (sends.sending.size || closing) event.preventDefault(); });
+            // Like iOS interactiveDismissDisabled, keep the round and its
+            // retries together. openSheet closes directly on a backdrop tap
+            // without a cancel event, so intercept that tap before it bubbles.
+            const dismissLocked = () => (sends.sending.size || closing) && current();
+            dialog.addEventListener("cancel", event => { if (dismissLocked()) event.preventDefault(); });
+            dialog.addEventListener("click", event => {
+                if (event.target === dialog && dismissLocked()) event.stopImmediatePropagation();
+            }, { capture: true });
             if (chatsEnabled) void loadChats();
             else renderSendBar();
         },

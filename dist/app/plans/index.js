@@ -6,15 +6,16 @@ import { timeZone } from "../friends/model.js";
 import { confirmBlock, PERSON_SAFETY_COPY } from "../safety/person-safety.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { isPlanToken } from "../routes/plan-link.js";
+import { uiIcon } from "../ui-icons.js";
 import { userMessage } from "../user-message.js";
 import { escapeChatHTML as esc } from "../chat/models.js";
 import { acceptedRoom, safetyPeople, activities, actions, appendUnique, canShowHangout, createPayload, mergePage, reviewTitle, schoolChoice, selectionLimit, sentNotice, whenPayload } from "./model.js";
-import { action, album, shortName, canAdd, changeView, detail, editor, frame, friendView, historyView, home, inviteButton, isMember, linkMessage, media, peopleView, photoView } from "./view.js";
+import { action, album, shortName, canAdd, changeView, detail, editor, frame, friendView, historyView, home, homeAlbum, inviteButton, isMember, linkMessage, media, peopleView, photoView, planRows, rowAction, sentView, whatStep, whenStep } from "./view.js";
 
 const encode = encodeURIComponent;
 const cursor = value => value ? "?cursor=" + encode(value) : "";
 const haptic = () => window.ValidPreferences?.haptic?.("success");
-export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfig,openChat,openScreen,closeScreen,demoMode}) {
+export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfig,openChat,openScreen,closeScreen,demoMode,showToast = () => {}}) {
     let screen, session, opening = 0;
     const enabled = () => canShowHangout(getConfig()) && getConfig().enable_chats && getConfig().enable_web_chats;
     const cameraEnabled = () => getConfig()?.enable_chat_daily_ledger === true && getConfig()?.enable_web_mementos === true;
@@ -64,13 +65,15 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     };
     const planPath = (id,sub = "") => "plans/"+encode(id)+sub;
 
-    function paint(s,title,body,back,footer,keepScroll = false,safety = false) {
+    function paint(s,title,body,back,footer,keepScroll = false,safety = false,step = 0) {
         if (!valid(s)) return;
+        noteEntry(s);
         releaseViewer();
         const scroll = screen.scrollTop;
         s.back = back;
         screen.setAttribute("aria-label",title);
-        screen.innerHTML = frame(title,body,!!back,footer,safety);
+        s.watch?.disconnect();
+        screen.innerHTML = frame(title,body,!!back,footer,safety,step);
         screen.scrollTop = keepScroll ? scroll : 0;
         if (!keepScroll) screen.querySelector("h2").focus({preventScroll:true});
     }
@@ -93,6 +96,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             if (!valid(s) || s.busy !== taskState) return;
             if (s.cardReview && taskState.reviewingPlan &&
                 ([403,404,410].includes(error?.status) || error?.detail?.code === "plan_unavailable")) return s.cardReview.unavailable();
+            // A refused send keeps everything the person made, as the iPhone's composer does.
+            if (taskState.sending && (s.attachment || (s.draft && !s.draft.planId))) return await keepUnsent(s,error);
             const message = userMessage(error,"Couldn't load. Try again.");
             if (s.loading || [403,404,409,410].includes(error?.status)) {
                 if (s.fromStrip || s.down) {
@@ -103,7 +108,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
                 clearShot(s.draft);
                 const retry = s.loading || (() => list(s));
                 s.retry = retry;
-                paint(s,"Plans",action("retry","Try again","pl-bordered"),null);
+                paint(s,"Plans",action("retry","Try again","pl-quiet"),null);
             }
             notice(s,message);
         } finally {
@@ -123,7 +128,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         // time before this sheet takes over navigation and owns its session.
         if (key !== opening || user !== getUserId() || !enabled() || options.isCurrent?.() === false) return;
         const api = getAPI();
-        const s = session = { api,revision:api.sessionRevision,user,flags:flags(),abort:new AbortController(),history:true };
+        const s = session = { api,revision:api.sessionRevision,user,flags:flags(),abort:new AbortController(),history:true,firstList:true };
         screen = document.createElement("section");
         screen.id = "plansScreen";
         screen.className = "detail-screen plans-screen hidden";
@@ -134,13 +139,19 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             const button = event.target.closest("[data-plan]");
             if (!button || button.disabled || !valid(s)) return;
             const {plan,id} = button.dataset;
-            if (plan === "exit" || (plan === "back" && !s.back)) return void exit(s);
-            if (plan === "back" && s.busy?.page) {
-                s.busy.page.abort();
-                s.busy = null;
-            }
+            // A tap on a swiped row puts it back, like the iPhone's list.
+            const swiped = button.closest(".pl-swipe");
+            if (plan === "plan" && swiped?.scrollLeft > 4) return void (swiped.scrollLeft = 0);
+            if (plan === "exit") return void exit(s);
+            if (plan === "back") return goBack(s);
             void run(s,() => click(s,plan,id));
         });
+        // One row is open at a time: touching or focusing elsewhere closes it.
+        const closeRows = event => {
+            for (const row of screen.querySelectorAll(".pl-swipe")) if (!row.contains(event.target)) row.scrollLeft = 0;
+        };
+        screen.addEventListener("pointerdown",closeRows);
+        screen.addEventListener("focusin",closeRows);
         const pager = () => screen.querySelector(".pl-friend, [data-album-item]");
         function pageBy(surface,delta) {
             if (!valid(s) || !surface || surface !== pager()) return;
@@ -183,6 +194,9 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         });
         document.body.append(screen);
         openScreen(screen);
+        noteEntry(s);
+        // app.js asks first: a Back answered here must not close the whole screen.
+        screen.addEventListener("app-back",event => browserBack(s,event));
         const observer = new MutationObserver(() => {
             if (s === session && screen.classList.contains("hidden")) reset();
         });
@@ -194,19 +208,59 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             : options.hangoutId ? showAlbum(s,options.hangoutId)
             : options.chatCard ? openChatCard(s,options)
             : options.planId ? showPlan(s,options.planId)
-            : options.history ? history(s)
-            : options.compose || options.chatId || options.userId ? compose(s,options)
+            : options.compose || options.chatId || options.userId ? compose(s,{...options,first:true})
             : list(s);
         s.loading = first;
         await run(s,first);
     }
+    function goBack(s) {
+        if (!s.back) return void exit(s);
+        if (s.busy?.page) {
+            s.busy.page.abort();
+            s.busy = null;
+        }
+        void run(s,() => s.back());
+    }
+    const noteEntry = s => { s.entry ||= window.history.state?.detail === screen.id; };
+    // Browser and Android Back do what the screen's own Back does: one step, or
+    // "Discard this plan?". They have already left this screen's history entry,
+    // so go forward to it again. (A new entry would let Chrome skip the one
+    // below, and a second Back could then leave the app with the plan.)
+    function browserBack(s,event) {
+        if (!valid(s)) return;
+        const {popstate} = event.detail, here = popstate.state?.detail === screen.id;
+        const answered = () => { event.preventDefault(); popstate.stopImmediatePropagation(); };
+        if (s.returning) {
+            answered();
+            if (!here) return window.history.forward();
+            const act = s.returning;
+            s.returning = null;
+            return act();
+        }
+        if (here) { s.entry = true; return; }
+        const sheet = [...document.querySelectorAll("dialog[open]")].at(-1);
+        // The camera's own way out is its Close.
+        const leaves = !s.back || screen.classList.contains("pl-capturing");
+        const unsaved = !!(s.writing || s.preview || hasContent(s.draft));
+        // Nothing to lose: the app closes the screen, also under a slow read.
+        if (!s.entry || (!sheet && !unsaved && (leaves || (s.busy && !s.busy.page)))) return;
+        answered();
+        s.returning = () => {
+            if (sheet) {
+                if (sheet.open && sheet.dispatchEvent(new Event("cancel",{cancelable:true}))) sheet.close();
+            } else if (leaves) void exit(s);
+            else goBack(s);
+        };
+        window.history.forward();
+    }
     async function exit(s) {
         if (s.busy && s.writing) return;
-        if (s.draft?.picked?.length || s.draft?.open || s.preview) {
-            if (!await confirmSheet({title:s.preview ? "Discard this pic?" : "Discard this plan?",confirmLabel:"Discard",destructive:true})) return;
-        }
+        if ((s.preview || hasContent(s.draft)) && !await discard(s)) return;
         if (valid(s)) reset(false);
     }
+    const hasContent = d => !!d && !d.planId && !!(d.picked?.length || d.shot || d.where?.trim() || d.note?.trim() || d.custom?.trim());
+    const discard = s => confirmSheet({title:s.preview ? "Discard this pic?" : "Discard this plan?",
+        confirmLabel:"Discard",cancelLabel:"Keep editing",destructive:true});
     async function optional(s,path) {
         try { return await request(s,path); }
         catch (error) { if (error.status === 404) return null; throw error; }
@@ -218,22 +272,50 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         s.linkPlanId = s.down = s.all = s.fromStrip = null;
         s.loading = () => list(s);
         s.readingList = true;
-        const [response,strip] = await Promise.all([
-            request(s,"plans"), getConfig().plans_whos_down_enabled === true
-                ? getDiscovery()?.read() ?? optional(s,"whos-down").catch(() => null) : null,
-        ]);
+        const response = await request(s,"plans");
         if (!valid(s)) return;
         s.readingList = false;
-        s.strip = cardsForViewer(strip,s.user);
-        s.draft = s.change = s.plan = null;
-        paint(s,"Plans",home({plans:response.plans,strip:s.strip,history:s.history},s.api),null);
+        s.draft = s.change = s.plan = s.album = null;
+        s.plans = response.plans;
+        // With no plans yet the list is Make a plan (PlansListModel.opensComposer).
+        // Someone's past Hangouts are only here, so they keep the list.
+        if (s.firstList && !response.plans.length) {
+            s.firstList = false;
+            if (!s.history || !(await optional(s,"hangouts").catch(() => null))?.hangouts?.length) {
+                if (valid(s)) return compose(s,{fromEmpty:true});
+                return;
+            }
+            if (!valid(s)) return;
+        }
+        s.firstList = false;
+        paint(s,"Plans",home({plans:response.plans},s.user),null);
+        if (s.history) void history(s);
     }
+    // Hangouts load under the plans and page as they come into view. The
+    // plans above stay usable while it is slow, missing or offline.
     async function history(s,more = false) {
-        const page = await optional(s,"hangouts"+cursor(more && s.historyData.next_cursor));
-        if (!page) { s.history = false; return list(s); }
-        if (more) page.hangouts = appendUnique(s.historyData.hangouts,page.hangouts,"plan_id");
-        s.historyData = page;
-        paint(s,"Hangouts",historyView(page,s.api),null,"",more);
+        const slot = screen.querySelector(".pl-history");
+        if (!slot || s.readingHistory === slot) return;
+        s.readingHistory = slot;
+        try {
+            const page = await optional(s,"hangouts"+cursor(more && s.historyData.next_cursor));
+            if (!valid(s) || !slot.isConnected) return;
+            if (!page) { s.history = false; return; }
+            if (more) page.hangouts = appendUnique(s.historyData.hangouts,page.hangouts,"plan_id");
+            if (more && page.next_cursor === s.historyData.next_cursor) page.next_cursor = null;
+            s.historyData = page;
+            slot.innerHTML = historyView(page,s.api);
+            slot.hidden = !page.hangouts.length;
+            const next = slot.querySelector(".pl-more-history");
+            s.watch?.disconnect();
+            if (next) {
+                s.watch = new IntersectionObserver(entries => {
+                    if (entries.some(entry=>entry.isIntersecting) && valid(s)) void history(s,true);
+                },{root:screen,rootMargin:"200px"});
+                s.watch.observe(next);
+            }
+        } catch { /* The plans above stay; opening the list again retries. */ }
+        finally { if (s.readingHistory === slot) s.readingHistory = null; }
     }
     async function openLink(s,token,activityPlanId) {
         const unavailable = () => paint(s,"Plans",linkMessage("This plan isn't available"),null,action("exit","Done","pl-primary"));
@@ -273,7 +355,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         s.all = own ? "mine" : "all";
         const cards = s.strip.plans.filter(card=>live(card) && (!own || card.mine));
         if (!cards.length) return s.down ? reset(false) : list(s);
-        paint(s,own ? "Your plans" : "Who's down?",allPlans(cards,s.api),s.down ? null : () => list(s));
+        paint(s,own ? "Your plans" : "Who's down?",(own ? "" : `<p class="pl-title" aria-hidden="true">Who's down?</p>`)+allPlans(cards,s.api),s.down ? null : () => list(s));
     }
     function parent(s) {
         if (s.all) return () => showAll(s,s.all === "mine");
@@ -283,7 +365,9 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (getConfig().plans_whos_down_enabled !== true) return reset(false);
         s.strip = cardsForViewer(strip,s.user);
         s.down = true;
-        if (down === "mine" || down === "all") return showAll(s,down === "mine");
+        // Several of your own: the Plans list, as on iPhone (onOpenOwnPlans).
+        if (down === "mine") { s.firstList = false; return list(s); }
+        if (down === "all") return showAll(s);
         const card = s.strip?.plans.find(c=>c.plan_id === id);
         if (!card) return reset(false);
         if (down === "hangout") return showAlbum(s,id);
@@ -397,8 +481,8 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     }
     function drawAlbum(s,keep = false) {
         releasePreview(s);
-        paint(s,"Hangout",album(s.album,s.api,getConfig()),s.plan && !s.fromStrip && s.planId === s.album.plan_id ? () => returnToPlan(s)
-            : s.down || s.all ? parent(s) : () => history(s),"",keep);
+        paint(s,"Hangout",album(s.album,s.api,getConfig(),s.user),s.plan && !s.fromStrip && s.planId === s.album.plan_id ? () => returnToPlan(s)
+            : s.down || s.all ? parent(s) : () => list(s),"",keep);
     }
     function viewPic(s,index) {
         const pic = media(s.album)[index];
@@ -424,7 +508,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         }
         if (focus === "next" || focus === "prev") {
             const same = screen.querySelector("[data-plan="+focus+"]:enabled");
-            (same || screen.querySelector(".pl-album-pager button:enabled"))?.focus({preventScroll:true});
+            (same || screen.querySelector("[data-plan=prev]:enabled, [data-plan=next]:enabled"))?.focus({preventScroll:true});
         }
     }
     async function pagePic(s,delta) {
@@ -481,14 +565,14 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         const video = record.content_type.startsWith("video/");
         const copy = a.show_on_school ? "This goes to the chat and Hangout. Your school can see it once it's checked." : "This goes to the chat and Hangout. Your pics are off School.";
         paint(s,"Add to the Hangout",`<section class="pl-viewer">${video ? `<video playsinline controls src="${esc(s.preview)}"></video>` : `<img alt="Preview" src="${esc(s.preview)}">`}</section><p>${esc(copy)}</p>`,
-            () => drawAlbum(s),action("send-media","Add to the Hangout","pl-primary"));
+            async () => { if (await discard(s) && valid(s)) drawAlbum(s); },action("send-media","Add to the Hangout","pl-primary"));
     }
     async function sendMedia(s) {
         const {sendAttachment} = await import("./media.js");
         if (!valid(s) || !canAdd(s.album,getConfig())) return;
         const record = s.attachment;
         notice(s,"Sending…");
-        s.writing = true;
+        s.writing = s.busy.sending = true;
         try {
             await sendAttachment(s.api,s.user,record,s.abort.signal,message => notice(s,message));
             if (!valid(s)) return;
@@ -508,15 +592,12 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
 
     // Read at most one eligibility batch per page. Chat shortcuts start with
     // that room alone and can then page through the viewer's other friends.
-    async function compose(s,{chatId,userId,planId,schoolActivity,open = false} = {}) {
-        if (open) {
-            const allowed = getConfig().plans_whos_down_enabled === true && await capacity(s) > 0;
-            if (!valid(s)) return;
-            if (!allowed) return list(s);
-        }
+    async function compose(s,{chatId,userId,planId,schoolActivity,open = false,first = false,fromEmpty = false} = {}) {
+        if (open && getConfig().plans_whos_down_enabled !== true) return list(s);
         // A School post can suggest a known activity, never its audience or private details.
-        const activity = typeof schoolActivity === "string" && Object.hasOwn(activities,schoolActivity) ? schoolActivity : "hang_out";
-        const d = s.draft = {chatId,userId,planId,open,camera:open && cameraEnabled(),activity,kind:open ? "later_today" : "after_school",people:[],picked:[],unavailable:[]};
+        const activity = typeof schoolActivity === "string" && Object.hasOwn(activities,schoolActivity) ? schoolActivity : open ? "hang_out" : null;
+        const d = s.draft = {chatId,userId,planId,open,first,fromEmpty,camera:open && cameraEnabled(),activity,seeded:!open && activity,
+            intro:!planId && !introSeen(s),kind:open ? "later_today" : null,people:[],picked:[],unavailable:[]};
         if (open && getConfig().plans_school_post_enabled === true) {
             d.schoolChoice = {enabled:false,detail:"Checking School access…"};
             void checkSchool(s,d);
@@ -533,27 +614,33 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         const d = s.draft;
         if (!d?.open || !d.camera || getConfig().plans_whos_down_enabled !== true) return;
         stopCamera(s);
-        const back = () => {
+        // "Your plans" on the first photo and on a retake; Close is beside it.
+        const back = async () => {
+            if (hasContent(d) && !await discard(s) || !valid(s)) return;
             stopCamera(s);
-            return d.reviewed ? edit(s) : list(s);
+            s.firstList = false;
+            return list(s);
         };
         paint(s,"Who's down?",`<section hidden class="live-camera" aria-label="Memento camera"></section>`,back,
-            action("plan-later","Plan for later","pl-bordered"));
+            action("plan-later","Plan for later","","",false,"calendar-plus"));
         screen.classList.add("pl-capturing");
-        if (!d.reviewed) {
-            const plans = screen.querySelector("[data-plan=back]");
-            plans.textContent = "Your plans";
-            plans.removeAttribute("aria-label");
-            plans.classList.add("pl-your-plans");
-        }
+        screen.querySelector(".pl-top h2").classList.remove("visually-hidden");
+        const plans = screen.querySelector("[data-plan=back]");
+        plans.textContent = "Your plans";
+        plans.removeAttribute("aria-label");
+        plans.classList.add("pl-your-plans");
+        plans.closest("header").insertAdjacentHTML("beforeend",'<button type="button" class="pl-camera-close" data-plan="exit" aria-label="Close">'+uiIcon("close")+"</button>");
         s.stopCamera = startShot(screen.querySelector(".live-camera"), files => {
             if (!valid(s) || d !== s.draft) return;
             stopCamera(s);
             chooseShot(d,files);
+            d.cameraFailed = false;
             edit(s);
         }, message => {
             if (!valid(s) || d !== s.draft) return;
             stopCamera(s);
+            // No camera to go back to: Back from the review leaves instead.
+            d.cameraFailed = true;
             edit(s);
             notice(s,message);
         });
@@ -592,10 +679,12 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         }
         await fit(s,d,d.picked);
         d.peopleLoaded = true;
-        if (forAudience) {
-            d.showAudience = true;
+        if (d.open) {
+            if (forAudience) d.showAudience = true;
             return edit(s,true);
         }
+        // One friend chosen from their chat or profile: straight to What.
+        if (!more && direct && d.picked.length === 1) return step(s,d.seeded ? "when" : "what");
         drawPeople(s,more);
     }
     async function fit(s,d,picked) {
@@ -610,16 +699,17 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     }
     function drawPeople(s,keep = false) {
         const d = s.draft;
-        const button = d.open ? "Done" : "Next";
-        const label = d.planId ? inviteButton(d) : button + (d.picked.length ? " · "+d.picked.length : "");
-        paint(s,d.open ? "Who's down?" : d.planId ? "Invite friends" : "Make a plan",peopleView(d,s.api,s.plan,s.user),
+        const button = d.planId || d.picked.length
+            ? action(d.planId ? "send-invite" : "edit",inviteButton(d),"pl-primary","",!d.picked.length || d.picked.length > selectionLimit(d)) : "";
+        paint(s,d.planId ? "Invite friends" : "Make a plan",peopleView(d,s.api,s.plan,s.user),
             async () => {
-                if (d.open) return edit(s);
-                if (d.picked.length && !await confirmSheet({title:"Discard this plan?",confirmLabel:"Discard",destructive:true})) return;
+                if (d.planId) { s.draft = null; return returnToPlan(s); }
+                if (d.first || d.fromEmpty) return exit(s);
+                if (hasContent(d) && !await discard(s)) return;
                 if (!valid(s)) return;
                 s.draft = null;
-                return d.planId ? returnToPlan(s) : list(s);
-            }, action(d.planId ? "send-invite" : "edit",label,"pl-primary","",!d.open && !d.picked.length || d.picked.length > selectionLimit(d)),keep);
+                return list(s);
+            }, button,keep,false,d.planId ? 0 : 1);
         if (valid(s) && d.search) {
             const field = screen.querySelector("[name=search]");
             if (field) { field.value = d.search; input(s,field); }
@@ -633,19 +723,34 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (!picked && d.picked.length >= selectionLimit(d)) return;
         if (!picked && p.needs_known_check && !await confirmSheet({title:"Do you know "+p.first_name+"?",confirmLabel:"Yes"})) return;
         await fit(s,d,picked ? d.picked.filter(value => value !== id) : [...d.picked,id]);
-        drawPeople(s,true);
+        if (d.open) edit(s,true); else drawPeople(s,true);
     }
     function edit(s,keep = false) {
         const d = s.draft;
-        d.reviewed = true;
-        paint(s,d.open ? "Who's down?" : "Make a plan",editor(d),() => !d.open ? drawPeople(s) : d.camera ? shoot(s) : list(s),
-            action("send",d.open ? "Send" : "Send invite","pl-primary"),keep);
+        if (!d.open) return step(s,d.seeded ? "when" : "what");
+        paint(s,"Who's down?",editor(d,s.api),() => d.camera && !d.cameraFailed ? shoot(s) : exit(s),
+            action("send","Send","pl-primary"),keep);
     }
+    // PlanComposerModel.Step: Who, What, When, one question at a time.
+    const canSend = d => !!d.activity && !!d.kind && (d.kind !== "exact" || !!d.exact);
+    function step(s,name) {
+        const d = s.draft;
+        if (name === "who") return drawPeople(s);
+        const button = name === "when" ? action("send",inviteButton(d),"pl-primary","",!canSend(d))
+            : action("next-step","Next","pl-primary","",!d.custom?.trim());
+        paint(s,name === "when" ? "When?" : "What do you want to do?",name === "when" ? whenStep(d) : whatStep(d),
+            () => step(s,name === "when" && !d.seeded ? "what" : "who"),button,false,false,name === "when" ? 3 : 2);
+        if (name === "what") screen.querySelector("[data-plan=next-step]").hidden = d.activity !== "other";
+    }
+    const introKey = s => "valid:plans-intro:"+s.user;
+    function introSeen(s) { try { return localStorage.getItem(introKey(s)) === "1"; } catch { return true; } }
     function change(s,type,another = false) {
         const p = s.plan;
         s.change = {type,another,name:(p.invited_by || p.organizer).first_name,kind:"this_weekend",where:p.where || ""};
-        const title = another ? "Another time" : type === "time" ? "When" : "Where";
-        paint(s,title,changeView(s.change),() => returnToPlan(s),action("save",another ? "Send this time" : "Save","pl-primary"));
+        const owner = actions(p).cancel;
+        const title = another ? "Another time" : type === "time" ? owner ? p.when?.confirmed ? "Change time" : "Set a time" : "Suggest a time" : owner ? "Where" : "Suggest a place";
+        paint(s,title,changeView(s.change,title),() => returnToPlan(s),
+            action("save",another ? "Send this time" : !owner ? "Suggest" : type === "time" ? "Set time" : "Save","pl-primary"));
     }
     function input(s,field) {
         if (!valid(s) || field.type === "file") return;
@@ -653,6 +758,18 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (!d || !field.name) return;
         d[field.name] = field.type === "checkbox" ? field.checked : field.value;
         if (field.name === "custom" && d.open) screen.querySelector(".pl-review-title").textContent = reviewTitle(d);
+        const next = field.name === "custom" && screen.querySelector("[data-plan=next-step]");
+        if (next) next.disabled = !field.value.trim();
+        if (field.name === "exact" && s.draft && !s.draft.open) screen.querySelector("[data-plan=send]").disabled = !canSend(d);
+        const count = screen.querySelector('[data-count="'+field.name+'"]');
+        if (count) {
+            count.textContent = field.value.length+"/"+field.maxLength;
+            count.hidden = !field.value;
+        }
+        if (field.name === "where") {
+            for (const chip of screen.querySelectorAll('[data-plan="place"]')) chip.setAttribute("aria-pressed",String(chip.dataset.id === field.value));
+            screen.querySelector("[data-plan=clear-place]").hidden = !field.value;
+        }
         if (field.name === "search") {
             for (const row of screen.querySelectorAll(".pl-people button")) row.hidden = !row.textContent.toLowerCase().includes(field.value.trim().toLowerCase());
             const empty = screen.querySelector("[data-no-match]");
@@ -670,12 +787,23 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         for (const chip of screen.querySelectorAll(`[data-plan="${key}"]`)) chip.setAttribute("aria-pressed",String(chip.dataset.id === id));
         const field = screen.querySelector(key === "activity" ? "[name=custom]" : "[name=exact]");
         field.hidden = id !== "other" && id !== "exact";
+        if (key === "activity" && s.draft && !d.open) {
+            screen.querySelector("[data-plan=next-step]").hidden = id !== "other";
+            // A tap answers What, so When comes next. Other says what first.
+            if (id !== "other") return step(s,"when");
+        }
+        if (key === "kind" && s.draft && !d.open) screen.querySelector("[data-plan=send]").disabled = !canSend(d);
         if (!field.hidden) field.focus();
+    }
+    function setPlace(s,value) {
+        const field = screen.querySelector("[name=where]");
+        field.value = field.value === value ? "" : value;
+        input(s,field);
     }
     async function save(s) {
         const d = s.change;
         const when = whenPayload(d.kind,d.exact);
-        if (!when) return notice(s,"Pick a time in the next two months.");
+        if (!when) return notice(s,d.kind === "exact" ? "Pick a time in the next 60 days." : "Pick when.");
         if (d.another) return answer(s,when);
         const organizer = actions(s.plan).cancel;
         const where = d.where.trim() || null;
@@ -698,6 +826,19 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         s.fromStrip = false;
         s.draft = s.change = null;
         paint(s,"Plan",detail(p,s.history,s.api,s.user),s.linkPlanId === p.id ? null : parent(s),"",false,safetyPeople(p,s.user).length > 0);
+        if (s.history && !s.cardReview) void drawHome(s,p);
+    }
+    // PlanHangoutHomeModel: the plan's own page shows its first pics. The
+    // page is already usable, so a failed read just leaves "See all pics".
+    async function drawHome(s,p) {
+        const slot = screen.querySelector(".pl-home-album");
+        if (!slot) return;
+        try {
+            const page = await request(s,planPath(p.id,"/hangout"));
+            if (!valid(s) || !slot.isConnected || s.plan !== p || page?.plan_id !== p.id || !isMember(page)) return;
+            s.album = page;
+            slot.innerHTML = homeAlbum(page,s.api);
+        } catch { /* The button still opens the Hangout. */ }
     }
     async function write(s,path,method = "POST",body) {
         s.writing = true;
@@ -752,16 +893,44 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             return s.loading();
         }
     }
+    // PlanComposerModel.perform: nothing was sent, so only the reason shows.
+    // Someone who can't be asked is read again and unpicked; the rest stays.
+    async function keepUnsent(s,error) {
+        const d = s.draft, unavailable = !s.attachment && error?.detail?.code === "plan_recipient_unavailable";
+        if (unavailable) {
+            try { await readPicks(s,d); } catch { /* Send asks the server again. */ }
+            if (!valid(s) || s.draft !== d) return;
+            if (d.open) edit(s,true);
+            else step(s,d.picked.length ? "when" : "who");
+        }
+        // Each composer's own words (PlansCopy, WhosDownReviewModel.failureMessage).
+        notice(s,unavailable && !d.open ? "You can't invite them right now. Nothing was sent."
+            : userMessage(error,s.attachment ? "That didn't go through. Try again." : d.open ? "It didn't send. Try again." : "Your plan wasn't sent. Try again."));
+    }
+    async function readPicks(s,d) {
+        const ids = d.people.map(p => p.user_id), found = [];
+        for (let i = 0; i < ids.length; i += 50) {
+            const data = await request(s,"plans/eligibility","POST",{user_ids:ids.slice(i,i+50)});
+            if (!valid(s) || s.draft !== d) return;
+            found.push(...data.people);
+            const {people,spots_left,...limits} = data;
+            Object.assign(d,limits);
+        }
+        // Someone the server no longer names can't stay picked either.
+        const now = new Map(found.map(p => [p.user_id,p]));
+        d.people = d.people.map(p => now.get(p.user_id) || {...p,eligible:false});
+        await fit(s,d,d.picked.filter(id => now.get(id)?.eligible));
+    }
     async function send(s) {
         const d = s.draft;
         if (d.planId) return invite(s,d);
         const body = createPayload(d);
-        if (!body.when) return notice(s,"Pick a time in the next two months.");
-        if (d.activity === "other" && !body.activity_text) return notice(s,"Say what you want to do.");
+        if (!body.when) return notice(s,d.kind === "exact" ? "Pick a time in the next 60 days." : "Pick when.");
+        if (d.activity === "other" && !body.activity_text) return notice(s,"Say what you're doing.");
         if (d.open && !getConfig().plans_whos_down_enabled) return;
         const form = screen.querySelector(".pl-main");
         const buttons = screen.querySelectorAll(".pl-top button,.pl-dock button");
-        s.writing = true;
+        s.writing = s.busy.sending = true;
         form.inert = true;
         for (const button of buttons) button.disabled = true;
         notice(s,"Sending…");
@@ -791,8 +960,19 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             form.inert = false;
             for (const button of buttons) button.disabled = false;
         }
-        showPlanResult(s,p);
-        notice(s,sentNotice(body,p));
+        clearShot(d);
+        s.draft = null;
+        if (d.open) {
+            const message = sentNotice(body,p);
+            reset(false);
+            return showToast(message);
+        }
+        s.plan = p;
+        s.planId = p.id;
+        s.room = p.chat_id;
+        s.fromStrip = false;
+        paint(s,"Sent!",sentView(p),null,action("done","Done","pl-primary")+(actions(p).invite ? action("invite","Invite friends","pl-quiet","",false,"person-badge-plus") : ""));
+        screen.classList.add("pl-was-sent");
     }
     async function answer(s,suggested_when) {
         if (s.fromStrip && !live(s.plan)) return afterRemoval(s,0);
@@ -805,14 +985,32 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         reset();
         return openChat(room);
     }
+    // PlanEndCopy: the same question from the plan's page and from a swiped row.
+    const confirmEnd = (p,key) => confirmSheet({
+        title:key === "leave" ? "Can't make it?" : "Cancel this plan?",
+        message:key === "leave" ? "You stay in the chat."
+            : p.status === "pending" ? "It just ends. Nobody's told why." : "Everyone in the chat sees it was cancelled. The chat stays.",
+        confirmLabel:key === "leave" ? "I can't make it" : "Cancel plan",cancelLabel:"Keep it",destructive:true});
+    // PlansListModel.perform: a swiped row leaves the list once the server
+    // agrees. A plan that was already over has nothing left to end.
+    async function endRow(s,key,id) {
+        const p = s.plans?.find(row=>row.id === id);
+        if (!p || rowAction(p) !== key || !await confirmEnd(p,key) || !valid(s)) return;
+        s.planId = id;
+        try { await write(s,planPath(id,"/"+key)); }
+        catch (error) {
+            if (!valid(s)) return;
+            if (!["plan_unavailable","plan_not_found"].includes(error?.detail?.code)) return notice(s,userMessage(error,"That didn't go through. Try again."));
+        }
+        notice(s,"");
+        s.plans = s.plans.filter(row=>row.id !== id);
+        const section = screen.querySelector(".pl-plans");
+        if (section) section.innerHTML = planRows(s.plans,s.user);
+    }
     async function end(s,key) {
         const p = s.plan;
-        const pass = key === "pass";
-        const title = pass ? "Not now?" : key === "leave" ? "Can't make it?" : "Cancel this plan?";
-        const message = pass ? (p.invited_by || p.organizer).first_name + " won't be told." : key === "leave" ? "You stay in the chat."
-            : p.status === "pending" ? "It just ends. Nobody's told why." : "Everyone in the chat sees it was cancelled. The chat stays.";
-        const label = pass ? "Not now" : key === "leave" ? "I can't make it" : "Cancel plan";
-        if (!await confirmSheet({title,message,confirmLabel:label,destructive:!pass})) return;
+        // Not now is one private tap; ending or leaving a plan asks first.
+        if (key !== "pass" && !await confirmEnd(p,key)) return;
         if (s.fromStrip) {
             if (!valid(s)) return;
             const index = friendCards(s.strip.plans,p.organizer.user_id).indexOf(p);
@@ -824,6 +1022,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
                 s.changed = true;
             }
             s.strip.plans = s.strip.plans.filter(c=>c.plan_id !== s.planId);
+            showToast("Hidden. They won't know.");
             return afterRemoval(s,index);
         }
         await write(s,planPath(s.planId,"/"+key));
@@ -836,7 +1035,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         if (!isMember(a) || (remove && !(a.role === "organizer" && a.school_card_post_id))) return;
         const show = !a.show_on_school;
         const title = remove ? "Take this Hangout off School?" : show ? "Show my pics on School?" : "Take my pics off School?";
-        const message = remove ? "This can't be undone. The Hangout stays in the chat." : show
+        const message = remove ? "This permanently removes the card from the School feed. The pics stay in the Hangout." : show
             ? "Your school sees them on the Hangout card once they're checked. Where stays private." : "Your pics stay in the Hangout.";
         if (!await confirmSheet({title,message,confirmLabel:remove ? "Take down" : show ? "Show" : "Take off",destructive:remove})) return;
         await write(s,planPath(a.plan_id,remove ? "/school-card" : "/school-choice"),remove ? "DELETE" : "PUT",remove ? undefined : {show});
@@ -894,31 +1093,36 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
     // A separate share tap keeps the user gesture alive on iPhone Safari.
     // The server authors the share payload and omits place, names and note.
     async function link(s,revoke) {
-        if (revoke && !await confirmSheet({title:"Reset link?",message:"The old link will stop working.",confirmLabel:"Reset link",destructive:true})) return;
+        if (revoke && !await confirmSheet({title:"Reset the invite link?",message:"The old link stops working. Anyone who already joined stays in.",confirmLabel:"Reset link",destructive:true})) return;
         const result = await write(s,planPath(s.planId,"/invite-link"),"POST",{reset:revoke});
         if (!valid(s)) return;
         s.link = result;
-        paint(s,"Invite with a link",`<section class="pl-card"><h3>${esc(result.text)}</h3>
+        paint(s,"Share invite link",`<p class="pl-title" aria-hidden="true">Share invite link</p><section class="pl-card"><h3>${esc(result.text)}</h3>
             <p>Friends of anyone in the plan can join from it.</p></section>
             ${navigator.share ? action("share","Share link","pl-primary") : ""}
-            ${navigator.clipboard?.writeText ? action("copy","Copy link","pl-bordered") : ""}
+            ${navigator.clipboard?.writeText ? action("copy","Copy link","pl-secondary") : ""}
             <input readonly aria-label="Invite link" value="${esc(result.url)}">
-            ${action("revoke","Reset link","pl-danger")}`,() => returnToPlan(s));
+            ${action("revoke","Reset link","pl-quiet pl-danger")}`,() => returnToPlan(s));
     }
     async function click(s,key,id) {
         switch (key) {
-        case "back": return s.back();
         case "retry": s.loading = s.retry; return s.retry();
-        case "plans": return list(s);
-        case "hangouts": return history(s);
+        case "row-cancel": case "row-leave": return endRow(s,key.slice(4),id);
         case "more-history": return history(s,true);
-        case "plan": return showPlan(s,id);
+        case "plan": {
+            // A row of the list goes to the plan's chat once it has one.
+            const row = s.plans?.find(p=>p.id === id);
+            if (screen.querySelector(".pl-history") && row?.chat_id && actions(row).manage) {
+                reset();
+                return openChat(row.chat_id);
+            }
+            return showPlan(s,id);
+        }
         case "friend": {
             const card = s.strip?.plans.find(p => p.plan_id === id);
             if (card) return showPlan(s,id,card);
             return;
         }
-        case "all": case "mine": return showAll(s,key === "mine");
         case "previous-plan": case "next-plan": return pageFriend(s,key === "next-plan" ? 1 : -1);
         case "swap-photo": {
             const photo = screen.querySelector(".pl-friend-photo");
@@ -926,7 +1130,11 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         }
         case "hangout": return showAlbum(s,id);
         case "more-album": return showAlbum(s,s.album.plan_id,true);
-        case "photo": return viewPic(s,media(s.album).findIndex(pic => pic.item_id === id));
+        case "photo": {
+            // From the plan's own page the full page comes first, for its cursor.
+            const at = media(s.album).findIndex(pic => pic.item_id === id);
+            return at < 0 ? undefined : viewPic(s,at);
+        }
         case "prev": case "next": return pagePic(s,key === "prev" ? -1 : 1);
         case "plan-later":
             stopCamera(s);
@@ -938,7 +1146,17 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             s.draft.showAudience = !s.draft.showAudience;
             return edit(s,true);
         case "more-audience": return people(s,s.draft,true,true);
-        case "ping": return s.draft.peopleLoaded ? drawPeople(s) : people(s,s.draft);
+        case "ping":
+            s.draft.showPing = !s.draft.showPing;
+            return s.draft.peopleLoaded ? edit(s,true) : people(s,s.draft);
+        case "place": return setPlace(s,id);
+        case "clear-place": return setPlace(s,"");
+        case "next-step": return step(s,"when");
+        case "done": return reset(false);
+        case "got-it":
+            try { localStorage.setItem(introKey(s),"1"); } catch { /* Shows again next time. */ }
+            s.draft.intro = false;
+            return drawPeople(s,true);
         case "take": case "library": return screen.querySelector(`[name="${key}"]`).click();
         case "send-media": return sendMedia(s);
         case "share-school":
@@ -948,7 +1166,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
             }
             return;
         case "school": case "remove": return school(s,key === "remove");
-        case "compose": case "open-plan": return compose(s,{open:key === "open-plan"});
+        case "compose": return compose(s);
         case "safety": return safetyMenu(s);
         case "photo-safety": {
             const photo = media(s.album)[s.index];
@@ -981,7 +1199,7 @@ export function createPlans({getDiscovery = () => null,getAPI,getUserId,getConfi
         }
     }
     function closeDiscovery() {
-        if (session && (session.readingList || (!session.draft && (session.strip || session.down)))) reset(false);
+        if (session && (session.readingList || (!session.draft && (session.plans || session.strip || session.down)))) reset(false);
     }
     return {open,reset,sync,closeDiscovery};
 }

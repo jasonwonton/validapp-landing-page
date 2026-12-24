@@ -91,6 +91,13 @@ export function createFeedRows({ player, viewer, config, active, open }) {
     }
     return {
         render,
+        /** Play's end card (play-extras/end-card.js): three posts ahead, school and friends first. */
+        playPicks() {
+            const posts = player.posts.filter(eligible);
+            const ids = pickRows(player.posts, player.pager.activeIndex(), new Set(), eligible).slice(0, 3);
+            return ids.map(id => posts.find(post => post.id === id)).map(post => ({ id: post.id, image: image(post), until: deadline(post) }));
+        },
+        playable(id) { return player.posts.some(post => post.id === id && eligible(post)); },
         added(posts) { for (const post of posts) loaded.set(post, Date.now()); },
         reset() {
             visible.disconnect();
