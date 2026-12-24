@@ -378,31 +378,41 @@ for (const redesigned of [false, true]) {
             const config = DemoAPI.prototype.getConfig, read = DemoAPI.prototype.getProfile;
             DemoAPI.prototype.getConfig = async function () { return { ...await config.call(this), profile_redesign_enabled: enabled }; };
             DemoAPI.prototype.getProfile = async function (userId) {
-                if (userId !== "classmate-1") return read.call(this, userId);
+                if (!userId?.startsWith("classmate-")) return read.call(this, userId);
                 await new Promise((resolve) => { window.releaseProfile = resolve; });
                 return { ...await read.call(this, userId), bio: "Here now" };
             };
         }, { module: modulePath("demo-api.js"), enabled: redesigned });
         await page.getByRole("button", { name: /^sign in$/i }).click();
         await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
-        const arrive = async () => {
+        const back = page.locator("#backToClassmatesButton");
+        const button = (name) => profile(page).getByRole("button", { name });
+        const controls = [
+            ["Maya Chen", button("Poke Maya Chen")],
+            ["Maya Chen", button("Chat with Maya Chen")],
+            // Beside Remove: focus must not move over to that one.
+            ["Ava Patel", profile(page).locator("[data-friend-profile-act='accept']")],
+            ...redesigned ? [["Maya Chen", button(/profile photo/)]] : [],
+            // Not on the card: focus is left where it is.
+            ["Maya Chen", back],
+        ];
+        const start = Date.now();
+        for (const [at, [person, control]] of controls.entries()) {
+            await openProfile(page, person);
+            await expect(profile(page).locator("[data-friend-profile-act]").first()).toBeVisible();
+            await control.focus();
+            // Back in the app two minutes later: the friend requests are read again, and the friend button is drawn again.
+            await page.clock.setFixedTime(start + (at + 1) * 120_000);
+            await page.evaluate(() => {
+                document.querySelector("#classmateProfileCard .friend-profile-actions").dataset.before = "";
+                document.dispatchEvent(new Event("visibilitychange"));
+            });
+            await expect(profile(page).locator("[data-before]")).toHaveCount(0);
+            await expect(control).toBeFocused();
             await page.waitForFunction(() => window.releaseProfile);
             await expect(profile(page).getByText("Here now")).toHaveCount(0);
             await page.evaluate(() => { window.releaseProfile(); window.releaseProfile = null; });
             await expect(profile(page).getByText("Here now")).toBeVisible();
-        };
-        const back = page.locator("#backToClassmatesButton");
-        const controls = [
-            profile(page).getByRole("button", { name: "Poke Maya Chen" }),
-            profile(page).locator("[data-friend-profile-slot] button").first(),
-            ...redesigned ? [profile(page).getByRole("button", { name: /profile photo/ })] : [],
-            // Not on the card: focus is left where it is.
-            back,
-        ];
-        for (const control of controls) {
-            await openProfile(page, "Maya Chen");
-            await control.focus();
-            await arrive();
             await expect(control).toBeFocused();
             await back.click();
             await expect(profile(page)).toBeHidden();
