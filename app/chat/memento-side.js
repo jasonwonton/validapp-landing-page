@@ -51,8 +51,9 @@ export function insetCut(width, height) {
 /** The connection is what's missing, not the photo (MementoSwapNotice.isOfflineError). */
 export const isOfflineFailure = (error) => navigator.onLine === false || error?.timedOut === true || error?.status === 0;
 
+// Not the one-pixel picture a chat draws in place of one that didn't load.
 function copy(image) {
-    if (!image?.complete || !image.naturalWidth) return null;
+    if (!image?.complete || image.naturalWidth < 2) return null;
     const canvas = document.createElement("canvas");
     canvas.width = Math.min(FRAME.width, image.naturalWidth);
     canvas.height = Math.round(canvas.width * image.naturalHeight / image.naturalWidth);

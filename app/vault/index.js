@@ -360,12 +360,20 @@ export function createVault(context) {
             store.error = userMessage(error, store.scope === "private" ? "Couldn’t load your Vault." : "Couldn’t load your Memories.");
         }).finally(() => {
             if (store.loading === loading) store.loading = null;
-            if (store.scope === "memories") paintEntry();
+            if (store.scope === "memories") { paintEntry(); paintCamera(); }
             if (ui.open) render();
         });
         store.loading = loading;
         if (ui.open) render();
         return loading;
+    }
+
+    // Drawn again whenever Memories load: a capture just saved is the newest.
+    function paintCamera() {
+        const button = ui.cameraButton, item = stores.memories.items[0];
+        if (!button?.isConnected) return;
+        button.innerHTML = item && mediaImageMarkup(item.thumbnail_url || (item.media_type === "photo" ? item.media_url : null), { className: "vault-camera-thumb", loading: null }) || ICONS.stack;
+        button.querySelector("img")?.addEventListener("error", () => { button.innerHTML = ICONS.stack; }, { once: true });
     }
 
     /** Signed URLs last an hour; a fresh copy of the loaded pages renews them. */
@@ -1449,13 +1457,10 @@ export function createVault(context) {
             button.setAttribute("aria-label", "Camera roll and Memories");
             button.setAttribute("aria-description", "Pick from your camera roll, or open your saved photos, videos and Vault");
             button.innerHTML = ICONS.stack;
-            const store = stores.memories;
-            await Promise.all([ensureStyles(), Date.now() - store.fetchedAt > CAMERA_REFRESH_MS && loadPage(store, { reset: true })]);
-            const item = store.items[0];
-            const image = item && mediaImageMarkup(item.thumbnail_url || (item.media_type === "photo" ? item.media_url : null), { className: "vault-camera-thumb", loading: null });
-            if (!image) return;
-            button.innerHTML = image;
-            button.firstElementChild.addEventListener("error", () => { button.innerHTML = ICONS.stack; }, { once: true });
+            await ensureStyles();
+            ui.cameraButton = button;
+            paintCamera();
+            if (Date.now() - stores.memories.fetchedAt > CAMERA_REFRESH_MS) await loadPage(stores.memories, { reset: true });
         },
         hideEntry() {
             ui.entry?.classList.add("hidden");

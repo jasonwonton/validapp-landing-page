@@ -75,7 +75,7 @@ export function mountStoryBar({host,url,title,haptic}) {
             const file = await card();
             if (!open) return;
             const result = await shareCard(file,{method:key === "save" ? "save" : "share",
-                text:key === "messages" ? "My pic from our Hangout on Valid 📸" : ""});
+                text:key === "messages" ? "my pic from our hangout on Valid 📸" : ""});
             if (result === "saved") saved = true;
             if (result !== "cancelled") haptic();
         } catch (reason) {

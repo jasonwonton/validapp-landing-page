@@ -19,9 +19,9 @@ const title = (camera) => camera.locator(".live-camera-title");
 test("the Camera tab's Memento camera says who posted, clear of the buttons beside it", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     const camera = await openCamera(page);
-    await expect(title(camera).locator("strong")).toHaveText("Maya and Ava posted");
+    await expect(title(camera).locator("strong")).toHaveText("Ava and Maya posted");
     await expect(title(camera).locator("small")).toHaveText("Send yours to see them");
-    await expect(title(camera).locator(".memento-prompt-faces i")).toHaveText(["M", "A"]);
+    await expect(title(camera).locator(".memento-prompt-faces i")).toHaveText(["A", "M"]);
     const box = (locator) => locator.boundingBox();
     const friends = camera.getByRole("button", { name: /^Add friends/ });
     const clear = async () => {
@@ -39,8 +39,9 @@ test("the Camera tab's Memento camera says who posted, clear of the buttons besi
 
 test("no answer from the server: the streak it keeps", async ({ page }) => {
     const camera = await openCamera(page, "fails");
-    await expect(title(camera).locator("strong")).toHaveText("Keep your 6-day streak");
-    await expect(title(camera).locator("small")).toHaveText("Send before midnight");
+    // Today's went to Noah: the chats still waiting come first.
+    await expect(title(camera).locator("strong")).toHaveText("2 chats still waiting");
+    await expect(title(camera).locator("small")).toHaveText("Keep your 6-day streak");
     await expect(title(camera).locator(".memento-prompt-streak")).toHaveText("6");
 });
 

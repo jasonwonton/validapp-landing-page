@@ -58,7 +58,7 @@ test("your own pic goes to the apps as its Story card, and Save downloads the sa
     await expect(tile(screen, "snapchat")).toHaveAccessibleName("Share, Snapchat");
 
     await tile(screen, "messages").click();
-    await expect.poll(() => shared(page)).toEqual([{ ...CARD, text: "My pic from our Hangout on Valid 📸" }]);
+    await expect.poll(() => shared(page)).toEqual([{ ...CARD, text: "my pic from our hangout on Valid 📸" }]);
     await tile(screen, "instagram").click();
     await expect.poll(async () => (await shared(page))[1]).toEqual({ ...CARD, text: null });
 

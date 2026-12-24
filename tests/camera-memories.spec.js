@@ -37,10 +37,12 @@ test("Library shows the newest Memory, and opens the camera roll over Memories a
     const live = () => page.evaluate(() => window.cameraStreams.some((stream) => stream.getTracks().some((track) => track.readyState === "live")));
     expect(await live()).toBe(false);
     await memories(page).getByRole("tab", { name: "Vault" }).click();
-    await memories(page).getByRole("button", { name: "Close" }).first().click();
-    await expect(memories(page)).toBeHidden();
+    // Its title is the open tab's.
+    const vault = page.getByRole("dialog", { name: "Vault" }).first();
+    await vault.getByRole("button", { name: "Close" }).first().click();
+    await expect(vault).toBeHidden();
     await expect(shutter(page)).toBeEnabled();
-    expect(await live()).toBe(true);
+    await expect.poll(live).toBe(true);
 });
 
 test("Camera Roll over the camera picks for the camera", async ({ page }) => {

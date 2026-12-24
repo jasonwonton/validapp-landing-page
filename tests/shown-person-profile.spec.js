@@ -98,15 +98,15 @@ test("School names a voter without a way to open them, as on iPhone", async ({ p
     await expect(row.locator("[data-opens-person]")).toHaveCount(0);
 });
 
-test("a revealed voter whose profile the server refuses closes again", async ({ page }) => {
+test("a revealed voter whose account is gone says so, with nothing of theirs left", async ({ page }) => {
     await signIn(page, { feed: revealed });
     await page.evaluate(async (paths) => {
         const [{ DemoAPI }, { APIError }] = await Promise.all(paths.map((path) => import(path)));
         DemoAPI.prototype.getProfile = async () => { throw new APIError("User not found", 404, "User not found"); };
     }, [modulePath("demo-api.js"), modulePath("api.js")]);
     await page.locator("[data-feed-detail='9001']").getByRole("button", { name: "by Maya Chen" }).click();
-    await expect(page.locator("#toast")).toContainText("This person doesn’t have an available profile yet.");
-    await expect(profile(page)).toBeHidden();
+    await expect(profile(page).getByRole("heading", { name: "This account isn't available" })).toBeVisible();
+    await expect(profile(page).getByText("Maya")).toHaveCount(0);
 });
 
 // Who asked: the poll page and Play read the same fields under different names.

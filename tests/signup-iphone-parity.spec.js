@@ -70,6 +70,8 @@ for (const [reason, words] of [
     user = { id: "user-alpha", first_name: "Alpha" };
     await page.reload();
     await expect(page.locator("#bottomNav")).toBeVisible();
+    // Not while the start is still asking: that answer would say it before the reload.
+    await page.waitForLoadState("networkidle");
     expire();
     await page.reload();
     await expect(signIn.locator("#authStatus")).toHaveText(words);
