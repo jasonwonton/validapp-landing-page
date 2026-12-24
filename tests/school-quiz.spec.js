@@ -829,7 +829,7 @@ test('CPU result shows personal Elo only when confirmed by the server',async({pa
     await page.getByRole('button',{name:'Play 1v1'}).click();
     await expect(page.locator('.sq-change strong')).toHaveText('+16 Elo');
     await expectResultActions(page.locator('main'), false);
-    expect(features).toBe('school-quiz-cpu-elo-v1');
+    expect(features).toBe('school-quiz-cpu-elo-v1, school-quiz-live-v1');
     await expect(page.locator('main')).not.toContainText(/Simulated match|CPU|Unranked|Girl|10th/);
     await expect(page.locator('.sq-move')).toHaveCount(0);
     await page.screenshot({path:info.outputPath('cpu-result-dark.png')});
@@ -1235,7 +1235,7 @@ test('a guest sees what their score does for a school, and the hand-off survives
 
 test('only a start after that line was on screen lets the maker see a name',async({page})=>{
     const friend=liveResult({mode:'friend',weekly:undefined,rival:null,score:512,rival_score:480});
-    const told='school-quiz-cpu-elo-v1, school-quiz-results-v1', untold='school-quiz-cpu-elo-v1';
+    const told='school-quiz-cpu-elo-v1, school-quiz-results-v1, school-quiz-live-v1', untold='school-quiz-cpu-elo-v1, school-quiz-live-v1';
     for(const [rating,words] of [[{target:480,seen:true},'They’ll see your score.'],[{target:480},'They’ll see your score.'],
         [{target:480,seen:false},''],['wait',''],[429,'']]){
         const quiz=await openMember(page,{rating,join:friend},{challenge:code});

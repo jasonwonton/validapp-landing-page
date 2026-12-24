@@ -1,4 +1,5 @@
 import {crest} from './identity.js';
+import {connect} from './live.js';
 // Shared by the public link and the authenticated PWA. Only the server grades an answer.
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const btn = (id, text, type = '') => `<button type="button" data-action="${id}" class="${type}">${esc(text)}</button>`;
@@ -54,26 +55,37 @@ export function mount(root, {request, member = false, photo, close, profile, des
     // friend: who sent this challenge. practice: the browser's own round, when live is full.
     // told: this screen said that the challenge's maker will see the score.
     let friend, deal, practice, owned, seen, told, drawn, buzzed;
+    // line: the open connection of a live match. wired: that match, so a dropped line can go back to it.
+    // Without one the game asks for each step instead, and keeps doing so once a line has failed here.
+    let line, wired, picked, lines = 'WebSocket' in window;
     const code = member ? memberChallenge : new URL(location.href).searchParams.get('c');
     const challenge = destination !== 'results' && UUID.test(code) ? code : null;
     if (!challenge && UUID.test(code)) owned = code;
     const tally = event => count(event, !!challenge);
     const endpoint = '/school-quiz/' + (member ? 'play' : 'guest');
-    const post = body => request(endpoint, {
-        method:'POST',body:JSON.stringify(body),
-        // Without the second word, the maker's list shows this player as Someone.
-        headers:body.op==='join'?{'X-Easter-Egg-Features':'school-quiz-cpu-elo-v1'+(body.challenge&&told?', school-quiz-results-v1':'')}:{}
-    });
+    const post = body => {
+        const live = lines && (body.op==='join' || (body.op==='sync' && body.match===wired));
+        const features = [
+            body.op==='join' && 'school-quiz-cpu-elo-v1',
+            // Without this, the maker's list shows this player as Someone.
+            body.challenge && told && 'school-quiz-results-v1',
+            live && 'school-quiz-live-v1'
+        ].filter(Boolean).join(', ');
+        return request(endpoint, {method:'POST',body:JSON.stringify(body),headers:features ? {'X-Easter-Egg-Features':features} : {}});
+    };
     const cancelRequests = () => { clearTimeout(timer); clearTimeout(rivalTimer); generation++; };
     const stopClock = () => { clearInterval(clock?.ticker); clock = null; };
     let storyURL;
     const stop = () => {
         cancelRequests();
+        line?.close();
+        line = null;
         stopClock();
         if(storyURL)URL.revokeObjectURL(storyURL);
         storyURL=null;
     };
     const later = (fn, ms) => { timer = setTimeout(fn, ms); };
+    const syncIn = ms => { if (!line) later(() => send('sync'),ms); };
     const head = (title, note) => `<header>${esc(title)}${note ? `<small>${note}</small>` : ''}${member || title !== 'Smartest School' ?
         '<button type="button" data-action="close" aria-label="Close">×</button>' : ''}</header>`;
     const focusTitle = () => {
@@ -210,7 +222,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
     function watchRival(data, deadline) {
         const token = generation;
         const markLocked = () => {
-            if (token !== generation || performance.now() >= deadline) return;
+            if (token !== generation || performance.now() >= deadline || root.querySelector('.sq-locked')) return;
             root.querySelector('.sq-scores>div:last-child').insertAdjacentHTML('beforeend',
                 '<i class="sq-locked" role="img" aria-label="Rival answered"></i>');
         };
@@ -219,7 +231,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
             rivalTimer = setTimeout(markLocked, data.rival_in);
             return;
         }
-        if (data.mode !== 'human') return;
+        if (data.mode !== 'human' || line) return;
         const schedule = () => {
             if (deadline - performance.now() <= 1500) return;
             rivalTimer = setTimeout(async () => {
@@ -297,7 +309,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
                 button.insertAdjacentHTML('beforeend',`<span class="sq-picks">${you}${rival}</span>`);
             }
         });
-        later(() => send('sync'), Math.max(30, Math.min(data.remaining+20, !reveal && locked ? (data.sync_in != null ? data.sync_in+20 : 650) : Infinity)));
+        syncIn(Math.max(30, Math.min(data.remaining+20, !reveal && locked ? (data.sync_in != null ? data.sync_in+20 : 650) : Infinity)));
     }
     const eloCard = (data, movement = '') => {
         const sign = Math.sign(data.change), tag = member ? 'button' : 'div';
@@ -392,21 +404,13 @@ export function mount(root, {request, member = false, photo, close, profile, des
         try {
             const data = await (practice || post)(payload);
             if (token !== generation) return;
-            active = data;
-            if (data.phase === 'waiting') {
-                if (!root.querySelector('[data-action=cancel]')) wait('Finding a rival…',btn('cancel','Cancel'));
-                later(() => send('sync'),Math.min(data.remaining+10,250));
-            } else if (data.phase === 'matched') {
-                screen(practice ? 'Practice round' : 'Smartest School','<div class="sq-center">'+scores(data)+'</div>');
-                later(()=>send('sync'),data.remaining+10);
-            } else if (data.phase === 'cancelled') home();
-            else if (data.phase === 'result') {
-                if (practice) tally('practice_finish');
-                result(data);
-            } else round(data);
+            if (data.live) hold(data.live,extra);
+            else receive(data);
         } catch (err) {
             if (token !== generation) return;
             if (op !== 'join') return error(err,'sync');
+            // Already in a live match, so a line did work here: Resume needs one.
+            if (err.status === 409) lines = 'WebSocket' in window;
             // The member API parses Retry-After. Guest requests keep the raw header.
             const minute = String(err.retryAfterSeconds ?? err.retryAfter) === '60';
             const full = err.status === 429 || err.status === 503;
@@ -424,6 +428,42 @@ export function mount(root, {request, member = false, photo, close, profile, des
             later(() => document.hidden ? settle() : send('join',extra,retries+1),
                 (1000 + Math.random()*(extra.challenge ? 1200 : 300)) * (retries+1));
         }
+    }
+    function receive(data) {
+        active = data;
+        if (data.phase === 'waiting') {
+            if (!root.querySelector('[data-action=cancel]')) wait('Finding a rival…',btn('cancel','Cancel'));
+            syncIn(Math.min(data.remaining+10,250));
+        } else if (data.phase === 'matched') {
+            screen(practice ? 'Practice round' : 'Smartest School','<div class="sq-center">'+scores(data)+'</div>');
+            syncIn(data.remaining+10);
+        } else if (data.phase === 'cancelled') home();
+        else if (data.phase === 'result') {
+            line = null;
+            if (practice) tally('practice_finish');
+            result(data);
+        } else round(data);
+    }
+    function hold(offer, extra) {
+        picked = null;
+        line = connect(offer,{
+            again: match => post(match ? {op:'sync',match} : {op:'join',...extra}),
+            show(data, live) {
+                if (live) wired = data.match;
+                else line = null;
+                // A rival's answer can arrive before the room has heard this one.
+                if (data.phase === 'question' && data.selected == null && data.index === picked?.index) data.selected = picked.choice;
+                receive(data);
+            },
+            fail(code, match) {
+                line = null;
+                if (code === 4004) return error({status:404},'sync');
+                if (code === 4000 || code === 4009) return error({status:409});
+                if (match) return error({},'sync');
+                lines = false;
+                send('join',extra);
+            }
+        });
     }
     async function offer(full, give) {
         const token = generation;
@@ -664,15 +704,18 @@ export function mount(root, {request, member = false, photo, close, profile, des
         if (b.dataset.pick !== undefined) {
             root.querySelectorAll('[data-pick]').forEach(el=>el.disabled=true);
             b.classList.add('picked');
-            return send('answer',{choice:Number(b.dataset.pick),index:active.index});
+            const answer = {choice:Number(b.dataset.pick),index:active.index};
+            picked = answer;
+            return line ? line.say(answer) : send('answer',answer);
         }
         const id = b.dataset.action;
         if (id === 'join' || id === 'again') return send('join',id==='join' && challenge ? {challenge} : {});
         if (id === 'leave-queue') return home();
+        if (id === 'cancel' && line) return home();
         if (id === 'cancel' || id === 'sync') return send(id);
         if (id === 'close') {
             stop();
-            if (active?.phase==='waiting') post({op:'cancel',match:active.match}).catch(()=>{});
+            if (active?.phase==='waiting' && active.match) post({op:'cancel',match:active.match}).catch(()=>{});
             if (member) close();
             else if (last && !root.querySelector('.sq-outcome')) result(last);
             else home();
