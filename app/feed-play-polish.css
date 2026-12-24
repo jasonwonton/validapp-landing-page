@@ -16,6 +16,7 @@
 }
 #feedPanel .school-feed-controls {
     flex-wrap: wrap;
+    margin-inline: 0;
     padding-inline: 0;
     gap: 0 6px;
     touch-action: auto;
@@ -27,7 +28,7 @@
 }
 #feedPanel .school-feed-controls button {
     flex: 1 0 auto;
-    padding-inline: 7px;
+    padding-inline: 6px;
     min-width: 44px;
     white-space: nowrap;
 }
@@ -85,10 +86,10 @@ body.play-active .play-question-copy h3 { text-wrap: balance; overflow-wrap: any
     color: var(--ink);
 }
 
-/* FeedCardListRow uses an 8pt outer gutter. Return room to the question
-   and school name, keeping the reaction rail in its own column. */
+/* Poll rows share one edge with the search box, games, Ask and invite cards
+   Slim padding keeps room for the
+   question and school name, with the reaction rail in its own column. */
 #feedList > .feed-card {
-    margin-inline: -6px;
     padding: 10px 8px;
 }
 #feedList .vote-feed-row:has([data-feed-profile]) .feed-meta { font-size: 1rem; }
