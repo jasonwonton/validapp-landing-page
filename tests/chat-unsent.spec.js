@@ -104,15 +104,14 @@ for (const how of ["another account", "sign-out"]) test("a draft is gone after "
     expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain("private words");
 });
 
-async function pastePhoto(page) {
-    await composer(page).evaluate(async (field) => {
-        const clipboardData = new DataTransfer();
-        const blob = await (await fetch("/assets/AppIconV2.png")).blob();
-        clipboardData.items.add(new File([blob], "photo.png", { type: "image/png" }));
-        field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, cancelable: true, bubbles: true }));
-    });
-    await expect(page.getByRole("button", { name: "Preview selected photo" })).toBeVisible();
-    await page.getByRole("button", { name: "Send message", exact: true }).click();
+async function sendPhoto(page, { viewOnce = true } = {}) {
+    await page.getByRole("button", { name: "Open camera" }).click();
+    const dialog = page.getByRole("dialog", { name: "Send media" });
+    await dialog.locator(".chat-media-file-input").setInputFiles("assets/AppIconV2.png");
+    await expect(dialog.locator(".chat-media-publish")).toBeEnabled();
+    if (!viewOnce) await dialog.locator("[data-chat-view-once]").click();
+    await dialog.locator(".chat-media-publish").click();
+    await expect(dialog).toBeHidden();
 }
 
 const savedUploads = (page) => page.evaluate(async () => (await box.listChatMediaOutbox("demo-user")).length);
@@ -132,7 +131,7 @@ for (const inFlight of [false, true]) test("Delete takes an unsent photo back fo
             return createChatMediaUpload.apply(this, args);
         };
     });
-    await pastePhoto(page);
+    await sendPhoto(page);
     await expect(remove(page)).toBeVisible();
     expect(await savedUploads(page)).toBe(1);
     if (inFlight) {
@@ -175,7 +174,7 @@ const retry = (page) => page.getByRole("button", { name: "Not sent. Tap to retry
 test("an unsent photo is still there after leaving and a reload, and a tap sends it once", async ({ page }) => {
     await room(page);
     await page.evaluate(() => { viewer.createChatMediaUpload = async () => { throw Object.assign(new Error("Offline"), { status: 503 }); }; });
-    await pastePhoto(page);
+    await sendPhoto(page, { viewOnce: false });
     await expect(retry(page)).toBeVisible();
     await open(page, /Weekend Crew/);
     await expect(retry(page)).toHaveCount(0);
