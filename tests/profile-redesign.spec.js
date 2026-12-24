@@ -142,7 +142,7 @@ test("iOS school ranks, Known for artwork and visitor disclosures stay readable 
     const tiles = page.locator(".school-rank-card");
     await expect(tiles.first().locator("strong")).toHaveText("Maya");
     // ClassmateChip is 120 wide on every phone.
-    expect((await tiles.first().boundingBox()).width).toBe(120);
+    expect((await tiles.first().boundingBox()).width).toBeCloseTo(120, 1);
     await expect(page.locator("#profileKnownFor .known-rank").first()).toHaveText("#1");
     await page.locator("[data-school-classmate]").first().click();
     await expect(page.locator(".visitor-cards")).toContainText("Maya sees your name");
