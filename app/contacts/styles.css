@@ -106,8 +106,6 @@ p.contacts-empty { display: flex; align-items: center; justify-content: center; 
 .contacts-empty .primary-button { margin-top: 6px; }
 
 /* MARK: "Valid works best in Chrome" */
-/* The card takes the logo's place on a short phone, so Log in stays on screen. */
-@media (max-height: 700px) { .signup-age-step:has(> .chrome-card) > img { display: none; } }
 .chrome-card { width: min(100%, 420px); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; padding: 10px 12px 10px 16px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); color: var(--ink); text-align: start; }
 .chrome-card > div { grid-column: 1 / -1; display: grid; gap: 2px; }
 .chrome-card strong { font-size: 17px; font-weight: 400; }
