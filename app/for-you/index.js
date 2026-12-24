@@ -219,7 +219,9 @@ export async function createForYou(context) {
          * `openPost` shows the post, its comments open on that comment, its thread open.
          */
         openCommentsFor: (post, { commentId = null, rootCommentId = null } = {}) => {
-            const player = players().find((item) => item.posts.some((shown) => String(shown.id) === String(post?.id))) || feed;
+            // The one on screen first: the feed under it may have the same post.
+            const having = players().filter((item) => item.posts.some((shown) => String(shown.id) === String(post?.id)));
+            const player = having.find((item) => item.isShown()) || having[0] || feed;
             return player.openComments(post, { commentId, rootCommentId });
         },
         nearEnd: (index, total) => { if (index >= total - NEAR_END) void loadPages(); },

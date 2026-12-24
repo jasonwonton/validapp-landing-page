@@ -160,6 +160,20 @@ export function createDemoBackend({ getUserId }) {
     const delay = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
     const chatDemo = createChatDemo(CREATORS, params, error);
     const commentsDemo = createCommentsDemo({ posts, selection: () => selection, error });
+    // ?fyreply=chip | card | comment | fixed: the first post is a video reply (reply-source.js).
+    const answers = params.get("fyreply");
+    if (["chip", "card"].includes(answers)) {
+        const original = posts[answers === "chip" ? 2 : 3];
+        posts[0].reply_to = { post_id: original.id, username: original.owner.username, identity_id: original.owner.user_id, kind: original.kind,
+            ...(answers === "card" && { native_sticker: true, sticker_placement: { x: .2, y: .3, scale: 1.1 } }) };
+    } else if (["comment", "fixed"].includes(answers)) {
+        commentsDemo.controls.scenario(posts[1].id, { count: 8 });
+        const { id, post_id, body, author } = commentsDemo.controls.thread(posts[1].id)[6];
+        posts[0].reply_to_comment = {
+            comment_id: id, post_id, root_comment_id: null, body, author: { user_id: author.user_id, username: author.username },
+            native_sticker: answers === "comment", sticker_placement: answers === "comment" ? { x: 12 / 402, y: 160 / 874, scale: 1 } : null,
+        };
+    }
     const ownerDemo = createOwnerDemo({ posts, params, commentsDemo, error });
 
     async function request(path, { method = "GET", body, headers = {} } = {}) {

@@ -83,6 +83,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         onFilled: (page, post) => {
             if (post === current?.post) current.music?.paint();
             paintRepost(post, hooks.reposts.preview(post.id), page);
+            if (post.reply_to || post.reply_to_comment) void paintReplySource(page, post);
             const caption = page.querySelector("[data-fy-caption]");
             if (caption) clampObserver.observe(caption);
         },
@@ -742,6 +743,26 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const wasShown = shown;
         if (wasShown) instance.hide();
         try { return await run(); } finally { if (wasShown && !document.hidden) instance.show(); }
+    }
+
+    // A video reply names what it answers (reply-source.js); a tap opens that
+    // post over this one, its comments on the comment. Back is on the tap's control.
+    async function paintReplySource(page, post) {
+        const { paintReply } = await import("./reply-source.js");
+        if (signal.aborted || !posts.includes(post) || pager.page(post.id) !== page) return;
+        paintReply({
+            page, post, config: hooks.config?.(),
+            async profile(identityId, commentId) {
+                const found = await api.profile(identityId, { sourceCommentId: commentId, prefetch: true });
+                if (found?.avatar_url) mediaKeys.handHeaders(found.avatar_url, found.avatar_request_headers);
+                return found;
+            },
+            async open({ postId, commentId, rootCommentId }, control) {
+                if (!shown || sheetsOpen || current?.post !== post) return;
+                await withSheet(() => underScreen(() => hooks.openPost(postId, { commentId, rootCommentId })));
+                if (shown && current?.post === post && control.isConnected) control.focus({ preventScroll: true });
+            },
+        });
     }
 
     // Only a full screen interrupts a photo's music. Resuming on dismissal

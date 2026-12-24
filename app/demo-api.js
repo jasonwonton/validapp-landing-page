@@ -1111,6 +1111,8 @@ export class DemoAPI {
             enable_web_media_ingest: ["1", "fail"].includes(query.get("ingest")),
             // ?ownreactions=<how many stickers the viewer has>: chat/sticker-reactions.js.
             ...(query.has("ownreactions") && { chat_sticker_reactions_enabled: true }),
+            // ?fyreply=: the first For You post is a video reply (for-you/demo.js).
+            ...(query.has("fyreply") && { for_you_video_replies_enabled: true }),
             // ?photogroups=1: several photos sent together (chat/photo-groups.js).
             ...(query.get("photogroups") === "1" && { chat_photo_groups_enabled: true }),
             contacts_upload_disclosure_text: CONTACTS_COPY.note,
