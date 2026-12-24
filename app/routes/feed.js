@@ -110,7 +110,7 @@ export function createFeedView(context) {
             const firstName = received ? item.author_first_name : item.subject_first_name;
             const lastName = received ? item.author_last_name : item.subject_last_name;
             const picture = received ? item.author_profile_picture_url : item.subject_profile_picture_url;
-            const title = received ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> sent you a TBH` : school ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> got a TBH` : `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> got your TBH`;
+            const title = received ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> sent you a TBH` : school ? `<strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> got a TBH` : `You sent <strong>${escapeHTML(`${firstName} ${lastName}`)}</strong> a TBH`;
             const detail = school ? tbhAuthorLine(item) : promptForKey(item.prompt_key).title;
             return { key: `tbh-${kind}:${item.id}`, timestamp: item.created_at, item, html: `<article class="feed-card tbh-row tbh-feed-row tbh-${kind}" data-tbh-detail="${escapeHTML(`${kind}:${item.id}`)}">${cardOpenButton("Open TBH details")}${tbhAvatarMarkup({ first_name: firstName, last_name: lastName, profile_picture_url: picture })}<div class="tbh-feed-copy"><div class="tbh-feed-title">${title}</div><div class="tbh-feed-body">${escapeHTML(item.body)}</div><div class="tbh-feed-meta"><span>${escapeHTML(detail)}</span><time>${escapeHTML(relativeTime(item.created_at))}</time></div></div>${reactionControlMarkup(item, "activity", item.activity_id)}</article>` };
         });
