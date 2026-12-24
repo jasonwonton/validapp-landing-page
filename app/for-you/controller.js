@@ -201,7 +201,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 position, host: at / 1000, duration: video.duration,
                 playing: !video.paused && !video.seeking && video.readyState >= 3, visible: true, rate: video.playbackRate,
             });
-            session.video(measure, { rendition: video.dataset.rendition, muted: video.muted });
+            session.video(measure, { rendition: video.dataset.rendition, muted: video.muted && !video.__quiet });
         } else {
             const page = pager.page(post.id);
             const index = carouselIndex(page);
