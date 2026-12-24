@@ -11118,7 +11118,19 @@ function isAndroidDevice() {
 // Contacts on the web (contacts/): one Choose Friends flow behind every button
 // that offers it, the Contacts screen, and the Chrome card. Loaded on demand,
 // except the picker: Chrome opens it only straight from the tap.
-const samsungBrowser = () => demoContacts === "samsung" || /SamsungBrowser\//i.test(navigator.userAgent);
+//
+// The Chrome card is for every Android browser that says it isn't Chrome. The
+// names a browser gives itself come first (Firefox, DuckDuckGo and older ones
+// only say it in the user agent; Brave only with navigator.brave). An app's
+// own browser (Instagram, Facebook) has its sign-in message instead.
+const OTHER_BROWSERS = /SamsungBrowser\/|Firefox\/|EdgA\/|OPR\/|OPT\/|DuckDuckGo\/|Ddg\/|Vivaldi\/|YaBrowser\/|UCBrowser\/|MiuiBrowser\/|HuaweiBrowser\/|Focus\/|Klar\//i;
+const CHROME_BRANDS = /^(Google Chrome|Chromium|Android WebView|HeadlessChrome|.*Not.*Brand.*)$/i;
+function otherAndroidBrowser() {
+    if (demoContacts === "samsung") return true;
+    if (!isAndroidDevice() || isStandaloneApp() || /; wv\)|\bInstagram\b|\bFBAN\b|\bFBAV\b/i.test(navigator.userAgent)) return false;
+    return Boolean(navigator.brave) || OTHER_BROWSERS.test(navigator.userAgent)
+        || Boolean(navigator.userAgentData?.brands?.some(({ brand }) => !CHROME_BRANDS.test(brand)));
+}
 
 function contactsPickerSupported() {
     if (demoMode) return !window.__demoNoContactPicker && !["nopicker", "samsung", "otherbrowser"].includes(demoContacts);
@@ -11214,9 +11226,9 @@ function openContactsScreen() {
     void contacts().then((flow) => flow.openScreen()).catch(contactsUnavailable);
 }
 
-/** Samsung Internet: "Valid works best in Chrome", on the age screen or, signed in (`current`), once. */
+/** Any Android browser but Chrome: "Valid works best in Chrome", on the age screen or, signed in (`current`), once. */
 function offerChromeCard(current = null) {
-    if (!samsungBrowser()) return;
+    if (!otherAndroidBrowser()) return;
     void import("./contacts/chrome.js").then(({ currentChromeLink, showSignedOutCard, offerSignedInCard }) => (current
         ? offerSignedInCard({
             current, link: () => currentChromeLink({ signedIn: true }),
@@ -11932,7 +11944,7 @@ function isStandaloneApp() {
 
 function androidInstallRequested() {
     // Only Chrome installs from here, and that screen waits for its installer.
-    if (demoMode || !isAndroidDevice() || samsungBrowser() || isStandaloneApp()) return false;
+    if (demoMode || !isAndroidDevice() || otherAndroidBrowser() || isStandaloneApp()) return false;
     if (new URLSearchParams(location.search).get("install") !== "1") return false;
     try {
         return localStorage.getItem("valid:pwa-installed") !== "1";
