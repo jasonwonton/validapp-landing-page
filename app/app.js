@@ -518,6 +518,8 @@ const state = {
     schoolFeedSort: "recent",
     schoolFeedContent: "all",
     feedSearch: "",
+    // The search text while it is a classmate picked from the results.
+    feedPickedClassmate: "",
     feedClassmateResults: [],
     // A search of all history (search/), for one account, query and scope.
     inboxSearch: null,
@@ -694,7 +696,7 @@ const ACCOUNT_STATE_KEYS = ["profile", "chatUnreadCount", "feedUnread", "feedCla
     "selectedClassmateTopQuestionsAllTime", "passkeyStatus", "godModeCancellation",
     "godModeBilling", "godModeCheckoutBusy", "godModePlan", "stripeCheckout", "contactClassmateIds", "optimisticEarnedProfile", "pendingProfileInformation", "profileDraft",
     "profilePanelLoadedAt", "feedLoadedAt", "personalFeedItems", "personalFeedHasMore",
-    "personalFeedLoaded", "tbhLoaded", "tabScrollPositions", "feedSearch", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
+    "personalFeedLoaded", "tbhLoaded", "tabScrollPositions", "feedSearch", "feedPickedClassmate", "feedType", "myVotesOnly", "feedAppliedSearch", "schoolFeedContent",
     "pendingQuestionDraft", "questionArtworkFile", "questionArtworkSourceFile", "questionArtworkPreviewURL", "questionArtworkProcessing",
     "pendingProfilePhoto", "askStoryFile", "askStoryShareURL", "profilePrompt", "pendingAskPrompt", "askLinkBusy", "pendingAskActivation", "pendingAuraPurchase", "selectedAnonymousQuestionId", "anonymousInbox",
     "blockedPeopleRead", "blockedPeopleAccount"];
@@ -6678,7 +6680,7 @@ function prepareFeedView() {
                 personalInboxFilters: PERSONAL_INBOX_FILTERS,
                 reactionByType: REACTION_BY_TYPE,
                 avatarMarkup, displayName, escapeHTML, formatGrade, relativeTime: shortRelativeTime,
-                normalizeReactionState, dominantReaction, promptForKey, tbhAuthorLine,
+                normalizeReactionState, dominantReaction, promptForKey, tbhAuthorLine, renderFeedFilters,
                 tbhRequestsEnabled, renderTabBadges, formatVoterHint, personLink, showToast,
                 commentControlMarkup, personalInboxUnreadCounts,
                 askInbox: () => asksView,
@@ -6793,17 +6795,25 @@ function renderFeedSkeleton(list = $("#feedList")) {
     </article>`).join("");
 }
 
+// FeedView+Header.searchBar: each side's filters leave while you search. A
+// classmate picked from the results filters School, so its chips come back.
+function renderFeedFilters() {
+    const searching = Boolean(state.feedSearch.trim());
+    $("#personalInboxControls").classList.toggle("hidden", state.feedType !== "personal" || searching);
+    $("#schoolFeedControls").classList.toggle("hidden", state.feedType !== "school" || (searching && state.feedSearch !== state.feedPickedClassmate));
+}
+
 function selectFeedClassmate(classmateId) {
     const classmate = state.feedClassmateResults.find((item) => String(item.user_id) === String(classmateId));
     if (!classmate) return;
     const name = displayName(classmate);
-    state.feedSearch = name;
+    state.feedSearch = state.feedPickedClassmate = name;
     $("#feedSearch").value = name;
     state.feedType = "school";
     state.myVotesOnly = false;
     state.schoolFeedContent = "all";
     $$("[data-feed]").forEach((button) => button.classList.toggle("active", button.dataset.feed === "school"));
-    $("#schoolFeedControls").classList.remove("hidden");
+    renderFeedFilters();
     loadFeed(true);
 }
 
@@ -13070,8 +13080,7 @@ function bindEvents() {
         state.myVotesOnly = false;
         state.schoolFeedContent = "all";
         $$(".segment").forEach((segment) => segment.classList.toggle("active", segment === button));
-        $("#schoolFeedControls").classList.toggle("hidden", state.feedType !== "school");
-        $("#personalInboxControls").classList.toggle("hidden", state.feedType !== "personal");
+        renderFeedFilters();
         loadFeed(true);
     }));
     $("#personalInboxControls").addEventListener("click", (event) => {
@@ -13105,6 +13114,7 @@ function bindEvents() {
     });
     $("#feedSearch").addEventListener("input", (event) => {
         state.feedSearch = event.currentTarget.value;
+        state.feedPickedClassmate = "";
         state.inboxSearch = null;
         // The search module (and the words under the results) loads at the first keystroke.
         const firstLoad = !inboxSearchModule;

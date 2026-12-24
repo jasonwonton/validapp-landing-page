@@ -137,10 +137,8 @@ export function createFeedView(context) {
 
 
     function renderPersonalInboxControls() {
-        const controls = $("#personalInboxControls");
-        const visible = state.feedType === "personal" && !state.feedSearch.trim();
-        controls.classList.toggle("hidden", !visible);
-        if (!visible) return;
+        context.renderFeedFilters();
+        if (state.feedType !== "personal" || state.feedSearch.trim()) return;
         // FeedInboxEntries: TBHs and Ask Me leave when their server switches are off.
         const hiddenFilters = new Set([
             ...(tbhRequestsEnabled() ? [] : ["tbhs"]),
