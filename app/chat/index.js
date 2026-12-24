@@ -357,7 +357,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     let creation = null;
     // The shoot-first camera (CameraFirstFlowView: Camera tab, Story rail +)
     // and the Camera tab's Memento camera; null while the camera belongs to
-    // the open chat. { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent }
+    // the open chat. { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent }
     let shootFirst = null;
     let mementoFromTab = null;
 
@@ -1037,6 +1037,26 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (token !== mementoCameraToken || !$('[data-memento-dialog]').open) return releaseStreamRequest(streamRequest);
         mementoCamera.open({ stream: streamRequest });
         mementoFromTab?.day1?.phase?.("capture", $('[data-memento-dialog]'));
+        void showMementoPrompt(token);
+    }
+    // The Camera tab's Memento camera says who posted and the streak it keeps
+    // (MementoCameraPromptHeader); from a chat, and on day one, its title.
+    let mementoPrompt = null;
+    async function showMementoPrompt(token) {
+        const title = $('[data-memento-camera] .live-camera-title');
+        const day = mementoFromTab && !mementoFromTab.day1 ? mementoFromTab.mementoDay : null;
+        const shown = () => token === mementoCameraToken && Boolean(day);
+        title.classList.remove('is-prompt');
+        title.textContent = 'Memento';
+        if (!day) return;
+        const owner = userId(), today = localLedgerDate();
+        if (mementoPrompt?.owner !== owner || Date.now() - mementoPrompt.at > 60_000) mementoPrompt = { owner, at: Date.now(), feed: api.getMementoWidgetFeed(owner).catch(() => null) };
+        try {
+            const [feed, { mementoCameraPrompt, mementoPromptMarkup }] = await Promise.all([mementoPrompt.feed, import('../memento/camera-prompt.js')]);
+            if (!shown() || owner !== userId()) return;
+            title.innerHTML = mementoPromptMarkup(mementoCameraPrompt(feed, day(), today), { escape: escapeChatHTML, photoURL: (url) => safeMediaURL(url, api) });
+            title.classList.add('is-prompt');
+        } catch (_) { /* The title stays. */ }
     }
     $('[data-retake-memento]').addEventListener('click', startMementoCamera);
     let searchGeneration = 0;
@@ -5128,9 +5148,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
     // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null } = {}) {
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
-        const context = { startsWithStory, mementoAvailable, postedChatIds, onClose, onMementoSent, day1, inviteNumbers };
+        const context = { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent, day1, inviteNumbers };
         document.activeElement?.blur();
         renderCameraFriends(!startsWithStory);
         if (mode === "memento") {

@@ -10867,6 +10867,7 @@ async function openCamera({ startsWithStory = false, day1 = null } = {}) {
         startsWithStory, mementoAvailable, day1,
         inviteNumbers: contactNumbers,
         postedChatIds: () => mementoDay.postedChatIds(),
+        mementoDay: () => mementoDay.status(),
         onMementoSent: (chatIds, choice) => { mementoDay.sendStarted(chatIds); day1?.sent(choice); },
         onClose: () => {
             void refreshMementoDay({ force: true });
