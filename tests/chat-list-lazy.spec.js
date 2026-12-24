@@ -95,7 +95,7 @@ async function mountLongInbox(page, { search = "", paging = "" } = {}) {
             onUnreadChange: (count) => unread.push(count),
         });
         window.__inbox = { view, chats, unread, users, user: users.first, presence, events: FakeEventSource, pages: [] };
-        await view.activate({ isCurrent: () => true });
+        await view.activate({ isCurrent: () => !window.__inbox.elsewhere });
     }, { total: TOTAL, paging });
     if (!search) await expect(page.locator(".chat-list > .chat-row").first()).toBeVisible();
 }
@@ -128,6 +128,18 @@ test("a long inbox draws its first rows only, and totals still count every chat"
     // The rows not drawn yet keep their room, so the page is as long as the full list.
     // The rows not drawn yet keep exactly their room under the drawn ones.
     expect(Math.abs(await keptRoom(page) - (TOTAL - drawn) * first.pitch)).toBeLessThanOrEqual(1);
+});
+
+test("coming back to the app on another tab refreshes the unread number", async ({ page }) => {
+    await mountLongInbox(page);
+    const before = await page.evaluate(() => window.__inbox.unread.at(-1));
+    await page.evaluate(() => {
+        window.__inbox.elsewhere = true;
+        window.__inbox.chats.unshift({ ...window.__inbox.chats[0], id: "brand-new-chat", display_name: "New friend", unread_count: 5, regular_unread_count: 5, last_message_at: new Date().toISOString() });
+    });
+    // Events were missed while the stream was closed in the background.
+    await page.evaluate(() => window.__inbox.events.instance.emit({ type: "resync", chat_id: null, id: "user:resync" }));
+    await expect.poll(() => page.evaluate(() => window.__inbox.unread.at(-1))).toBe(before + 5);
 });
 
 test("scrolling adds rows without moving the ones on screen", async ({ page }) => {
