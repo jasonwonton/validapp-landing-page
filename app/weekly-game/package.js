@@ -54,8 +54,9 @@ export async function downloadPackage(release, signal) {
     if (!bundle || !bounded(bundle.byte_size,1,4000000) || !/^[a-f0-9]{64}$/.test(bundle.sha256)) fail();
     const url = new URL(bundle.url);
     if (url.protocol !== 'https:' || url.hostname !== 'validappcdn.com' || !url.pathname.startsWith('/games/') || url.username || url.password) fail();
-    const downloadURL = MIRRORED_PACKAGES.has(bundle.sha256) ? `/assets/weekly-game/packages/${bundle.sha256}.six7game.json` : url;
-    const response = await fetch(downloadURL, {signal, credentials:'omit', redirect:'error', cache:'force-cache'});
+    const mirrored = MIRRORED_PACKAGES.has(bundle.sha256), downloadURL = mirrored ? `/assets/weekly-game/packages/${bundle.sha256}.six7game.json` : url;
+    // Our own copy loads like every other file of ours: a private preview address answers only with its cookie.
+    const response = await fetch(downloadURL, {signal, credentials: mirrored ? 'same-origin' : 'omit', redirect:'error', cache:'force-cache'});
     if (!response.ok) throw new Error('Could not download this week’s game. Check your connection and retry.');
     const reader = response.body.getReader(); const chunks = []; let size = 0;
     try { for (;;) { const {done,value} = await reader.read(); if (done) break; size += value.length; if (size > bundle.byte_size) throw new Error('Game download size did not match.'); chunks.push(value); } }

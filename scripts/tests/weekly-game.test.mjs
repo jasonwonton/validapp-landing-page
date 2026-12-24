@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {createCameraGame,CameraEvidence} from '../../app/weekly-game/scoring.js';
 import {WristContinuity} from '../../app/weekly-game/tracker.js';
-import {verifyPackage,validateRelease} from '../../app/weekly-game/package.js';
+import {downloadPackage,verifyPackage,validateRelease} from '../../app/weekly-game/package.js';
 const read=async name=>JSON.parse(await readFile(new URL(`../../tests/fixtures/weekly-game/${name}`,import.meta.url)));
 const vectors=await read('scoring-vectors.json'),release=await read('release.json'),pkg=await read('package.json');
 for(const v of vectors)test(`web / downloaded / server fixture: ${v.name}`,()=>{
@@ -38,6 +38,13 @@ test('evidence uses monotonic captured time, 30 ms spacing, loss grace, hard res
 test('current immutable 67 package is verified without evaluating downloaded code',async()=>{
     const bytes=await readFile(new URL('../../tests/fixtures/weekly-game/package.json',import.meta.url));const result=await verifyPackage(release,bytes);assert.match(result.assets.instruction,/^data:image\/gif/);assert.match(result.assets.music,/^data:audio\/mp4/);
     const corrupted=Buffer.from(bytes);corrupted[40]^=1;await assert.rejects(verifyPackage(release,corrupted),/incomplete/);
+});
+test('our own copy of a game loads with the site cookie, as a private preview address needs; the CDN never gets one',async t=>{
+    const {demoRelease}=await import('../../app/weekly-game/demo-release.js').then(m=>({demoRelease:Object.values(m).find(v=>v?.bundle)}));
+    const asked=[];t.mock.method(globalThis,'fetch',async(url,init)=>{asked.push([String(url),init.credentials]);return new Response('no',{status:403});});
+    await assert.rejects(downloadPackage(demoRelease),/Could not download/);
+    await assert.rejects(downloadPackage({...demoRelease,bundle:{...demoRelease.bundle,sha256:'0'.repeat(64)}}));
+    assert.deepEqual(asked.map(([url,credentials])=>[new URL(url,'https://site.test').hostname,credentials]),[['site.test','same-origin'],['validappcdn.com','omit']]);
 });
 test('unknown runtimes, validators and malformed rules never reach the camera',()=>{
     for(const override of [{runtime:'web-v1'},{camera_mode:'unknown'},{score_validator:'unknown'},{rules:{...release.rules,duration_seconds:999}},{rules:{...release.rules,game:{mechanic:'new-game',steps:[]}}}])assert.throws(()=>validateRelease({...release,...override}));
