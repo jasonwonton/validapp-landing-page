@@ -453,7 +453,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         <dialog class="chat-sheet" data-chat-settings-dialog aria-label="Chat settings"><div class="chat-settings-content"></div></dialog>
         <dialog class="chat-sheet" data-chat-reactors-dialog aria-label="Message reactions"></dialog>
         <dialog class="chat-sheet" data-chat-readers-dialog aria-label="Read receipts"></dialog>
-        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><button type="button" data-viewer-save hidden>${uiIcon("bookmark")}<span></span></button><small data-viewer-save-error role="alert" hidden></small><div class="chat-viewer-stage"><div class="chat-photo-track"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video>${mementoSideMarkup}<div class="chat-viewer-overlay" hidden></div></div></div>${mementoLineMarkup}</div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
+        <dialog class="chat-media-viewer" data-chat-media-viewer aria-label="Chat media" aria-describedby="chatViewerHint"><span class="visually-hidden" id="chatViewerHint">Drag down to close. Pinch or double-tap to zoom.</span><button type="button" data-close-media aria-label="Close">${uiIcon('close')}</button><button type="button" data-viewer-save hidden>${uiIcon("bookmark")}<span></span></button><button type="button" data-viewer-phone hidden></button><small data-viewer-save-error role="alert" hidden></small><div class="chat-viewer-stage"><div class="chat-photo-track"><div class="chat-viewer-media"><img class="chat-viewer-placeholder" alt="" aria-hidden="true" hidden><img alt="" hidden><video playsinline controls hidden></video>${mementoSideMarkup}<div class="chat-viewer-overlay" hidden></div></div></div>${mementoLineMarkup}</div><progress class="chat-ephemeral-progress" max="1" value="0" aria-label="Media time remaining" hidden></progress><small class="chat-capture-note" hidden>Screenshots aren’t detected on the web</small><button type="button" data-pause-ephemeral aria-label="Pause media" hidden>${uiIcon("pause")}</button><p></p><div class="chat-viewer-actions"><button type="button" data-swap-viewed-memento aria-label="Swap front and back photos" hidden>⇄ Swap views</button><button type="button" data-share-viewed-memento hidden>Send</button><button type="button" data-reply-viewed-media hidden>Reply</button><button type="button" data-react-viewed-media hidden>${uiIcon("heart")} React</button></div><div class="chat-viewer-memento-share" data-viewer-memento-share></div></dialog>`;
 
     // The camera, Memento and viewer sheets open over any tab (the Camera tab,
     // the Story rail's +), so they live outside the hidden Chats panel.
@@ -1670,6 +1670,10 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (!delivery.current()) return;
         void retryPendingMediaUploads();
         void retryPendingMessages(null);
+        // A photo saved while offline still tells its chat (save-to-phone.js).
+        try {
+            if (localStorage.getItem("valid:chat-save-notices")) void import("./save-to-phone.js").then(({ sendNotices }) => sendNotices({ api })).catch(() => null);
+        } catch (_) { /* Storage is off: nothing was kept. */ }
         void startFriendsRequests();
         warmSheets();
         const requestedChatId = new URLSearchParams(location.search).get("chat");
@@ -6368,7 +6372,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         dialog.querySelector(".chat-viewer-overlay").textContent = "";
         viewedMessageId = null;
         viewerSave = null;
-        $("[data-viewer-save]").hidden = true;
+        $("[data-viewer-save]").hidden = $("[data-viewer-phone]").hidden = true;
         $("[data-viewer-save-error]").hidden = true;
         viewedMementoEntryId = null;
         viewedMementoOwner = null;
@@ -6439,6 +6443,35 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         button.setAttribute("aria-pressed", String(saved));
         button.setAttribute("aria-description", saved ? "Unsave this for everyone in the chat" : "Keep this in the chat for everyone");
         button.querySelector("span").textContent = saved ? "Saved in chat" : "Save in chat";
+        // Save to Photos, under it (ChatViewerCapsuleLabel). Only an iPhone or
+        // iPad has Photos: elsewhere it says Save, as in Memories.
+        const phone = $("[data-viewer-phone]"), copy = viewerSave.copy;
+        phone.hidden = !ready;
+        phone.disabled = Boolean(copy);
+        phone.innerHTML = `${copy === "saving" ? '<span class="group-friends-spinner" aria-hidden="true"></span>' : uiIcon(copy ? "check" : "save-down")}<span>${copy === "saved" ? "Saved" : contactsHost?.apple ? "Save to Photos" : "Save"}</span>`;
+    }
+
+    async function saveViewedToPhone() {
+        const source = viewerSave, find = () => store.messages().find(item => item.id === source.id);
+        if (!source?.ready || source.copy || !find()) return;
+        const failed = $("[data-viewer-save-error]");
+        failed.hidden = true;
+        source.copy = "saving";
+        syncViewerSave();
+        softHaptic?.();
+        try {
+            const { saveToPhone } = await import("./save-to-phone.js");
+            const saved = await saveToPhone({ api, find, refresh: () => refreshMessageMedia(find(), source.current, { again: true }) });
+            source.copy = saved ? "saved" : null;
+            if (saved) feedback("success");
+        } catch (_) {
+            source.copy = null;
+            if (viewerSave === source) {
+                failed.textContent = source.kind === "video" ? "Couldn't save this video. Try again." : "Couldn't save this photo. Open the photo fully and try again.";
+                failed.hidden = false;
+            }
+        }
+        if (viewerSave === source) syncViewerSave();
     }
 
     async function openPersistentChatMedia(messageId, { retried = false, paged = false } = {}) {
@@ -6479,7 +6512,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
         if (url && ["photo", "video"].includes(message.kind) && message.chat_id === chatId && canSaveMessage(message)) {
             viewedMessageId = messageId;
             viewerSave = { id: messageId, kind, current, ready: false };
-            $("[data-viewer-save]").hidden = true;
+            $("[data-viewer-save]").hidden = $("[data-viewer-phone]").hidden = true;
             $("[data-viewer-save-error]").hidden = true;
             if (kind === "photo" && message.sender_user_id === viewer && !paged && !retried) void ensureBlocks?.();
         }
@@ -7650,6 +7683,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, isBl
             softHaptic?.();
             return toggleSavedMessage(viewerSave.id);
         }
+        if (target.matches("[data-viewer-phone]")) return saveViewedToPhone();
         if (target.dataset.saveMessage) return toggleSavedMessage(target.dataset.saveMessage);
         if (target.matches('[data-pause-ephemeral]')) return setEphemeralPaused(!ephemeralPaused);
         if (target.matches("[data-share-viewed-memento]")) return shareViewedMemento();

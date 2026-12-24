@@ -1351,6 +1351,7 @@ export class DemoAPI {
     }
     async setChatHistory(userId, chatId, mode) { this.chats.find(chat => chat.id === chatId).history_mode = mode; return this.getChatHistory(userId, chatId); }
     async recordChatHistoryViews() { return { ok: true, history_changed: false }; }
+    async recordChatCapture(_userId, chatId, body) { this.recordSafetyCall("recordChatCapture", { chatId, ...body }); }
     async saveChatMessage(_userId, chatId, messageId, saved) {
         const message = this.chatMessages[chatId].find(message => message.id === messageId);
         for (const part of this.chatPhotoBlock(chatId, messageId)) Object.assign(part, { saved_in_chat: saved, saved_by: saved ? { user_id: 'demo-user', first_name: 'Jules' } : null });

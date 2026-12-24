@@ -1423,6 +1423,11 @@ export class ValidAPI {
             body: JSON.stringify({ sequences, ended, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }) });
     }
 
+    /** Tells the chat a photo or video was saved: { capture_kind, target_message_id, client_request_id }. */
+    recordChatCapture(userId, chatId, body) {
+        return this.request(`/users/${userId}/chats/${chatId}/captures`, { method: "POST", body: JSON.stringify(body) });
+    }
+
     saveChatMessage(userId, chatId, messageId, saved) {
         return this.request(`/users/${userId}/chats/${chatId}/messages/${messageId}/saved`, { method: "PUT",
             body: JSON.stringify({ saved, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }) });

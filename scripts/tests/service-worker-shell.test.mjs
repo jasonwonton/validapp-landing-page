@@ -83,6 +83,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["media-delivery.js", "delivers queued media; runs only online"],
     ["settings/notification-controls.js", "the fine notification controls load with the server's /notification-preferences answer and save through it; offline the sheet keeps the switches it last drew"],
     ["chat/link-cards.js", "a shared link's picture and words come from the server; offline the plain link row stays"],
+    ["chat/save-to-phone.js", "saving a chat photo or video downloads it first"],
     ["chat/details.js", "Chat details reads the members and saves every change on the server"],
     ["play-extras/end-card.js", "the end of a round shows the school's own For You posts, which play from the network"],
     ["play-extras/midround-invite.js", "the mid-round invite reads the account's invite progress from the server"],

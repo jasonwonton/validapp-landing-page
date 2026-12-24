@@ -769,14 +769,14 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-media-viewer.is-loading .chat-viewer-media > video { opacity: 0; }
 .chat-media-viewer.is-dragging [data-close-media], .chat-media-viewer.is-dragging .chat-viewer-actions, .chat-media-viewer.is-dragging > p { opacity: 0; transition: opacity .12s ease; }
 /* Zoomed, or with two fingers down, nothing covers the photo; what's around it never moves. */
-.chat-media-viewer > :is(p, .chat-viewer-actions, [data-close-media], [data-viewer-save], [data-viewer-save-error]) { transition: opacity .18s ease; }
-.chat-media-viewer:is(.is-zoomed, .is-pinching) > :is(p, .chat-viewer-actions, [data-viewer-save], [data-viewer-save-error]) { opacity: 0; pointer-events: none; }
-.chat-media-viewer.is-dragging > :is([data-viewer-save], [data-viewer-save-error]) { opacity: 0; }
+.chat-media-viewer > :is(p, .chat-viewer-actions, [data-close-media], [data-viewer-save], [data-viewer-phone], [data-viewer-save-error]) { transition: opacity .18s ease; }
+.chat-media-viewer:is(.is-zoomed, .is-pinching) > :is(p, .chat-viewer-actions, [data-viewer-save], [data-viewer-phone], [data-viewer-save-error]) { opacity: 0; pointer-events: none; }
+.chat-media-viewer.is-dragging > :is([data-viewer-save], [data-viewer-phone], [data-viewer-save-error]) { opacity: 0; }
 @media (pointer: coarse) {
     .chat-media-viewer:is(.is-zoomed, .is-pinching) [data-close-media] { opacity: 0; pointer-events: none; }
 }
 .chat-media-viewer > p { position: absolute; left: 12px; right: 12px; bottom: max(64px, calc(env(safe-area-inset-bottom) + 64px)); margin: 0; }
-.chat-media-viewer [data-viewer-save]:not([hidden]) {
+.chat-media-viewer :is([data-viewer-save], [data-viewer-phone]):not([hidden]) {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -789,7 +789,8 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
     color: white;
     font-size: 14px;
 }
-.chat-media-viewer [data-viewer-save] .ui-icon { width: 17px; height: 17px; }
+.chat-media-viewer :is([data-viewer-save], [data-viewer-phone]) .ui-icon { width: 17px; height: 17px; }
+.chat-media-viewer [data-viewer-phone]:not([hidden]) { top: calc(max(12px, env(safe-area-inset-top)) + 52px); }
 .chat-media-viewer [data-viewer-save][aria-pressed="true"] .ui-icon { fill: currentColor; }
 .chat-media-viewer [data-viewer-save-error] {
     position: absolute;
