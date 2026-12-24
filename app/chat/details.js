@@ -141,7 +141,7 @@ export function createChatDetails(room) {
         const rows = members ? members.slice(0, view.allPeople ? members.length : PEOPLE_SHOWN).map(memberMarkup).join("")
             : `<p class="chat-details-loading" role="status">Loading people…</p>`;
         return `<section><h3>People</h3><div class="chat-details-card chat-details-people">${rows}
-            ${members?.length > PEOPLE_SHOWN ? `<button type="button" class="chat-details-all" data-details-all><span>${view.allPeople ? "Show fewer people" : `See all ${members.length} people`}</span>${view.allPeople ? ICONS.up : uiIcon("down")}</button>` : ""}
+            ${members?.length > PEOPLE_SHOWN ? `<button type="button" class="chat-details-all" data-details-all><span>${view.allPeople ? "Show fewer people" : `See all ${members.length} people`}</span>${view.allPeople ? ICONS.up : uiIcon("chevron-down")}</button>` : ""}
             ${canInvite ? `<button class="chat-details-add" type="button" data-add-current-chat>${uiIcon("person-badge-plus")}Add people</button>` : ""}
             ${room.canPlan(chat) ? `<button class="chat-details-add" type="button" data-chat-plan>${uiIcon("calendar-plus")}Make a plan</button>` : ""}</div></section>`;
     }

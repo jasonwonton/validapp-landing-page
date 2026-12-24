@@ -33,7 +33,7 @@ test('the view-once switch sits on the tool column, starts on Keep in chat for a
         await page.screenshot({ path: test.info().outputPath(`retention-${theme}.png`) });
     }
     await expect(dialog.getByRole('group', { name: 'Photo effect' })).toHaveCount(0);
-    await expect(dialog.locator('[data-photo-cutout] [data-ui-icon="scissors"]')).toBeVisible();
+    await expect(dialog.locator('[data-photo-cutout] [data-ui-icon="cutout"]')).toBeVisible();
     // Save, the chat it goes to, then the worded Send pill.
     await expect(dialog.getByRole('button', { name: 'Save' })).toBeVisible();
     await expect(dialog.locator('[data-send-to-chip]')).toHaveAccessibleName('Sending to Noah Williams');

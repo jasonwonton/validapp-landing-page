@@ -362,7 +362,6 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-camera-button, .chat-attachment-button { width: 44px; height: 44px; border: 2px solid var(--outline); background: var(--white); }
 .chat-attachment-button { color: #ffb15e; }
 .chat-attachment-button .native-sticker-icon { width: 21px; height: 21px; }
-.chat-attachment-button .native-sticker-icon { filter: drop-shadow(.45px 0 currentColor) drop-shadow(-.45px 0 currentColor) drop-shadow(0 .45px currentColor) drop-shadow(0 -.45px currentColor); }
 .chat-send-button { background: var(--peach); color: var(--on-peach); font-size: 1.4rem; }
 .chat-sheet { width: min(520px, calc(100% - 22px)); max-height: min(780px, calc(100dvh - 24px)); margin: auto; padding: 0; overflow: auto; border: 0; border-radius: 24px; background: var(--aqua); }
 .chat-sheet::backdrop, .chat-media-viewer::backdrop { background: rgba(5,9,20,.72); backdrop-filter: blur(3px); }
@@ -421,7 +420,8 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-sticker-library h2 { margin: 0; font-size: .8rem; }
 .chat-sticker-library > header button { min-height: 44px; padding: 6px 10px; border: 1px solid var(--outline); border-radius: 11px; background: var(--white); font-weight: 800; }
 .chat-sticker-library > header button { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
-.native-sticker-icon { display: inline-block; width: 24px; height: 24px; flex: 0 0 auto; background: currentColor; mask: url("../../assets/app/sticker-icon.webp") center / contain no-repeat; -webkit-mask: url("../../assets/app/sticker-icon.webp") center / contain no-repeat; }
+/* StickerGlyph: the picture drawn four more times, .45px out each way, to match the other icons' weight. */
+.native-sticker-icon { --sticker: url("../../assets/app/sticker-icon.webp"); display: inline-block; width: 24px; height: 24px; flex: 0 0 auto; background: currentColor; -webkit-mask: var(--sticker) -.45px 0 / 100% 100% no-repeat, var(--sticker) .45px 0 / 100% 100% no-repeat, var(--sticker) 0 -.45px / 100% 100% no-repeat, var(--sticker) 0 .45px / 100% 100% no-repeat; mask: var(--sticker) -.45px 0 / 100% 100% no-repeat, var(--sticker) .45px 0 / 100% 100% no-repeat, var(--sticker) 0 -.45px / 100% 100% no-repeat, var(--sticker) 0 .45px / 100% 100% no-repeat; }
 .chat-action-list button { display: inline-flex; align-items: center; gap: 5px; }
 .chat-action-list .ui-icon { width: 18px; height: 18px; }
 .chat-sticker-library > div { display: flex; gap: 8px; min-height: 54px; overflow-x: auto; }
@@ -591,7 +591,6 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-photo-sticker-remove { position: absolute; z-index: 4; width: 44px; height: 44px; border: 0; border-radius: 50%; color: #fff; background: #000b; font: 28px system-ui; }
 .chat-composer.voice-mode .chat-input-wrap { display: none; }
 .chat-mic-button { touch-action: none; -webkit-user-select: none; user-select: none; }
-.chat-attachment-button .native-sticker-icon { filter: none; }
 .chat-stickers-sheet .chat-sticker-item [data-send-sticker] { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .chat-sticker-new { aspect-ratio: 1; display: grid; place-content: center; justify-items: center; gap: 7px; border: 1.5px dashed #ffb15e; border-radius: 18px; background: linear-gradient(135deg, #f8abc477, #ffb15e55); color: var(--ink); }
 .chat-sticker-new > span { display: grid; place-items: center; width: 42px; height: 42px; padding: 11px; border-radius: 50%; background: var(--peach); color: var(--on-peach); }

@@ -118,7 +118,7 @@ export function createStorySequenceOpener({ root, api, getUser, loadViewer, load
         if (!placeholder.open) placeholder.showModal();
     }
     function showUnavailable() {
-        state.innerHTML = `<span class="story-sequence-icon" aria-hidden="true">${uiIcon("clock")}</span><strong>Story unavailable</strong><small>It may have expired or been removed.</small>`;
+        state.innerHTML = `<span class="story-sequence-icon" aria-hidden="true">${uiIcon("clock-x")}</span><strong>Story unavailable</strong><small>It may have expired or been removed.</small>`;
         if (!placeholder.open) placeholder.showModal();
     }
 

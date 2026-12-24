@@ -107,6 +107,9 @@ test("no screen keeps its own copy of an icon", async () => {
         const count = [...text.matchAll(/<svg(?![^>]*data-icon=)[\s>](?!width="24" height="24"'\))/g)].length;
         const allowed = (PICTURES[file] || 0) + (file === "index.html" ? SIGN_IN : 0);
         if (count > allowed) found[file] = `${count} drawings, ${allowed} allowed`;
+        // Shapes kept apart from their <svg>, except in the pictures built from parts.
+        const loose = text.replace(/<svg\b[\s\S]*?<\/svg>/g, "").match(/<(path|circle|ellipse|polyline|polygon|rect) /);
+        if (loose && (!PICTURES[file] || file === "app.js")) found[file] = `${loose[0]} outside an <svg>`;
     }
     expect(found, "draw it in ui-icons.js and call uiIcon(name)").toEqual({});
 });
@@ -126,6 +129,10 @@ test("every name has one drawing, every drawing has a use, and the first load ho
     const screens = files.filter(({ file }) => !LIBRARY.includes(file));
     const missing = [];
     for (const { file, text } of screens) for (const name of asked(text)) if (!all.includes(name)) missing.push(`${file}: ${name}`);
+    // Names handed on by a helper, not written in the call: their endings give them away.
+    for (const { file, text } of screens) for (const [, name] of text.matchAll(/["'`]([a-z0-9-]+-(?:filled|slash|circle))["'`](?!:)/g)) {
+        if (!all.includes(name) && !text.includes(`.${name}`) && !text.includes(`class="${name}`)) missing.push(`${file}: ${name}`);
+    }
     expect(missing, "a name with no drawing").toEqual([]);
 
     const words = new Set(screens.flatMap(({ text }) => [...text.matchAll(/["'`]([a-z0-9-]+)["'`]/g)].map((match) => match[1])));

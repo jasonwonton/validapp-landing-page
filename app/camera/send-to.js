@@ -301,7 +301,7 @@ export function openSendTo({
         let rows = "";
         if (last.length) {
             const chats = chatById();
-            rows += groupRow("last", "Same as last time", lastTimeSubtitle(last.map((chatId) => chats.get(chatId).display_name)), "clock", allSelected(last));
+            rows += groupRow("last", "Same as last time", lastTimeSubtitle(last.map((chatId) => chats.get(chatId).display_name)), "clock-back", allSelected(last));
         }
         if (all.length > 1) {
             const on = allSelected(all);
@@ -355,7 +355,7 @@ export function openSendTo({
         const slot = $(".send-to-story-slot");
         if (memento || !allowsStory) { slot.innerHTML = ""; return; }
         const tags = state.tags.length;
-        slot.innerHTML = `<button type="button" class="send-to-row send-to-story ${state.story ? "selected" : ""}" data-send-to-story aria-pressed="${state.story}" aria-label="My Story" aria-description="${state.story ? "Selected" : "Not selected"}"><span class="send-to-avatar send-to-story-icon" aria-hidden="true">${uiIcon("circle-dashed")}</span><span class="send-to-row-copy"><strong>My Story</strong><small>Your school sees it for 24 hours</small></span>${mark(state.story)}</button>${state.story ? `<button type="button" class="send-to-tag-row" data-send-to-tags${state.loading || state.peopleFailed ? " disabled" : ""}>${uiIcon("person-badge-plus")}<span>${tags ? `Tagged ${tags}` : "Tag classmates"}</span>${uiIcon("next")}</button>` : ""}`;
+        slot.innerHTML = `<button type="button" class="send-to-row send-to-story ${state.story ? "selected" : ""}" data-send-to-story aria-pressed="${state.story}" aria-label="My Story" aria-description="${state.story ? "Selected" : "Not selected"}"><span class="send-to-avatar send-to-story-icon" aria-hidden="true">${uiIcon("circle-dashed")}</span><span class="send-to-row-copy"><strong>My Story</strong><small>Your school sees it for 24 hours</small></span>${mark(state.story)}</button>${state.story ? `<button type="button" class="send-to-tag-row" data-send-to-tags${state.loading || state.peopleFailed ? " disabled" : ""}>${uiIcon("person-circle-plus")}<span>${tags ? `Tagged ${tags}` : "Tag classmates"}</span>${uiIcon("next")}</button>` : ""}`;
     }
 
     function renderList() {

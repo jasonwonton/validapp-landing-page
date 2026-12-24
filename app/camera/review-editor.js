@@ -50,7 +50,7 @@ const identity = () => ({ scale: 1, rotation: 0, cx: 0.5, cy: 0.5 });
 const isIdentity = (t) => Math.abs(t.scale - 1) < 0.001 && Math.abs(t.rotation) < 0.0001 && Math.abs(t.cx - 0.5) < 0.0001 && Math.abs(t.cy - 0.5) < 0.0001;
 const sameTransform = (a, b) => a.scale === b.scale && a.rotation === b.rotation && a.cx === b.cx && a.cy === b.cy;
 
-const glyphs = { pencil: uiIcon("edit"), check: uiIcon("check"), undo: uiIcon("undo"), trash: uiIcon("trash"), speakerOff: uiIcon("speaker-off"), sound: uiIcon("music") };
+const glyphs = { pencil: uiIcon("edit"), check: uiIcon("check"), undo: uiIcon("undo"), trash: uiIcon("trash"), speakerOff: uiIcon("speaker-off"), sound: uiIcon("notes") };
 
 // Draws the photo the way the review shows it: centre of `transform` in the
 // middle of the frame, then turned and scaled about it (PhotoZoomCompositor).

@@ -15,7 +15,7 @@ export function messageActionsMarkup(message, { mine, olderReaders, hasLink }) {
     const prominent = hasLink || ["photo", "video", "audio"].includes(message.kind);
     const saved = message.saved_in_chat;
     const save = canSaveMessage(message) ? button('save', saved ? 'Unsave' : prominent ? 'Save in chat' : 'Save',
-        saved ? 'bookmark-slash' : 'bookmark',
+        saved ? 'bookmark-slash' : prominent ? 'bookmark-filled' : 'bookmark',
         `class="chat-save-action" aria-label="${saved ? 'Unsave' : 'Save in chat'}" aria-description="${saved ? 'Use this chat’s clearing setting' : 'Keep for everyone in this chat'}"`) : '';
     return `<dialog class="chat-message-actions" aria-label="Message actions" tabindex="-1">
         ${sent ? `<div class="chat-reaction-picker">${CHAT_REACTIONS.map(([type]) => `<button type="button" aria-label="React ${type}" aria-pressed="${reacted === type}" data-react-message="${id}" data-reaction="${type}" class="${reacted === type ? 'active' : ''}">${reactionMark(type)}</button>`).join('')}</div>` : ''}

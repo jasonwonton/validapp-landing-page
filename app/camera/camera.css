@@ -38,6 +38,8 @@
 .live-camera-lock { position: absolute; top: 50%; right: calc(100% + 22px); width: 44px; height: 44px; margin-top: -22px; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,var(--lock-fill, .55)); color: #fff; pointer-events: none; }
 .live-camera.is-record-locked .live-camera-lock { background: #fff; color: #000; }
 .live-camera.is-record-locked .live-camera-lock::before { display: none; }
+.live-camera-lock .ui-icon + .ui-icon, .live-camera.is-record-locked .live-camera-lock .ui-icon:first-child { display: none; }
+.live-camera.is-record-locked .live-camera-lock .ui-icon + .ui-icon { display: block; }
 .live-camera-lock[hidden] { display: none; }
 /* The microphone-off mark on the shutter (CameraMicrophoneOffBadge): it stays after "Record without sound". */
 .live-camera-mic-off { position: absolute; right: 0; top: 0; z-index: 1; display: grid; width: 24px; height: 24px; place-items: center; border: 2px solid #fff; border-radius: 50%; background: rgba(0,0,0,.58); color: #fff; pointer-events: none; }
@@ -100,8 +102,7 @@
 .chat-review-tools button { flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; font-size: 16px; font-weight: 700; }
 .chat-review-tools button[hidden], .review-draw-tools[hidden] { display: none; }
 .chat-review-tools .ui-icon { width: 25px; height: 25px; }
-.chat-review-tools [data-photo-stickers] { color: #ffb15e; }
-.chat-review-tools .native-sticker-icon { width: 23px; height: 23px; }
+.chat-review-tools .native-sticker-icon { width: 21px; height: 21px; }
 .chat-review-tools :is([data-photo-draw][aria-pressed="true"], [data-photo-sound].selected) { background: var(--peach); color: var(--on-peach); }
 .chat-review-tools [data-photo-sound] .ui-icon { width: 25px; height: 25px; }
 .chat-review-tools.is-drawing > button:not([data-photo-draw]) { display: none; }

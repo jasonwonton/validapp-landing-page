@@ -489,7 +489,7 @@ h3 { font-size: 1.45rem; }
 .aura-flight.flying { animation: aura-fly-to-balance 1.2s cubic-bezier(.2,.78,.25,1) forwards; }
 .play-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 4px; }
 .play-action-button { min-height: var(--button-height-small); display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 7px 4px; border: 0; border-radius: var(--button-radius-small); background: var(--white); cursor: pointer; transition: background-color .12s ease, opacity .12s ease; }
-.play-action-button > .ui-icon { width: 22.5px; height: 22.5px; --weight: 6.4; }
+.play-action-button > .ui-icon { width: 22.5px; height: 22.5px; margin-right: 2px; --weight: 6.4; }
 .play-action-button.nominate { background: var(--soft-pink); }
 .play-action-button.nominate img { width: 29px; height: 29px; object-fit: contain; margin-left: -4px; }
 .play-action-button:active { background: rgba(var(--surface-rgb),.85); opacity: var(--button-pressed-opacity); }

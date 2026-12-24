@@ -464,7 +464,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                 <section class="chat-media-editor">
                 <div class="chat-photo-tools"><button type="button" data-retake-chat-photo>${uiIcon('retake')} Retake</button><span></span><button type="button" data-close-chat-media aria-label="Close camera">${uiIcon('close')}</button></div>
                 <div class="chat-media-preview"><span aria-hidden="true">${uiIcon("plus")}</span><p>Choose a photo or video.</p></div>
-                <div class="chat-review-tools" data-review-tools hidden><button type="button" data-photo-cutout aria-label="Make a sticker from this photo">${uiIcon('scissors')}</button><button type="button" data-photo-stickers aria-label="Open My Stickers"><span class="native-sticker-icon" aria-hidden="true"></span></button><button type="button" data-photo-text aria-label="Add or edit caption">Aa</button><button type="button" data-photo-draw aria-label="Draw on this" aria-pressed="false"></button><button type="button" data-photo-sound hidden></button><button type="button" class="review-view-once" data-chat-view-once role="switch" aria-checked="true" aria-label="View once"><span class="view-once-glyph" aria-hidden="true"></span></button><div class="review-draw-tools" hidden></div><button type="button" data-undo-zoom aria-label="Undo zoom" hidden>${uiIcon('back')}</button></div>
+                <div class="chat-review-tools" data-review-tools hidden><button type="button" data-photo-cutout aria-label="Make a sticker from this photo">${uiIcon('cutout')}</button><button type="button" data-photo-stickers aria-label="Open My Stickers"><span class="native-sticker-icon" aria-hidden="true"></span></button><button type="button" data-photo-text aria-label="Add or edit caption">${uiIcon('text')}</button><button type="button" data-photo-draw aria-label="Draw on this" aria-pressed="false"></button><button type="button" data-photo-sound hidden></button><button type="button" class="review-view-once" data-chat-view-once role="switch" aria-checked="true" aria-label="View once"><span class="view-once-glyph" aria-hidden="true"></span></button><div class="review-draw-tools" hidden></div><button type="button" data-undo-zoom aria-label="Undo zoom" hidden>${uiIcon('undo')}</button></div>
                 <div class="view-once-hint" role="status" hidden></div>
                 <p class="chat-media-send-count" hidden></p>
                 <div class="chat-media-progress hidden"><span></span></div>
@@ -1259,7 +1259,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             : mode.kind === "endedRequested" ? `Waiting for ${mode.name} to follow you back`
             : mode.kind === "normal" ? messagesLeftLine(mode.messagesLeft, mode.name) : null;
         const lineNode = $(".chat-friendship-line");
-        const lineMarkup = line ? `${uiIcon("person-badge-plus")}<span>${escapeChatHTML(line)}</span>` : "";
+        const lineMarkup = line ? `${uiIcon("person-badge-clock")}<span>${escapeChatHTML(line)}</span>` : "";
         if (lineNode.innerHTML !== lineMarkup) lineNode.innerHTML = lineMarkup;
         lineNode.classList.toggle("hidden", !line);
         const alt = $(".chat-room-alt-composer");
@@ -2772,7 +2772,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         node.classList.toggle('hidden', !show);
         if (!show) { node.innerHTML = ''; return; }
         const first = member.first_name || displayMember(member).split(/\s+/)[0];
-        node.innerHTML = `<span>Waiting for ${escapeChatHTML(first)} to accept</span><button type="button" data-remind-invite>${uiIcon('chat')}<span>Text ${escapeChatHTML(first)}</span></button>`;
+        node.innerHTML = `<span>Waiting for ${escapeChatHTML(first)} to accept</span><button type="button" data-remind-invite>${uiIcon('message-fill')}<span>Text ${escapeChatHTML(first)}</span></button>`;
     }
 
     async function remindInvite() {
@@ -3916,7 +3916,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         renderCreationPeople();
     });
 
-    const retryPeopleButton = () => `<button type="button" class="secondary-button" data-create-reload>${uiIcon('flip')}<span>Check again</span></button>`;
+    const retryPeopleButton = () => `<button type="button" class="secondary-button" data-create-reload>${uiIcon('refresh')}<span>Check again</span></button>`;
 
     function creationGroups() {
         return store.state.chats.filter(chat => isGroupChatSummary(chat) && chat.membership_status === 'accepted' && !chat.read_only && !chat.has_viewer_blocked_member);
@@ -4008,7 +4008,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const message = creation.friendActions?.quotaNotice(store.state.chats);
         const notice = $('.chat-create-quota');
         if (!message) return notice?.remove();
-        if (!notice) field.insertAdjacentHTML('beforebegin', `<div class="chat-create-quota" role="status">${uiIcon('clock')}<span></span></div>`);
+        if (!notice) field.insertAdjacentHTML('beforebegin', `<div class="chat-create-quota" role="status">${uiIcon('person-badge-clock-filled')}<span></span></div>`);
         const label = $('.chat-create-quota span');
         if (label.textContent !== message) label.textContent = message;
     }
@@ -4529,7 +4529,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             || (first.chat && (isGroupChatSummary(first.chat) ? first.chat.chat_photo_url : first.chat.pair_profile_picture_url)), api);
         const subtitle = entries.length ? requestsRowSubtitle(entries.length, friendsEnabled()) : newFollowersLine(fans.fan_count, fans.fans_while_public);
         const count = entries.length > 99 ? "99+" : String(entries.length);
-        const inner = `<span class="chat-requests-avatar">${photo ? mediaImageMarkup(photo, { initials: "R" }) : uiIcon("person-badge-plus")}</span><span class="chat-requests-text"><strong>Requests</strong><small>${escapeChatHTML(subtitle)}</small></span>${entries.length ? `<b class="chat-requests-count" aria-hidden="true">${count}</b>` : ""}<span class="chat-requests-chevron" aria-hidden="true">${uiIcon("next")}</span>`;
+        const inner = `<span class="chat-requests-avatar">${photo ? mediaImageMarkup(photo, { initials: "R" }) : uiIcon("person-circle-plus")}</span><span class="chat-requests-text"><strong>Requests</strong><small>${escapeChatHTML(subtitle)}</small></span>${entries.length ? `<b class="chat-requests-count" aria-hidden="true">${count}</b>` : ""}<span class="chat-requests-chevron" aria-hidden="true">${uiIcon("next")}</span>`;
         // One element for the row's life: a count change updates it in place.
         let button = slot.querySelector("[data-open-requests]");
         if (!button) {
@@ -6539,7 +6539,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const phone = $("[data-viewer-phone]"), copy = viewerSave.copy;
         phone.hidden = !ready;
         phone.disabled = Boolean(copy);
-        phone.innerHTML = `${copy === "saving" ? '<span class="group-friends-spinner" aria-hidden="true"></span>' : uiIcon(copy ? "check" : "save-down")}<span>${copy === "saved" ? "Saved" : contactsHost?.apple ? "Save to Photos" : "Save"}</span>`;
+        phone.innerHTML = `${copy === "saving" ? '<span class="group-friends-spinner" aria-hidden="true"></span>' : uiIcon(copy ? "check" : "download")}<span>${copy === "saved" ? "Saved" : contactsHost?.apple ? "Save to Photos" : "Save"}</span>`;
     }
 
     async function saveViewedToPhone() {

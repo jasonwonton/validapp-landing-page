@@ -69,8 +69,8 @@ export function tileState(entry, { isViewer, isToday, locked, canTake, pending, 
         const status = pending.phase === "sending" ? "Sending…" : pending.phase === "sent" ? "Sent" : "Didn't send. Retry in the chat.";
         return { kind: "local", status, caption };
     }
-    if (entry.has_posted && locked) return { kind: "locked", icon: "lock", text: lockedRevealText(pending), caption };
-    if (isViewer && canTake) return { kind: "take", icon: "camera", text: "Take yours", caption };
+    if (entry.has_posted && locked) return { kind: "locked", icon: "lock-filled", text: lockedRevealText(pending), caption };
+    if (isViewer && canTake) return { kind: "take", icon: "camera-filled", text: "Take yours", caption };
     if (isViewer && isToday) return { kind: "placeholder", icon: "clock-filled", text: "Yours isn't in yet", caption };
     return { kind: "placeholder", icon: isToday ? "clock-filled" : "photo-alert", text: isToday ? "Waiting on them" : "No Memento", caption };
 }

@@ -59,7 +59,7 @@ export function mementoPromptMarkup({ headline, detail, streak, posters, classma
         return `<i>${escape(name.charAt(0).toUpperCase() || "?")}${url ? `<img src="${escape(url)}" alt="" decoding="async">` : ""}</i>`;
     }).join("");
     // Two or more faces: the names are the hook and need the room.
-    return `${faces ? `<span class="memento-prompt-faces" aria-hidden="true"><b>${uiIcon("lock")}</b>${faces}</span>` : ""}
+    return `${faces ? `<span class="memento-prompt-faces" aria-hidden="true"><b>${uiIcon("lock-filled")}</b>${faces}</span>` : ""}
         ${classmates ? '<span class="memento-prompt-cards" aria-hidden="true"><b></b><b></b><b></b></span>' : ""}
         ${streak && posters.length < 2 ? `<span class="memento-prompt-streak" aria-hidden="true">${uiIcon("fire")}${streak}</span>` : ""}
         <span class="memento-prompt-words"><strong>${escape(headline)}</strong><small>${escape(detail)}</small></span>`;

@@ -37,7 +37,7 @@ const MAX_PRELOADED = 4;
 // iOS StoryViewerModel.perform(.report): "Report this Story" sends this reason at once.
 const STORY_REPORT_REASON = "inappropriate_content";
 
-const icons = { "eye-off": "eye-slash", screenshot: "viewfinder", alert: "alert-circle" };
+const icons = { "eye-off": "eye-slash", screenshot: "viewfinder", alert: "alert-circle-filled" };
 const icon = (name) => uiIcon(icons[name] || name);
 
 function haptic(kind) {
@@ -132,14 +132,14 @@ export function createStoryViewer({
                 <div class="story-bottom">
                     <div class="story-tags" hidden></div>
                     <small class="story-capture-note" hidden>Screenshots aren’t detected on the web</small>
-                    <p class="story-notice" role="status" hidden>${uiIcon("check")}<span></span></p>
+                    <p class="story-notice" role="status" hidden>${uiIcon("checkmark-circle-filled")}<span></span></p>
                     <div class="story-owner-bar" hidden>
                         <button type="button" class="story-views" data-story-viewers aria-describedby="story-views-hint">${icon("eye-filled")}<span></span></button>
                         <span id="story-views-hint" hidden>Shows who viewed this Story</span>
                         <button type="button" class="story-round-button" data-share-story aria-label="Send Story">${uiIcon("paperplane")}</button>
                     </div>
                     <form class="story-reply" hidden>
-                        <button type="button" class="story-round-button" data-share-story aria-label="Send Story">${uiIcon("paperplane")}</button>
+                        <button type="button" class="story-round-button" data-share-story aria-label="Send Story">${uiIcon("paperplane-line")}</button>
                         <span class="story-reply-field">
                             <input type="text" maxlength="2000" enterkeyhint="send" autocomplete="off" aria-label="Reply to Story">
                             <button type="submit" aria-label="Send reply" disabled>${uiIcon("send")}</button>
@@ -1247,7 +1247,7 @@ export function createStoryViewer({
         if (shareLoading) return;
         const query = $(".story-share-search").value.trim().toLowerCase();
         if (!sharePeople.length) {
-            $(".story-share-people").innerHTML = `<p class="story-share-empty">${uiIcon("group")}<strong>${own ? "No contacts to send to" : "No classmates to send to"}</strong><small>${own ? "Registered contacts and classmates will appear here." : "Someone else's Story stays inside their school."}</small></p>`;
+            $(".story-share-people").innerHTML = `<p class="story-share-empty">${uiIcon("person-2-slash")}<strong>${own ? "No contacts to send to" : "No classmates to send to"}</strong><small>${own ? "Registered contacts and classmates will appear here." : "Someone else's Story stays inside their school."}</small></p>`;
             return renderShareBar();
         }
         const matches = query ? sharePeople.filter((person) => sharePersonSearchText(person).includes(query)) : sharePeople;
@@ -1259,7 +1259,7 @@ export function createStoryViewer({
             const avatar = safeURL(person.avatarURL);
             const initial = escapeHTML(person.displayName.slice(0, 1).toUpperCase());
             const state = [sent ? "sent" : "", failed ? "failed" : "", selected ? "selected" : ""].filter(Boolean).join(" ");
-            const contact = person.isContact ? `<span class="story-share-contact">${uiIcon("person")}Contact</span>` : "";
+            const contact = person.isContact ? `<span class="story-share-contact">${uiIcon("person-circle-filled")}Contact</span>` : "";
             return `<label class="${state}"><input type="checkbox" value="${escapeHTML(id)}" ${selected || sent ? "checked" : ""} ${sent || sharing ? "disabled" : ""}><span class="story-share-avatar">${avatar ? mediaImageMarkup(avatar, { initials: person.displayName.slice(0, 1).toUpperCase() }) : `<span>${initial}</span>`}</span><span class="story-share-name"><strong>${escapeHTML(person.displayName)}</strong><small><span>${escapeHTML(sharePersonSubtitle(person))}</span>${contact}</small></span><span class="story-share-check" aria-hidden="true">${failed ? icon("alert") : uiIcon("check")}</span></label>`;
         }).join("") + (matches.length > shareLimit ? '<button type="button" class="secondary-button" data-more-story-people>Load more</button>' : "");
         renderShareBar();
@@ -1421,7 +1421,7 @@ export function createStoryViewer({
             const id = escapeHTML(viewer.user_id);
             // Photo and name open their profile; the bubble opens the chat; … opens their actions.
             const identity = `<span class="story-viewer-avatar">${avatar ? mediaImageMarkup(avatar, { initials: name.slice(0, 1).toUpperCase() }) : `<span>${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`}</span><span class="story-viewer-copy"><strong>${escapeHTML(name)}</strong><small>${escapeHTML(subtitle)}</small></span>`;
-            const chat = chats ? `<button type="button" class="story-viewer-chat" data-message-viewer="${id}" aria-label="${escapeHTML(`Chat with ${name}`)}">${uiIcon("chat")}</button>` : "";
+            const chat = chats ? `<button type="button" class="story-viewer-chat" data-message-viewer="${id}" aria-label="${escapeHTML(`Chat with ${name}`)}">${uiIcon("bubble-filled")}</button>` : "";
             return `<article class="story-viewer-row"><button type="button" class="story-viewer-identity" data-viewer-profile="${id}" ${openProfile ? "" : "disabled"}>${identity}</button>${badge}<span class="add-slot" data-add-slot="${id}" hidden></span>${chat}<button type="button" class="story-viewer-more" data-viewer-more="${id}" aria-label="${escapeHTML(`More for ${name}`)}">${uiIcon("more")}</button></article>`;
         }).join("");
         if (viewerCursor && viewerRows.length < MAX_STORY_VIEWERS) {
