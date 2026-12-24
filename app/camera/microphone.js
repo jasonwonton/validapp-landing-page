@@ -69,6 +69,6 @@ export async function microphonePrompt(kind) {
         return chosen ? "recordWithoutSound" : null;
     }
     // Busy or lost: "Retry microphone" (CameraCaptureErrorPresentation.swift:16, CameraMicrophoneCopy.swift:47).
-    const choice = await choiceSheet({ title, message, confirmLabel: copy.retryMicrophone, secondaryLabel: copy.recordWithoutSound, className: "camera-mic-sheet" });
+    const choice = await choiceSheet({ title, message, confirmLabel: copy.retryMicrophone, secondaryLabel: copy.recordWithoutSound, confirmIcon: "mic", className: "camera-mic-sheet" });
     return choice === "confirm" ? "primary" : choice === "secondary" ? "recordWithoutSound" : null;
 }

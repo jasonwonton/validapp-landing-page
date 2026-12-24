@@ -22,6 +22,8 @@ import {
     sectionHeader, sortOptions,
 } from "./follow-lists-model.js";
 
+const REMOVE = uiIcon("person-x-filled", "fy-icon"), UNFOLLOW = uiIcon("person-badge-minus", "fy-icon");
+
 let serial = 0;
 
 export function unfollowConfirm(row, requested) {
@@ -397,7 +399,7 @@ export async function openFollowLists({
     }
 
     async function block(model, row) {
-        const ok = await confirmSheet({ title: LIST_COPY.blockTitle, message: blockMessage, confirmLabel: LIST_COPY.block, cancelLabel: COPY.cancel, destructive: true });
+        const ok = await confirmSheet({ title: LIST_COPY.blockTitle, message: blockMessage, confirmLabel: LIST_COPY.block, confirmIcon: "hand", cancelLabel: COPY.cancel, destructive: true });
         if (!ok || !canAct(model, row)) return;
         model.working.add(row.id);
         render();
@@ -447,16 +449,16 @@ export async function openFollowLists({
         const choices = [];
         if (own) {
             choices.push(model.name === "followers"
-                ? { key: "remove", label: LIST_COPY.removeFollower, destructive: true }
-                : { key: "unfollow", label: LIST_COPY.unfollow, destructive: true });
+                ? { key: "remove", label: LIST_COPY.removeFollower, icon: REMOVE, destructive: true }
+                : { key: "unfollow", label: LIST_COPY.unfollow, icon: UNFOLLOW, destructive: true });
         } else if (showsFollow(row) && (row.is_following || row.is_requested)) {
-            choices.push({ key: "unfollow", label: row.is_following ? LIST_COPY.unfollow : LIST_COPY.cancelRequest, destructive: true });
+            choices.push({ key: "unfollow", label: row.is_following ? LIST_COPY.unfollow : LIST_COPY.cancelRequest, icon: UNFOLLOW, destructive: true });
         }
         choices.push({ key: "block", label: LIST_COPY.block, icon: ICONS.hand, destructive: true });
         const choice = await menuSheet(`@${row.username}`, choices);
         if (choice === "block") return block(model, row);
         if (choice === "remove") {
-            const ok = await confirmSheet({ title: `Remove @${row.username} as a follower? They won’t be told.`, message: `They stop following @${handle}. They can follow again later.`, confirmLabel: LIST_COPY.remove, cancelLabel: COPY.cancel, destructive: true });
+            const ok = await confirmSheet({ title: `Remove @${row.username} as a follower? They won’t be told.`, message: `They stop following @${handle}. They can follow again later.`, confirmLabel: LIST_COPY.remove, confirmIcon: "person-x-filled", cancelLabel: COPY.cancel, destructive: true });
             if (ok) return drop(model, row, () => setupAPI.removeFollower(identityId, row.id), `Couldn’t remove @${row.username}. Try again.`);
         }
         if (choice === "unfollow") {

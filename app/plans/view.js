@@ -204,7 +204,7 @@ export function whenStep(d) {
         + chooseWhen(d) + place(d,"Where? (optional)")
         + `<label>Add a note (optional)<input name="note" maxlength="140" value="${esc(d.note)}" placeholder="Bring a jacket" autocomplete="off"></label>
         <div class="pl-under"><span></span><small data-count="note"${d.note ? "" : " hidden"}>${(d.note || "").length}/140</small></div>`
-        + tip("Once someone's in, you'll add your pics to one Hangout together.");
+        + `<p class="pl-tip pl-explains">${uiIcon("sparkles")}<span>Once someone's in, you'll add your pics to one Hangout together.</span></p>`;
 }
 export function sentView(plan) {
     const what = plan.activity?.text || plan.activity?.label || "Hangout", time = whenText(plan.when);
@@ -359,7 +359,7 @@ export function album(page,api,config,viewer) {
         body += `<details class="pl-card pl-sharing"><summary>${schoolIcon}School sharing<span class="pl-turn">${uiIcon("next")}</span></summary>
             <button type="button" class="pl-school" data-plan="school" role="switch" aria-checked="${page.show_on_school === true}">Show my pics on School<span></span></button>
             ${tip("Your school sees them on the Hangout card once they're checked. Where stays private.")}
-            ${removes ? "<hr>"+action("remove","Take the School card down","pl-danger") : ""}</details>`;
+            ${removes ? "<hr>"+action("remove","Take the School card down","pl-danger","",false,"trash") : ""}</details>`;
     }
     body += `<div class="pl-album-head"><h3>Album</h3>${adds ? action("take","Add a pic","pl-small","",false,"camera-filled") : ""}
         ${adds && page.can_add_from_library ? `<button type="button" class="pl-round" data-plan="library" aria-label="Add from camera roll">${uiIcon("photo")}</button>` : ""}</div>`;

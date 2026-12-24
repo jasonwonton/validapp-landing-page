@@ -307,16 +307,8 @@
     border-radius: 24px;
     background: var(--white);
 }
-.ask-composer-check {
-    width: 68px;
-    height: 68px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: #34c759;
-    color: #fff;
-}
-.ask-composer-check .ui-icon { width: 40px; height: 40px; --weight: 10.5; }
+.ask-composer-check { display: grid; color: #34c759; }
+.ask-composer-check .ui-icon { width: 85px; height: 85px; --weight: 6.4; }
 .ask-composer-sent h2 { margin: 0; color: var(--ink); font-size: 28px; font-weight: 400; }
 .ask-composer-sent p { margin: 0; color: var(--muted); font-size: 17px; }
 .ask-composer-sent .primary-button { width: 100%; min-height: var(--button-height-medium); }

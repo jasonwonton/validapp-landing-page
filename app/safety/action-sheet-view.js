@@ -19,6 +19,9 @@ export const ACTION_ICONS = {
     dismiss: uiIcon("close-circle", "report-glyph"),
     mute: uiIcon("bell-slash", "report-glyph"),
     copy: uiIcon("copy", "report-glyph"),
+    // The parent's own menu.
+    refresh: uiIcon("refresh", "report-glyph"),
+    leave: uiIcon("leave", "report-glyph"),
     // A For You chat's row menu (ForYouInboxRowMenu).
     accept: uiIcon("checkmark-circle", "report-glyph"),
     read: uiIcon("mail-open", "report-glyph"),

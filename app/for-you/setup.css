@@ -211,6 +211,9 @@
 .fy-privacy-screen [data-list] .fy-privacy-option { align-items: center; }
 .fy-privacy-link > .fy-icon { transform: rotate(180deg); color: var(--muted); }
 .fy-edit-privacy > .fy-privacy-link { font-size: 18px; gap: 10px; }
+.fy-privacy-link > .ui-icon { flex: none; width: 25px; height: 25px; --weight: 10.5; color: var(--dark-teal); }
+.fy-song-says { display: grid; justify-items: center; gap: 10px; margin: 0; padding: 40px 32px 0; color: var(--muted); text-align: center; }
+.fy-song-says .ui-icon { width: 35px; height: 35px; --weight: 6.4; color: var(--dark-teal); }
 .fy-privacy-link small, .fy-privacy-option small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.35; color: var(--muted); }
 .fy-privacy-option, .fy-privacy-card .fy-privacy-link { border: 0; background: transparent; padding: 10px 0; font-size: 16px; }
 .fy-privacy-option { align-items: flex-start; }

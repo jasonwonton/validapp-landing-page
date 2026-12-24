@@ -37,6 +37,7 @@ async function sources() {
 // The names a file asks for: uiIcon("a"), uiIcon(on ? "a" : "b") and index.html's <svg data-icon="a">.
 function asked(text) {
     const found = [...text.matchAll(/<svg data-icon="([a-z0-9-]+)"/g)].map((match) => match[1]);
+    for (const [, name] of text.matchAll(/\b(?:confirm|cancel)Icon: "([a-z0-9-]+)"/g)) found.push(name);
     for (const { index } of text.matchAll(/\buiIcon\(/g)) {
         let end = index + 7;
         for (let depth = 1; depth && end < text.length; end++) {
@@ -120,8 +121,9 @@ test("no letter or symbol stands in for an icon", async () => {
     const found = [];
     for (const { file, text } of await sources()) {
         for (const match of text.matchAll(/<(span|i|b|button)\b[^<>]*>\s*(×|✕|✖|‹|›|→|←|•••|⋯|\+|↑|↓|▶|⌄|⌃)\s*<\/\1>/g)) found.push(`${file}: ${match[0]}`);
+        for (const match of text.matchAll(/.{0,40}[?:] ?["'`][+×‹›→←▣⋯]["'`]\}.{0,20}/g)) found.push(`${file}: ${match[0]}`);
         // These are never words, wherever they stand.
-        for (const match of text.replace(/^\s*(\/\/|\*|\/\*).*$/gm, "").matchAll(/.{0,30}[⇄⇆↔❝❞✕✖⌄⌃↪↩].{0,20}/g)) found.push(`${file}: ${match[0]}`);
+        for (const match of text.replace(/^\s*(\/\/|\*|\/\*).*$/gm, "").matchAll(/.{0,30}[⇄⇆↔❝❞✕✖⌄⌃↪↩▣].{0,20}/g)) found.push(`${file}: ${match[0]}`);
     }
     // Nor one a stylesheet draws: a turned corner of a border, or a character.
     const styles = (await readdir(APP, { recursive: true })).filter((file) => file.endsWith(".css") && !OTHERS.test(file));

@@ -43,9 +43,11 @@
 .vault-body { position: relative; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom, 0px); }
 
 .vault-menu { position: absolute; z-index: 4; top: calc(100% + 4px); left: 0; min-width: 210px; display: grid; padding: 6px; border: var(--line); border-radius: 16px; background: var(--white); box-shadow: var(--shadow); }
-.vault-menu button { min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); cursor: pointer; font: inherit; text-align: left; }
+.vault-menu button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); cursor: pointer; font: inherit; text-align: left; }
 .vault-menu button:hover, .vault-menu button:focus-visible { background: var(--tab-selection); }
+.vault-menu .ui-icon { width: 22.5px; height: 22.5px; color: var(--dark-teal); --weight: 10.5; }
 .vault-menu button.danger { color: var(--danger-text); }
+.vault-menu .danger .ui-icon { color: inherit; }
 
 /* Month-grouped grid: 3 columns, 3:4 cells, 2px gaps. */
 .vault-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; max-width: 720px; margin: 0 auto; }

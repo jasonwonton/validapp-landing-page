@@ -1145,7 +1145,8 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-person-copy { min-width: 0; display: grid; gap: 2px; }
 .chat-person-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
 .chat-person-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-person-copy small.blocked { color: #ff3b30; }
+.chat-person-copy small.blocked { display: flex; align-items: center; gap: 4px; color: #ff3b30; }
+.chat-person-copy .blocked .ui-icon { flex: none; width: 15px; height: 15px; --weight: 6.4; }
 .chat-person-check { width: 26px; height: 26px; display: grid; place-items: center; border: 2px solid var(--muted); border-radius: 50%; }
 .chat-person-row.selected .chat-person-check { border-color: var(--dark-teal); background: var(--dark-teal); color: var(--white); }
 .chat-person-check .ui-icon { width: 14px; height: 14px; --weight: 12; }

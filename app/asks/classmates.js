@@ -377,11 +377,11 @@ export function createAskClassmates({
             body = `<div class="ask-composer-center" role="status"><span class="ask-classmates-spinner large" aria-hidden="true"></span><span>${COPY.opening}</span></div>`;
         } else if (state.sent) {
             body = `<div class="ask-composer-center"><article class="ask-composer-sent" data-ask-compose-sent>
-                <span class="ask-composer-check" aria-hidden="true">${uiIcon("check")}</span>
+                <span class="ask-composer-check" aria-hidden="true">${uiIcon("checkmark-circle-filled")}</span>
                 <h2>${COPY.sent}</h2><p>${COPY.disclosure}</p>
                 <button class="primary-button" type="button" data-ask-compose-close>${COPY.done}</button></article></div>`;
         } else if (!state.context) {
-            body = `<div class="ask-composer-center ask-composer-unavailable"><span class="ask-composer-unavailable-icon" aria-hidden="true">${uiIcon("paperplane")}</span><h2>${COPY.unavailableTitle}</h2><p>${escapeHTML(state.error || COPY.unavailableDetail)}</p></div>`;
+            body = `<div class="ask-composer-center ask-composer-unavailable"><span class="ask-composer-unavailable-icon" aria-hidden="true">${uiIcon("link-plus")}</span><h2>${COPY.unavailableTitle}</h2><p>${escapeHTML(state.error || COPY.unavailableDetail)}</p></div>`;
         } else {
             const context = state.context;
             const restricted = restrictedNotice(state.access);

@@ -925,9 +925,9 @@ export function createVault(context) {
         const show = force ?? menu.classList.contains("hidden");
         if (show) {
             menu.innerHTML = [
-                allowsAccess() ? '<button type="button" role="menuitem" data-vault-lock-now>Lock Vault now</button>' : "",
-                '<button type="button" role="menuitem" data-vault-change-pin>Change PIN</button>',
-                '<button type="button" role="menuitem" class="danger" data-vault-remove-pin>Turn off PIN</button>',
+                allowsAccess() ? '<button type="button" role="menuitem" data-vault-lock-now>' + uiIcon("lock-filled") + 'Lock Vault now</button>' : "",
+                '<button type="button" role="menuitem" data-vault-change-pin>' + uiIcon("number") + 'Change PIN</button>',
+                '<button type="button" role="menuitem" class="danger" data-vault-remove-pin>' + uiIcon("lock-open") + 'Turn off PIN</button>',
             ].join("");
         }
         menu.classList.toggle("hidden", !show);
@@ -1300,6 +1300,7 @@ export function createVault(context) {
             title: privateScope ? "Delete from your Vault?" : "Delete from Memories?",
             message: "It’s removed for good. Stories you posted aren’t affected.",
             confirmLabel: "Delete",
+            confirmIcon: "trash",
             cancelLabel: "Cancel",
             destructive: true,
         });

@@ -145,7 +145,7 @@ export async function openProfileEditor({ identity, setupAPI, onImport = null, c
             <h3>Favorite song</h3>
             ${songNotice(busy)}
             <button type="button" class="fy-privacy-link" data-edit="song" ${busy ? "disabled" : ""}>
-                <span>${esc(title)}<small>${esc(detail)}</small></span>${song ? "Change" : "+"}
+                <span>${esc(title)}<small>${esc(detail)}</small></span>${song ? "Change" : uiIcon("plus")}
             </button>
             ${song ? `<button type="button" class="fy-setup-text-button" data-edit="remove-song" ${busy ? "disabled" : ""}>Remove song</button>` : ""}
         </section>`;

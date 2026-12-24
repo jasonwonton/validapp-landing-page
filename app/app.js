@@ -9567,7 +9567,7 @@ async function acknowledgeAskSafetyNotice() {
 function renderAskSafetyHistory() {
     const list = $("#askSafetyHistoryList");
     if (!state.askSafetyNoticeHistory.length) {
-        list.innerHTML = `<div class="empty-card"><strong>No safety notices</strong><p>You do not have any Ask Me warnings or restrictions.</p></div>`;
+        list.innerHTML = `<div class="empty-card"><svg data-icon="shield-check"></svg><strong>No safety notices</strong><p>You do not have any Ask Me warnings or restrictions.</p></div>`;
         return;
     }
     list.innerHTML = state.askSafetyNoticeHistory.map((notice) => `<article class="ask-safety-history-card">
@@ -9909,7 +9909,7 @@ async function toggleAskLink() {
 
 async function rotateAskLink() {
     const current = accountScope();
-    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", destructive: true })) return;
+    if (!await confirmSheet({ title: "Reset ask link?", message: "Your old link will stop working. Your Ask Me on/off setting will stay the same.", confirmLabel: "Reset link", confirmIcon: "refresh", destructive: true })) return;
     if (!current()) return;
     return updateAskLink(id => api.rotateAskLink(id), "Could not replace your link.", "New ask me link created");
 }
@@ -10520,6 +10520,8 @@ async function beginAccountDeletion() {
         message: "Your username, name, school, grade, and gender edits will not be saved.",
         confirmLabel: "Discard",
         cancelLabel: "Keep editing",
+        confirmIcon: "trash",
+        cancelIcon: "edit",
         destructive: true,
     })) return;
     state.profileDraft = null;

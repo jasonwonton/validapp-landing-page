@@ -371,14 +371,14 @@ export function createQuestionScreen({
     // QuestionSubmissionHistoryViews: the same three states and words as iOS.
     function questionSubmissionStateMarkup(question) {
         if (question.status === "pending") {
-            return `<div class="question-history-state pending"><strong>Waiting for review</strong><span>Valid's moderation team is reviewing your question.</span></div>`;
+            return `<div class="question-history-state pending">${uiIcon("clock-filled")}<strong>Waiting for review</strong><span>Valid's moderation team is reviewing your question.</span></div>`;
         }
         if (question.status === "rejected") {
             const reason = String(question.rejection_reason || "").trim();
-            return `<div class="question-history-state rejected"><strong>Not approved</strong><span>${escapeHTML(reason || "This question wasn’t approved for your school. It stays here so you can review the decision.")}</span></div>`;
+            return `<div class="question-history-state rejected">${uiIcon("close-circle-filled")}<strong>Not approved</strong><span>${escapeHTML(reason || "This question wasn’t approved for your school. It stays here so you can review the decision.")}</span></div>`;
         }
         if (question.status === "approved" && question.question_is_active === false) {
-            return `<div class="question-history-state inactive"><strong>Question deactivated</strong><span>It won’t appear in future school polls. Existing votes and results are kept.</span></div>`;
+            return `<div class="question-history-state inactive">${uiIcon("pause-circle-filled")}<strong>Question deactivated</strong><span>It won’t appear in future school polls. Existing votes and results are kept.</span></div>`;
         }
         return "";
     }
@@ -406,7 +406,7 @@ export function createQuestionScreen({
             return;
         }
         if (!state.questionSubmissions.length) {
-            list.innerHTML = `<div class="question-history-empty"><strong>No questions yet</strong><p>Questions you submit will appear here with their review status and results.</p><button class="mini-button" type="button" data-question-submit-empty>Submit a question</button></div>`;
+            list.innerHTML = `<div class="question-history-empty">${uiIcon("chat")}<strong>No questions yet</strong><p>Questions you submit will appear here with their review status and results.</p><button class="mini-button" type="button" data-question-submit-empty>Submit a question</button></div>`;
             return;
         }
         list.innerHTML = state.questionSubmissions.map((question) => {

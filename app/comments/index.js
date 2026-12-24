@@ -271,7 +271,7 @@ export function createCommentsView(context) {
             ? roots.map(renderThread).join("")
             : loading
             ? `<div class="comments-empty comments-loading" role="status"><span class="comments-spinner" aria-hidden="true"></span><p>Loading comments…</p></div>`
-            : `<div class="comments-empty"><strong>Start the conversation.</strong><p>Comments use your name. Be civil!</p></div>`;
+            : `<div class="comments-empty">${uiIcon("chat-pair")}<strong>Start the conversation.</strong><p>Comments use your name. Be civil!</p></div>`;
         $("#loadMoreComments").classList.toggle("hidden", !hasMoreRoots || roots.length >= MAX_ROOTS);
         const replyContext = $("#commentReplyContext");
         replyContext.classList.toggle("hidden", !replyingTo);
@@ -526,7 +526,7 @@ export function createCommentsView(context) {
             const replyCount = comment.parent_comment_id ? 0 : Number(comment.visible_reply_count || 0);
             // CommentActionSheets.deleteMessage.
             const message = replyCount > 0 ? `Its ${replyCount === 1 ? "reply goes" : `${replyCount} replies go`} with it.` : "";
-            if (!await confirmSheet({ title: "Delete this comment?", message, confirmLabel: "Delete", destructive: true })) return;
+            if (!await confirmSheet({ title: "Delete this comment?", message, confirmLabel: "Delete", confirmIcon: "trash", destructive: true })) return;
         }
         const threadTarget = target;
         const snapshot = { roots: [...roots], replies: new Map(replies) };

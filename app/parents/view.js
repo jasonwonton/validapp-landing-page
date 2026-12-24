@@ -232,9 +232,9 @@ export async function openParentView({ api, client, session, feedVoterLine, onSi
         const choice = await actionSheet({
             title: COPY.title, message: shown ? COPY.childValid(shown.first_name) : "", cancelLabel: COPY.cancel,
             actions: [
-                { value: "refresh", label: COPY.refresh },
+                { value: "refresh", label: COPY.refresh, icon: "refresh" },
                 ...(managesPermission(shown) ? [{ value: "manage", label: COPY.manage, icon: "block-line" }] : []),
-                { value: "sign-out", label: COPY.signOut, destructive: true },
+                { value: "sign-out", label: COPY.signOut, icon: "leave", destructive: true },
             ],
         });
         if (!alive()) return;

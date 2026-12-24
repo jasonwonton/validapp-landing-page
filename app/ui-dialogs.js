@@ -8,6 +8,8 @@
 //   const report = await reasonSheet({ title: "Report this Story", reasons: [{ value: "spam", label: "Spam" }], allowOther: true });
 //   if (report) await api.report(id, report.reason, report.details);
 
+import { fillIcons } from "./ui-icons.js";
+
 let sheetSequence = 0;
 const MAX_DETAILS_LENGTH = 500;
 
@@ -24,7 +26,7 @@ function element(tag, properties = {}, children = []) {
 }
 
 /** The card itself, for a screen with its own field in it (for-you/sound-name.js). */
-export function presentSheet({ signal, title, message, className = "", body = [], footer = [], confirmLabel, cancelLabel, destructive, prepare, result, cancelled, secondary }) {
+export function presentSheet({ signal, title, message, className = "", body = [], footer = [], confirmLabel, cancelLabel, confirmIcon, cancelIcon, destructive, prepare, result, cancelled, secondary }) {
     const id = `ui-sheet-${++sheetSequence}`;
     const previousFocus = document.activeElement;
     const heading = element("h2", { id: `${id}-title`, text: title || "Are you sure?" });
@@ -35,6 +37,7 @@ export function presentSheet({ signal, title, message, className = "", body = []
         text: confirmLabel || "OK",
     });
     const cancel = element("button", { type: "button", value: "cancel", className: "secondary-button ui-sheet-cancel", text: cancelLabel || "Cancel" });
+    for (const [button, icon] of [[confirm, confirmIcon], [cancel, cancelIcon]]) if (icon) button.insertAdjacentHTML("afterbegin", `<svg data-icon="${icon}"></svg>`);
     const form = element("form", { method: "dialog", className: "ui-sheet-content" }, [
         element("span", { className: "ui-sheet-grabber", "aria-hidden": "true" }),
         heading, ...(description ? [description] : []), ...body,
@@ -47,6 +50,7 @@ export function presentSheet({ signal, title, message, className = "", body = []
         "aria-labelledby": heading.id,
         "aria-describedby": description?.id,
     }, [form]);
+    fillIcons(form);
     if (destructive) dialog.dataset.destructive = "true";
 
     return new Promise((resolve) => {
@@ -92,9 +96,9 @@ export function presentSheet({ signal, title, message, className = "", body = []
  * @returns {Promise<boolean>} true only when the confirm button is chosen;
  *   Escape, Cancel, and a backdrop tap resolve false.
  */
-export function confirmSheet({ signal, title, message = "", confirmLabel = "OK", cancelLabel = "Cancel", destructive = false, className = "", manualHaptic = false } = {}) {
+export function confirmSheet({ signal, title, message = "", confirmLabel = "OK", cancelLabel = "Cancel", confirmIcon, cancelIcon, destructive = false, className = "", manualHaptic = false } = {}) {
     if (signal?.aborted) return Promise.resolve(false);
-    return presentSheet({ signal, title, message, className, confirmLabel, cancelLabel, destructive, result: () => true, cancelled: false,
+    return presentSheet({ signal, title, message, className, confirmLabel, cancelLabel, confirmIcon, cancelIcon, destructive, result: () => true, cancelled: false,
         prepare: ({ confirm }) => { if (manualHaptic) confirm.dataset.haptic = "manual"; },
     });
 }
@@ -111,9 +115,9 @@ export function alertSheet({ title, message = "", confirmLabel = "OK" } = {}) {
  * Two real choices plus dismissal, e.g. an offer with a way past it.
  * @returns {Promise<"confirm" | "secondary" | null>} null on Escape or a backdrop tap.
  */
-export function choiceSheet({ title, message = "", finePrint = "", confirmLabel = "OK", secondaryLabel = "Cancel", className = "" } = {}) {
+export function choiceSheet({ title, message = "", finePrint = "", confirmLabel = "OK", secondaryLabel = "Cancel", confirmIcon, className = "" } = {}) {
     return presentSheet({
-        title, message, className, confirmLabel, cancelLabel: secondaryLabel, destructive: false,
+        title, message, className, confirmLabel, cancelLabel: secondaryLabel, confirmIcon, destructive: false,
         footer: finePrint ? [element("p", { className: "ui-sheet-fineprint", text: finePrint })] : [],
         result: () => "confirm", secondary: "secondary", cancelled: null,
     });

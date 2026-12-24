@@ -336,6 +336,8 @@ export function createProfileCorrection({
             message: "Your profile has not been changed yet.",
             confirmLabel: "Discard",
             cancelLabel: "Keep editing",
+            confirmIcon: "trash",
+            cancelIcon: "edit",
             destructive: true,
         })) return;
         state.profileDraft = null;

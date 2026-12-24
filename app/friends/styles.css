@@ -469,6 +469,8 @@ body.detail-screen-open .wave-toast { bottom: calc(12px + env(safe-area-inset-bo
 .friends-intro-info svg { flex: none; width: 20px; height: 20px; color: var(--dark-teal); }
 .friends-intro .quick-add-rail { margin: 16px -20px 0; padding-inline: 20px; scroll-padding-inline: 20px; }
 .friends-intro [role=status]:not(:empty) { margin-top: 10px; color: var(--muted); }
+.friends-intro .is-sent:not(:empty) { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--dark-teal); }
+.friends-intro .is-sent .ui-icon { width: 21.25px; height: 21.25px; --weight: 6.4; }
 .friends-intro [data-see] { width: 100%; margin-top: 24px; min-height: 52px; border: 2px solid var(--outline); border-radius: 16px; font-size: 1.06rem; }
 .friends-intro div.quick-add-person { cursor: default; }
 .friends-intro [data-later] { background: transparent; border: 0; font: inherit; color: var(--muted); font-weight: 600; min-height: 44px; width: 100%; margin-top: 6px; }

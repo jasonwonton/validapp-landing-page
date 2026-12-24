@@ -21,6 +21,8 @@
 .pl-main :is(.pl-tip,small) { color:var(--muted); }
 .pl-main small { display:block; font-size:14px; }
 .pl-main .pl-tip { font-size:15px; }
+.pl-explains { display:flex; gap:10px; }
+.pl-explains .ui-icon { flex:none; width:21.25px; height:21.25px; color:var(--dark-teal); }
 .pl-main hr { width:100%; margin:0; border:0; border-top:1px solid color-mix(in srgb,var(--ink) 14%,transparent); }
 .pl-dock { background:var(--aqua); position:sticky; bottom:0; z-index:1; flex:none; }
 .pl-dock:has(>button:not([hidden]),[role=status]:not([hidden])) { padding:10px 20px calc(10px + var(--safe-bottom)); }

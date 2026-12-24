@@ -213,7 +213,7 @@ export async function importTikTok({ api, identity, current }) {
                         if (!otherProfile()) changed = true;
                         const chosen = items.filter(item => item.state !== "listed");
                         const profileState = s.profile?.state;
-                        const profile = ["applied", "partial"].includes(profileState) ? "Profile updated to match your TikTok"
+                        const profile = ["applied", "partial"].includes(profileState) ? `Profile updated to match your TikTok${uiIcon("check")}`
                             : profileState === "failed" ? "Your profile couldn’t be updated" : "Updating your profile…";
                         host.innerHTML = `<div class="fy-import-card">${s.profile?.use_profile ? `<p>${profile}</p>` : ""}
                             <h3>${count} of ${chosen.length} posted</h3>
@@ -227,14 +227,14 @@ export async function importTikTok({ api, identity, current }) {
                 }
                 if (s.failure_code === "tiktok_handle_taken") {
                     host.innerHTML = `<div class="fy-import-card"><h3>This TikTok is linked to another Valid account.</h3>
-                        <p>${s.reported_holder ? "Reported. We’ll check it and move it to you if it’s yours." : "If it’s yours, report it. We’ll check, then move it to you and take down what they imported."}</p>
+                        <p${s.reported_holder ? ' class="is-reported"' : ""}>${s.reported_holder ? uiIcon("checkmark-circle-filled") + "Reported. We’ll check it and move it to you if it’s yours." : "If it’s yours, report it. We’ll check, then move it to you and take down what they imported."}</p>
                         ${s.can_report_holder ? button("report", "Report it", "primary") : ""}</div>${button("another", "Try a different TikTok")}`;
                     return;
                 }
                 if (s.state === "ready") return bound() ? preview(s) : form();
                 const removed = Number(s.removed || s.counts?.removed) || 0;
                 if (!count && !removed && s.state !== "done") {
-                    host.innerHTML = `<div class="fy-import-card"><h3>${s.state === "cancelled" ? "Import stopped." : esc(s.failure_message || "That didn’t work. Try again in a bit.")}</h3></div>
+                    host.innerHTML = `<div class="fy-import-card fy-import-center">${uiIcon(s.state === "cancelled" ? "stop-circle" : "alert-circle")}<h3>${s.state === "cancelled" ? "Import stopped." : esc(s.failure_message || "That didn’t work. Try again in a bit.")}</h3></div>
                         ${button("another", "Try again")}`;
                     return;
                 }
@@ -245,7 +245,7 @@ export async function importTikTok({ api, identity, current }) {
                 const failed = items.filter(item => item.state === "failed" || (item.state === "skipped" && item.reason !== "cancelled"));
                 host.innerHTML = `<div class="fy-import-card fy-import-center">
                     ${removed && !count ? `<h3>Removed ${removed} ${removed === 1 ? "post" : "posts"}</h3><p>Your imported TikToks are off your profile.</p>`
-                        : `<h3>${esc(summary.join(" · "))}</h3>${count ? `<p>${esc(scope() || "They’re on your For You profile now.")}</p>` : ""}`}
+                        : `${uiIcon("checkmark-circle-filled")}<h3>${esc(summary.join(" · "))}</h3>${count ? `<p>${esc(scope() || "They’re on your For You profile now.")}</p>` : ""}`}
                     ${nameNote ? `<p>${esc(nameNote)}</p>` : ""}</div>
                     ${failed.length ? `<div class="fy-import-card">${rows(failed)}</div>` : ""}
                     ${s.can_retry && bound() ? button("confirm-retry", "Try again") : ""}`;

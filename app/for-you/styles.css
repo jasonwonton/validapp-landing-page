@@ -789,6 +789,15 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-import-field input { flex: 1; min-width: 0; font: inherit; border: 0; color: var(--ink); background: none; padding: 0; height: 44px; }
 .fy-import-field button { width: auto; flex: none; min-height: 44px; padding: 0 12px; font-size: 15px; border: none; background: var(--ink); color: var(--white); }
 .fy-import-center { text-align: center; }
+.fy-import-center > .ui-icon { justify-self: center; width: 45px; height: 45px; color: var(--muted); }
+.fy-import-center > [data-ui-icon="checkmark-circle-filled"] { width: 50px; height: 50px; --weight: 10.5; }
+.fy-import :is([data-ui-icon="checkmark-circle-filled"], p > [data-ui-icon="check"]) { color: #34c759; }
+:root[data-theme="dark"] .fy-import :is([data-ui-icon="checkmark-circle-filled"], p > [data-ui-icon="check"]) { color: #61d98f; }
+.fy-import-card p:has(> [data-ui-icon="check"]) { display: flex; align-items: center; justify-content: space-between; }
+.fy-import-card p > [data-ui-icon="check"] { width: 18.75px; height: 18.75px; --weight: 10.5; }
+.fy-import-card .is-reported { display: flex; gap: 6px; color: #34c759; }
+.fy-import-card .is-reported .ui-icon { width: 17.5px; height: 17.5px; }
+:root[data-theme="dark"] .fy-import-card .is-reported { color: #61d98f; }
 .fy-import-account { justify-content: start; gap: 12px; overflow-wrap: anywhere; }
 .fy-import-account > span {
     position: relative; display: grid; place-items: center; flex: none; width: 54px; height: 54px;
