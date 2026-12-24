@@ -1,7 +1,8 @@
 // Privacy > Devices: where the account is logged in, and logging a device out
 // (iOS DevicesModel.swift, DevicesCopy word for word). A login that never
-// entered a text code is asked for one first, once; the server decides
-// (`needs_code`). No DOM here (node tests).
+// entered a text code is asked for one first, once; the server decides, for
+// all others (`needs_code`) and for each device: a computer this very phone
+// signed in needs none. No DOM here (node tests).
 //
 // Server: GET /auth/devices, POST /auth/devices/code, POST /auth/devices/logout
 // (six7 app/api/signed_in_devices.py, docs/signed-in-devices.md). It names the devices.
@@ -77,7 +78,7 @@ export function createDevices({ request, current, changed, loggedOut = () => {} 
         get others() { return model.page?.devices.filter((device) => !device.this_device) || []; },
         /** One other device already has its own Log out. */
         get offersAllOthers() { return model.others.length > 1; },
-        get needsCode() { return model.page?.needs_code !== false; },
+        needsCode: (target) => ((target === ALL_OTHERS ? null : target.needs_code) ?? model.page?.needs_code) !== false,
         get last4() { return model.page?.phone_last4 || null; },
         canSubmit: (code) => !model.working && code.length >= 4,
         resendWait: (now = Date.now()) => Math.max(0, Math.ceil((model.resendAt - now) / 1000)),
@@ -135,8 +136,9 @@ export function createDevices({ request, current, changed, loggedOut = () => {} 
 
     /** Confirmed on the list: logs out, or texts the code that comes first. */
     async function logOut(target) {
-        await work(target, model.needsCode ? DEVICES_COPY.codeFailed : DEVICES_COPY.logOutFailed, async () => {
-            if (!model.needsCode) {
+        const needsCode = model.needsCode(target);
+        await work(target, needsCode ? DEVICES_COPY.codeFailed : DEVICES_COPY.logOutFailed, async () => {
+            if (!needsCode) {
                 try {
                     return await finish(target);
                 } catch (error) {

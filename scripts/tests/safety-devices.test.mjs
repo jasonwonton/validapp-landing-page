@@ -84,7 +84,19 @@ test("a login that never entered a code is texted one first, and it goes with th
     await model.submitCode("123456");
     assert.deepEqual([model.codeTarget, model.error], [null, ""]);
     assert.deepEqual(calls.at(-1), ["POST", "/auth/devices/logout", { device_id: "b", code: "123456" }]);
-    assert.equal(model.needsCode, false, "once per login");
+    assert.equal(model.needsCode(ALL_OTHERS), false, "once per login");
+});
+
+test("a computer this phone signed in needs no code, even while the others do", async () => {
+    const computer = { ...phone, id: "c", name: "Web · Chrome", kind: "web", needs_code: false };
+    const { model, calls } = setup({ needsCode: true, devices: [here, { ...phone, needs_code: true }, computer] });
+    await model.load();
+    assert.deepEqual(model.others.map(model.needsCode), [true, false]);
+    assert.equal(model.needsCode(ALL_OTHERS), true);
+    assert.equal(model.needsCode(phone), true, "a server that doesn't say so for each: the page's answer");
+    await model.logOut(computer);
+    assert.equal(model.codeTarget, null);
+    assert.deepEqual(calls.at(-1), ["POST", "/auth/devices/logout", { device_id: "c" }]);
 });
 
 test("a list from before the server wanted a code asks for one as usual", async () => {

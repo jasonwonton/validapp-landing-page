@@ -96,7 +96,8 @@ export function openDevices({ api, userId, returnFocus = () => {} }) {
 
     /** Log out this device?, or that a text code comes first. */
     async function confirm(target) {
-        const { needsCode, last4 } = model;
+        const { last4 } = model;
+        const needsCode = model.needsCode(target);
         if (await confirmSheet({
             title: confirmTitle(target), message: confirmMessage(target, { needsCode, last4 }),
             confirmLabel: needsCode ? COPY.textMe : COPY.logOut, destructive: !needsCode, className: "privacy-confirm devices-confirm",
