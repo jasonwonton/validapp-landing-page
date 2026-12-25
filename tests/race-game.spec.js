@@ -514,7 +514,7 @@ test("only a page of this website can run anything in the locked frame", async (
             inside.sandbox = "allow-scripts"; inside.src = `${src}#token`;
             addEventListener("message", ({ data }) => {
                 heard.push(data.host || data.game);
-                if (data.host === "ready") { inside.contentWindow.postMessage({ bridge: "valid-race", token: "token", do: "open", script: "webkit.messageHandlers.six7Game.postMessage('ran')", style: "", assets: {} }, "*"); setTimeout(done, 1500, heard); }
+                if (data.host === "ready") { inside.contentWindow.postMessage({ bridge: "valid-race", token: "token", do: "open", script: "webkit.messageHandlers.six7Game.postMessage(Object.getOwnPropertyNames(self).filter(name=>/RTC|WebTransport/.test(name)).join()||'ran')", style: "", assets: {} }, "*"); setTimeout(done, 1500, heard); }
             });
             document.body.append(inside); setTimeout(done, 5000, heard);
         }), frame);
