@@ -9,7 +9,7 @@ test.skip(({ browserName }) => browserName !== 'chromium', 'Synthetic browser ca
 const names = ['Sam Rivers', 'Maya Banks', 'Leo Hart', 'Zoe Miller', 'Ben Carter', 'Ava Stone', 'Theo Lane'];
 const entries = [31, 28, 24, 22, 19, 17, 12].map((score, i) => ({ user_id: `player-${i + 1}`, rank: i + 1, name: names[i], score, picture_url: null }));
 const board = (more = {}) => ({ unlocked: true, counts: false, personal_best: 22, resets_at: new Date(Date.now() + 191_000_000).toISOString(), entries, me: entries[3], near: [], ...more });
-const SAYS = /top spot|get on the board|your spot|at your school/i, COUNTS = 'Practice on web · leaderboard scores stay on iOS for now';
+const SAYS = /top spot|get on the board|your spot|at your school/i, COUNTS = 'Only iPhone app scores go on the leaderboard.';
 const game = page => page.getByRole('dialog', { name: 'Weekly game' }), screen = page => page.getByRole('dialog', { name: 'Arm Sprint' });
 
 /** The list of challenges, with a server that answers `boards` in turn (null: no answer) and notes every call. */
@@ -52,6 +52,11 @@ test('the leaderboard opens beside Start, says web rounds are practice, and Back
     // Closing the game with the leaderboard open leaves the list, and no step behind.
     await game(page).getByRole('button', { name: 'Leaderboard' }).click(); await expect(one).toBeVisible(); await page.evaluate(() => challenges.close());
     await expect(page.locator('dialog[open]')).toHaveCount(0); await expect.poll(() => page.evaluate(() => history.state?.weeklyGame ?? null)).toBe(null);
+});
+
+for (const [height, seen] of [[667, 'hidden'], [812, 'visible']]) test(`the title never covers the score drawn in the video, ${height} tall`, async ({ page }) => {
+    await open(page, { width: 375, height }); const title = game(page).locator('[data-header-title]'); await expect(title).toHaveCSS('visibility', 'visible');
+    await game(page).locator('[data-start]').click(); await expect(game(page)).toHaveAttribute('data-phase', 'playing', { timeout: 15_000 }); await expect(title).toHaveCSS('visibility', seen);
 });
 
 test('after a round: your best, the leaderboard, Share, and nothing sent to our server', async ({ page }) => {

@@ -5,7 +5,8 @@ import { bests } from './bests.js';
 import { boardMarkup } from './leaderboard.js';
 import { uiIcon } from '../ui-icons-more.js';
 
-export const PRACTICE = 'Practice on web · leaderboard scores stay on iOS for now';
+/** Under a round's score and on the board. The weekly game has its own words. */
+export const NOT_COUNTED = 'Only iPhone app scores go on the leaderboard.';
 
 /** Covers `parent` until `close` runs. `leave` asks the player to close it (the phone's Back does the same), `play` plays. */
 export function openChallengeBoard({ api, game, title, board, parent, leave, play }) {
@@ -13,7 +14,7 @@ export function openChallengeBoard({ api, game, title, board, parent, leave, pla
     dialog.className = 'weekly-game-dialog weekly-game-home challenge-board'; dialog.setAttribute('aria-labelledby', 'challenge-board-title');
     dialog.innerHTML = `<header><button type="button" data-board-close aria-label="Close">${uiIcon('close')}</button><h1 id="challenge-board-title"></h1><span></span></header>
         <div class="challenge-board-list" data-board-list aria-live="polite"></div>
-        <footer><p data-board-best></p><p>${PRACTICE}</p><button type="button" class="weekly-game-primary" data-board-play>Play</button></footer>`;
+        <footer><p data-board-best></p><p>${NOT_COUNTED}</p><button type="button" class="weekly-game-primary" data-board-play>Play</button></footer>`;
     const el = selector => dialog.querySelector(selector), list = el('[data-board-list]');
     el('h1').textContent = title;
     el('[data-board-best]').textContent = best ? `Your best ${best.toLocaleString('en-US')}` : ''; el('[data-board-best]').hidden = !best;

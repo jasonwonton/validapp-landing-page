@@ -48,6 +48,8 @@
 .weekly-game-dialog:is([data-phase="ready"],[data-phase="countdown"],[data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"],[data-phase="result"]) .weekly-game-header {position:absolute;left:0;right:0;z-index:3;border:0;background:none;color:#fff;}
 .weekly-game-dialog:is([data-phase="ready"],[data-phase="countdown"],[data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"],[data-phase="result"]) .weekly-game-header button {color:#fff;}
 .weekly-game-dialog:is([data-phase="ready"],[data-phase="countdown"],[data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"],[data-phase="result"]) .weekly-game-header strong {font-size:22px;font-weight:400;}
+/* Once a round starts, the title shows only where there is a bar for it above the picture: the score is drawn at the picture’s top. */
+@media (min-aspect-ratio: 12/25) {.weekly-game-dialog:is([data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"],[data-phase="result"]) .weekly-game-header strong {visibility:hidden;}}
 .weekly-game-dialog:is([data-phase="ready"],[data-phase="countdown"],[data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"]) .weekly-game-controls {display:none;}
 /* The panel says these; a screen reader still hears them. */
 .weekly-game-dialog:is([data-phase="ready"],[data-phase="countdown"],[data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"],[data-phase="result"]:not([data-said])) .weekly-game-status {position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);}
