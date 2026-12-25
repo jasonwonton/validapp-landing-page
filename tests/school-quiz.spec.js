@@ -1233,6 +1233,47 @@ test('a guest sees what their score does for a school, and the hand-off survives
     await expect.poll(()=>events.map(event=>event.event)).toEqual(['open','join_tap']);
 });
 
+const iPhone=os=>`Mozilla/5.0 (iPhone; CPU iPhone OS ${os} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1`;
+const STORE='https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062';
+for(const [name,userAgent,inApp] of [['an iPhone',iPhone('18_2'),true],['an iPhone too old for the app',iPhone('18_1'),false],
+    ['an Android phone','Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',false]])
+    test(`Join Valid ${inApp ? 'goes to the app and promises no score' : 'signs up here'} on ${name}`,async({browser,baseURL})=>{
+        const context=await browser.newContext({userAgent,baseURL,serviceWorkers:'block',viewport:{width:390,height:844}});
+        const page=await context.newPage(), events=[];
+        let standing=null;
+        await page.route('**/api/v1/school-quiz/count',route=>{ events.push(route.request().postDataJSON().event); return route.fulfill({status:204,body:''}); });
+        await page.route('**/api/v1/school-quiz/guest',route=>route.fulfill({json:route.request().postDataJSON().op==='rating'
+            ?{rating:1200}:liveResult({school:null,score:412,can_transfer:true})}));
+        await page.route('**/api/v1/school-quiz/guest-standing?*',route=>standing?route.fulfill({json:standing}):route.fulfill({status:404,json:{}}));
+        await page.route('**/highschools/search?*',route=>route.fulfill({json:{schools:[{...lincoln,city:'Springfield',state:'OR'}]}}));
+        await page.route(/apps\.apple\.com|\/app\/\?signup=1/,route=>route.fulfill({contentType:'text/html',body:'<p>Joined</p>'}));
+        await visitGuest(page);
+        await page.getByRole('button',{name:'Play 1v1'}).click();
+        const join=page.getByRole('link',{name:'Join Valid'});
+        for(const [answer,title,app,web] of [
+            [weeklyStanding({you:{best:412,place:2,counts:true},move:{from:9,gain:90}}),
+                [`Lincoln High is #7 this week`,'Your 412 puts Lincoln High at #7'],'Join Valid to play for your school.','Join Valid to make it count.'],
+            [null,['Lincoln High','Lincoln High'],'Join Valid to play for your school.','Keep your 1216 Elo when you sign up. Future matches can raise your school’s rank.']]){
+            standing=answer;
+            await page.getByRole('button',{name:'Rep my school'}).click();
+            await expect(join).toHaveAttribute('href',inApp?STORE:'/app/?signup=1&quiz=rankings');
+            // The chosen school is remembered the second time.
+            if(answer) {
+                await page.getByRole('searchbox').fill('Lin');
+                await page.getByRole('button',{name:/Lincoln High/}).click();
+            }
+            await expect(page.locator('.sq-claim p')).toHaveText(inApp?app:web);
+            await expect(page.locator('h2')).toHaveText(title[inApp?0:1]);
+            if(answer) await page.getByRole('button',{name:'Close'}).click();
+        }
+        await join.click();
+        await expect(page.getByText('Joined')).toBeVisible();
+        expect(page.url()).toBe(inApp?STORE:new URL('/app/?signup=1&quiz=rankings',baseURL).href);
+        await expect.poll(()=>events).toEqual(['open','join_tap']);
+        if(!inApp) expect(await page.evaluate(()=>sessionStorage.getItem('valid:quiz-claim'))).toContain('"key"');
+        await context.close();
+    });
+
 test('only a start after that line was on screen lets the maker see a name',async({page})=>{
     const friend=liveResult({mode:'friend',weekly:undefined,rival:null,score:512,rival_score:480});
     const told='school-quiz-cpu-elo-v1, school-quiz-results-v1', untold='school-quiz-cpu-elo-v1';

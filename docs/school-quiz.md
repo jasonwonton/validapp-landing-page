@@ -69,6 +69,11 @@ school always wins. The destination after sign-in is My school. Regular
 Inbox players see Rankings directly. The classmate list honors the Valid
 unlock decision and uses the existing profile viewer.
 
+On an iPhone or iPad that can run the app (iOS 18.2 or later) Join Valid goes to
+the App Store page, which shows Open when Valid is installed. A guest rating stays
+in the browser there, so the page never says it will be kept or counted.
+Everyone else signs up on the web, as above.
+
 ## Release and rollback
 
 1. Review copy below and the [draft questions](https://github.com/jasonwonton/six7/blob/codex/school-quiz-live/app/services/school_quiz/v1.csv). Coordinate with [backend PR 2435](https://github.com/jasonwonton/six7/pull/2435).

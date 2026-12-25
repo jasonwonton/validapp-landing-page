@@ -14,7 +14,15 @@ const mark = (school, fallback) => {
         <text x="50" y="60" font-size="39" fill="${trim}" text-anchor="middle">${esc(letters)}</text></svg>
         ${src && /^(https:\/\/|\/[^/])/.test(src) ? `<img src="${esc(src)}" alt="">` : ''}</span>`;
 };
-const appLink = '<a class="sq-main" href="/app/?signup=1&quiz=rankings">Join Valid</a>';
+// An iPhone or iPad that can run the app (iOS 18.2, as in app.js signupElsewhere) joins there. The page
+// shows Open when Valid is installed. A guest's score can't follow, so nothing on it says that it does.
+const inApp = (({userAgent, maxTouchPoints}) => {
+    if (!/iPhone|iPad|iPod/.test(userAgent) && !(/Macintosh/.test(userAgent) && maxTouchPoints > 1)) return false;
+    const [, major, minor] = userAgent.match(/ OS (\d+)_(\d+)/) || [];
+    return !(major * 100 + Number(minor) < 1802);
+})(navigator);
+const appLink = `<a class="sq-main" data-join href="${inApp ?
+    'https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062' : '/app/?signup=1&quiz=rankings'}">Join Valid</a>`;
 const logo = '<img width="88" height="88" alt="" src="/quiz/brain.svg">';
 const icon = (size, path, width = 2.4) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
@@ -478,11 +486,11 @@ export function mount(root, {request, member = false, photo, close, profile, des
         };
         request('/school-quiz/guest-standing?school='+encodeURIComponent(school.id)).then(({you, rank, move})=>{
             // Outside the school's five best, this score changes nothing yet. Never say it does.
-            const counts = you?.best && you.counts && rank;
+            const counts = !inApp && you?.best && you.counts && rank;
             say(counts ? move?.from === rank ? `Your ${you.best} helps ${school.name}` : `Your ${you.best} puts ${school.name} at #${rank}` :
                 rank ? `${school.name} is #${rank} this week` : `Take the first spot for ${school.name}`,
                 counts ? 'Join Valid to make it count.' : 'Join Valid to play for your school.');
-        }).catch(()=>say(school.name,(last?.can_transfer && Number.isInteger(last.rating) ?
+        }).catch(()=>say(school.name,inApp ? 'Join Valid to play for your school.' : (last?.can_transfer && Number.isInteger(last.rating) ?
             `Keep your ${last.rating} Elo when you sign up. ` : '') + 'Future matches can raise your school’s rank.'));
     }
     const loadBoard=tab=>request('/school-quiz/rankings?scope='+tab+'&average=true&window=all&weekly=true');
@@ -658,7 +666,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
     root.onclick = e => {
         const link = e.target.closest('a');
         if (link?.download) tally('card_share');
-        else if (link?.matches('[href*="signup=1"]')) tally('join_tap');
+        else if (link?.matches('[data-join]')) tally('join_tap');
         const b = e.target.closest('button');
         if (!b || b.disabled) return;
         if (b.dataset.pick !== undefined) {
