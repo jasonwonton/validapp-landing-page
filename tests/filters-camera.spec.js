@@ -45,6 +45,7 @@ test('off: no Make a Filter, Explore is the challenges, and nothing asks for fil
 });
 
 test('made, on the face, taken, saved and sent: each place counts once', async ({ page }) => {
+    test.slow(); // a face model, a photo, a save and a send in one go
     // The phone's share sheet, where a saved photo goes.
     await page.addInitScript(() => { navigator.canShare = () => true; navigator.share = async () => {}; });
     await chatCamera(page);

@@ -67,6 +67,7 @@ async function create(page, words = 'Neon cat ears') {
 }
 
 test('words: the idea, its detail, Ready now, the first question, the line over the camera, on the face, and Share', async ({ page }) => {
+    test.slow(); // two filters made, from start to finish
     await open(page);
     const box = await sheet(page).boundingBox();
     expect(Math.round(box.height)).toBe(480);
@@ -226,7 +227,7 @@ test('a picture that can only give its colors, and one with nothing known about 
     await button(sheet(page), 'Use example picture').click();
     await button(sheet(page), 'Turn into a filter').click();
     await expect(bar(page).getByText('Making your filter…')).toBeVisible();
-    expect((await calls(page, 'create')).map(({ picture, cutout, kind }) => [picture, cutout, kind])).toEqual([[true, false, null], [true, false, null], [true, true, null]]);
+    await expect.poll(async () => (await calls(page, 'create')).map(({ picture, cutout, kind }) => [picture, cutout, kind])).toEqual([[true, false, null], [true, false, null], [true, true, null]]);
 });
 
 test('its colors alone ask the first question about the crop; × takes the picture away', async ({ page }) => {
