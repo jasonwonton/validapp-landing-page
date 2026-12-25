@@ -11,6 +11,8 @@
 //
 // A race sends its link on the same sheet (race/index.js, ForYouShareSubject.race):
 // "Invite", the account's chats, and nothing else.
+// A Smartest School score goes out on the same sheet (school-quiz.js): its own
+// title and line, chats and apps, and no post to save, hide or report.
 //
 // Save video needs the server to put the creator's badge on the copy, so its
 // row waits for /config's for_you_web_save_video_enabled (save-video.js).
@@ -35,6 +37,8 @@ export const SHARE_COPY = Object.freeze({
     title: "Share",
     profileTitle: "Share profile",
     raceTitle: "Invite",
+    challengeTitle: "Challenge a friend",
+    challengeLine: "Can you beat me?",
     close: "Close",
     searchChats: "Search chats",
     cancel: "Cancel",
@@ -133,7 +137,7 @@ export function canSaveVideo(post, viewerId) {
 }
 
 const chatName = (chat) => String(chat.display_name || chat.name || "").trim();
-const isGroup = (chat) => chat.name != null || Number(chat.accepted_count || 0) >= 3;
+export const isGroup = (chat) => chat.name != null || Number(chat.accepted_count || 0) >= 3;
 
 /** ShareChatNames: names that fit one line, a person's first name (with a last initial when two share it), a group's whole. */
 export function shortNames(chats) {
@@ -158,12 +162,14 @@ const appArt = (name) => `<img class="fy-share-app-art" src="../assets/app/${APP
  * @param {object} [options.post] a post, or
  * @param {{ identityId: string, handle: string }} [options.profile] a For You profile (Share profile)
  * @param {{ url: string, first?: string|null }} [options.race] a race's link, and the chat that comes first, already picked
+ * @param {{ url: string, text: string, first?: string, sent?: () => void }} [options.challenge]
+ *   a quiz score: its link, the words that go with it outside Valid, and the chat that comes first, already picked
  * @param {object} options.api the For You API (chats, sendToChat, reportShares, linkStyle)
  * @param {boolean} options.chatsEnabled the web has chats for this account
  * @param {boolean} options.canNotInterested
  * @param {(shares: object[]) => void} [options.onShared] a finished share (report sent through `api`)
  */
-export async function shareSheet({ post = null, profile = null, race = null, api, chatsEnabled, canNotInterested = false, checkReply = null, onShared = () => {} }) {
+export async function shareSheet({ post = null, profile = null, race = null, challenge = null, api, chatsEnabled, canNotInterested = false, checkReply = null, onShared = () => {} }) {
     const owner = api.account();
     const sameSession = api.shareSession(owner);
     const cards = post?.hangout ? api.storyCard() : null;
@@ -171,10 +177,12 @@ export async function shareSheet({ post = null, profile = null, race = null, api
     if (story && !sameSession()) return null;
     const style = api.linkStyle();
     // A profile's link carries no token and its shares are not reported (ForYouShareSheet.shared).
-    const linkFor = (token) => (race ? race.url : post ? postLink(post.id, { ...style, token }) : profileLink(profile.identityId, style));
-    const line = race ? "" : post ? shareLine(post) : `@${profile.handle} on Valid`;
+    const linkFor = (token) => (race ? race.url : challenge ? challenge.url : post ? postLink(post.id, { ...style, token }) : profileLink(profile.identityId, style));
+    const line = race ? "" : challenge ? challenge.text : post ? shareLine(post) : `@${profile.handle} on Valid`;
+    // Drawn before a tap: a browser only opens the share sheet for a fresh one.
+    const picture = challenge?.picture?.().catch(() => null);
     const internalLink = linkFor(null);
-    const title = race ? SHARE_COPY.raceTitle : post ? SHARE_COPY.title : SHARE_COPY.profileTitle;
+    const title = race ? SHARE_COPY.raceTitle : challenge ? SHARE_COPY.challengeTitle : post ? SHARE_COPY.title : SHARE_COPY.profileTitle;
     const canSave = Boolean(post) && api.saveVideo().enabled && canSaveVideo(post, owner);
     const action = (choice, icon, label, destructive = false) => `<button class="fy-share-action${destructive ? " is-destructive" : ""}" type="button" data-fy-choice="${choice}"><span class="fy-share-circle">${icon}</span><span>${label}</span></button>`;
     const app = (name, art, label) => `<button class="fy-share-action" type="button" data-fy-app="${name}"><span class="fy-share-circle${art.startsWith("<img") ? " is-art" : ""} is-${name}">${art}</span><span data-fy-app-label>${label}</span></button>`;
@@ -189,7 +197,7 @@ export async function shareSheet({ post = null, profile = null, race = null, api
         label: title,
         html: `<div class="fy-sheet-body">
             <header class="fy-share-header" data-fy-share-header>
-                <h2>${title}</h2>
+                ${challenge ? `<div><h2>${title}</h2><p>${SHARE_COPY.challengeLine}</p></div>` : `<h2>${title}</h2>`}
                 <span class="fy-share-header-buttons">
                     <button class="fy-share-close" type="button" data-fy-search hidden aria-label="${SHARE_COPY.searchChats}">${ICONS.search}</button>
                     <button class="fy-share-close" type="button" data-fy-choice="" aria-label="${SHARE_COPY.close}">${ICONS.close}</button>
@@ -251,7 +259,9 @@ export async function shareSheet({ post = null, profile = null, race = null, api
 
             function report(destination, extra = {}) {
                 // A system share or clipboard prompt can outlive this session.
-                if (!post || !sameSession()) return;
+                if (!sameSession()) return;
+                if (challenge && !["cancelled", "in_app_dm"].includes(destination)) challenge.sent?.();
+                if (!post) return;
                 const share = {
                     client_share_id: crypto.randomUUID(), post_id: post.id, destination,
                     ...(post.recommendation?.token ? { impression_token: post.recommendation.token } : {}), ...extra,
@@ -293,11 +303,12 @@ export async function shareSheet({ post = null, profile = null, race = null, api
                 }
                 renderSendBar();
             }
-            // The chat a race came from comes first, picked once: tapping it off holds.
-            let first = race?.first;
+            // The chat a race or a rematch came from comes first, picked once: tapping it off holds.
+            const from = (race || challenge)?.first;
+            let first = from;
             function arrange(found) {
                 chats = sendableChats(found);
-                const at = race?.first ? chats.findIndex((chat) => chat.id === race.first) : -1;
+                const at = from ? chats.findIndex((chat) => chat.id === from) : -1;
                 if (at < 0) return;
                 chats.unshift(...chats.splice(at, 1));
                 if (first) sends.selected.add(first);
@@ -432,6 +443,7 @@ export async function shareSheet({ post = null, profile = null, race = null, api
                 await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_SENDS, round.length) }, worker));
                 if (!current()) return done(null);
                 const failed = round.filter((id) => sends.failed.has(id));
+                if (challenge && failed.length < round.length) challenge.sent?.();
                 window.ValidPreferences?.haptic?.(failed.length ? "error" : "success");
                 if (!failed.length) {
                     closing = true;
@@ -510,11 +522,15 @@ export async function shareSheet({ post = null, profile = null, race = null, api
                 try {
                     if (name === "messages" && isPhone()) {
                         // Messages with the link written in (ForYouLinkSharing.compose).
-                        location.href = messagesHref(url);
+                        location.href = messagesHref(challenge ? `${line} ${url}` : url);
                         report("messages", { share_token: token });
                     } else if (typeof navigator.share === "function") {
                         // The system sheet: the person picks the app there, as on the iPhone.
-                        await navigator.share({ text: line, url });
+                        // A Story app gets the score's picture too, with the same link beside it.
+                        const payload = { text: line, url };
+                        const file = ["snapchat", "instagram", "tiktok"].includes(name) && await picture;
+                        const withPicture = file && { ...payload, files: [file] };
+                        await navigator.share(withPicture && navigator.canShare?.(withPicture) ? withPicture : payload);
                         report(name === "more" ? "other_app" : name, { share_token: token });
                     } else {
                         $("[data-fy-link-failed]").hidden = false;

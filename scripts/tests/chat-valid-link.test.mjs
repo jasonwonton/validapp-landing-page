@@ -80,4 +80,6 @@ test("bare quiz links require a valid card and never match inside another host o
         assert.equal(linkifyChatText(text, renderLinkCard), text);
     }
     assert.match(linkifyChatText("Play validapp.lol/quiz", renderLinkCard), /class="chat-valid-card"/);
+    assert.doesNotMatch(renderLinkCard(site + "/quiz/"), /data-link-card/);
+    assert.match(renderLinkCard(site + "/quiz/c/" + uuid), new RegExp(`class="chat-link-card link" data-link-card="quiz" data-link-value="${uuid}"`));
 });

@@ -45,13 +45,18 @@ export function chatTarget(href) {
 
 // Chat opens above the current room. It must not put a route into the
 // browser's pending sign-in queue or replay a tap on a different account.
-export function createLinkHandler({ api, chatDestinations, getForYou, showToast, softHaptic, closeMessageActions, room, visit, generation }) {
+export function createLinkHandler({ api, chatDestinations, getForYou, showToast, softHaptic, closeMessageActions, room, visit, generation, refreshCard }) {
     const { state, asks, addLinks, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow } = chatDestinations;
     const failure = () => showToast("Couldn't open that link");
     let lastTap, run = 0;
     async function open(target, current, owner, chat) {
         const { kind, value, shareToken } = target;
-        if (kind === "quiz") return chatDestinations.showSchoolQuiz("home", value, current);
+        if (kind === "quiz") {
+            const dialog = await chatDestinations.showSchoolQuiz("home", value, current, value && chat);
+            // The card shows the scores once this one is in.
+            if (value) dialog?.addEventListener("close", () => refreshCard?.(kind, value), { once: true });
+            return;
+        }
         if (kind === "race") return chatDestinations.showRace(value, chat, current);
         if (kind === "ask" || kind === "add") {
             const module = await (kind === "ask" ? asks() : addLinks());
@@ -118,12 +123,13 @@ export function createLinkHandler({ api, chatDestinations, getForYou, showToast,
     };
 }
 
+// The quiz itself. A challenge has a card of its own.
 const QUIZ_CARD = [uiIcon("gamecontroller"), "Smartest School", "Open in Valid"];
 export function renderLinkCard(href) {
     const target = chatTarget(href);
     if (!target) return "";
     // Its own card, filled by link-cards.js once the row is on screen.
-    if (target.kind !== "quiz") {
+    if (target.kind !== "quiz" || target.value) {
         const shape = target.kind === "post" ? "post" : ["profile", "add"].includes(target.kind) ? "person" : "link";
         return `<span class="chat-link-card ${shape}" data-link-card="${target.kind}" data-link-value="${target.value}"></span>`;
     }

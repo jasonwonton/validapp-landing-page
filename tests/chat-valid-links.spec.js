@@ -261,7 +261,7 @@ test("Smartest School opens the permitted challenge preview and returns to chat"
     const game = await quizFixture(page);
     const link = await sendLink(page, "https://validapp.lol/quiz/?c=" + challengeCode);
     await link.click();
-    await expect(game.getByText("Beat Maya’s score")).toBeVisible();
+    await expect(game.getByText("Can you beat Maya?")).toBeVisible();
     // An older server sends no score to beat. The rating never takes its place.
     await expect(game).not.toContainText("Elo");
     await expect(game.locator(".sq-hero .sq-avatar img")).toHaveAttribute("src", /brain.svg/);
@@ -276,7 +276,7 @@ test("Smartest School opens the permitted challenge preview and returns to chat"
     await expect(page.locator(".chat-room-title strong")).toHaveText("Noah Williams");
     // The picture page's address opens the same challenge.
     await (await sendLink(page, "https://validapp.lol/quiz/c/" + challengeCode)).click();
-    await expect(game.getByText("Beat Maya’s score")).toBeVisible();
+    await expect(game.getByText("Can you beat Maya?")).toBeVisible();
     expect(await page.evaluate(() => window.linkOpens.at(-1))).toEqual({ op: "rating", challenge: challengeCode });
     await game.getByRole("button", { name: "Close" }).click();
     await page.locator(".chat-composer textarea").fill("validapp.lol/quiz");
@@ -288,11 +288,47 @@ test("Smartest School opens the permitted challenge preview and returns to chat"
     await expect(game).toBeHidden();
 });
 
+test("a challenge's card opens it with this chat, and asks again once it has been played", async ({ page }, info) => {
+    const game = await quizFixture(page);
+    await page.evaluate(async path => {
+        const { DemoAPI } = await import(path);
+        const request = DemoAPI.prototype.request;
+        window.reads = [];
+        DemoAPI.prototype.request = async function(path, options) {
+            if (path.includes("/link-previews?")) {
+                window.reads.push(new URL(path, location.origin).searchParams.get("room"));
+                return { kind: "quiz", available: true, title: "Can you beat me?", action: window.reads.length > 1 ? "See scores" : "Play now", image_style: "tiles", emoji: "🧠" };
+            }
+            if (path.startsWith("/school-quiz/scores?")) {
+                window.linkOpens.push(path);
+                return { score: 459, seen: true, plays: 1, entries: [], challenger: { name: "Zoe" } };
+            }
+            return request.call(this, path, options);
+        };
+    }, modulePath("demo-api.js"));
+    const link = await sendLink(page, "https://validapp.lol/quiz/c/" + challengeCode);
+    const card = link.locator(".chat-link-card");
+    await expect(card.locator("small")).toHaveText("Trivia");
+    await expect(card.locator(".chat-card-words b")).toHaveText("Can you beat me?");
+    await expect(card.locator(".chat-card-pill")).toHaveText("Play now");
+    await expect(card.locator(".chat-card-picture")).toHaveText("Smartest School");
+    await page.screenshot({ path: info.outputPath("card.png"), scale: "css" });
+    await link.scrollIntoViewIfNeeded();
+    const before = await link.boundingBox();
+    await link.click();
+    await expect(game.getByText("Can you beat Zoe?")).toBeVisible();
+    expect(await page.evaluate(() => window.linkOpens)).toEqual([`/school-quiz/scores?challenge=${challengeCode}&room=chat-noah`]);
+    await game.getByRole("button", { name: "Close" }).click();
+    await expect(card.locator(".chat-card-pill")).toHaveText("See scores");
+    expect(await page.evaluate(() => window.reads)).toEqual(["chat-noah", "chat-noah"]);
+    expect(await link.boundingBox()).toEqual(before);
+});
+
 test("Smartest School still plays on legacy servers and leaves an expired challenge inside Valid", async ({ page }) => {
     const game = await quizFixture(page);
     await page.evaluate(() => { window.legacy = true; });
     await (await sendLink(page, "https://validapp.lol/quiz/?c=" + challengeCode)).click();
-    await expect(game.getByText("Beat my score")).toBeVisible();
+    await expect(game.getByText("Can you beat me?")).toBeVisible();
     await game.getByRole("button", { name: "Play", exact: true }).click();
     await game.getByRole("button", { name: "New match" }).click();
     await expect.poll(() => page.evaluate(() => window.linkOpens.at(-1))).toEqual({ op: "join" });

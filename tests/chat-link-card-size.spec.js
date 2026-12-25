@@ -10,6 +10,8 @@ const LINKS = {
     loaded: preview(), avatar: preview({ image_style: "avatar", initial: "M" }), bare: preview({ subtitle: null }), long: preview({ title: LONG, subtitle: LONG, action: LONG }),
     gone: { available: false, title: "This link isn't available", subtitle: null, action: null }, failed: "failed", loading: "loading",
 };
+const challenge = (more = {}) => preview({ kind: "quiz", title: "Can you beat me?", subtitle: null, action: "Play now", image_style: "tiles", emoji: "🧠", ...more });
+const QUIZZES = { loaded: challenge(), bare: challenge({ tiles: [18, 24, null, 31, 29] }), done: challenge({ title: "Can you beat Eli?", action: "See scores", tiles: [18, "x"] }), long: challenge({ title: LONG, subtitle: LONG, action: LONG }), rows: challenge({ rows: [{ name: "Eli", score: 576, tiles: [25, 21, 20, 30, 24] }, { score: 459 }, { name: LONG, score: 452 }, { name: "Noah", score: 338, tiles: [null, 22, 41, null, 30] }] }), failed: "failed", loading: "loading" };
 const person = (more = {}) => ({ shows: true, profile: { username: "nightdrives", bio: "late drives, louder songs", ...more } });
 const PROFILES = { loaded: person(), bare: person({ bio: null }), private: person({ bio: "  ", is_private: true }), long: person({ username: LONG.replaceAll(" ", ""), bio: LONG }), gone: null, failed: "failed", loading: "loading" };
 const POSTS = {
@@ -25,16 +27,16 @@ async function cards(page, kind, states) {
         document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: styles.href }));
         await ensureCardStyles();
         const answer = (key) => states[key] === "failed" ? Promise.reject(new Error("offline")) : states[key] === "loading" ? new Promise(() => {}) : Promise.resolve(states[key]);
-        const path = { poll: "p", tbh: "tbh", ask: "a", add: "add", post: "v", profile: "u" }[kind];
+        const path = { poll: "p", tbh: "tbh", ask: "a", add: "add", post: "v", profile: "u", quiz: "quiz/c" }[kind];
         const keys = Object.keys(states), id = (index) => `c3000000-0000-4000-8000-00000000000${index + 1}`;
-        const value = (index) => ["post", "profile"].includes(kind) ? id(index) : kind === "add" ? `demo.person${index}` : `demo-token-${index}`;
+        const value = (index) => ["post", "profile", "quiz"].includes(kind) ? id(index) : kind === "add" ? `demo.person${index}` : `demo-token-${index}`;
         const timeline = document.body.appendChild(document.createElement("div"));
         timeline.id = "cards";
         Object.assign(timeline.style, { position: "fixed", inset: "0", overflow: "auto", zIndex: "9999", background: "var(--aqua)", display: "flex", flexWrap: "wrap", alignContent: "flex-start", gap: "4px" });
         timeline.innerHTML = keys.map((key, index) => { const url = `https://validapp.lol/${path}/${value(index)}`; return `<article class="chat-message has-card theirs" data-state="${key}"><div class="chat-bubble"><p class="chat-card-link"><a class="chat-valid-card" href="${url}">${renderLinkCard(url)}</a></p></div></article>`; }).join("");
         const at = (text) => keys[keys.findIndex((_, index) => text.includes(value(index)))];
         createLinkCards({
-            api: { user: { id: "demo-user" }, sessionRevision: 1, request: (route) => answer(at(decodeURIComponent(route))) }, timeline,
+            api: { user: { id: "demo-user" }, sessionRevision: 1, assetURL: (path) => new URL(path, location.origin).href, request: (route) => answer(at(decodeURIComponent(route))) }, timeline,
             forYou: () => ({ linkPreview: (_, wanted) => answer(at(wanted)) }),
         });
     }, { cardsPath: modulePath("chat/link-cards.js"), linkPath: modulePath("chat/valid-link.js"), kind, states });
@@ -53,9 +55,9 @@ async function cards(page, kind, states) {
 
 // The iPhone's measures (ChatLinkCardParts.swift): 12 px in on each side, 3 px between lines, 10 px above a 34 px
 // button, a 64 px photo or a 121.5 px picture. The text's lines are as tall as the app makes them.
-const REST = { poll: 195.5, tbh: 195.5, ask: 195.5, add: 146, profile: 146 };
+const REST = { poll: 195.5, tbh: 195.5, ask: 195.5, quiz: 195.5, add: 146, profile: 146 };
 for (const [kind, rest] of Object.entries(REST)) test(`a ${kind} card is one height in every state`, async ({ page }, info) => {
-    const all = await cards(page, kind, kind === "profile" ? PROFILES : LINKS);
+    const all = await cards(page, kind, { profile: PROFILES, quiz: QUIZZES }[kind] || LINKS);
     const line = await page.evaluate(() => parseFloat(getComputedStyle(document.body).lineHeight) / parseFloat(getComputedStyle(document.body).fontSize) || 1.25);
     const { height } = all[0];
     expect(Math.abs(height - rest - line * (12 + 16 * (kind === "poll" ? 2 : 1) + 13))).toBeLessThanOrEqual(1);
@@ -104,4 +106,12 @@ test("a main profile and a For You profile are one card with their own words", a
     await expect(page.locator('[data-state="bare"] .chat-card-detail')).toHaveCount(0);
     await expect(page.locator('[data-state="private"]')).toContainText("Private For You profile");
     await expect(page.locator('[data-state="gone"]')).toContainText("This profile isn't available");
+});
+
+test("a group's scores show an initial until a photo does, and when it can't", async ({ page }) => {
+    await page.route("**/faces/*", (route) => route.request().url().includes("zoe") ? route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }) : route.fulfill({ status: 404 }));
+    await cards(page, "quiz", { rows: challenge({ rows: [{ name: "Eli", score: 576, profile_picture_url: "/faces/eli.jpg" }, { name: "Zoe", score: 459, profile_picture_url: "/faces/zoe.jpg" }, { name: "Ava", score: 452 }, { score: 338 }] }), loading: "loading" });
+    const faces = page.locator(".chat-quiz-face");
+    await expect(faces).toHaveText(["E", "Z", "A", ""]);
+    await expect.poll(() => faces.evaluateAll((all) => all.map((face) => face.querySelector("img")?.getAttribute("src") ?? null).map((src) => src && src.split("/").pop()))).toEqual([null, "zoe.jpg", null, "brain.svg"]);
 });
