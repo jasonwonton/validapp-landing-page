@@ -1,14 +1,17 @@
 import { expect, test } from "@playwright/test";
 
 // "Allow Valid to text friends you vote for?" (app/play-extras/text-question.js):
-// once, in place of one vote's "Invite Maya?", when the server says to ask.
+// once, after the first vote for a friend who isn't on Valid, in place of any
+// invite for that vote, when the server says to ask.
 // ?contacts=1 has friends who aren't on Valid; ?textquestion=1 is that server.
 
-async function play(page, query = "&textquestion=1", config = {}) {
-    await page.goto(`/app/?demo=1&signin=1&recap=off&contacts=1${query}`);
-    await page.evaluate(async (extra) => {
+async function play(page, query = "&textquestion=1", config = {}, { contacts = true } = {}) {
+    await page.goto(`/app/?demo=1&signin=1&recap=off${contacts ? "&contacts=1" : ""}${query}`);
+    await page.evaluate(async ({ extra, contacts }) => {
         const { DemoAPI } = await import("/app/demo-api.js");
-        const { getConfig, createInvite, getTextSettings } = DemoAPI.prototype;
+        const { getConfig, getClassmates, createInvite, getTextSettings } = DemoAPI.prototype;
+        // One classmate and the three friends who aren't on Valid: every card has all four.
+        if (contacts) DemoAPI.prototype.getClassmates = async function (...args) { return (await getClassmates.apply(this, args)).filter((person) => person.user_id !== this.user.id).slice(0, 1); };
         DemoAPI.prototype.getConfig = async function (...args) { return { ...(await getConfig.apply(this, args)), ...extra }; };
         window.__invites = 0;
         DemoAPI.prototype.createInvite = function (...args) { window.__invites += 1; return createInvite.apply(this, args); };
@@ -18,10 +21,10 @@ async function play(page, query = "&textquestion=1", config = {}) {
             window.__textReads = (window.__textReads || 0) + 1;
             return settings;
         };
-    }, config);
+    }, { extra: config, contacts });
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Play", exact: true }).click();
-    await expect.poll(() => page.evaluate(() => window.__textReads)).toBe(1);
+    if (contacts) await expect.poll(() => page.evaluate(() => window.__textReads)).toBe(1);
 }
 
 const card = (page) => page.locator("#playCard .play-card:not(.play-card-leaving)");
@@ -30,11 +33,8 @@ const question = (page) => page.getByRole("dialog", { name: "Allow Valid to text
 const invite = (page) => page.getByRole("dialog", { name: "Invite Maya Lopez?" });
 const saves = (page) => page.evaluate(() => (window.__demoSafetyCalls || []).filter((call) => call.kind === "setTextSettings"));
 
-async function voteForMaya(page) {
-    const maya = card(page).locator("[data-choice]", { hasText: "Maya Lopez" });
-    for (let attempt = 0; attempt < 20 && !await maya.count(); attempt += 1) await page.getByRole("button", { name: /Shuffle/ }).click();
-    await maya.click();
-}
+const voteFor = (page, name) => card(page).locator("[data-choice]", { hasText: name }).click();
+const voteForMaya = (page) => voteFor(page, "Maya Lopez");
 
 /** The tap that voted can't also answer: the sheet takes one after a moment. */
 async function answer(page, name) {
@@ -56,7 +56,7 @@ test("the first time it takes the invite's place; Allow is saved, shows in Priva
     const sheet = question(page);
     await expect(sheet.locator("h2, p, small, button")).toHaveText([
         "Allow Valid to text friends you vote for?", "We won't name you.", "What they get",
-        "The server’s example text goes here. validapp.lol/…",
+        "A classmate at Lincoln High voted for you on Valid! You have 1 vote. validapp.lol/…",
         "Don't Allow", "Allow", "Change it any time in Privacy.",
     ]);
     await expect(sheet.getByRole("link")).toHaveCount(0);
@@ -79,6 +79,73 @@ test("the first time it takes the invite's place; Allow is saved, shows in Priva
     await invite(page).getByRole("button", { name: "Cancel" }).click();
     await expect(progress(page)).toHaveText("Question 3 of 4");
     await expect(await openPrivacy(page)).toHaveAttribute("aria-checked", "true");
+});
+
+test("the first vote for a friend asks, at 1 vote and with the invite prompts off", async ({ page }) => {
+    await play(page, "&textquestion=1", { enable_invite_after_vote: false, enable_invite_suggestions: false });
+    await voteFor(page, "Priya Shah");
+    await answer(page, "Allow");
+    await expect(progress(page)).toHaveText("Question 2 of 4");
+    expect(await saves(page)).toHaveLength(1);
+    // Answered, and with no invite prompt to show, play just goes on.
+    await voteFor(page, "Priya Shah");
+    await expect(progress(page)).toHaveText("Question 3 of 4");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+});
+
+test("the first vote asks at 1 vote with the invite prompts on, where no invite would show", async ({ page }) => {
+    await play(page);
+    await voteFor(page, "Priya Shah");
+    await answer(page, "Don't Allow");
+    await expect(progress(page)).toHaveText("Question 2 of 4");
+    await voteFor(page, "Priya Shah");
+    await expect(progress(page)).toHaveText("Question 3 of 4");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+});
+
+test("a vote for someone on Valid never asks", async ({ page }) => {
+    await play(page);
+    await card(page).locator("[data-choice]").filter({ hasNotText: /Maya Lopez|Diego Ramos|Priya Shah/ }).first().click();
+    await expect(progress(page)).toHaveText("Question 2 of 4");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    // Still to be asked, at the first vote it fits.
+    await voteForMaya(page);
+    await expect(question(page)).toBeVisible();
+});
+
+test("a swipe down or a tap outside doesn't close it, and it has no grab bar", async ({ page }) => {
+    await play(page);
+    await voteForMaya(page);
+    const sheet = question(page);
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(450);
+    expect(await sheet.locator(".ui-sheet-content").evaluate((form) => ["::before", "::after"].map((part) => getComputedStyle(form, part).content))).toEqual(["none", "none"]);
+    const box = await sheet.boundingBox();
+    const x = box.x + box.width / 2;
+    for (const from of [box.y + 8, box.y + 40]) {
+        await page.mouse.move(x, from);
+        await page.mouse.down();
+        await page.mouse.move(x, from + 200, { steps: 8 });
+        await page.mouse.up();
+        await expect(sheet).toBeVisible();
+        expect((await sheet.boundingBox()).y).toBe(box.y);
+    }
+    await page.mouse.click(x, box.y / 2);
+    await page.mouse.click(4, 4);
+    await page.waitForTimeout(400);
+    await expect(sheet).toBeVisible();
+    await expect(progress(page)).toHaveText("Question 1 of 4");
+    expect(await saves(page)).toEqual([]);
+    await answer(page, "Allow");
+    await expect(progress(page)).toHaveText("Question 2 of 4");
+});
+
+test("with every friend on Valid, the settings aren't read", async ({ page }) => {
+    await play(page, "&textquestion=1", {}, { contacts: false });
+    await expect(card(page)).toBeVisible();
+    await card(page).locator("[data-choice]").first().click();
+    await expect(progress(page)).toHaveText("Question 2 of 4");
+    expect(await page.evaluate(() => window.__textReads || 0)).toBe(0);
 });
 
 test("Don't Allow is saved as a no, and not asked again", async ({ page }) => {

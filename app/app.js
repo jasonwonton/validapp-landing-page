@@ -9345,10 +9345,10 @@ async function answerPlayQuestion(choiceId) {
         renderProfileHeader();
         animateAuraChange(expectedAura, selectedButton);
     }
-    // PlayViewModel+Answering: a vote for a contact who isn't on Valid asks to
-    // invite them, and the next question waits for that answer.
+    // PlayViewModel+Answering: a vote for a contact who isn't on Valid asks the
+    // one-time text question, or to invite them; the next question waits for it.
     const invitePrompt = votePromptInvite(selected);
-    if (invitePrompt && playTextQuestion?.due(api.user.id)) void askPlayTextQuestion(question, current);
+    if (!selected.user_id && !selected.is_six7_user && playTextQuestion?.due(api.user.id)) void askPlayTextQuestion(question, current);
     else if (invitePrompt) void promptVoteInvite(question, invitePrompt);
     else schedulePlayAdvance(question, PLAY_ANSWER_HOLD_MS);
     votes.send(vote);
@@ -9374,11 +9374,12 @@ function votePromptInvite(choice) {
     return { name: cleanDisplayName(choice.name) || "your friend", votes: suggestionsOn ? votes : null };
 }
 
-// Once, in place of one vote's invite: whether Valid may text friends you vote
-// for (play-extras/text-question.js). Read as the round starts.
+// Once: whether Valid may text friends you vote for (play-extras/text-question.js),
+// in place of any invite for that vote. Only the server's answer, read as the
+// round starts, switches it on; without a contact to ask after, nothing is read.
 let playTextQuestion = null;
 function preparePlayTextQuestion() {
-    if (state.config?.enable_invite_after_vote !== true || !invitablePlayContacts().length) return;
+    if (!invitablePlayContacts().length) return;
     const userId = api.user.id;
     void import("./play-extras/text-question.js").then((question) => {
         playTextQuestion = question;

@@ -14,9 +14,10 @@
 .play-invite-copy .play-invite-waiting { color: #b04a00; font-size: 14px; }
 :root[data-theme="dark"] .play-invite-copy .play-invite-waiting { color: var(--peach); }
 
-/* text-question.js: the example is drawn as the text message it is. */
+/* text-question.js: no grab bar, as it can't be dragged away; the example is drawn as the text message it is. */
 .text-question .ui-sheet-content { gap: 14px; text-align: center; }
-.text-question h2 { font-size: 24px; text-wrap: balance; }
+.text-question .ui-sheet-content::before, .text-question .ui-sheet-content::after { content: none; }
+.text-question h2 { font-size: 24px; text-wrap: balance; touch-action: auto; }
 .text-question h2:focus { outline: none; }
 .text-question h2 + .ui-sheet-message { margin-top: -6px; font-size: 16px; }
 .text-question-example { display: grid; gap: 6px; margin-top: 4px; text-align: start; }

@@ -1,7 +1,7 @@
-// "Allow Valid to text friends you vote for?": once, after a vote for a contact
-// who isn't on Valid, in place of that vote's invite, and only when the server
-// says to ask. The answer is Privacy's "Text people I pick". It is saved, and
-// that is all that happens here.
+// "Allow Valid to text friends you vote for?": once, after the first vote for a
+// contact who isn't on Valid, in place of any invite for that vote, and only
+// when the server says to ask. The answer is Privacy's "Text people I pick".
+// It is saved, and that is all that happens here.
 
 import { presentSheet } from "../ui-dialogs.js";
 import { knownTextSettings, readTextSettings, saveTextSettings } from "../safety/text-settings.js";
@@ -57,15 +57,17 @@ export async function ask({ api, userId, current }) {
     let heading;
     const answer = presentSheet({
         title: COPY.title, message: COPY.detail, body: [body], footer: [later], confirmLabel: COPY.allow, cancelLabel: COPY.deny,
-        className: "text-question", card: false, result: () => true, secondary: false, cancelled: null,
+        // The fitted sheet's look without its drag: only a button answers it.
+        className: "ui-sheet-fitted text-question", result: () => true, secondary: false, cancelled: null,
         prepare: ({ dialog, form }) => {
             heading = form.querySelector("h2");
             heading.tabIndex = -1;
             body.id = `${heading.id}-example`;
             dialog.setAttribute("aria-describedby", `${dialog.getAttribute("aria-describedby")} ${body.id}`);
             const opened = performance.now();
+            // A tap beside the sheet does nothing. Escape and Back still leave it unanswered.
             dialog.addEventListener("click", (event) => {
-                if (performance.now() - opened >= SETTLE_MS) return;
+                if (event.target !== dialog && performance.now() - opened >= SETTLE_MS) return;
                 event.preventDefault();
                 event.stopImmediatePropagation();
             }, { capture: true });

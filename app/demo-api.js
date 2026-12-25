@@ -1557,7 +1557,7 @@ export class DemoAPI {
             pollParticipation: { in_polls: query.get("pollsoff") !== "1", available: true, locked_by_parent: locks.has("polls") },
             // ?textquestion=1: Play asks whether Valid may text friends (with ?contacts=1, for a vote to ask after).
             textSettings: { available: true, pick_texts: false, texts_to_me: false, ...(query.get("textquestion") === "1" && {
-                ask_pick_texts: true, pick_text_example: "The server’s example text goes here. validapp.lol/…" }) },
+                ask_pick_texts: true, pick_text_example: "A classmate at Lincoln High voted for you on Valid! You have 1 vote. validapp.lol/…" }) },
             friendReach: { school_contacts_only: under13 || locks.has("add"), available: !under13, forced: under13, locked_by_parent: locks.has("add") },
             messageRequests: { from_anyone: false, available: !under13, age_band: "teen", locked_by_parent: locks.has("message"), audience: "school_contacts" },
             contentAudience: { audience: "school_contacts", available: true, everyone_allowed: !under13, locked_by_parent: locks.has("posts"), per_post_everyone_enabled: false, friends_count: 62, school_count: 1243, school_name: "Lincoln High School" },

@@ -3,7 +3,7 @@ import test from "node:test";
 import { knownTextSettings, readTextSettings, saveTextSettings } from "../../app/safety/text-settings.js";
 import { due, prepare } from "../../app/play-extras/text-question.js";
 
-const EXAMPLE = "The server’s example text goes here. validapp.lol/…";
+const EXAMPLE = "A classmate at Lincoln High voted for you on Valid! You have 1 vote. validapp.lol/…";
 const server = (settings) => ({
     settings: { available: true, pick_texts: false, texts_to_me: false, ...settings }, reads: 0,
     async getTextSettings() { this.reads += 1; return structuredClone(this.settings); },
