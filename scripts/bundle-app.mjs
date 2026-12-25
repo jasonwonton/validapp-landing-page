@@ -188,6 +188,16 @@ export async function bundleApp({ repositoryRoot: checkout, outputRoot, exposeMo
         return [...seen];
     };
 
+    // A module may draw an icon as it loads, so its chunk has to import the chunk with the
+    // icons. Otherwise it can run first, and its screen never opens ("Unknown interface icon").
+    const built = Object.entries(result.metafile.outputs).filter(([file]) => file.endsWith(".js")).map(([file, output]) => [path.posix.basename(file), output.inputs]);
+    const iconChunk = built.find(([, inputs]) => inputs["app/ui-icons-more.js"]?.bytesInOutput)?.[0];
+    const drawsIcons = (input) => result.metafile.inputs[input].imports.some((entry) => entry.kind === "import-statement" && entry.path === "app/ui-icons-more.js");
+    for (const [name, inputs] of iconChunk ? built : []) {
+        const early = !staticClosure([name]).includes(iconChunk) && Object.keys(inputs).find((input) => inputs[input].bytesInOutput && drawsIcons(input));
+        if (early) throw new Error(`${early}: its chunk doesn't load the icons first`);
+    }
+
     // --- Classic scripts in index.html -------------------------------------
     // Crash reports come first, in the same file as the preferences: no extra request.
     const minifyScript = async (relative) => (await transform(await readFile(path.join(appRoot, relative), "utf8"), {
