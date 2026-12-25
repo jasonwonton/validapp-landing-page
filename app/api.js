@@ -271,6 +271,11 @@ export class ValidAPI {
         });
     }
 
+    /** Explore's challenges somebody has played in a browser. Empty: this website plays the ones it came with. */
+    getWebChallenges(options = {}) {
+        return this.request('/easter-egg/web-challenges', options);
+    }
+
     unlockWeeklyGame(options = {}) {
         return this.request('/easter-egg/unlock', { ...options, method: 'POST' });
     }

@@ -2,8 +2,8 @@
 //
 // Reads our own public game lists, copies each package byte for byte into
 // assets/weekly-game/packages/, records it in published.json, then builds its
-// sandbox page. It also writes the Challenges list the web camera shows (the CDN sends no
-// CORS headers, so the page can't read it). A new game needs this command and a web release, and no code.
+// sandbox page. It also writes the Challenges list the web camera shows until our server
+// has answered with its own (docs/web-challenges.md). A new game doesn't wait for this command.
 // `--check` changes nothing: it fails when a published game is missing here.
 import { readFile, writeFile, mkdir, access } from 'node:fs/promises';
 import { createHash } from 'node:crypto';

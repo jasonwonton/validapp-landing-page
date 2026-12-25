@@ -1,6 +1,6 @@
 // Challenges in the camera, after iOS CameraChallengeGrid: two moving pictures across,
 // each with its dare, what it uses, and your best. A tap opens it on the camera.
-import { CHALLENGES } from './challenges-list.js';
+import { challengeList } from './live-list.js';
 import { webPlayable } from './compat.js';
 import { bests } from './bests.js';
 import { uiIcon } from '../ui-icons-more.js';
@@ -8,7 +8,8 @@ import { uiIcon } from '../ui-icons-more.js';
 const cssURL = new URL('./styles.css', import.meta.url).href;
 const USES = { voice: ['mic-filled', 'Uses your voice'], face: ['smile', 'Uses your face'], hands: ['hand-filled', 'Uses your hands'] };
 
-export const playableChallenges = () => CHALLENGES.filter(({ release }) => webPlayable(release));
+export { loadChallenges } from './live-list.js';
+export const playableChallenges = () => challengeList().filter(({ release }) => webPlayable(release));
 
 /** Moves the pictures on screen, one frame of their sheet at a time. */
 function moving(grid) {

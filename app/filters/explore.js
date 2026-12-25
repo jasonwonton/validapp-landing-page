@@ -201,8 +201,9 @@ function moving(tiles, still, signal) {
  * video ({ file, durationMs, poster, game }) after Explore has closed; the
  * camera is not given back then.
  */
-export async function challengeShelf({ lend, giveBack, onVideo = null }) {
-    const [{ playableChallenges }, { bests }, { uiIcon }] = await Promise.all([import("../weekly-game/challenges.js"), import("../weekly-game/bests.js"), import("../ui-icons-more.js")]);
+export async function challengeShelf({ api, lend, giveBack, onVideo = null }) {
+    const [{ playableChallenges, loadChallenges }, { bests }, { uiIcon }] = await Promise.all([import("../weekly-game/challenges.js"), import("../weekly-game/bests.js"), import("../ui-icons-more.js")]);
+    await loadChallenges(api);
     if (!document.querySelector("link[data-weekly-game-css]")) document.head.append(make("link", { rel: "stylesheet", href: new URL("../weekly-game/styles.css", import.meta.url).href, "data-weekly-game-css": true }));
     let player = null;
     return ({ view, search, signal, leave }) => {

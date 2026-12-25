@@ -6,14 +6,16 @@
 // Loaded only for a post that says it was made in a challenge, and for Try it on a
 // hashtag's challenge that is one of the live games (ForYouChallengeGameView.swift).
 
-import { playableChallenges } from "../weekly-game/challenges.js";
+import { loadChallenges, playableChallenges } from "../weekly-game/challenges.js";
 import { cameraGameSupport } from "../weekly-game/support.js";
 import { ICONS, esc } from "./view.js";
 
 const challengeOf = (post) => playableChallenges().find(({ release }) => release.game_id === post.camera_challenge?.game);
 
-export function challengeTagMarkup(post, config) {
-    const challenge = config?.web_camera_games_enabled !== false && cameraGameSupport().supported && challengeOf(post);
+export async function challengeTagMarkup(post, config, api) {
+    if (config?.web_camera_games_enabled === false || !cameraGameSupport().supported) return "";
+    await loadChallenges(api);
+    const challenge = challengeOf(post);
     return challenge ? `<button class="fy-challenge-tag" type="button" data-fy-action="challenge"><span>${ICONS.play}<b>Play: ${esc(challenge.dare || challenge.title)}</b></span></button>` : "";
 }
 

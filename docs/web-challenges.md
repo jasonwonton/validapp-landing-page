@@ -1,0 +1,31 @@
+# Challenges on the website
+
+The camera games in Explore, and "Play: …" on a video made in one.
+
+**Which ones.** `GET /easter-egg/web-challenges` answers the games to show, in order, each with the exact file to run.
+`app/weekly-game/live-list.js` asks when somebody opens the list or meets a video made in a challenge, at most every
+five minutes, and never holds a screen up for more than a second and a half. With no answer, or an empty one, the
+website shows the games it came with (`challenges-list.js`). `web_camera_games_enabled` off: it asks for nothing and
+keeps to 67 Challenge and Scuba.
+
+**How a game's script runs.** Always in a frame of its own: no camera, sound, network, storage or page around it. It is
+told positions and numbers, never a picture or a sound (`package-engine.js`).
+
+| The file | Its frame |
+| --- | --- |
+| One we carry in `assets/weekly-game/packages/` | A page prepared for that script alone (`camera-hosts.js`) |
+| One we don't carry, named by our server | `OPEN_HOST`: handed the script once the file's size and SHA-256 match, then a second rule stops every other script |
+| Anything else | Never runs |
+
+67 Challenge is the first kind of game (`hand-package-v1`): the website plays it with its own code and never runs its script.
+
+**A new or changed game** needs no website release:
+
+1. It is published to the list of challenges, as for the iPhone.
+2. `npm run games:play -- <game id>` opens the published file here, on this computer's camera. Play it to the end.
+   (`--check` only loads it, out of sight.)
+3. Our server's own command then names the file for the website.
+
+`npm run games:sync` still brings every published game into the next release, as the copies to fall back on.
+
+**Tests:** `tests/challenges-from-server.spec.js`, `scripts/tests/weekly-game-v2.test.mjs`.

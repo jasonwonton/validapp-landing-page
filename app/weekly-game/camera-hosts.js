@@ -154,3 +154,5 @@ export const CAMERA_HOSTS={
         "host": "/assets/weekly-game/camera/36b683abba0c68a33bc5/index.html"
     }
 };
+/** The host that is handed a script: only for a file our server named, once its bytes are checked. */
+export const OPEN_HOST='/assets/weekly-game/host/032681ce26ad06b0b8d4/index.html';

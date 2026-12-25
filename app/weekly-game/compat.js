@@ -5,8 +5,7 @@ import { WEB_PACKAGE } from './web-assets.js';
 import { CAMERA_HOSTS } from './camera-hosts.js';
 import { canLoad as canLoadGame } from '../race/load.js';
 
-// Public CDN package responses lack browser CORS headers, so only packages
-// mirrored on the PWA origin (hash-verified, unmodified) can be downloaded.
+// Packages this website has its own copy of (hash-verified, unmodified).
 export const MIRRORED_PACKAGES = new Set(['75eeb783b361dfbf063465a6b87aac862db76831d31aeab601488d2b2e8cfa46', 'efca11cd071ea4b3e94ad74a54e511973dce56bb92c819f88d12d05215da355c', ...Object.keys(CAMERA_HOSTS)]);
 // Reviewed hand-package-v1 mechanics. The web player reimplements them and
 // never runs package code, so an unknown script means an unsupported game.
@@ -14,6 +13,11 @@ export const SCRIPT_HASHES = new Set(['b05b1f7576b857ed281e12f89270844846475dc99
 // Camera modes this player can host; sent as X-Easter-Egg-Camera-Modes. For a
 // mode missing here the server substitutes its update notice.
 export const CAMERA_MODES = ['hand-package-v1', 'hand-package-v2', 'hand-package-v4'];
+// Files our server has named for this website (live-list.js): somebody has played each of them in a browser. A new
+// one's script runs in a locked frame that takes any script, so nothing but our server may put a file here.
+let named = new Set();
+export const nameFiles = hashes => { named = new Set(hashes); };
+export const isNamed = sha256 => named.has(sha256);
 /** Modes whose own script runs in a sandbox host. */
 export const isSandboxed = release => ['hand-package-v2', 'hand-package-v4'].includes(release?.camera_mode);
 export const TRACKING_PROFILES = ['responsive', 'balanced', 'hands'];
@@ -47,10 +51,10 @@ export function webPlayable(release) {
     if (release.runtime === 'camera-v1') {
         if (switchedOff(release)) return false;
         if (release.camera_mode === 'hand-package-v1') return release.score_validator === 'hand-motion-v1' && MIRRORED_PACKAGES.has(release.bundle?.sha256);
-        // v2 and v4 scripts run in a prebuilt sandbox host, which exists only
-        // for our published, mirrored packages.
+        // v2 and v4 scripts run in a sandbox host: a prebuilt one for our own copies,
+        // and one that is handed the script for a file our server named.
         return isSandboxed(release) && release.score_validator === 'self-reported-v1'
-            && Number.isInteger(release.max_score) && Boolean(CAMERA_HOSTS[release.bundle?.sha256]) && webTracking(release.rules) && !needsNamedSounds(release.rules) && !BROKEN_PACKAGES.has(release.bundle.sha256);
+            && Number.isInteger(release.max_score) && Boolean(CAMERA_HOSTS[release.bundle?.sha256] || isNamed(release.bundle?.sha256)) && webTracking(release.rules) && !needsNamedSounds(release.rules) && !BROKEN_PACKAGES.has(release.bundle.sha256);
     }
     if (release.runtime === 'web-v1') {
         if (release.game_id === 'rose-flight') return release.score_validator === 'rose-flight-endless-v1'

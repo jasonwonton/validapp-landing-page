@@ -75,7 +75,7 @@ export function createCameraFilters({ host, camera, api, userId, getConfig, demo
         /** A photo taken with a made filter, to friends: share.js's photo mode. */
         photoShare: (options) => show(() => import("./share.js"), ({ openPhotoShare }, context) => openPhotoShare(context, options)),
         explore: ({ tab = "popular" } = {}) => show(
-            () => Promise.all([import("./explore.js"), challenges ? import("./explore.js").then(({ challengeShelf }) => challengeShelf(challenges)).catch(() => null) : null]),
+            () => Promise.all([import("./explore.js"), challenges ? import("./explore.js").then(({ challengeShelf }) => challengeShelf({ ...challenges, api })).catch(() => null) : null]),
             ([{ openExplore }, shelf], context) => openExplore(context, { tab, challenges: shelf, onMake: () => void filters.make() }),
         ),
         /** The camera is on: a filter on its way shows its line again, and one that waited goes on. */

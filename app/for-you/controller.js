@@ -976,7 +976,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
 
     // A video made in one of the camera's challenges: "Play: ..." opens it.
     async function paintChallenge(page, post) {
-        const markup = await import("./challenge-tag.js").then(({ challengeTagMarkup }) => challengeTagMarkup(post, hooks.config?.()), () => "");
+        const markup = await import("./challenge-tag.js").then(({ challengeTagMarkup }) => challengeTagMarkup(post, hooks.config?.(), hooks.gamesAPI?.())).catch(() => "");
         const slot = pager.page(post.id) === page && page.querySelector("[data-fy-challenge]");
         if (signal.aborted || !slot || !markup) return;
         slot.innerHTML = markup;

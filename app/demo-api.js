@@ -46,6 +46,10 @@ export class DemoAPI {
         return { release, discovery_required: false };
     }
 
+    async getWebChallenges() {
+        return { games: [] };
+    }
+
     async getWeeklyGameLeaderboard() {
         const photo = n => `/tests/fixtures/for-you/photo${n}.jpg`;
         const me = { user_id: 'demo-user', rank: 4, name: 'Jules Rivera', score: 31, picture_url: null };

@@ -126,7 +126,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
             show(dialog,'[data-audio-label]',!asks.sound);
             if (isSandboxed(release)) {
                 // Load the game before asking for the camera, so a broken package never opens it.
-                const next=new CameraPackageSandbox({host:pkg.host,rules:release.rules,duration:release.rules.duration_seconds,senses:asks.senses?asks:null,container:dialog,
+                const next=new CameraPackageSandbox({host:pkg.host,code:pkg.code,rules:release.rules,duration:release.rules.duration_seconds,senses:asks.senses?asks:null,container:dialog,
                     onChange:(_,scored)=>{if(next!==sandbox)return;if(scored)pointTime=performance.now();if(next.error)interrupt(next.error);},
                     onHaptic:kind=>window.ValidPreferences?.haptic?.(kind)});
                 sandbox=next;await next.load(abort.signal);

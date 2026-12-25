@@ -4,8 +4,8 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
 import {verifyPackage,validateRelease} from '../../app/weekly-game/package.js';
-import {webPlayable,weeklyGameEntry,setCameraGames,MIRRORED_PACKAGES,CAMERA_MODES,SCRIPT_HASHES} from '../../app/weekly-game/compat.js';
-import {CAMERA_HOSTS} from '../../app/weekly-game/camera-hosts.js';
+import {webPlayable,weeklyGameEntry,setCameraGames,nameFiles,MIRRORED_PACKAGES,CAMERA_MODES,SCRIPT_HASHES} from '../../app/weekly-game/compat.js';
+import {CAMERA_HOSTS,OPEN_HOST} from '../../app/weekly-game/camera-hosts.js';
 import {CHALLENGES} from '../../app/weekly-game/challenges-list.js';
 import {DEMO_RELEASE} from '../../app/weekly-game/demo-release.js';
 import {parseOutput,parseSprite,advanceSprite} from '../../app/weekly-game/package-engine.js';
@@ -64,6 +64,33 @@ test('v2 package bytes and script are hash-pinned before anything runs',async()=
     // A self-consistent package (matching manifest hash) with a different script is refused.
     const json=JSON.parse(bytes);json.script+=';globalThis.extra=1';const forged=Buffer.from(JSON.stringify(json));
     await assert.rejects(verifyPackage({...release,bundle:{...release.bundle,sha256:hex(forged),byte_size:forged.length}},forged),/newer web player/);
+});
+
+test('a script whose file our server didn’t name never runs; a named one only in the frame that is handed it',async t=>{
+    t.after(()=>nameFiles([]));
+    const json=JSON.parse(bytes);json.script+=';globalThis.extra=1';const made=Buffer.from(JSON.stringify(json)),sha=hex(made);
+    const later={...release,bundle:{...release.bundle,sha256:sha,byte_size:made.length}},refused=/newer web player/;
+    assert.equal(webPlayable(later),false);await assert.rejects(verifyPackage(later,made),refused);
+    nameFiles([sha]);
+    assert.equal(webPlayable(later),true);
+    const {host,code}=await verifyPackage(later,made);assert.equal(host,OPEN_HOST);assert.deepEqual(code,{script:json.script,style:json.style||''});
+    // Naming a file changes nothing about its bytes: one bit off, or another size, and it is refused.
+    const bent=Buffer.from(made);bent[60]^=1;await assert.rejects(verifyPackage(later,bent),/incomplete/);
+    await assert.rejects(verifyPackage({...later,bundle:{...later.bundle,byte_size:made.length+1}},made),/incomplete/);
+    // The first kind of game never runs its own script, whoever named it. Our own copies keep their own page.
+    const {score_validator:_,...old}=later;assert.equal(webPlayable({...old,camera_mode:'hand-package-v1',score_validator:'hand-motion-v1'}),false);
+    nameFiles([release.bundle.sha256]);assert.equal((await verifyPackage(release,bytes)).host,CAMERA_HOSTS[release.bundle.sha256].host);
+    // Taken off our server's list: refused again.
+    nameFiles([]);assert.equal(webPlayable(later),false);await assert.rejects(verifyPackage(later,made),refused);
+});
+
+test('the frame that is handed a script has the same locks, and starts nothing but that script',async()=>{
+    const html=await readFile(new URL(OPEN_HOST.slice(1),root),'utf8');assert.equal(OPEN_HOST,`/assets/weekly-game/host/${hex(html).slice(0,20)}/index.html`);
+    const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]),own=html.match(/content="([^"]+)"/)[1];assert.equal(scripts.length,1);
+    assert.equal(own.match(/script-src ([^;]+)/)[1],`'sha256-${b64(scripts[0])}' blob:`);
+    const prepared=(await readFile(new URL(CAMERA_HOSTS[release.bundle.sha256].host.slice(1),root),'utf8')).match(/content="([^"]+)"/)[1],rest=policy=>policy.replace(/script-src [^;]+/,'');
+    assert.equal(rest(own),rest(prepared));
+    assert.match(scripts[0],/if\(parent===self\|\|self\.origin!=='null'\)return;/);assert.match(scripts[0],/rule\.content="script-src 'none'"/);
 });
 
 test('v2 releases are bounded before the package loads',()=>{

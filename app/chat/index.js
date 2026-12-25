@@ -978,7 +978,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     // Challenges use the camera themselves, so this one lets go of it until they close.
     async function exploreChallenges() {
         const token = chatCameraToken;
-        const { openChallenges } = await import('../weekly-game/challenges.js');
+        const { openChallenges, loadChallenges } = await import('../weekly-game/challenges.js');
+        await loadChallenges(api);
         // Gone, already open, or a photo was taken while this loaded.
         if (token !== chatCameraToken || !$('[data-chat-media-dialog]').open) return;
         chatCameraToken++;
