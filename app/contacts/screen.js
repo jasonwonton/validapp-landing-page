@@ -1,19 +1,23 @@
-// Settings > Contacts (iOS ConnectionsView): who isn't on Valid yet, with
-// Invite, who is, with Add, the switch, and Choose More Friends. With the
+// Settings > Contacts (iOS ConnectionsView): who isn't on Valid yet, to pick
+// and invite one after another (./picks.js), who is, with Add, the switch, and
+// Choose More Friends. This tab only has the numbers picked in it, so anyone
+// else, and everyone on a computer, keeps an Invite of their own. With the
 // switch off the server gives a browser only the people picked in one, so
 // nothing here may read as the whole list then.
 
 import { confirmSheet } from "../ui-dialogs.js";
 import { personCard } from "../chat/creation-friends.js";
 import { COPY, countsLine, friendsOnValid, rowCounts, showsSwitch } from "./model.js";
+import { createPicks } from "./picks.js";
 import { ensureContactsStylesheet } from "./stylesheet.js";
 import {
-    buttonMarkup, emptyMarkup, friendRowMarkup, inviteRowMarkup, loadingMarkup, screenFrameMarkup, sectionMarkup, switchMarkup, tabsMarkup,
+    buttonMarkup, emptyMarkup, friendRowMarkup, inviteBarMarkup, inviteRowMarkup, loadingMarkup, pickRowMarkup, screenFrameMarkup, sectionMarkup,
+    switchMarkup, tabsMarkup,
 } from "./view.js";
 
 const PAGE = 50;
 
-export function createContactsScreen(host, { settings, invite, isBlocked, reward, contactCard }) {
+export function createContactsScreen(host, { settings, invite, text, isBlocked, reward, contactCard }) {
     let screen = null, adds = null, visit = null;
     let view = fresh();
     let changes = 0; // of the switch: a list read before one is out of date
@@ -24,6 +28,24 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
     }
 
     const isOpen = () => Boolean(screen && !screen.classList.contains("hidden"));
+    const picks = createPicks({
+        canText: (id) => Boolean((host.apple || host.android) && host.numberOf(id)),
+        text(person, { signal, current }) {
+            const own = visit, signedIn = host.scope();
+            return text(host.numberOf(person.id), { signal, current: () => signedIn() && visit === own && isOpen() && current() });
+        },
+        invited(person) {
+            view.invited.add(person.id);
+            host.invited(person);
+            void host.refreshInviteStatus();
+        },
+        failed(error) {
+            if (error?.name !== "AbortError") host.showToast(host.userMessage(error, "Couldn't create your invite link. Please try again."));
+        },
+        changed: () => { if (isOpen()) render(); },
+    });
+    /** Not on Valid, as rows: the server's hash of a number is the row's id. */
+    const notOnValid = () => host.invitable().map((contact) => ({ ...contact, id: rowKey(contact) }));
     // Chrome opens the picker; another Android browser says where it works.
     const offersPicker = () => host.pickerSupported() || host.android;
 
@@ -55,6 +77,7 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         const own = visit = new AbortController();
         view = fresh();
         adds = null;
+        picks.clear();
         render();
         host.openScreen(screen);
         void host.refreshInviteStatus(isOpen);
@@ -132,10 +155,12 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         const button = event.target.closest("[data-contacts-invite]");
         if (button) {
             const id = button.dataset.contactsInvite;
-            const row = host.invitable().find((contact) => rowKey(contact) === id);
+            const row = notOnValid().find((contact) => contact.id === id);
             const own = view;
             return void (row && invite(button, { phone: host.numberOf(id), row, done: () => own.invited.add(id) }));
         }
+        const pick = event.target.closest("[data-contacts-pick]");
+        if (pick) return void picks.toggle(pick.dataset.contactsPick);
         const person = event.target.closest("[data-contacts-profile]");
         if (person) {
             const friend = onValid().find((item) => item.id === person.dataset.contactsProfile);
@@ -146,6 +171,8 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         if (action === "back") host.closeScreen(screen);
         else if (action === "choose") host.choose();
         else if (action === "invite-friends") void host.shareInvite({ surface: "contact_row", button: target });
+        else if (action === "invite-picked") void picks.next(notOnValid());
+        else if (action === "stop-inviting") picks.stop();
         else if (action === "switch") void toggle();
         else if (action === "reload") void load();
         else if (action === "more") { view.limit += PAGE; render(); }
@@ -163,21 +190,24 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
 
     function render() {
         if (!screen) return;
-        const friends = onValid(), others = host.invitable();
+        const friends = onValid(), others = notOnValid();
         const any = friends.length + others.length > 0;
         const tab = view.tab || (friends.length ? "on" : "not-on");
         const loading = view.loading && !any;
         const setting = showsSwitch(view.settings, view.switchUsed);
         put("[data-contacts-switch]", setting ? switchMarkup({ enabled: view.settings.enabled, saving: view.saving, failed: view.switchFailed }) : "");
         put("[data-contacts-tabs]", any ? tabsMarkup({ tab, notOnValid: others.length, onValid: friends.length }) : "");
+        const waiting = picks.waiting(others), invites = tab === "not-on" && waiting.length > 0;
         const bar = screen.querySelector("[data-contacts-bar]");
-        bar.hidden = !(any && offersPicker());
-        // Friends chosen while everybody is being let go would go with them.
-        put("[data-contacts-bar]", bar.hidden ? "" : buttonMarkup.action("choose", "secondary-button", COPY.chooseMore, view.saving && !view.settings.enabled));
+        bar.hidden = !(invites || (any && offersPicker()));
+        put("[data-contacts-bar]", bar.hidden ? "" : invites ? inviteBarMarkup({ waiting, inviting: picks.inviting, busy: picks.busy })
+            // Friends chosen while everybody is being let go would go with them.
+            : buttonMarkup.action("choose", "secondary-button", COPY.chooseMore, view.saving && !view.settings.enabled));
         put("[data-contacts-content]", loading ? loadingMarkup()
             : view.failed && !any ? emptyMarkup({ detail: COPY.loadFailed, buttons: buttonMarkup.action("reload", "primary-button", COPY.tryAgain) })
                 : !any ? nobody()
                     : tab === "on" ? onValidTab(friends) : notOnValidTab(others));
+        for (const row of screen.querySelectorAll("[data-contacts-pick]")) row.setAttribute("aria-checked", picks.has(row.dataset.contactsPick));
         adds?.fill();
     }
 
@@ -188,7 +218,8 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         const place = screen.querySelector(selector);
         const focused = place.contains(document.activeElement) && document.activeElement.dataset.contactsAction;
         place.innerHTML = markup;
-        if (focused) place.querySelector(`[data-contacts-action="${focused}"]`)?.focus({ preventScroll: true });
+        // The bar's buttons take each other's place.
+        if (focused) (place.querySelector(`[data-contacts-action="${focused}"]`) || place.closest("footer")?.querySelector("button"))?.focus({ preventScroll: true });
     }
 
     function nobody() {
@@ -205,9 +236,10 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
 
     function notOnValidTab(others) {
         if (!others.length) return complete() ? emptyMarkup({ icon: "check", title: COPY.allOnValid, detail: COPY.allOnValidDetail }) : emptyMarkup({ detail: COPY.morePeople });
-        return reward() + sectionMarkup("", others.slice(0, view.limit).map((contact) => inviteRowMarkup({
-            id: rowKey(contact), name: contact.name, invited: view.invited.has(rowKey(contact)), lines: [countsLine(rowCounts(contact))],
-        }))) + more(others.length);
+        return reward() + sectionMarkup("", others.slice(0, view.limit).map((contact) => {
+            const { id, name } = contact, lines = [countsLine(rowCounts(contact))], invited = view.invited.has(id);
+            return !invited && picks.canText(id) ? pickRowMarkup({ id, name, lines }) : inviteRowMarkup({ id, name, invited, lines });
+        })) + more(others.length);
     }
 
     function onValidTab(friends) {
@@ -222,6 +254,7 @@ export function createContactsScreen(host, { settings, invite, isBlocked, reward
         visit = null;
         adds = null;
         view = fresh();
+        picks.clear();
         if (isOpen()) host.closeScreen(screen, { fromHistory: true });
         for (const selector of drawn.keys()) screen.querySelector(selector).replaceChildren();
         drawn.clear();

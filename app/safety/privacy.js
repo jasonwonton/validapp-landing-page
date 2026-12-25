@@ -16,6 +16,7 @@ import {
     SCHOOL_DETAILS_COPY, SCHOOL_DETAILS_ROW_ICON, loadSchoolDetails, onSchoolDetailsChange, openSchoolDetailsSheet,
     schoolDetailsState, schoolDetailsSubtitle,
 } from "../settings/school-details.js";
+import { knownTextSettings, readTextSettings, saveTextSettings } from "./text-settings.js";
 import { usernameDiscovery } from "./username-discovery.js";
 import { parentAccessRow } from "../parents/link.js";
 
@@ -39,7 +40,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
     const state = {
         whoCan: Object.fromEntries(KINDS.map((kind) => [kind, { settings: null, answered: false, saving: false, error: "" }])),
         polls: { settings: null, saving: false, error: "" },
-        texts: { settings: null, saving: false, error: "" },
+        texts: { settings: knownTextSettings(userId), saving: false, error: "" },
         activity: showsActivityStatus ? { settings: null, saving: false, error: "", failed: false } : null,
     };
     const profilesOn = () => api.config?.posting_identities_enabled === true;
@@ -113,7 +114,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
 
     async function loadTexts() {
         // An older server has no such setting: the section stays hidden.
-        state.texts.settings = await api.getTextSettings?.(userId).catch(() => null) ?? null;
+        state.texts.settings = await readTextSettings(api, userId).catch(() => knownTextSettings(userId));
         if (current()) draw();
     }
 
@@ -127,7 +128,7 @@ export async function openPrivacy({ api, userId, showsActivityStatus = false, pr
         texts.error = "";
         draw();
         try {
-            texts.settings = await api.setTextSettings(userId, changes);
+            texts.settings = await saveTextSettings(api, userId, changes);
         } catch {
             texts.settings = before;
             texts.error = TEXT_SETTINGS_COPY.saveFailed;
