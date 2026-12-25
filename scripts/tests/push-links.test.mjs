@@ -30,3 +30,14 @@ test("with Activity off, or another account by now, the person stays on the link
     await openPushLink(params, left);
     assert.deepEqual(left.calls, []);
 });
+
+test("a filter that is ready opens the camera with it on, where Make a Filter is on", async () => {
+    const id = "0f8fad5b-d9cb-469f-a165-70867728950e", tapped = new URLSearchParams(`${params}&made=${id}`), opened = [];
+    const on = { ...app(), openCamera: (options) => opened.push(options) };
+    on.state.config = { enable_web_make_a_filter: true };
+    await openPushLink(tapped, on);
+    assert.deepEqual([opened, on.calls], [[{ filter: { id, mine: true } }], []]);
+    on.state.config = {};
+    await openPushLink(tapped, on);
+    assert.deepEqual([opened.length, on.calls], [1, [["chats", "replace"], "list"]]);
+});

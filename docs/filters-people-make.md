@@ -15,7 +15,9 @@ it loads on demand and stays hidden unless the server's /config says
 | `app/filters/demo.js`, `demo-art.js` | the demo's pretend server and drawings (`?filters=1`) |
 | `app/filters/art.js`, `render.js`, `head-warp.js` | reading a drawing and putting it on the face |
 | `app/filters/create.js`, `create.css`, `job.js`, `tries.js`, `picture.js` | Make a Filter |
+| `app/filters/index.js` | what the chat camera opens and counts, for the account signed in; the only file `chat/index.js` loads |
 | `app/filters/explore.js`, `explore.css`, `page.js`, `yours.js` | Explore, a filter's page, Yours |
+| `app/filters/share.js`, `link.js`, `usage.js` | sending a filter to chats, a filter's link, how filters are used |
 
 ## How the parts meet
 
@@ -33,13 +35,18 @@ under Yours.
 Each screen is one function that opens it over the camera and gives back
 `{ close() }`. `context` is the same object for all of them:
 
-    { host, api, camera, userId, getConfig, demoMode, toast, haptic }
+    { host, api, camera, userId, getConfig, demoMode, toast, haptic, chatAPI, usage, openProfile, onUpgrade, onShare }
     host   the element the sheet goes in (inside the camera's dialog)
     api    app/filters/api.js's client, already made
+    chatAPI, usage, openProfile, onUpgrade, onShare: see app/filters/index.js, which makes it
 
     openCreate(context, { worn, onMade(filter), onExplore })
     openExplore(context, { tab, onMake, onWear(filter) })
     openFilterPage(context, { filterId | token, from, onWear(filter) })
+
+A filter that comes from outside the camera (a link, "your filter is ready", a
+post's "Made with") opens it with `openCamera({ filter: { token } | { id, mine } })`
+in app.js; it goes on once the camera runs.
 
 A filter this browser can't draw (`unsupported(filter)`) is never offered and
 never shown half drawn.
