@@ -108,6 +108,8 @@ test("Make your own game opens on both paths, with its own rules, and every file
         assert.equal(page.headers.get("referrer-policy"), "no-referrer");
         const html = await page.text();
         assert.match(html, /http-equiv="Content-Security-Policy" content="default-src 'none'/);
+        const [first] = html.match(/<script [^>]*>/), alone = first.match(/^<script src="(\/make\/alone-[a-f0-9]{10}\.js)">$/)[1];
+        assert.match(await (await fetch(origin + alone)).text(), /window\.top !== window\.self/, "the page shows only by itself");
         const [script] = html.match(/\/make\/page-[a-f0-9]{10}\.js/), [style] = html.match(/\/make\/page-[a-f0-9]{10}\.css/);
         const code = await (await fetch(origin + script)).text(), rules = await (await fetch(origin + style)).text();
         assert.doesNotMatch(code, /\/v1\//, "the page asks our server for nothing");
@@ -123,6 +125,7 @@ test("Make your own game opens on both paths, with its own rules, and every file
     assert.equal(list.status, 200);
     assert.equal(list.headers.get("x-frame-options"), "DENY");
     assert.ok(pictures.length >= 139, "a picture of everything it can do");
+    assert.match(docs.match(/<script [^>]*>/)[0], /^<script src="\/make\/docs\/alone-[a-f0-9]{10}\.js">$/);
     for (const file of pictures) assert.equal((await fetch(`${origin}/make/docs/${file}`, { method: "HEAD" })).status, 200, file);
     const link = await fetch(origin + "/make/sdk.txt"), words = await link.text();
     assert.equal(link.headers.get("content-type"), "text/plain; charset=utf-8");
@@ -137,6 +140,7 @@ test("Make your own game opens on both paths, with its own rules, and every file
     for (const [name, sum] of Object.entries(sums)) {
         const file = await fetch(`${origin}/assets/weekly-game/mediapipe-0.10.32/${name}`);
         assert.equal(file.status, 200, name);
+        if (/js$/.test(name)) assert.equal(file.headers.get("content-type"), "text/javascript; charset=utf-8", `${name}: a browser runs it only with this type`);
         assert.equal(createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest("hex"), sum, `${name} has changed: build the SDK again`);
     }
 });
