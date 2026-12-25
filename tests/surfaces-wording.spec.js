@@ -159,9 +159,10 @@ test("a failed vote's banner resends it with Try again, and Dismiss hides it", a
     await page.evaluate(() => { window.__failVotes = false; });
     await banner.getByRole("button", { name: "Try again" }).click();
     await expect(banner).toHaveCount(0);
+    // Three attempts on its own (VoteSubmitRetryPolicy.maximumAttempts), then Try again's one, which goes out a moment
+    // after the banner: the vote is looked up on the device first.
+    await expect.poll(() => page.evaluate(() => window.__voteRequests.length)).toBe(4);
     const requests = await page.evaluate(() => window.__voteRequests);
-    // Three attempts on its own (VoteSubmitRetryPolicy.maximumAttempts), then Try again's one.
-    expect(requests.length).toBe(4);
     // The same vote, the same request id: the server counts it once.
     expect(new Set(requests).size).toBe(1);
 

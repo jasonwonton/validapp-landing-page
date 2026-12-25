@@ -32,12 +32,12 @@ In the worker a game has no page. The one thing it can ask a page for is a canva
 `npm run games:sync` still brings every published game into the next release, as the copies to fall back on.
 
 **Leaderboards** (`challenge-board.js` and `score-outbox.js`, the iPhone's screens and words). Leaderboard stands beside
-Start, and your place after a round opens it. Only while `challenge_leaderboards_enabled` is on, with `board` from the list
-of games: `POST /easter-egg/releases/challenge-<game id>-v<board>/runs` as Start is tapped, `/results` after the round, then
-`/leaderboard`. A round here is
-treated as one in the app is. 67 sends where the hands were, as numbers; the others send their score. Without a start, or when the server says no (400), the player sees their best on this device and no
-error. With no connection the score waits on the device for up to an hour, for the account that played it; Retry, the next
-round and opening the leaderboard send it. `counts: false` in the leaderboard's answer means scores from the website are
-switched off: the page then offers no place.
+Start, and your place after a round opens it. Only while `challenge_leaderboards_enabled` is on, with `board` from the
+list of games: `POST /easter-egg/releases/challenge-<game id>-v<board>/runs` as Start is tapped, `/results` after the
+round, then `/leaderboard`. A round here is treated as one in the app is. 67 sends where the hands were, as numbers; the
+others send their score. Without a start, or when the server says no (400), the player sees their best on this device
+and no error. With no connection the score waits on the device for up to an hour, for the account that played it; Retry,
+the next round and opening the leaderboard send it. `counts: false` in the leaderboard's answer means scores from the
+website are switched off: the page then offers no place.
 
 **Tests:** `tests/challenges-from-server.spec.js`, `tests/challenge-boards.spec.js`, `scripts/tests/challenge-scores.test.mjs`, `scripts/tests/weekly-game-v2.test.mjs`.
