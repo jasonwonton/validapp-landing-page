@@ -393,9 +393,11 @@ for (const mode of ["both", "invalid"]) {
         const retry = dialog.getByRole("button", { name: "Try again" });
         await expect(retry).toBeVisible({ timeout: 1500 });
         await expect(dialog.getByText("No one blocked")).toBeHidden();
+        // The Feed reads the named list for itself too, whenever it gets to it.
+        const named0 = await page.evaluate(() => window.namedReads);
         await retry.click();
         await expect(dialog.locator("[data-hidden-asker]")).toHaveCount(3, { timeout: 1500 });
-        expect(await page.evaluate(() => [window.namedReads, window.hiddenReads])).toEqual([mode === "both" ? 2 : 1, 2]);
+        expect(await page.evaluate(() => [window.namedReads, window.hiddenReads])).toEqual([named0 + (mode === "both" ? 1 : 0), 2]);
     });
 }
 

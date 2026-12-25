@@ -26,6 +26,8 @@ async function open(page, kind = "") {
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await expect(bubble(page, "msg-n4")).toBeVisible();
     await page.evaluate(async path => { await import(path); }, modulePath("chat/room-tools.js"));
+    // A finished build has its own copy of that file, so give the app's a moment to arrive too.
+    await page.waitForTimeout(250);
 }
 
 async function drag(target, dx, dy = 1, x = 110, end = "pointerup") {
