@@ -1288,6 +1288,69 @@ for(const [name,userAgent,inApp] of [['an iPhone',iPhone('18_2'),true],['an iPho
         await context.close();
     });
 
+for(const [name,userAgent,inApp] of [['an iPhone',iPhone('18_2'),true],
+    ['an Android phone','Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',false]])
+    test('a guest’s result leads with Join Valid when the server asks for it, on '+name,async({browser,baseURL},info)=>{
+        const context=await browser.newContext({userAgent,baseURL,serviceWorkers:'block',viewport:{width:390,height:844}});
+        const page=await context.newPage(), asked=[];
+        const events=await countCalls(page);
+        await page.addInitScript(()=>{
+            window.sent=[];
+            Object.defineProperty(navigator,'share',{value:async payload=>{window.sent.push(payload);}});
+        });
+        const finished={phase:'result',match:'m',result:'win',score:458,rival_score:455,correct:4,tiles:[22,30,25,null,37],join_first:true};
+        const rated={mode:'human',starting_rating:1200,rating:1213,change:13};
+        let result;
+        page.on('request',request=>asked.push(new URL(request.url()).pathname));
+        await page.route('**/api/v1/school-quiz/guest',route=>{
+            const {op}=route.request().postDataJSON();
+            return route.fulfill({json:op==='share'?{challenge:code,link:sharedLink}:op==='rating'?{rating:1200,target:455}:result});
+        });
+        await page.route(/apps\.apple\.com|\/app\/\?signup=1/,route=>route.fulfill({contentType:'text/html',body:'<p>Joined</p>'}));
+        const outcome=page.locator('.sq-outcome'), old=/Elo|Rating|Unranked|bragging|count for your school/;
+        for(const [title,more] of [['You beat it!',{mode:'friend'}],['You won! 🎉',rated],['You won! 🎉',{...rated,weekly:true}],['You won! 🎉',{mode:'bot'}]]){
+            result={...finished,...more};
+            await page.goto('/quiz/'+(more.mode==='friend'?'?c='+code:''));
+            await page.getByRole('button',{name:more.mode==='friend'?'Play':'Play 1v1',exact:true}).click();
+            await expect(page.locator('h1')).toHaveText(title);
+            await expect(outcome).toContainText('4 of 5 in 11.4 seconds');
+            await expect(outcome).toContainText('Join Valid to play for your school.');
+            await expect(outcome).not.toContainText(old);
+            await expect(page.getByRole('button')).toHaveText(['Challenge a friend','Play again']);
+        }
+        const join=page.getByRole('link',{name:'Join Valid'});
+        for(const [colorScheme,height] of [['light',844],['dark',844],['light',568]]){
+            await page.emulateMedia({colorScheme});
+            await page.setViewportSize({width:height===568?320:390,height});
+            const [big,one,two]=await Promise.all([join,page.locator('[data-action=share]'),page.locator('[data-action=again]')].map(el=>el.boundingBox()));
+            expect(big.y+big.height).toBeLessThan(one.y);
+            expect(one.y).toBe(two.y);
+            expect(one.x+one.width).toBeLessThan(two.x);
+            expect(Math.abs(one.width-two.width)).toBeLessThan(1);
+            expect(Math.min(one.height,two.height)).toBeGreaterThanOrEqual(44);
+            await expect(page.locator('[data-action=again]')).toBeInViewport({ratio:1});
+            await page.evaluate(()=>document.fonts.ready);
+            await page.screenshot({path:info.outputPath(`guest-${height}-${colorScheme}.png`)});
+        }
+        await page.locator('[data-action=share]').click();
+        await expect.poll(()=>page.evaluate(()=>window.sent)).toEqual([{text:'🟩🟩🟩⬛🟩 Beat me?',url:sharedLink}]);
+        // A list of scores is for members.
+        expect(asked.filter(path=>/scores|standing/.test(path))).toEqual([]);
+        await expect(join).toHaveAttribute('href',inApp?STORE:'/app/?signup=1&quiz=rankings');
+        await join.click();
+        await expect(page.getByText('Joined')).toBeVisible();
+        if(!inApp)expect(await page.evaluate(()=>sessionStorage.getItem('valid:quiz-claim'))).toContain('"key"');
+        await expect.poll(()=>events.at(-1).event).toBe('join_tap');
+        // Without that word the result stays as it was, and so does practice.
+        result={...finished,...rated,tiles:undefined,join_first:undefined};
+        await page.goto('/quiz/');
+        await page.getByRole('button',{name:'Play 1v1'}).click();
+        await expect(page.getByRole('button',{name:'Rep my school'})).toBeVisible();
+        await expect(page.getByText('Guest Elo')).toBeVisible();
+        await expect(join).toHaveCount(0);
+        await context.close();
+    });
+
 test('only a start after that line was on screen lets the maker see a name',async({page})=>{
     const friend=liveResult({mode:'friend',weekly:undefined,rival:null,score:512,rival_score:480});
     const told='school-quiz-cpu-elo-v1, school-quiz-results-v1', untold='school-quiz-cpu-elo-v1';

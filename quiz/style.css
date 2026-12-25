@@ -33,6 +33,7 @@
 .sq-share{display:flex;align-items:center;gap:10px}
 .sq-share button{background:var(--soft);border:2px solid black;border-radius:28px;min-height:48px}
 .sq-share button:not([data-action=copy]){flex:1;min-width:0}
+.sq-share button + [data-action=again],.sq-share button:has(+ [data-action=again]){font-size:clamp(14px,4.3vw,16px);padding-inline:6px}
 .sq-share [data-action=copy]{display:grid;place-items:center;width:50px}
 .sq-share button:has(svg):not([data-action=copy]){display:flex;align-items:center;justify-content:center;gap:7px}
 .sq-other{display:flex;justify-content:space-evenly;color:var(--muted)}

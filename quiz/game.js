@@ -406,7 +406,9 @@ export function mount(root, {request, member = false, photo, close, profile, fri
             <strong>${esc(from)}#${rank.after}</strong> ›</button>` : '') : '';
         const rating = rated ? `<small>Rating ${data.rating}${data.change ? ` (${signed(data.change)})` : ''}</small>` : '';
         const live = member && weekly;
-        const detail = solo || duel && tiles ? '' : duel ? `<small>Challenges are for bragging.${friend?.hidden ? '' : '<br>Live games count for your school.'}</small>` :
+        // A guest's game counts for no school, so the way in comes first.
+        const invite = !member && !drill && data.join_first === true;
+        const detail = invite ? '<small>Join Valid to play for your school.</small>' : solo || duel && tiles ? '' : duel ? `<small>Challenges are for bragging.${friend?.hidden ? '' : '<br>Live games count for your school.'}</small>` :
             drill ? '<p>Practice doesn’t count for your school.</p>' :
             live ? `<div class="sq-slot">${data.standing ? rankCard(data.standing) : '<div class="sq-rank"></div>'}${rating}</div>
                 <p class="sq-aloud" aria-live="polite"></p>` : weekly ? rating : elo;
@@ -414,10 +416,11 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         const actions = drill ? btn('again','Try a live game','sq-main') + btn('practice','Practice again') :
             member ? data.mate ? btn('rematch','Rematch','sq-main') + small(btn('share','Challenge a friend')) :
                 btn('share','Challenge a friend','sq-main') + small(again) :
+            invite ? appLink + small(btn('share','Challenge a friend') + btn('again','Play again')) :
             duel ? btn('again','Play one for your school','sq-main') + shareRow('Send yours back') :
             `<div class="sq-result-actions">${btn('rep','Rep my school','sq-main')}${again}</div>${shareRow('Challenge a friend')}`;
         screen(drill ? 'Practice round' : 'Smartest School',`<div class="sq-center sq-outcome${solo ? ' sq-solo' : ''}"><h1>${esc(headline)}</h1>
-            ${tiles ? tileRow(tiles) : ''}<p>${tiles ? tilesLine(tiles) : data.correct + ' of 5 correct'}${rated || weekly || duel || drill || solo ? '' : ' · ' + unrated}</p>
+            ${tiles ? tileRow(tiles) : ''}<p>${tiles ? tilesLine(tiles) : data.correct + ' of 5 correct'}${rated || weekly || duel || drill || solo || invite ? '' : ' · ' + unrated}</p>
             ${solo ? '' : scores(data)}${margin}${detail}</div>${actions}<div role="status"></div>`);
         if (auto) share(root.querySelector('[data-action=share]'),'share');
         if (!live || data.standing) return;

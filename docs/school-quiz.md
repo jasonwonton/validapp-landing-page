@@ -104,6 +104,12 @@ the App Store page, which shows Open when Valid is installed. A guest rating sta
 in the browser there, so the page never says it will be kept or counted.
 Everyone else signs up on the web, as above.
 
+A guest's result with `join_first: true` leads with Join Valid. Challenge a
+friend and Play again stand side by side under it. It says nothing about a
+rating or a school score, because a guest's game counts for no school. Without
+the field the result keeps Rep my school. A guest never asks for the list of
+scores.
+
 ## Release and rollback
 
 1. Review copy below and the [draft questions](https://github.com/jasonwonton/six7/blob/codex/school-quiz-live/app/services/school_quiz/v1.csv). Coordinate with [backend PR 2435](https://github.com/jasonwonton/six7/pull/2435).
