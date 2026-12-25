@@ -92,7 +92,7 @@ export function attachCameraLenses({ stage, video, isMirrored = () => video.clas
 
     const carousel = createLensCarousel({
         container: slot, lenses: engine.lenses, selected: kept?.on ? kept.lens.id : lastLensId, swipeTarget: stage, onExplore, onMakeFilter,
-        onSelect: id => { if (id !== engine.madeLens?.id) lastLensId = id; void engine.setLens(id); },
+        onSelect: id => { restoring = false; if (id !== engine.madeLens?.id) lastLensId = id; void engine.setLens(id); },
     });
 
     engine.subscribe(({ state, lenses, selected, pending }) => {

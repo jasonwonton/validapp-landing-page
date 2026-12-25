@@ -1008,13 +1008,29 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         },
     })).catch((error) => { madeFilters = null; throw error; });
     const madeFilter = (action) => () => void loadMadeFilters().then(action).catch((error) => showToast?.(userMessage(error)));
-    const wornFilterId = () => chatCamera?.filters?.worn?.id || null;
+    const wornFilter = () => chatCamera?.filters?.worn || null;
+    // A photo taken with one in the shoot-first camera has its own controls in the review.
+    let filterPhoto = null, photoControls = null;
+    const loadPhotoControls = () => import('../filters/photo-actions.js').then((module) => (photoControls = module));
+    function endFilterPhoto() { filterPhoto?.destroy(); filterPhoto = null; }
+    async function showFilterPhoto(filter, current) {
+        const { photoActions } = photoControls || await loadPhotoControls();
+        if (!current()) return;
+        filterPhoto = photoActions({ saved: chatMediaSaved, retake: () => void startChatCamera(), save: () => void saveChatMedia(), send: () => void sendFilterPhoto(filter), post: () => void sendShootFirst() });
+        filterPhoto.setWorking(true);
+        $('.chat-media-editor').append(filterPhoto.element);
+    }
     /** What was just taken keeps the made filter it was taken with: it goes with a For You post, and its use is counted. */
-    async function takeWith(cameraFilterId, prepare) {
-        const work = prepare(), generation = chatMediaPreparationGeneration;
+    async function takeWith(filter, prepare, { photo = false } = {}) {
+        const work = prepare(), generation = chatMediaPreparationGeneration, current = () => generation === chatMediaPreparationGeneration;
+        const controls = photo && filter && shootFirst && getConfig().camera_filter_create_enabled === true ? showFilterPhoto(filter, current).catch(() => {}) : null;
         await work;
-        if (!cameraFilterId || !selectedChatMedia || generation !== chatMediaPreparationGeneration) return;
-        selectedChatMedia.cameraFilterId = cameraFilterId;
+        if (!filter || !current()) return;
+        if (selectedChatMedia) selectedChatMedia.cameraFilterId = filter.id;
+        await controls;
+        if (!current()) return;
+        if (!selectedChatMedia) return endFilterPhoto();
+        filterPhoto?.setWorking(false);
         void loadMadeFilters().then((filters) => filters.captured()).catch(() => {});
     }
     function countFilterUse(media, places) {
@@ -1036,7 +1052,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                     initialFacing: 'user',
                     maxDimension: 3840,
                     haptic: cameraHaptic,
-                    onCapture: ([bitmap]) => takeWith(wornFilterId(), () => { showChatMediaReview(); return prepareSelectedChatMedia(bitmap); }),
+                    onCapture: ([bitmap]) => takeWith(wornFilter(), () => { showChatMediaReview(); return prepareSelectedChatMedia(bitmap); }, { photo: true }),
                     // The same switch as the app's Explore, and the web's own for its camera games.
                     onExplore: getConfig()?.camera_filter_directory_enabled !== true ? null
                         : madeFiltersOn() ? madeFilter((filters) => filters.explore()) : getConfig().web_camera_games_enabled !== false ? exploreChallenges : null,
@@ -1051,7 +1067,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                         limitFor: (mimeType) => ingestEnabled(getConfig())
                             ? Number(getConfig()?.web_media_ingest_video_max_duration_ms) || 60_000
                             : mimeType.startsWith('video/mp4') ? 15_000 : 0,
-                        onRecorded: ({ file, durationMs, poster }) => void takeWith(wornFilterId(), () => { showChatMediaReview(); return prepareSelectedChatMedia(file, { durationMsHint: durationMs, poster }); }),
+                        onRecorded: ({ file, durationMs, poster }) => void takeWith(wornFilter(), () => { showChatMediaReview(); return prepareSelectedChatMedia(file, { durationMsHint: durationMs, poster }); }),
                     },
                 });
             }
@@ -1070,6 +1086,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             const waiting = waitingFilter;
             waitingFilter = null;
             void loadMadeFilters().then((filters) => filters.opened(waiting)).catch(() => {});
+            // Ready before a photo is taken, so its review starts with them.
+            if (shootFirst) void loadPhotoControls().catch(() => {});
         }
         memoriesPage = await memories?.() || null;
         void memoriesPage?.paintCameraButton($('[data-chat-camera] [data-camera-library]')).catch(() => null);
@@ -5489,6 +5507,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         button.querySelector('small').textContent = chatMediaSaved ? 'Saved' : 'Save';
         button.setAttribute('aria-label', chatMediaSaved ? 'Saved' : 'Save');
         button.disabled = chatMediaSaved || !selectedChatMedia || selectedChatMedia.kind === 'audio' || chatMediaPublishing;
+        filterPhoto?.setSaved(chatMediaSaved);
     }
 
     // A copy with the edits on screen, as it would be sent.
@@ -5977,6 +5996,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         button.querySelector('.send-pill-title').textContent = working ? "Sending…" : "Send";
         $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip], [data-save-chat-media]').forEach(control => { control.disabled = working; });
         if (!working) renderChatMediaSave();
+        filterPhoto?.setWorking(working);
     }
 
     // Post to For You (CaptureSendSheet): the same flattened file chats get;
@@ -5988,10 +6008,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
 
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every
     // destination, close the camera. Chats open once or keep it, as ①/∞ says.
-    async function sendShootFirst() {
-        const context = shootFirst;
-        const media = selectedChatMedia;
-        if (!context || !media || chatMediaPublishing) return;
+    /** The photo or video as it is sent; null once it isn't the one on screen, or couldn't be made (said in the review). */
+    async function shootFirstPayload(context, media) {
+        if (!context || !media || chatMediaPublishing) return null;
         chatMediaPublishing = true;
         setChatMediaWorking(true);
         let payload;
@@ -6002,7 +6021,12 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         }
         chatMediaPublishing = false;
         setChatMediaWorking(false);
-        if (!payload || media !== selectedChatMedia || shootFirst !== context) return;
+        return payload && media === selectedChatMedia && shootFirst === context ? payload : null;
+    }
+    async function sendShootFirst() {
+        const context = shootFirst, media = selectedChatMedia;
+        const payload = await shootFirstPayload(context, media);
+        if (!payload) return;
         const { openSendTo } = await loadSendTo();
         const choice = await openSendTo({
             api, userId: userId(), config: getConfig(), mode: "capture", chatsViewOnce: chatViewOnce, showsChatsCaption: true,
@@ -6010,6 +6034,19 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             forYouMedia: forYouMediaOf(payload, media),
         });
         if (!choice || media !== selectedChatMedia || shootFirst !== context) return;
+        await queueShootFirst(media, payload, choice);
+    }
+    /** Send photo, after a photo taken with a made filter: friends only (filters/share.js); Post it is Send to. */
+    async function sendFilterPhoto(filter) {
+        const context = shootFirst, media = selectedChatMedia;
+        const payload = await shootFirstPayload(context, media);
+        if (!payload) return;
+        madeFilter((filters) => filters.photoShare({
+            host: $('.chat-media-editor'), photo: { blob: payload.file, thumbnail: payload.thumbnail }, filter,
+            send: ({ chatIds }) => { if (media === selectedChatMedia && shootFirst === context && !chatMediaPublishing) void queueShootFirst(media, payload, { chatIds, story: false, tags: [] }); },
+        }))();
+    }
+    async function queueShootFirst(media, payload, choice) {
         chatMediaPublishing = true;
         setChatMediaWorking(true);
         const { queueCapture, queueFailureMessage } = await loadCaptureQueue();
@@ -6205,6 +6242,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         voiceMode = false;
         photoStickerMode = false;
         photoStickers.reset();
+        endFilterPhoto();
         chatCameraToken++;
         chatCamera?.close();
         $('[data-chat-media-dialog]').classList.remove('is-capturing');

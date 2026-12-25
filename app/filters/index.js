@@ -72,6 +72,8 @@ export function createCameraFilters({ host, camera, api, userId, getConfig, demo
             return show(() => import("./page.js"), ({ openFilterPage }, context) => openFilterPage(context, { filterId: filter.id }));
         },
         share: (filter) => void mine().then((context) => context && shareFilter(filter, false)).catch((error) => toast(userMessage(error))),
+        /** A photo taken with a made filter, to friends: share.js's photo mode. */
+        photoShare: (options) => show(() => import("./share.js"), ({ openPhotoShare }, context) => openPhotoShare(context, options)),
         explore: ({ tab = "popular" } = {}) => show(
             () => Promise.all([import("./explore.js"), challenges ? import("./explore.js").then(({ challengeShelf }) => challengeShelf(challenges)).catch(() => null) : null]),
             ([{ openExplore }, shelf], context) => openExplore(context, { tab, challenges: shelf, onMake: () => void filters.make() }),
