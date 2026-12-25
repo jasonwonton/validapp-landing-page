@@ -50,12 +50,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let current = null;
     let sessions = new Map();
     const measures = new Map();
-    // Posts asked about (recheck), the one waiting for that answer to play, and the one on screen once it may.
-    // Where the last swipe settled, and when the worker was last told to keep its clips.
+    // When each clip got into its player here. Posts asked about (recheck), when one had no answer,
+    // and the one waiting for that answer to play. When the worker was last told to keep its clips.
+    const loadedAt = new Map();
     const checking = new Set();
+    const unanswered = new Map();
     let held = null;
-    let cleared = null;
-    let settledAt = 0;
     let keptClipsAt = 0;
     const pauses = new WeakSet();
     let lastTap = null;
@@ -81,18 +81,17 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         mayPlay,
         pageOptions: post => ({ likes: likers(post), watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true, covered: isCovered(post) }),
         onActive: ({ post, previous }) => {
-            if (cleared !== post?.id) cleared = null;
             if (!shown) return;
+            void recheck([post]);
             if (previous && previous.id !== post?.id) endShowing({ pagedAway: true });
             if (place?.post !== post) place = null;
             if (post && current?.post.id !== post.id) beginShowing(post);
             void askAgain(true);
             hooks.nearEnd?.(pager.activeIndex(), posts.length);
         },
-        onSettled: ({ index }) => {
+        onSettled: ({ index, heading }) => {
             refreshExpiring(index);
-            checkAhead(index < settledAt ? -1 : 1);
-            settledAt = index;
+            checkAhead(heading, true);
             hooks.nearEnd?.(index, posts.length);
         },
         onVideoEvent: handleVideoEvent,
@@ -259,7 +258,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             }
         } else if (type === "release") {
             if (isCurrent) current.seeking = false;
-            if (cleared === postId) cleared = null;
+            loadedAt.delete(postId);
             // A video reply may only be watched while its own access lasts.
             forget(posts.filter((post) => post.id === postId && needsAccess(post)));
         } else if (type === "waiting" && isCurrent && !video.seeking && !current.seeking) {
@@ -272,7 +271,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             } else page?.querySelector("[data-fy-paused]")?.removeAttribute("hidden");
         } else if (type === "error") {
             void recoverMedia(postId);
-        } else if (type === "loadedmetadata" && !mediaKeys.known.has(postId)) mediaKeys.known.set(postId, now());
+        } else if (type === "loadedmetadata") {
+            loadedAt.set(postId, now());
+            if (!mediaKeys.known.has(postId)) mediaKeys.known.set(postId, now());
+        }
     }
 
     // ---- media links (contract §2/§3) -----------------------------------------
@@ -317,33 +319,43 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     /**
-     * A clip already here, in a player or in the worker's memory, plays without
-     * the media host's say. The host itself takes up to a minute to notice that
-     * a post is gone, so what is here gets the same minute. From then on our API
-     * is asked before it moves (mayPlay): as the finger starts towards it, or
-     * one swipe ahead, so there is seldom a wait. Gone, or its creator blocked:
-     * it leaves (refreshPosts). No answer, or offline: the clip is forgotten and
-     * the host decides, as it does for any clip not here. The one on screen
-     * plays on by what was known when it started, as ever, and a video reply
-     * has its own minute (reply-access.js).
+     * A clip already here plays without the media host's say, so once that is
+     * over a minute old (the host itself takes that long to notice that a post
+     * is gone) our API is asked: as the finger starts towards it, one swipe
+     * ahead, or as it comes up. Gone, or its creator blocked: it leaves
+     * (refreshPosts). Watching on asks nobody, and a video reply has its own
+     * minute (reply-access.js).
      */
     function stale(post) {
         const upAt = post && isVideoPost(post) && !needsAccess(post) && mediaKeys.known.get(post.id);
         return typeof upAt === "number" && now() - upAt > RECHECK_MS;
     }
 
+    /**
+     * One still in the player it was loaded in plays at once, however long ago
+     * that was, online or not: a wait here is felt. Only one that came back out
+     * of the worker's memory after that minute keeps still for the answer. None
+     * in time, or offline: it is forgotten and the host decides, as it does for
+     * any clip not here.
+     */
+    const waits = (post) => stale(post) && !(mediaKeys.known.get(post.id) >= loadedAt.get(post.id) - RECHECK_MS);
+
     function mayPlay(post) {
-        const waits = cleared !== post.id && stale(post);
-        held = waits ? post.id : null;
-        if (waits) void recheck([post]);
-        else cleared = post.id;
-        return !waits;
+        const wait = waits(post);
+        held = wait ? post.id : null;
+        if (wait) void recheck([post]);
+        return !wait;
     }
 
-    /** The next two that way, in one request, if the first is due. */
-    function checkAhead(way) {
-        const at = pager.activeIndex(), next = posts[at + way];
-        if (stale(next)) void recheck([next, posts[at + 2 * way]]);
+    /** The next two that way, in one request, if the first is due. Once there, the one behind too if it would have to wait. */
+    function checkAhead(way, settled = false) {
+        const [next, then, behind] = [way, 2 * way, -way].map((step) => posts[pager.activeIndex() + step]);
+        void recheck([...(due(next) ? [next, then] : []), ...(settled && waits(behind) ? [behind] : [])]);
+    }
+
+    /** To be asked about now: not on its way already, and while we don't answer only once a minute for one that plays anyway. */
+    function due(post) {
+        return stale(post) && !checking.has(post.id) && (waits(post) || !(now() - unanswered.get(post.id) < RECHECK_MS));
     }
 
     root.addEventListener("touchstart", ({ touches: [from, second] }) => {
@@ -359,8 +371,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         for (const type of ["touchend", "touchcancel"]) root.addEventListener(type, () => turn.abort(), { passive: true, signal: turn.signal });
     }, { passive: true, signal });
 
-    async function recheck(due) {
-        const old = due.filter((post) => stale(post) && !checking.has(post.id));
+    async function recheck(some) {
+        const old = some.filter(due);
         if (!old.length) return;
         old.forEach(({ id }) => checking.add(id));
         const answer = async () => {
@@ -373,6 +385,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             checking.delete(id);
             const post = posts.find((item) => item.id === id);
             if (!stale(post)) continue;
+            if (!waits(post)) { unanswered.set(id, now()); continue; }
             await forget([post]);
             // Chrome also keeps what a player had, by its address.
             const anew = (item) => ({ ...item, url: item.url && `${item.url.split("#")[0]}#${Math.round(now())}` });
@@ -380,7 +393,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (posts.includes(post)) pager.reloadVideo(post, { keepTime: true, restore: playback.beforeScrub(post.id) });
         }
         const post = pager.activePost();
-        if (held && post?.id === held && !stale(post)) pager.resume();
+        if (held && post?.id === held && !waits(post)) pager.resume();
     }
 
     /** These clips are not to be played from memory again. */
@@ -391,7 +404,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
 
     async function recoverMedia(postId) {
         const post = posts.find(item => item.id === postId);
-        if (!post || refreshing.has(post)) return;
+        if (!post) return;
+        if (refreshing.has(post)) {
+            // An answer is on its way: whoever asked may load the clip again by itself.
+            await refreshing.get(post);
+            await new Promise((resolve) => setTimeout(resolve));
+            if (!posts.includes(post) || !pager.videoFor(postId)?.error) return;
+        }
         if (!retried.has(postId)) {
             retried.add(postId);
             const [updated] = await refreshPosts([postId], true);
@@ -945,6 +964,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         }
     }
 
+    /** Playing, or it will as its answer comes (mayPlay): not paused by the viewer. */
+    const wantsToPlay = (post) => held === post.id || pager.activeVideo()?.paused === false;
+
     function resumePage() {
         // Its minute can have ended, or begun again on another screen, meanwhile.
         syncReplies(true);
@@ -959,7 +981,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!shown || covered || sheetsOpen || current?.post !== post || document.hidden) return;
         const sameSession = api.shareSession(api.account());
         const active = () => shown && !document.hidden && !signal.aborted && sameSession() && current?.post === post;
-        const playing = pager.activeVideo()?.paused === false;
+        const playing = wantsToPlay(post);
         if (playing) pager.pause();
         try { await withCover(() => hooks.openSound?.(post, active), active); }
         finally {
@@ -982,7 +1004,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const likes = authorButton ? null : likers(post);
         const { user_id, first_name, last_name, username, profile_picture_url, is_mine } = post.owner;
         if (authorButton ? !user_id || is_mine || user_id === viewer || hooks.friendBlocked(user_id) : !likes) return;
-        const playing = pager.activeVideo()?.paused === false;
+        const playing = wantsToPlay(post);
         if (playing) pager.pause();
         try {
             let person;
@@ -1000,7 +1022,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (active()) {
                 if (authorButton?.isConnected) authorButton.focus({ preventScroll: true });
                 if (playing) pager.resume();
-            }
+            } else if (shown && !document.hidden && !signal.aborted && viewer === api.userId()
+                && !current && !posts.includes(post)) resumePage();
         }
     }
 
@@ -1323,7 +1346,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             reads = new AbortController();
             refreshing.clear();
             checking.clear();
-            held = cleared = null;
+            unanswered.clear();
+            held = null;
             readingHearts = new WeakMap();
             retried.clear();
             posts = [];

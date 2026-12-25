@@ -442,7 +442,7 @@ export function createPager({
         fillNear(activeIndex, radius, radius);
         if (landTimer === null) loadNeighbours();
         loadImages();
-        onSettled({ index: activeIndex, post: activePost() });
+        onSettled({ index: activeIndex, post: activePost(), heading });
     }
 
     /**
@@ -616,7 +616,7 @@ export function createPager({
     }
 
     function playVideo(video) {
-        // Not known to be up any more: it keeps its still picture until the controller plays it.
+        // From memory, and not known to be up any more: it keeps its still picture until the controller plays it.
         if (!live() || !mayPlay(activePost())) return;
         video.__priming = null;
         startQuietly(video);
