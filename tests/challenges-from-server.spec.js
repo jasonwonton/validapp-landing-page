@@ -82,8 +82,8 @@ test('in its frame a game reaches nothing, and no second script starts', async (
         await attempt('storage', () => localStorage.length);
         await attempt('camera', () => navigator.mediaDevices.getUserMedia({ video: true }).then(() => 'on'));
         await attempt('parent', () => parent.document.title);
-        return { ...tried, second: window.second ?? null, made: window.madeLater, origin: self.origin };
-    })).toEqual({ blob: 'refused', inline: 'refused', eval: 'EvalError', network: 'TypeError', storage: 'SecurityError', camera: 'SecurityError', parent: 'SecurityError', second: null, made: 'desk-sprint', origin: 'null' });
+        return { ...tried, calls: Object.getOwnPropertyNames(self).filter(name => /RTC|WebTransport/.test(name)), second: window.second ?? null, made: window.madeLater, origin: self.origin };
+    })).toEqual({ blob: 'refused', inline: 'refused', eval: 'EvalError', network: 'TypeError', storage: 'SecurityError', camera: 'SecurityError', parent: 'SecurityError', calls: [], second: null, made: 'desk-sprint', origin: 'null' });
     // The game still answers after the second rule.
     await game(page).locator('[data-start]').click(); await expect(game(page).locator('[data-time]')).toHaveText(/^\d+s/, { timeout: 20_000 });
 });

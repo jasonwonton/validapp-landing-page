@@ -1,6 +1,7 @@
-<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-eNCRTrPQXo2g4Icg1+SG4Zjg2beEUkrSsMocIXKiNtw=' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src 'none'; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>Game</title></head><body><script>(()=>{
+<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-zeB1LVIXVrFZYK2ktR++GN/kLjAFRN/pGEUbAvx09Ls=' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src 'none'; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>Game</title></head><body><script>(()=>{
 if(parent===self||self.origin!=='null')return;
 const token=location.hash.slice(1),bridge='valid-weekly-camera',send=m=>parent.postMessage({bridge,token,...m},'*');
+for(const name of Object.getOwnPropertyNames(self))if(/RTC|WebTransport/.test(name))delete self[name];
 let open=false;
 addEventListener('message',({source,origin,data:m})=>{
 if(source!==parent||origin!==location.origin||m?.bridge!==bridge||m.token!==token||m.type!=='open'||open)return;open=true;

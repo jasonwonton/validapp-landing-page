@@ -39,9 +39,11 @@ for(const entry of PUBLISHED){
 }
 // It answers a page of this website only, and only while it is the locked frame: opened any other way this page has
 // our site's origin, and must run nothing.
+// The locks say nothing about a call straight to another device (WebRTC), so the window loses the means to make one.
 const opener=`(()=>{
 if(parent===self||self.origin!=='null')return;
 const token=location.hash.slice(1),bridge='valid-weekly-camera',send=m=>parent.postMessage({bridge,token,...m},'*');
+for(const name of Object.getOwnPropertyNames(self))if(/RTC|WebTransport/.test(name))delete self[name];
 let open=false;
 addEventListener('message',({source,origin,data:m})=>{
 if(source!==parent||origin!==location.origin||m?.bridge!==bridge||m.token!==token||m.type!=='open'||open)return;open=true;
