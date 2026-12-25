@@ -9,7 +9,7 @@ export const tilesOf = tiles => Array.isArray(tiles) && tiles.length === 5 &&
 export const tilesLine = tiles => `${right(tiles).length} of 5` + (right(tiles).length ?
     ` in ${seconds(right(tiles).reduce((sum,tile) => sum + tile,0))} seconds` : '');
 export const tilesText = tiles => tiles.map(tile => tile === null ? '⬛' : '🟩').join('');
-/** Drawn for the eye alone: the line under the tiles says the same. */
-export const tileRow = (tiles, type = '') => `<span class="quiz-tiles${type}" aria-hidden="true">${tiles.map(tile => tile === null ?
-    `<i class="no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"><path d="${CROSS}"/></svg></i>` :
-    `<i${tile > 99 ? ' class="long"' : ''}>${seconds(tile)}s</i>`).join('')}</span>`;
+/** Drawn for the eye alone: the line under the tiles says the same. `mini`: colours only, for a list. */
+export const tileRow = (tiles, mini = false) => `<span class="quiz-tiles${mini ? ' mini' : ''}" aria-hidden="true">${tiles.map(tile => tile === null ?
+    `<i class="no">${mini ? '' : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"><path d="${CROSS}"/></svg>`}</i>` :
+    `<i${tile > 99 ? ' class="long"' : ''}>${mini ? '' : seconds(tile) + 's'}</i>`).join('')}</span>`;

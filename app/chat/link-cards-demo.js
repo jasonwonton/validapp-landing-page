@@ -4,7 +4,8 @@ const PREVIEWS = {
     tbh: { kind: "tbh", title: "Jules got a TBH", subtitle: "See what they said", action: "See TBH", image_style: "emoji", emoji: "💌" },
     a: { kind: "ask", title: "Ask Theo anything", subtitle: "Send an anonymous message", action: "Send a message", image_style: "avatar", initial: "T", emoji: "💬" },
     add: { kind: "add", title: "Add Lena", subtitle: "@lena.o", action: "Add on Valid", image_style: "avatar", initial: "L", emoji: "👋" },
-    quiz: { kind: "quiz", title: "Beat my 459", action: "Play now", image_style: "tiles", emoji: "🧠", tiles: [18, 24, null, 31, 29] },
+    quiz: { kind: "quiz", title: "Beat my 459", action: "Play now", image_style: "tiles", emoji: "🧠", tiles: [18, 24, null, 31, 29],
+        rows: [{ name: "Eli", score: 576, tiles: [25, 21, 20, 30, 24] }, { name: "Zoe", score: 459, tiles: [18, 24, null, 31, 29] }, { name: "Ava", score: 452, tiles: [30, null, 28, 33, 31] }, { score: 338, tiles: [null, 22, 41, null, 30] }] },
 };
 const PATHS = { poll: "p", t: "tbh", ask: "a" };
 

@@ -108,6 +108,13 @@ dialog.sq .sq-current{overflow-wrap:anywhere;max-width:100%}
 .sq .quiz-tiles .no{color:#fff;background:#003f42}
 .sq .quiz-tiles .long{font-size:16px}
 .quiz-tiles svg{width:26px;height:26px}
+.sq .quiz-tiles.mini{justify-content:flex-start;gap:3px;margin-top:4px}
+.sq .quiz-tiles.mini i{flex:none;width:16px;border-width:1.5px;border-radius:5px;box-shadow:none}
+.sq-faces{display:flex;justify-content:center;margin-bottom:6px}
+.sq .sq-faces .sq-avatar{width:62px;height:62px;margin:0 -7px;border:3px solid var(--paper);font-size:26px}
+.sq-panel:has(.sq-outcome .sq-list){flex:1 1 0;min-height:440px}
+.sq .sq-outcome:has(.sq-list){flex:1 1 0;min-height:0;justify-content:flex-start;padding:4px 0 0}
+.sq-outcome .sq-list{align-self:stretch}
 .sq-summary{width:100%;padding:0 16px;background:var(--soft);border-radius:22px}
 .sq-change{display:flex;gap:10px;align-items:center;justify-content:space-between;text-align:left;padding:15px 0}
 .sq-change strong{font-size:26px;line-height:1.1;white-space:nowrap}

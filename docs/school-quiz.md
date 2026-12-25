@@ -54,7 +54,16 @@ to that group. A rematch is five questions alone (school-quiz-solo-v1): no
 opponent, no Elo. It ends with that chat picked in the sheet. Nothing is sent
 until Send.
 
-A challenge link in a chat is a card. It asks the server what to say, once,
+With `group: true` the start says that everyone with the link will see your
+score, and join sends school-quiz-scores-v1. Only a player who read that line
+is in another player's list. The score to beat is the best one, and the
+others' faces stand over it. From three players on, a finished challenge is a
+list. It has your game at once and is read one time more. A link you already
+played opens its scores, because only a first game counts. A player without a
+name is Someone, with the game's own picture.
+
+A challenge link in a chat is a card. With two to four `rows` it shows their
+scores where the picture was. It asks the server what to say, once,
 and once more after the quiz it opened is closed. It is one height while it
 loads, when it fails and when the link is gone.
 
@@ -154,7 +163,7 @@ use the local crest so third-party logos cannot break PNG export.
 
 - Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Represent your school in Trivia!
 - {school} is #{rank} this week / Take the first spot for {school} / {n} played your challenge / Someone played your challenge / Your Elo {rating} / Rating {rating} / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
-- Beat {name}’s {score} / Beat this {score} / Beat {name}’s score / Beat my score / {name} will see your score. / They’ll see your score. / Play
+- Beat {name}’s {score} / Beat this {score} / Beat {name}’s score / Beat my score / {name} will see your score. / They’ll see your score. / Everyone with the link will see your score. / Play
 - Finding a rival… / Cancel / VS / Rival answered / You / Rival / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts / 100 base + {bonus} speed / Time’s up · {answer} / Incorrect · {answer}
 - {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Your Elo / Guest Elo / {n} of 5 correct

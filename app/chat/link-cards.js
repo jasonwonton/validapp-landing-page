@@ -87,6 +87,13 @@ function profileFace(data) {
 
 // A Smartest School challenge: how the five answers went, or the game's own picture.
 const quizPicture = (tiles) => `${tiles ? tileRow(tiles) : `<img src="/quiz/card.svg" alt="" width="200" height="120" decoding="async" draggable="false">`}<span class="chat-quiz-name">Smartest School</span>`;
+// Two to four players' scores, in the picture's place. A row that can't be read as a score shows none of them.
+const quizRows = (rows) => Array.isArray(rows) && rows.length > 1 && rows.length < 5 && rows.every((row) => Number.isInteger(row?.score)) ? rows : null;
+function quizRow(row, api) {
+    const photo = safeMediaURL(row.profile_picture_url, api), tiles = tilesOf(row.tiles);
+    const face = !row.name ? picture("/quiz/brain.svg") : photo ? picture(photo) : esc(Array.from(row.name)[0].toUpperCase());
+    return `<span class="chat-quiz-row"><span class="chat-quiz-face">${face}</span>${tiles ? tileRow(tiles, true) : `<span>${esc(row.name || "Someone")}</span>`}<strong>${row.score}</strong></span>`;
+}
 
 function linkFace(kind, data, api) {
     const face = FACES[kind];
@@ -100,16 +107,17 @@ function linkFace(kind, data, api) {
     const action = loaded && data.action || face.action || "Open in Valid";
     const copy = { eyebrow: face.eyebrow, title, detail, waiting: data === undefined };
     const tiles = kind === "quiz" && loaded ? tilesOf(data.tiles) : null;
-    const label = [face.eyebrow, title, detail, tiles && tilesLine(tiles)].filter(Boolean).join(". ");
+    const rows = kind === "quiz" && loaded ? quizRows(data.rows) : null;
+    const label = [face.eyebrow, title, detail, rows ? rows.map((row) => `${row.name || "Someone"} ${row.score}`).join(", ") : tiles && tilesLine(tiles)].filter(Boolean).join(". ");
     if (kind === "add") return { label, ...personFace({ ...copy, off, action, photo: image ? picture(image) : esc(loaded && data.initial || emoji) }) };
     const quiz = kind === "quiz" && !off;
     const art = off ? uiIcon("link")
-        : quiz ? quizPicture(tiles)
+        : quiz ? rows ? rows.map((row) => quizRow(row, api)).join("") : quizPicture(tiles)
         : style === "avatar" ? `<span class="chat-card-avatar">${image ? picture(image) : esc(data.initial || emoji)}</span>`
         : image ? picture(image) : esc(emoji);
     return {
         off, label,
-        html: `<span class="chat-card-picture ${off ? "is-off" : quiz ? `is-quiz${tiles ? " has-tiles" : ""}` : style === "avatar" ? "is-avatar" : image && style === "photo" ? "is-photo" : ""}" aria-hidden="true">${art}</span>
+        html: `<span class="chat-card-picture ${off ? "is-off" : quiz ? `is-quiz${rows ? " has-rows" : tiles ? " has-tiles" : ""}` : style === "avatar" ? "is-avatar" : image && style === "photo" ? "is-photo" : ""}" aria-hidden="true">${art}</span>
             <span class="chat-card-words">${words(copy)}</span>${pill(off ? "Not available" : action)}`,
     };
 }

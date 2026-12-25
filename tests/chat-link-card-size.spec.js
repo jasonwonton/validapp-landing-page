@@ -11,7 +11,7 @@ const LINKS = {
     gone: { available: false, title: "This link isn't available", subtitle: null, action: null }, failed: "failed", loading: "loading",
 };
 const challenge = (more = {}) => preview({ kind: "quiz", title: "Beat my 459", subtitle: null, action: "Play now", image_style: "tiles", emoji: "🧠", ...more });
-const QUIZZES = { loaded: challenge(), bare: challenge({ tiles: [18, 24, null, 31, 29] }), done: challenge({ title: "Beat Eli’s 576", action: "See scores", tiles: [18, "x"] }), long: challenge({ title: LONG, subtitle: LONG, action: LONG }), gone: LINKS.gone, failed: "failed", loading: "loading" };
+const QUIZZES = { loaded: challenge(), bare: challenge({ tiles: [18, 24, null, 31, 29] }), done: challenge({ title: "Beat Eli’s 576", action: "See scores", tiles: [18, "x"] }), long: challenge({ title: LONG, subtitle: LONG, action: LONG }), rows: challenge({ rows: [{ name: "Eli", score: 576, tiles: [25, 21, 20, 30, 24] }, { score: 459 }, { name: LONG, score: 452 }, { name: "Noah", score: 338, tiles: [null, 22, 41, null, 30] }] }), failed: "failed", loading: "loading" };
 const person = (more = {}) => ({ shows: true, profile: { username: "nightdrives", bio: "late drives, louder songs", ...more } });
 const PROFILES = { loaded: person(), bare: person({ bio: null }), private: person({ bio: "  ", is_private: true }), long: person({ username: LONG.replaceAll(" ", ""), bio: LONG }), gone: null, failed: "failed", loading: "loading" };
 const POSTS = {

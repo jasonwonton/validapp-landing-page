@@ -1510,14 +1510,13 @@ test('home sends the best game of the week, and sets a score first without one',
 });
 
 test('five tiles say how each answer went, and an odd list draws none',async({page},info)=>{
-    const say=async(value,line,shown)=>{
-        const quiz=await openMember(page,{rating:{rating:1200},join:collegeWin({tiles:value,school_counted:true,school_rank:{after:7}})});
-        await quiz.getByRole('button',{name:'Play 1v1'}).click();
-        await expect(quiz.locator('.sq-outcome>p')).toHaveText(line);
-        await expect(quiz.locator('.quiz-tiles i')).toHaveText(shown);
-        return quiz;
-    };
-    const quiz=await say(tiles,'4 of 5 in 10.2 seconds',['1.8s','2.4s','','3.1s','2.9s']);
+    const odd=[undefined,[],[18,24,null,31],[18,'<b>',null,31,29],[18,-4,null,31,29],'18243'];
+    const cases=[[tiles,'4 of 5 in 10.2 seconds',['1.8s','2.4s','','3.1s','2.9s']],[[100,null,null,99,null],'2 of 5 in 19.9 seconds',['10.0s','','','9.9s','']],
+        [[null,null,null,null,null],'0 of 5',['','','','','']],...odd.map(value=>[value,'4 of 5 correct',[]])];
+    const quiz=await openMember(page,{rating:{rating:1200},join:cases.map(([value])=>collegeWin({tiles:value,school_counted:true,school_rank:{after:7}}))});
+    const fits=()=>quiz.locator('.quiz-tiles i').evaluateAll(all=>all.every(tile=>tile.scrollWidth<=tile.clientWidth));
+    await quiz.getByRole('button',{name:'Play 1v1'}).click();
+    await expect(quiz.locator('.quiz-tiles i')).toHaveText(cases[0][2]);
     // Read aloud, the line is enough.
     await expect(quiz.locator('.quiz-tiles')).toHaveAttribute('aria-hidden','true');
     await expect(quiz.locator('.quiz-tiles .no svg')).toHaveCount(1);
@@ -1527,17 +1526,21 @@ test('five tiles say how each answer went, and an odd list draws none',async({pa
         await expectResultActions(quiz,true);
         const boxes=await quiz.locator('.quiz-tiles i').evaluateAll(all=>all.map(tile=>{
             const {width,height,top,right}=tile.getBoundingClientRect();
-            return {square:Math.abs(width-height)<1,top,right,fits:tile.scrollWidth<=tile.clientWidth};
+            return {square:Math.abs(width-height)<1,top,right};
         }));
-        expect(boxes.every(box=>box.square && box.fits && box.top===boxes[0].top && box.right<width)).toBe(true);
+        expect(boxes.every(box=>box.square && box.top===boxes[0].top && box.right<width)).toBe(true);
+        expect(await fits()).toBe(true);
         await page.evaluate(()=>document.fonts.ready);
         await quiz.screenshot({path:info.outputPath(`tiles-${width}-${colorScheme}.png`)});
     }
-    await page.setViewportSize({width:320,height:568});
-    await say([100,null,null,99,null],'2 of 5 in 19.9 seconds',['10.0s','','','9.9s','']);
-    expect(await page.locator('.quiz-tiles i').evaluateAll(all=>all.every(tile=>tile.scrollWidth<=tile.clientWidth))).toBe(true);
-    await say([null,null,null,null,null],'0 of 5',['','','','','']);
-    for(const odd of [undefined,[],[18,24,null,31],[18,'<b>',null,31,29],[18,-4,null,31,29],'18243'])await say(odd,'4 of 5 correct',[]);
+    for(const [i,[,line,shown]] of cases.entries()){
+        await expect(quiz.locator('.sq-outcome>p')).toHaveText(line);
+        await expect(quiz.locator('.quiz-tiles i')).toHaveText(shown);
+        expect(await fits()).toBe(true);
+        if(i<cases.length-1)await quiz.getByRole('button',{name:'Play again'}).click();
+        // The next result may read the same, so wait for its own start.
+        await expect.poll(()=>page.evaluate(()=>window.starts.length)).toBe(Math.min(i+2,cases.length));
+    }
     // A challenge has the tiles instead of the line about bragging.
     const duel=collegeWin({mode:'friend',rival:null,rival_score:455,starting_rating:undefined});
     for(const [value,count] of [[tiles,0],[undefined,1]]){
@@ -1683,6 +1686,97 @@ for(const colorScheme of ['light','dark']){
         expect(await sends(page)).toEqual([['chat-maya',sharedLink]]);
     });
 }
+
+// A link that went to a group: whoever plays it sees everyone's score.
+const player=(name,score,more={})=>({name,score,tiles,user_id:name.toLowerCase(),profile_picture_url:'/quiz/trophy.svg',me:false,maker:false,...more});
+const me=(score,more={})=>({score,tiles,me:true,maker:false,...more});
+const maker=player('Zoe',459,{maker:true});
+const groupDare=(entries,more={})=>samDare({score:459,challenger:{name:'Zoe',user_id:'zoe',profile_picture_url:'/quiz/trophy.svg'},group:true,entries,...more});
+const groupDuel=(score,more={})=>collegeWin({mode:'friend',rival:null,score,rival_score:459,starting_rating:undefined,tiles,...more});
+const inBookClub={challenge:code,room:'chat-book',chats:[bookClub,direct('zoe','Zoe Hart')]};
+
+test('a group link shows who played, asks before it shows your score, and ends in the list',async({page},info)=>{
+    const eli=player('Eli',576), ava=player('Ava',452), someone={score:300,tiles:null,me:false,maker:false};
+    const quiz=await openMember(page,{scores:[groupDare([eli,maker,ava,someone]),groupDare([eli,me(560),player('Noah',500),maker,ava,someone],{played:true,seen:false})],
+        join:groupDuel(560)},inBookClub);
+    await expect(quiz.locator('h1')).toHaveText('Beat Eli’s 576');
+    await expect(quiz.locator('.sq-faces .sq-avatar')).toHaveCount(4);
+    await expect(quiz.locator('.sq-faces img').last()).toHaveAttribute('src','/quiz/brain.svg');
+    await expect(quiz.locator('.sq-seen')).toHaveText('Everyone with the link will see your score.');
+    await quiz.screenshot({path:info.outputPath('group-start.png')});
+    await quiz.getByRole('button',{name:'Play',exact:true}).click();
+    expect(await page.evaluate(()=>window.starts)).toEqual(['school-quiz-cpu-elo-v1, school-quiz-results-v1, school-quiz-scores-v1']);
+    await expect(quiz.locator('h1')).toHaveText('Eli still has it');
+    // Noah played meanwhile. The list is read once more, and the buttons stay where they were.
+    const rows=quiz.locator('.sq-list .sq-row');
+    await expect(rows).toHaveText([/Eli\s*576/,/You\s*560/,/Noah\s*500/,/Zoe\s*459/,/Ava\s*452/,/Someone\s*300/]);
+    await expect(quiz.locator('.sq-row.me')).toHaveCount(1);
+    await expect(quiz.locator('.sq-scores')).toHaveCount(0);
+    await expect(quiz.locator('.sq-panel>button,.sq-share button')).toHaveText(['Rematch','Challenge a friend']);
+    expect((await calls(page)).filter(call=>typeof call==='string' && call.includes('/scores'))).toHaveLength(2);
+    for(const [width,height] of [[390,844],[375,620],[320,568]]){
+        await page.setViewportSize({width,height});
+        for(const name of ['Rematch','Challenge a friend'])await expect(quiz.getByRole('button',{name})).toBeInViewport({ratio:1});
+        expect(await rows.evaluateAll(all=>all.every(row=>row.scrollWidth<=row.clientWidth))).toBe(true);
+        await quiz.screenshot({path:info.outputPath(`group-end-${width}.png`)});
+    }
+    // From a group, a rematch goes back to the group.
+    await quiz.getByRole('button',{name:'Rematch'}).click();
+    await expect(quiz.locator('h1')).toHaveText('Set your score, then send it to Book club.');
+});
+
+for(const [title,entries,words] of [['above everyone',[me(580),player('Eli',576),maker],'You beat Eli!'],
+    ['level',[player('Eli',576),me(576),maker],'Dead even'],['above someone',[me(580),{score:576,me:false},maker],'You beat it!'],
+    ['below someone',[{score:576,me:false},me(500),maker],'Still standing'],['with one other',[me(500),maker],'You beat Zoe!']]){
+    test('a link you already played opens its scores, '+title,async({page})=>{
+        const mine=entries.find(entry=>entry.me);
+        const quiz=await openMember(page,{scores:groupDare(entries,{played:true,seen:false}),best:{score:480,challenge:code,link:sharedLink}},inBookClub);
+        await expect(quiz.locator('h1')).toHaveText(words);
+        await expect(quiz.locator('.quiz-tiles').first().locator('i')).toHaveCount(5);
+        await expect(quiz.locator('.sq-row')).toHaveCount(entries.length>2?entries.length:0);
+        if(entries.length===2)await expect(quiz.locator('.sq-scores')).toHaveText(/You\s*500 – 459\s*Zoe/);
+        else await expect(quiz.locator('.sq-row.me')).toHaveText(new RegExp('You\\s*'+mine.score));
+        await expect(quiz.getByRole('button',{name:'Play',exact:true})).toHaveCount(0);
+        // This old game has no link of its own to make, so the best one goes out. The rematch stays.
+        await quiz.getByRole('button',{name:'Challenge a friend'}).click();
+        await expect(sheetOf(page).locator('header p')).toHaveText('Beat my 480');
+        await sheetOf(page).getByRole('button',{name:'Close'}).click();
+        await quiz.getByRole('button',{name:'Rematch'}).click();
+        await expect(quiz.locator('h1')).toHaveText('Set your score, then send it to Book club.');
+    });
+}
+
+test('without group scores a link says only that its maker sees yours, and a lost list keeps your game',async({page})=>{
+    const named=/school-quiz-scores-v1/;
+    let quiz=await openMember(page,{scores:samDare({entries:[player('Sam',455,{maker:true})]}),join:groupDuel(500,{rival_score:455})},{challenge:code});
+    await expect(quiz.locator('.sq-seen')).toHaveText('Sam will see your score.');
+    await quiz.getByRole('button',{name:'Play',exact:true}).click();
+    await expect(quiz.locator('h1')).toHaveText('You beat Sam!');
+    expect((await page.evaluate(()=>window.starts))[0]).not.toMatch(named);
+    expect((await calls(page)).filter(call=>typeof call==='string' && call.includes('/scores'))).toHaveLength(1);
+    // The maker can't see it, so nothing is promised or asked.
+    quiz=await openMember(page,{scores:[groupDare([player('Eli',576),maker],{seen:false}),503],join:groupDuel(580)},inBookClub);
+    await expect(quiz.locator('h1')).toHaveText('Beat Eli’s 576');
+    await expect(quiz.locator('.sq-seen')).toBeEmpty();
+    await quiz.getByRole('button',{name:'Play',exact:true}).click();
+    expect((await page.evaluate(()=>window.starts))[0]).not.toMatch(named);
+    // The second read fails. Your game is in the list already.
+    await expect(quiz.locator('h1')).toHaveText('You beat Eli!');
+    await expect(quiz.locator('.sq-row')).toHaveText([/You\s*580/,/Eli\s*576/,/Zoe\s*459/]);
+    // Names are only ever text.
+    quiz=await openMember(page,{scores:groupDare([player('<img src=x onerror=alert(1)>',576),me(500),maker],{played:true})},inBookClub);
+    await expect(quiz.locator('.sq-row').first()).toContainText('<img src=x');
+    await expect(quiz.locator('h1')).toHaveText('<img src=x onerror=alert(1)> still has it');
+});
+
+test('your challenge shows tiles where it has them, and rows of one height',async({page})=>{
+    const entries=[{...player('Eli',576),result:'loss'},{...player('Maya',300,{tiles:null}),result:'win'},{score:200,tiles,result:'win'},{score:100,result:'win'}];
+    const quiz=await openMember(page,{results:{score:459,plays:4,wins:3,entries}},{destination:'results',challenge:code});
+    await expect(quiz.locator('.sq-row')).toHaveText([/^\s*Eli\s*576/,/Maya\s*You won\s*300/,/^\s*Someone\s*200/,/Someone\s*You won\s*100/]);
+    await expect(quiz.locator('.sq-row .quiz-tiles')).toHaveCount(2);
+    const heights=await quiz.locator('.sq-row').evaluateAll(all=>all.map(row=>row.getBoundingClientRect().height));
+    expect(Math.max(...heights)-Math.min(...heights)).toBeLessThan(1);
+});
 
 test('your own link opens its scores, and a start that fails stays a rematch',async({page})=>{
     const results={score:459,plays:1,wins:1,entries:[{name:'Maya',user_id:'maya',score:338,result:'win'}]};
