@@ -3,7 +3,7 @@
 import { ICONS, esc } from "./view.js";
 import { PROFILES_CHANGED, forYouScreens, forYouSetupAPI, forYouUserId } from "./profile-gate.js";
 import { EDIT_COPY } from "./profile-edit-model.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 
 const answered = new Set();
 const choices = new Map();

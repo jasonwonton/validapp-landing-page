@@ -6,7 +6,6 @@
 // profile and Delete), Create while fewer than five exist, and Blocked For
 // You profiles.
 
-import { uiIcon } from "../ui-icons-more.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { COPY, formatShort } from "./model.js";
 import { ICONS, esc } from "./view.js";
@@ -133,8 +132,8 @@ function menuSheet(title, choices) {
     });
 }
 
-const PENCIL = uiIcon("edit", "fy-icon");
-const TRASH = uiIcon("trash", "fy-icon");
+const PENCIL = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 1-4.2L15.6 5.2a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19 4 20Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+const TRASH = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 
 /** Your For You profiles (PostingIdentitiesScreen). */
 export async function openManageProfiles({ startsCreating = false, onImport = null } = {}) {
@@ -262,7 +261,7 @@ export async function openManageProfiles({ startsCreating = false, onImport = nu
                 : `<span class="fy-manage-stat"><b>${esc(part.value)}</b> ${esc(part.label)}</span>`)).join("")}</p>` : ""}
             ${unsentFirstPhotos.has(identity.id) ? `<p class="fy-manage-unsent"><span>${esc(MANAGE_COPY.photoNotUploaded)}</span><button class="fy-setup-compact" type="button" data-manage-retry-photo="${esc(identity.id)}">${esc(MANAGE_COPY.retry)}</button></p>` : ""}
             ${isActive
-                ? `<span class="fy-manage-active">${uiIcon("checkmark-circle-filled", "fy-icon")}<span>${esc(MANAGE_COPY.active)}</span></span>`
+                ? `<span class="fy-manage-active">${ICONS.check}<span>${esc(MANAGE_COPY.active)}</span></span>`
                 : `<button class="fy-setup-compact fy-manage-make" type="button" data-manage-use="${esc(identity.id)}" aria-label="${esc(MANAGE_COPY.makeActiveLabel(identity.username))}"${canUse ? "" : " disabled"}>${esc(MANAGE_COPY.makeActive)}</button>`}
         </li>`;
     }
@@ -291,7 +290,7 @@ export async function openManageProfiles({ startsCreating = false, onImport = nu
                     <span class="fy-requests-chevron" aria-hidden="true">${ICONS.back}</span>
                 </button>` : ""}
                 <button class="fy-manage-link" type="button" data-manage="blocks">
-                    <span class="fy-requests-icon" aria-hidden="true">${ICONS.handFilled}</span>
+                    <span class="fy-requests-icon" aria-hidden="true">${ICONS.hand}</span>
                     <span class="fy-manage-link-text"><span>${esc(MANAGE_COPY.blockedTitle)}</span><small>${esc(MANAGE_COPY.blockedDetail)}</small></span>
                     <span class="fy-requests-chevron" aria-hidden="true">${ICONS.back}</span>
                 </button>

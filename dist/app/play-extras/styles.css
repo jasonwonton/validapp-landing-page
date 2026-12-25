@@ -1,6 +1,6 @@
 /* PlayEndCardView: three 9:16 tiles, Watch, Not now, at most 340 pt wide. */
 .play-end-card { align-content: center; width: min(340px, 100% - 32px); display: grid; justify-items: center; gap: 12px; padding: 6px 0; }
-.play-end-card h4 { margin: 0; font-size: 18px; font-weight: 400; }
+.play-end-card h4 { margin: 0; font-size: 18px; font-weight: 400; line-height: 1.2; }
 .play-end-tiles { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .play-end-tiles button { aspect-ratio: 9 / 16; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 12px; background: #083234; cursor: pointer; }
 .play-end-tiles img { width: 100%; height: 100%; display: block; object-fit: cover; }
@@ -13,14 +13,3 @@
 /* InviteContactRow.votesWaitingStats: the label in the accent, then mutuals. */
 .play-invite-copy .play-invite-waiting { color: #b04a00; font-size: 14px; }
 :root[data-theme="dark"] .play-invite-copy .play-invite-waiting { color: var(--peach); }
-
-/* text-question.js: no grab bar, as it can't be dragged away; the example is drawn as the text message it is. */
-.text-question .ui-sheet-content { gap: 14px; text-align: center; }
-.text-question .ui-sheet-content::before, .text-question .ui-sheet-content::after { content: none; }
-.text-question h2 { font-size: 24px; text-wrap: balance; touch-action: auto; }
-.text-question h2:focus { outline: none; }
-.text-question h2 + .ui-sheet-message { margin-top: -6px; font-size: 16px; }
-.text-question-example { display: grid; gap: 6px; margin-top: 4px; text-align: start; }
-.text-question-example small { padding: 0 4px; color: var(--muted); font-size: 14px; }
-.text-question-example p { margin: 0; padding: 12px 16px; border-radius: 18px; background: var(--modal-fill); font-family: system-ui, sans-serif; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
-.text-question .ui-sheet-fineprint { margin: 0; font-size: 14px; }

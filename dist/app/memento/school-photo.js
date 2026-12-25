@@ -1,7 +1,7 @@
 // SchoolMementoPhoto and SwappableChatMementoImage. Each URL is a complete
 // composite with its own camera inset. Drawing another inset duplicates it.
 import { safeMediaURL } from "../chat/models.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 
 export function createSchoolPhoto({ api, escapeHTML: esc, softHaptic, showToast }) {
     let viewer;

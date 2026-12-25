@@ -4,8 +4,7 @@
 // divider, then Report and Block. The look is the safety sheets' own.
 import { ACTION_ICONS } from "../safety/action-sheet-view.js";
 import { ensureSafetyStylesheet } from "../safety/stylesheet.js";
-import { uiIcon } from "../ui-icons-more.js";
-import { dragToClose } from "../ui-dialogs.js";
+import { uiIcon } from "../ui-icons.js";
 
 /**
  * Resolves the picked row's value, or null when it was closed.
@@ -33,7 +32,6 @@ export async function storyOptionsSheet({ title, avatar = "", groups, escapeHTML
             if (picked || event.target === dialog || event.target.closest("[data-sheet-cancel]")) dismiss();
         });
         signal?.addEventListener("abort", dismiss, { once: true });
-        dragToClose(dialog, dismiss);
         dialog.addEventListener("close", () => {
             signal?.removeEventListener("abort", dismiss);
             dialog.remove();

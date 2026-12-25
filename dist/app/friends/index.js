@@ -450,15 +450,12 @@ export function createFriends({
         const slot = dialog.querySelector("[data-friend-profile-slot]");
         const { action, isPublic } = enabled() ? profileState() : { action: "none", isPublic: false };
         if (slot) {
-            const held = slot.contains(document.activeElement) && document.activeElement.dataset.friendProfileAct;
             slot.innerHTML = profileActionMarkup({
                 action, name: displayName(profile.person), isPublic,
                 request: action === "accept" ? flows.requestCard(profile.person) : null,
                 busy: store.isBusy(profile.person.user_id), chatAvailable: chatsOn(), opening: profile.opening, error: profile.error,
             });
             slot.hidden = !slot.innerHTML.trim();
-            // The lists answered and nothing changed: the button in focus keeps it.
-            if (held) slot.querySelector(`[data-friend-profile-act="${held}"]`)?.focus({ preventScroll: true });
         }
         const relation = dialog.querySelector("[data-friend-relation]");
         if (relation) {

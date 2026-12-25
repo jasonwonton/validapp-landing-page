@@ -8,22 +8,24 @@
 // answers, and the sheet is off while it saves. Without `controls` (the
 // server's kill switch) the four legacy switches in app.js stay.
 
-import { uiIcon } from "../ui-icons-more.js";
 import { actionSheet } from "../safety/action-sheet.js";
+
+const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
+const stroke = (body) => svg(`<g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${body}</g>`);
 
 // NotificationCategory: titles, subtitles and SF Symbols (drawn here).
 export const FINE_CATEGORIES = {
-    votes: { title: "Votes", subtitle: "When someone picks you or reveals you", icon: uiIcon("tap-filled")},
-    chats: { title: "Chats", subtitle: "Messages, Mementos and chat invites", icon: uiIcon("chat-pair-filled")},
-    for_you_messages: { title: "For You messages", subtitle: "Messages on your For You profiles", icon: uiIcon("message-fill")},
-    likes: { title: "Likes", subtitle: "Likes and reactions", icon: uiIcon("heart-filled")},
-    comments: { title: "Comments and mentions", subtitle: "Replies, tags and mentions", icon: uiIcon("at")},
-    followers: { title: "Followers", subtitle: "Follows and friend requests", icon: uiIcon("person-2-fill")},
-    plans: { title: "Plans and hangouts", subtitle: "Invites, changes and reminders", icon: uiIcon("calendar")},
-    streaks: { title: "Streaks and Mementos", subtitle: "Streak reminders and Memento time", icon: uiIcon("fire")},
-    tips: { title: "Tips and updates", subtitle: "Updates from Valid", icon: uiIcon("bell-filled")},
-    following: { title: "Following", subtitle: "New posts from public accounts you follow", icon: uiIcon("person-circle-check")},
-    for_you_posts: { title: "For You posts", subtitle: "Posts from your school, friends and people you follow", icon: uiIcon("play-box")},
+    votes: { title: "Votes", subtitle: "When someone picks you or reveals you", icon: svg('<path fill="currentColor" d="M9.6 2.5a2 2 0 0 1 2 2v5.6l.6-.1c.4-.6 1-.9 1.7-.9.6 0 1.1.3 1.5.7.4-.4 1-.6 1.5-.6.7 0 1.3.3 1.7.9l.3-.1c1.2 0 2.1 1 2.1 2.2v3.1c0 3.6-2.4 6.3-6.2 6.3h-1.2c-2 0-3.4-.7-4.6-2.3l-3.3-4.5a1.8 1.8 0 0 1 2.7-2.3l1.2 1.2V4.5a2 2 0 0 1 2-2Z"/>') },
+    chats: { title: "Chats", subtitle: "Messages, Mementos and chat invites", icon: svg('<path fill="currentColor" d="M3.5 3.5h9.5A3.5 3.5 0 0 1 16.5 7v4.2a3.5 3.5 0 0 1-3.5 3.5H8.2L4.6 17.4v-2.8A3.4 3.4 0 0 1 0 11.2V7a3.5 3.5 0 0 1 3.5-3.5Z" transform="translate(1.5 .5)"/><path fill="currentColor" d="M19.2 9.2h.3a3 3 0 0 1 3 3v3.6a3 3 0 0 1-2.4 3v2.6l-3.3-2.6h-4.2a3 3 0 0 1-2.6-1.5h3.8a5.4 5.4 0 0 0 5.4-5.4Z"/>') },
+    for_you_messages: { title: "For You messages", subtitle: "Messages on your For You profiles", icon: svg('<path fill="currentColor" d="M5 3.5h14A2.5 2.5 0 0 1 21.5 6v9a2.5 2.5 0 0 1-2.5 2.5h-8.3L6 21.3v-3.8H5A2.5 2.5 0 0 1 2.5 15V6A2.5 2.5 0 0 1 5 3.5Z"/>') },
+    likes: { title: "Likes", subtitle: "Likes and reactions", icon: svg('<path fill="currentColor" d="M12 20.6 10.6 19.3C5.6 14.8 2.4 11.9 2.4 8.3A4.9 4.9 0 0 1 7.4 3.4c1.7 0 3.4.8 4.6 2.1a6.2 6.2 0 0 1 4.6-2.1 4.9 4.9 0 0 1 5 4.9c0 3.6-3.2 6.5-8.2 11Z"/>') },
+    comments: { title: "Comments and mentions", subtitle: "Replies, tags and mentions", icon: stroke('<circle cx="12" cy="12" r="3.6"/><path d="M15.6 8.4v4.8a2.6 2.6 0 0 0 5.2 0V12a8.8 8.8 0 1 0-3.5 7"/>') },
+    followers: { title: "Followers", subtitle: "Follows and friend requests", icon: svg('<path fill="currentColor" d="M9 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7.5-.5a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM1.5 19.5c0-3.4 3.4-6 7.5-6s7.5 2.6 7.5 6v1h-15Zm16.2 1v-1c0-1.9-.8-3.6-2.2-4.9l1-.1c3.4 0 6 2 6 4.8v1.2Z"/>') },
+    plans: { title: "Plans and hangouts", subtitle: "Invites, changes and reminders", icon: stroke('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>') },
+    streaks: { title: "Streaks and Mementos", subtitle: "Streak reminders and Memento time", icon: svg('<path fill="currentColor" d="M12.6 2.3c.3 3-1.1 4.6-2.6 6.2-1.6 1.7-3.5 3.6-3.5 6.8a5.5 5.5 0 0 0 11 .2c0-2.2-1-3.9-2-5.1.1 1.5-.4 2.8-1.6 3.4.6-3.9-.5-8.8-1.3-11.5Z"/>') },
+    tips: { title: "Tips and updates", subtitle: "Updates from Valid", icon: svg('<path fill="currentColor" d="M12 2.2a1.6 1.6 0 0 1 1.6 1.5 6.2 6.2 0 0 1 4.6 6v3.9l2 2.9a1 1 0 0 1-.8 1.6H4.6a1 1 0 0 1-.8-1.6l2-2.9V9.7a6.2 6.2 0 0 1 4.6-6A1.6 1.6 0 0 1 12 2.2ZM9.2 19.3h5.6a2.8 2.8 0 0 1-5.6 0Z"/>') },
+    following: { title: "Following", subtitle: "New posts from public accounts you follow", icon: svg('<path fill="currentColor" d="M12 2.5a9.5 9.5 0 0 1 4.3 18L15 19a7.6 7.6 0 1 0-6 0l-1.3 1.5A9.5 9.5 0 0 1 12 2.5Zm0 4.5a3.3 3.3 0 1 1 0 6.6A3.3 3.3 0 0 1 12 7Zm7.8 8.6 1.4 1.4-4.4 4.5-2.6-2.6 1.4-1.4 1.2 1.2Z"/>') },
+    for_you_posts: { title: "For You posts", subtitle: "Posts from your school, friends and people you follow", icon: svg('<path fill="currentColor" d="M5 4h14a2.5 2.5 0 0 1 2.5 2.5v11A2.5 2.5 0 0 1 19 20H5a2.5 2.5 0 0 1-2.5-2.5v-11A2.5 2.5 0 0 1 5 4Zm5 4.3v7.4l6-3.7Z"/>') },
 };
 
 // NotificationCategory.fineGroups and fineOrder.
@@ -318,7 +320,7 @@ export function createFineNotificationControls(deps) {
             ? `<p class="settings-pause-until">${escapeHTML(pausedUntilText(value.pauseUntil))}</p>` : "";
         const quietOn = Boolean(value.quiet) || editingQuiet;
         container.innerHTML = `<section class="settings-pause-card${saving ? " saving" : ""}" aria-label="Pause all and Quiet hours">
-                <button class="settings-pause-button" type="button" data-fine-pause><span aria-hidden="true">${uiIcon("bell-slash")}</span>Pause all</button>
+                <button class="settings-pause-button" type="button" data-fine-pause><span aria-hidden="true">${svg('<path fill="currentColor" d="M12 2.2a1.6 1.6 0 0 1 1.6 1.5 6.2 6.2 0 0 1 4.6 6v3.9l2 2.9a1 1 0 0 1-.8 1.6H4.6a1 1 0 0 1-.8-1.6l2-2.9V9.7a6.2 6.2 0 0 1 4.6-6A1.6 1.6 0 0 1 12 2.2ZM9.2 19.3h5.6a2.8 2.8 0 0 1-5.6 0Z"/><path d="m3.5 2.5 17 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>')}</span>Pause all</button>
                 ${pausedLine}
                 <hr>
                 <button class="settings-quiet-switch${quietOn ? " on" : ""}" type="button" role="switch" aria-checked="${quietOn}" data-fine-quiet-switch><span>Quiet hours</span><span class="settings-switch" aria-hidden="true"><span></span></span></button>

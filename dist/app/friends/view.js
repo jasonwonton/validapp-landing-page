@@ -16,7 +16,7 @@
 //   Quick Add      [data-quick-add-act] hide | see-all | follow | follow-back | dismiss | open
 //   Profile        [data-friend-profile-act] add | cancel | unfollow | remove | accept | chat
 
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { ACTION_ICONS } from "../safety/action-sheet-view.js";
 import { PERSON_SAFETY_COPY } from "../safety/person-safety.js";
@@ -36,9 +36,21 @@ const attr = escapeHTML;
 
 // The iPhone's symbols for this page that the shared set (ui-icons.js, in the
 // first load) has no match for: heavier, filled, or thinner than its own.
-const ICONS = { add: "person-badge-plus", remove: "close", addBack: "check", expand: "chevron-down", again: "refresh", clear: "close-circle-filled", clock: "clock-filled" };
+const ICONS = {
+    // person.badge.plus: an outlined person, a filled disc with the plus cut out.
+    add: [2.7, '<circle cx="9.7" cy="6" r="4"/><path d="M10.6 20.6H3.7c-1 0-1.6-.8-1.3-1.7 1-3.2 4-5.2 7.3-5.2.9 0 1.8.1 2.6.4"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M18 11.6a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6Zm-1 2.6v2.2h-2.2v2H17v2.2h2v-2.2h2.2v-2H19v-2.2Z"/>'],
+    remove: [2.3, '<path d="m1.8 1.8 20.4 20.4M1.8 22.2 22.2 1.8"/>'],
+    addBack: [2.3, '<path d="M1.6 13.6 8.6 22.4 22.4 1.8"/>'],
+    expand: [3.6, '<path d="m2.2 6.6 9.8 9.8 9.8-9.8"/>'],
+    again: [2.8, '<path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1L20.5 8.4M20.7 3v5.6h-5.6"/>'],
+    clear: [0, '<path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20ZM8.6 7.2 7.2 8.6l3.4 3.4-3.4 3.4 1.4 1.4 3.4-3.4 3.4 3.4 1.4-1.4-3.4-3.4 3.4-3.4-1.4-1.4-3.4 3.4Z"/>'],
+    clock: [0, '<path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm-1 4v6.6l4.4 2.6 1-1.7-3.4-2V6Z"/>'],
+};
 
-export const icon = (name) => uiIcon(ICONS[name]);
+export function icon(name) {
+    const [width, paths] = ICONS[name];
+    return `<svg class="ui-icon" data-ui-icon="friends-${name}" viewBox="0 0 24 24" fill="none" stroke="${width ? "currentColor" : "none"}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+}
 
 /** A round face: the photo, or the first letter. */
 export function faceMarkup(person, { url = null, size = "row", name = null } = {}) {
@@ -96,7 +108,7 @@ export function noticesMarkup({ limit, error }) {
     const limitMarkup = limit
         ? `<p class="friends-limit" data-friends-limit>${icon("clock")}<span>${escapeHTML(limit)}</span></p>` : "";
     const errorMarkup = error && error !== limit
-        ? `<button class="friends-error" type="button" data-friends-action="dismiss-error" aria-description="${attr(COPY.dismissesMessage)}">${uiIcon("alert-circle-filled", "friends-error-mark")}<span>${escapeHTML(error)}</span>${uiIcon("close")}</button>` : "";
+        ? `<button class="friends-error" type="button" data-friends-action="dismiss-error" aria-description="${attr(COPY.dismissesMessage)}"><span class="friends-error-mark" aria-hidden="true">!</span><span>${escapeHTML(error)}</span>${uiIcon("close")}</button>` : "";
     return limitMarkup + errorMarkup;
 }
 
@@ -352,7 +364,7 @@ export function profileActionMarkup({ action, request, name, isPublic = false, b
         </div>${errorLine}`;
     case "friends":
         return `<div class="friend-profile-actions is-friends">
-            <span class="friend-profile-badge">${uiIcon("checkmark-circle-filled")}<span>${escapeHTML(COPY.friendsBadge)}</span></span>
+            <span class="friend-profile-badge">${uiIcon("check")}<span>${escapeHTML(COPY.friendsBadge)}</span></span>
             ${chatAvailable ? `<button class="secondary-button friend-profile-button is-quiet" type="button" data-friend-profile-act="chat" aria-label="${attr(COPY.chatWith(name))}" ${opening ? 'disabled aria-busy="true"' : ""}>${opening ? spinner : `${uiIcon("message-fill")}<span>${escapeHTML(COPY.chat)}</span>`}</button>` : ""}
         </div>${errorLine}`;
     // Someone the viewer blocked: in place of Add and Chat (app.js asks, then unblocks).

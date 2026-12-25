@@ -2,7 +2,6 @@ import { mergedStickers } from "./sticker-reactions.js";
 import { escapeChatHTML, safeMediaURL } from "./models.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { thumbHashDataURL } from "./thumbhash.js";
-import { uiIcon } from "../ui-icons-more.js";
 
 // Photos sent together (ChatPhotoGroup on iPhone): 2 to 8 photo messages that
 // share photo_group_id. The room draws them as one block and acts on them as
@@ -146,5 +145,5 @@ export function groupStatusMarkup(row) {
         return `<small class="chat-group-status" data-group-progress="${group}" role="progressbar" aria-label="Sending photo…" aria-valuemin="0" aria-valuemax="100">${row.send_stalled ? "Still sending photo…" : ""}</small>`;
     }
     if (row.delivery_state !== "failed") return "";
-    return `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-photo-group="${group}" aria-label="Not sent. Tap to retry">${uiIcon("alert-circle-filled")}Not sent · Tap to retry</button><button class="chat-discard" type="button" data-discard-photo-group="${group}" aria-label="Remove unsent media">Delete</button></div>`;
+    return `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-photo-group="${group}" aria-label="Not sent. Tap to retry">Not sent · Tap to retry</button><button class="chat-discard" type="button" data-discard-photo-group="${group}" aria-label="Remove unsent media">Delete</button></div>`;
 }

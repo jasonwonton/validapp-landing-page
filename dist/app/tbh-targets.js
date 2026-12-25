@@ -1,4 +1,3 @@
-import { uiIcon } from "./ui-icons-more.js";
 import { reconcileKeyedElements } from "./keyed-list.js";
 
 function tbhTargetStatus(target) {
@@ -36,7 +35,7 @@ export function createTargetPicker({ api, profile, current, signal, classmatePic
             html: classmatePickerRowMarkup(target, {
                 dataAttribute: `data-tbh-target="${escapeHTML(target.user_id)}"`,
                 disabled: target.state !== "eligible",
-                trailingMarkup: target.state === "eligible" ? '<span class="classmate-picker-chevron" aria-hidden="true">' + uiIcon("next") + '</span>' : `<small>${escapeHTML(tbhTargetStatus(target))}</small>`,
+                trailingMarkup: target.state === "eligible" ? '<span class="classmate-picker-chevron" aria-hidden="true">›</span>' : `<small>${escapeHTML(tbhTargetStatus(target))}</small>`,
             }),
         }));
         if (busy()) {

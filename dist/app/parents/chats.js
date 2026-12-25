@@ -132,7 +132,7 @@ function messagesScreen(ctx, room, read) {
     }
 
     async function options(message) {
-        const choice = await actionSheet({ title: COPY.messageMenu(message.sender), cancelLabel: VIEW_COPY.cancel, actions: [{ value: "report", label: COPY.reportMessage, icon: "flag-line", destructive: true }] });
+        const choice = await actionSheet({ title: COPY.messageMenu(message.sender), cancelLabel: VIEW_COPY.cancel, actions: [{ value: "report", label: COPY.reportMessage, icon: "flag", destructive: true }] });
         if (choice === "report" && ctx.alive()) await openReport({ client: ctx.client, childId: ctx.childId, target: { kind: "chat_message", itemId: message.id, summary: `${message.sender}: ${message.body}` } });
     }
 

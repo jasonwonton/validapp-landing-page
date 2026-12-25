@@ -103,10 +103,10 @@ export function peopleSearch({ current, api, owner, signal, friends, input, host
         const id = button.dataset.searchPerson;
         const person = visible.get(id);
         if (!person || !allowed(id)) return;
-        feedback("selection");
         const ready = await ensureBlocks({ feed: true });
         if (!button.isConnected || !foreground()) return;
         if (!ready || !allowed(id)) return render();
+        feedback("selection");
         input.blur();
         return openProfile(personCard(person));
     }

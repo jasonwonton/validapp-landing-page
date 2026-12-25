@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { linkUsername, targetFromSearch } from "../add-link/model.js";
 import { linkFromSearch } from "../routes/deep-links.js";
 
@@ -123,7 +123,7 @@ export function renderLinkCard(href) {
     if (!target) return "";
     // Its own card, filled by link-cards.js once the row is on screen.
     if (target.kind !== "quiz") {
-        const shape = target.kind === "post" ? "post" : ["profile", "add"].includes(target.kind) ? "person" : "link";
+        const shape = ["post", "profile"].includes(target.kind) ? target.kind : "link";
         return `<span class="chat-link-card ${shape}" data-link-card="${target.kind}" data-link-value="${target.value}"></span>`;
     }
     const [icon, title, action] = QUIZ_CARD;

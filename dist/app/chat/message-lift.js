@@ -2,32 +2,10 @@
 // once, lifts when the hold lands, and its reactions and actions spring out
 // above and below it. The finger can slide straight to one and let go.
 import { setRuntimeStyles } from "../runtime-style.js";
-import { uiIcon } from "../ui-icons-more.js";
 
 export const HOLD_MS = 300;
 const EDGE = 12, GAP = 8, SLIDE = 14, REACH = 26;
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-// What a swipe to reply uncovers: it stays at the list's leading edge and
-// grows in while the row moves (ChatMessageBubble.row).
-export function showReplyArrow(row, offset) {
-    let arrow = row.querySelector(":scope > .reply-arrow");
-    if (!arrow) {
-        arrow = document.createElement("i");
-        arrow.className = "reply-arrow";
-        arrow.setAttribute("aria-hidden", "true");
-        arrow.innerHTML = uiIcon("reply");
-        const list = row.parentElement;
-        const edge = list.getBoundingClientRect().left + parseFloat(getComputedStyle(list).paddingLeft);
-        row.append(arrow);
-        setRuntimeStyles(arrow, { left: `${edge - row.getBoundingClientRect().left}px` });
-    }
-    setRuntimeStyles(arrow, {
-        opacity: String(Math.min(1, offset / 36)),
-        transform: `translateX(${-offset}px) scale(${0.82 + Math.min(1, offset / 70) * 0.18})`,
-    });
-}
-export const hideReplyArrow = (row) => row.querySelector(":scope > .reply-arrow")?.remove();
 
 let styled = false;
 export function ensureLiftStyles() {

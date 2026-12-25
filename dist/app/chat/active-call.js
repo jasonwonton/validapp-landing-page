@@ -1,5 +1,5 @@
 import { remaining } from "../calls/active.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 
 // Discovery never answers a call. The controller rechecks the server after
 // the viewer's explicit tap, including when a stale banner survived an outage.
