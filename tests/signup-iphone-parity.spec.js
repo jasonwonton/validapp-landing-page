@@ -171,6 +171,8 @@ test("after sign-up: Invite Friends with Snapchat on top and each friend's mutua
     await expect(riley).toContainText("2 mutuals");
     await expect(riley).toContainText(/1 vote|voted for Riley/);
     await expect(invite.getByRole("button", { name: "Share", exact: true })).toBeVisible();
+    // The friends just picked have numbers here: several can be invited at once from a phone.
+    await expect(invite.getByRole("checkbox")).toHaveCount(await page.evaluate(() => /Android/.test(navigator.userAgent)) ? 2 : 0);
     await invite.getByRole("button", { name: "Done" }).click();
     await expect(page.locator("#playPanel")).toBeVisible();
 });

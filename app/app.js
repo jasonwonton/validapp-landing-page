@@ -3886,13 +3886,14 @@ function openEarnGodModeDialog() {
 
 // InviteFriendsView's rows on the invite page: the contacts Play's invite list
 // shows, each with an Invite whose friend counts toward God Mode.
-let earnInvited = new Set();
+let earnInvited = new Set(), earnSeveral = null;
 function renderEarnContacts({ loading = false } = {}) {
     const contacts = invitablePlayContacts();
     $("#earnInviteContacts").innerHTML = contacts.length ? playInviteListMarkup(contacts)
         : loading ? '<span class="play-spinner" role="status" aria-label="Loading"></span>'
             : `<div class="play-invite-empty">${playInviteEmptyMarkup()}</div>`;
     earnInvited.forEach(markEarnInvited);
+    earnSeveral?.draw();
 }
 
 function markEarnInvited(key) {
@@ -3916,6 +3917,19 @@ function openInviteFriendsDialog(surface = "god_mode_earn") {
     const dialog = mountUIRoot($("#earnGodModeDialog"));
     dialog.dataset.surface = surface;
     earnInvited = new Set();
+    const visit = new AbortController();
+    dialog.addEventListener("close", () => visit.abort(), { once: true });
+    earnSeveral = severalInvites({
+        sheet: surface, godMode: true, root: dialog, place: () => dialog, signal: visit.signal,
+        shown: () => dialog.open, rows: () => invitablePlayContacts().filter((contact) => !earnInvited.has(playContactKey(contact))),
+        invited(people) {
+            for (const contact of people) {
+                markEarnInvited(playContactKey(contact));
+                if (contact.invite_suggested) recordPlayInvited(contact);
+            }
+            void refreshInviteStatus();
+        },
+    });
     void loadEarnContacts();
     dialog.querySelector(".earn-god-mode-actions").inert = false;
     dialog.querySelector("[data-share-god-mode-invite][aria-busy]")?.removeAttribute("aria-busy");
@@ -3958,6 +3972,7 @@ async function shareGodModeInvite(button, channel, contact = null) {
         if (current() && visible()) status.textContent = receipt || "";
         if (contact && receipt !== undefined && current()) {
             markEarnInvited(playContactKey(contact));
+            earnSeveral?.draw();
             if (contact.invite_suggested) recordPlayInvited(contact);
         }
     } catch (error) {
@@ -8862,6 +8877,28 @@ function playInviteRowMarkup(contact) {
 const playInviteListMarkup = (contacts, more = true) => `<ul class="play-invite-list" aria-label="Contacts to invite">${contacts.map(playInviteRowMarkup).join("")}</ul>${more ? playChooseMarkup("secondary-button play-invite-choose", "Choose More Friends") : ""}`;
 const playChooseMarkup = (className, label) => `<button class="${className}" type="button" data-choose-friends>${label}</button>`;
 const playInviteEmptyMarkup = () => `<span class="play-invite-empty-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><strong>No contacts to invite</strong><p>Invite your friends to join Valid!</p>${playChooseMarkup("primary-button", "Choose Friends")}`;
+// The invite sheets where several friends can be picked at once, by the surface
+// their invites come from. "god_mode_earn" and "profile_invite" are the God Mode ones.
+const SEVERAL_INVITES = new Set(["play_lock", "play_congrats", "play_midround", "feed", "main_tab"]);
+
+/** Several at once in a sheet of Invite rows (contacts/pick-list.js), as soon as this tab has one of their numbers. */
+function severalInvites({ sheet, rows, ...options }) {
+    const list = () => rows().map((contact) => ({ ...contact, id: playContactKey(contact).toLowerCase(), name: cleanDisplayName(contact.name) }));
+    let made = null, making = false;
+    return {
+        /** After the rows are drawn, or one of them was invited. */
+        draw() {
+            if (made) return made.draw();
+            if (making || !SEVERAL_INVITES.has(sheet) || !rows().some(invitePhone)) return;
+            making = true;
+            void contacts().then((flow) => flow.pickList({ surface: () => sheet, ...options, rows: list }))
+                .then((pickList) => { made = pickList; }).catch(() => null).finally(() => { making = false; });
+        },
+        /** Somebody is still picked. */
+        waiting: () => Boolean(made?.waiting().length),
+    };
+}
+
 const playInvitedMark = () => Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" });
 
 // InviteFriendsView: "Unlock More Polls" from the lock screen, "Invite
@@ -8877,7 +8914,29 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
     dialog.className = "ui-sheet play-invite-dialog";
     dialog.setAttribute("aria-labelledby", "playInviteTitle");
     const snapchat = `<div class="play-invite-snapchat"><img src="../assets/app/snapchat-logo.webp" width="40" height="40" decoding="async" alt=""><span><strong>Share on Snapchat</strong><small>Invite your friends to join</small></span><button type="button" data-play-invite-snapchat>Share</button></div>`;
-    const sent = new Set();
+    const sent = new Set(), visit = new AbortController();
+    const surfaceOf = (contact) => contact?.votes_label ? `${surface}_votes` : surface;
+    const markInvited = (key) => {
+        sent.add(key);
+        dialog.querySelector(`[data-play-invite-contact="${CSS.escape(key)}"]`)?.replaceWith(playInvitedMark());
+    };
+    const several = severalInvites({
+        sheet: surface, surface: surfaceOf, root: dialog, place: () => dialog.querySelector(".play-invite-sheet"), signal: visit.signal,
+        shown: () => dialog.open && available(), rows: () => contacts.filter((contact) => !sent.has(playContactKey(contact))),
+        invited(people) {
+            for (const contact of people) markInvited(playContactKey(contact));
+            for (const contact of people) success(contact);
+        },
+    });
+    let succeeded = false;
+    const success = (contact = null) => {
+        if (!available()) return;
+        if (contact?.invite_suggested) recordPlayInvited(contact);
+        if (!unlock) return;
+        succeeded = true;
+        // Whoever else is picked is still to be invited.
+        if (!several.waiting()) dialog.close();
+    };
     const draw = () => { dialog.innerHTML = `<div class="play-invite-sheet">
         <div class="play-invite-toolbar"><span class="ui-sheet-grabber" aria-hidden="true"></span><button class="play-invite-done" type="button" data-play-invite-done>${mode === "midround" ? "Not now" : "Done"}</button></div>
         <header class="play-invite-header"><div><img src="../assets/app/letter_aligned.webp" width="96" height="96" decoding="async" alt=""><h2 id="playInviteTitle">${unlock ? "Unlock More Polls" : "Invite Friends"}</h2></div><p>${unlock ? "Invite one friend to earn an unlock for your next poll set." : "Valid is more fun when there are more classmates"}</p></header>
@@ -8885,21 +8944,14 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
             ? `<div class="play-invite-scroll">${snapchat}${playInviteListMarkup(contacts, mode !== "midround")}</div>`
             : `<div class="play-invite-empty">${playInviteEmptyMarkup()}<button class="play-invite-snapchat-button" type="button" data-play-invite-snapchat><img src="../assets/app/snapchat-logo.webp" width="28" height="28" decoding="async" alt="">Share on Snapchat</button><button class="play-invite-messages-button" type="button" data-play-invite-messages>${uiIcon("message-fill")}Invite via Messages</button></div>`}
     </div>`;
-        for (const key of sent) dialog.querySelector(`[data-play-invite-contact="${CSS.escape(key)}"]`)?.replaceWith(playInvitedMark());
+        sent.forEach(markInvited);
+        several.draw();
     };
     draw();
     // Friends picked over this sheet join it.
     const redraw = () => { contacts = invitablePlayContacts(); draw(); };
     if (mode !== "midround") window.addEventListener("valid:contacts-changed", redraw);
     return new Promise((resolve) => {
-        let succeeded = false;
-        const success = (contact = null) => {
-            if (!available()) return;
-            if (contact?.invite_suggested) recordPlayInvited(contact);
-            if (!unlock) return;
-            succeeded = true;
-            dialog.close();
-        };
         dialog.addEventListener("click", async (event) => {
             if (event.target === dialog) {
                 const box = dialog.getBoundingClientRect();
@@ -8914,13 +8966,14 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
             const invite = event.target.closest("[data-play-invite-contact]");
             if (!invite) return;
             const contact = contacts.find((item) => playContactKey(item) === invite.dataset.playInviteContact);
-            if (!await share("web", invite, contact?.votes_label ? `${surface}_votes` : surface, contact)) return;
-            sent.add(invite.dataset.playInviteContact);
-            dialog.querySelector(`[data-play-invite-contact="${CSS.escape(invite.dataset.playInviteContact)}"]`)?.replaceWith(playInvitedMark());
+            if (!await share("web", invite, surfaceOf(contact), contact)) return;
+            markInvited(invite.dataset.playInviteContact);
+            several.draw();
             success(contact);
         });
         dialog.addEventListener("close", () => {
             window.removeEventListener("valid:contacts-changed", redraw);
+            visit.abort();
             dialog.remove();
             resolve(succeeded);
             if (succeeded) void handlePlayInviteSuccess();
