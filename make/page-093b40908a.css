@@ -1,4 +1,3 @@
-/* The one page on the site, validapp.lol/make. It looks like the rest of the site: mint, black edges, hard shadows. */
 @font-face {
   font-family: Jua;
   src: url(/make/jua-9e5d6cadbb.woff2) format("woff2");
@@ -53,7 +52,6 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .button:hover { background: var(--aqua); }
 :is(.go, .button):active { transform: translate(2px, 3px); box-shadow: 1px 1px 0 #000; }
 
-/* ---------- The first screen ---------- */
 .intro p { margin-top: 8px; color: var(--quiet); font-size: 20px; line-height: 1.25; text-wrap: balance; }
 .computer { position: relative; margin: 26px 5px 40px; padding: 12px 9px 23px; border: 5px solid #000; border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--aqua); }
 .computer::before, .computer::after { content: ""; position: absolute; }
@@ -97,7 +95,6 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .send p { margin-top: 13px; color: var(--quiet); font-size: 17px; }
 .send b { color: var(--ink); }
 
-/* ---------- On a phone: what you can make, then filters ---------- */
 .steps, .lesson { display: none; }
 .filter { display: grid; grid-template-columns: 36% 1fr; align-items: center; gap: 22px; padding: 30px 0 44px; border-top: var(--edge); }
 .handset { position: relative; overflow: hidden; aspect-ratio: 9 / 17; border: 6px solid #000; border-radius: 25px; background: #000; }
@@ -106,7 +103,6 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .filter p { margin-top: 4px; color: var(--quiet); line-height: 1.23; }
 .filter .button { margin-top: 16px; }
 
-/* ---------- What can you make? One of each, to play ---------- */
 .makes { padding-bottom: 44px; }
 #games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
 .makes .all { display: inline-block; margin-top: 20px; padding: 10px 0; font-size: 20px; }
@@ -121,7 +117,6 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .card em i { font-style: normal; }
 .card .bubble { padding: 10px 12px; border-radius: 4px 18px 18px; font-size: 16px; quotes: none; }
 
-/* ---------- Playing one ---------- */
 dialog { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--ink); color: #fff; }
 dialog[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
 #screens { --tall: calc(100dvh - 116px); display: flex; justify-content: center; gap: 20px; }
@@ -142,7 +137,6 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .private { padding-inline: 16px; color: #b9d2cd; font-size: 14px; line-height: 1.2; text-align: center; }
 #toast { position: fixed; inset: auto 0 24px; width: max-content; max-width: calc(100vw - 40px); margin: 0 auto; padding: 12px 20px; border: var(--edge); border-radius: 18px; background: #fff; color: var(--ink); text-align: center; }
 
-/* ---------- On a laptop ---------- */
 @media (min-width: 760px) and (hover: hover) {
   body { padding-inline: 4.5vw; }
   body > header, main { max-width: 1360px; }
