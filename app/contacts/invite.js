@@ -14,9 +14,10 @@ export function contactMessage(sender, votes = 0) {
 }
 
 // Android's Messages decodes the whole address before it looks for the text, so
-// even an encoded & in a name or a school ends the message there, without the
-// link, and a % or + is decoded twice. Their full-width twins look the same and arrive.
-const forAndroid = (words) => words.replace(/[&%+]/g, (mark) => String.fromCharCode(mark.charCodeAt(0) + 0xFEE0));
+// even an encoded & in a name, a school or a plan ends the message there, without
+// the link, and a % or + is decoded twice. Their full-width twins look the same and
+// arrive. Only for words: a link has to stay as it is.
+export const forAndroid = (words) => words.replace(/[&%+]/g, (mark) => String.fromCharCode(mark.charCodeAt(0) + 0xFEE0));
 
 /** The one form iPhone and Android both read. */
 export const messagesLink = (phone, text) => `sms:${phone ? `+1${String(phone).replace(/\D/g, "").slice(-10)}` : ""}?&body=${encodeURIComponent(text)}`;
