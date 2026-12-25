@@ -7,7 +7,7 @@
 // app.js), held in memory. One goes to the server for its invite and into the
 // Messages link, and nowhere else: rows carry their place in the list.
 
-import { openMessages } from "../contacts/invite.js";
+import { forAndroid, openMessages } from "../contacts/invite.js";
 import { COPY } from "../contacts/model.js";
 import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
@@ -82,8 +82,10 @@ export function createContactInvites({host,api,user,path,current,signal,redraw,h
     window.addEventListener("valid:contacts-changed",() => void load(host.contacts()),{signal});
 
     // The person's own Messages, or the share sheet with the words where there is none.
-    async function compose(contact,words) {
-        if (host.apple || host.android) return openMessages(host,contact.phone,words);
+    async function compose(contact,{message:words,url}) {
+        // The plan's name is in the words, as someone typed it.
+        if (host.android) return openMessages(host,contact.phone,words.split(url).map(forAndroid).join(url));
+        if (host.apple) return openMessages(host,contact.phone,words);
         if (!navigator.share) {
             await navigator.clipboard.writeText(words);
             host.showToast("Invite link copied");
@@ -111,7 +113,7 @@ export function createContactInvites({host,api,user,path,current,signal,redraw,h
         try {
             draft = await post("",{body:JSON.stringify({phone_number:contact.phone})});
             if (!current()) return;
-            const composed = compose(contact,draft.message);
+            const composed = compose(contact,draft);
             // A page can't tell that Messages never opened, so no row waits for it.
             if (host.apple || host.android) done();
             if (!await composed) return;

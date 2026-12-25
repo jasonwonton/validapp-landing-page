@@ -90,6 +90,33 @@ test("Text opens Messages to that contact with the server's words and the Hangou
     await expect(screen.getByRole("button", { name: "Zara Novak, invited" })).toBeVisible();
 });
 
+// Android's Messages decodes the whole address before it looks for the text.
+const onAndroid = (link) => decodeURIComponent(decodeURIComponent(link).split("&").find((part) => part.startsWith("body=")).slice(5).replaceAll("+", " "));
+const onIPhone = (link) => decodeURIComponent(link.split("&").find((part) => part.startsWith("body=")).slice(5));
+
+for (const [phone, read, name] of [["Android", onAndroid, "Bowling ＆ pizza, 50％ off ＋ prizes"], ["iPhone", onIPhone, "Bowling & pizza, 50% off + prizes"]]) {
+    test(`on ${phone}, a plan's name with & in it arrives whole, and so does the link`, async ({ page }) => {
+        if (phone === "iPhone") await device(page, IPHONE, null);
+        else await device(page, "Mozilla/5.0 (Linux; Android 15; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36", "Android");
+        const screen = await inviteFriends(page);
+        await page.evaluate(async (path) => {
+            const { DemoAPI } = await import(path);
+            const request = DemoAPI.prototype.request;
+            DemoAPI.prototype.request = async function (url, options) {
+                const answer = await request.call(this, url, options);
+                if (!url.endsWith("/contact-invites")) return answer;
+                window.planLink = answer.url;
+                return { ...answer, message: answer.message.replace("🎬 Movie", "🎳 Bowling & pizza, 50% off + prizes") };
+            };
+        }, modulePath("demo-api.js"));
+        await choose(page, screen);
+        await screen.getByRole("button", { name: "Text Zara Novak an invite" }).click();
+        await expect(screen.getByRole("button", { name: "Zara Novak, invited" })).toBeVisible();
+        const [text] = await opened(page);
+        expect(read(text)).toBe(`You got invited to a plan: 🎳 ${name} · this weekend — join on Valid: ${await page.evaluate(() => window.planLink)}`);
+    });
+}
+
 for (const theme of ["light", "dark"]) test(`one search finds friends and contacts in ${theme}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 393, height: 852 });
     await page.emulateMedia({ colorScheme: theme });
