@@ -538,7 +538,8 @@ export class ValidAPI {
         return this.request(`/users/${userId}/poll-participation`, { method: "PUT", body: JSON.stringify({ in_polls: inPolls }) });
     }
 
-    // Privacy: Texts (GET answers {available, pick_texts, texts_to_me}; PUT sends only the choices given).
+    // Privacy: Texts (GET answers {available, pick_texts, texts_to_me} and, for Play's question, ask_pick_texts and
+    // pick_text_example; PUT sends only the choices given, and from the question its source and copy).
     getTextSettings(userId) {
         return this.request(`/users/${userId}/text-settings`);
     }

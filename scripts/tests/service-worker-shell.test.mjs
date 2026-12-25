@@ -92,6 +92,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["chat/save-to-phone.js", "saving a chat photo or video downloads it first"],
     ["chat/details.js", "Chat details reads the members and saves every change on the server"],
     ["play-extras/end-card.js", "the end of a round shows the school's own For You posts, which play from the network"],
+    ["play-extras/text-question.js", "the question about texting friends is asked only when the server says so, and saves its answer there"],
     ["play-extras/midround-invite.js", "the mid-round invite reads the account's invite progress from the server"],
     ["feedback/index.js", "the feedback card sends to the server"],
     ["feedback/notice.js", "the team's replies come from the server; offline the next return asks again"],

@@ -1,6 +1,6 @@
 // The icons no first screen needs (see ui-icons.js). Import uiIcon from here in
 // every module that loads on demand; app.js loads this file once it is idle.
-import { addIcons, fillIcons, shapes, uiIcon } from "./ui-icons.js";
+import { addIcons, fillIcons, shapes, uiIcon as draw } from "./ui-icons.js";
 
 const { line, solid, cut, full } = shapes;
 addIcons({
@@ -211,4 +211,12 @@ addIcons({
     "bubble-right": [23.8, line("M18.6 3.28H5.4c-1.66 0-3 1.34-3 3v7.7c0 1.66 1.34 3 3 3h6.5l3.6 3.5c.21.22.53.3.82.19 .29-.11.48-.38.48-.69v-3h1.8c1.66 0 3-1.34 3-3V6.28c0-1.66-1.34-3-3-3Z")],
     mobile: [24.4, line("M9.3 2.3h5.4a2.9 2.9 0 0 1 2.9 2.9v13.6a2.9 2.9 0 0 1-2.9 2.9h-5.4a2.9 2.9 0 0 1-2.9-2.9v-13.6a2.9 2.9 0 0 1 2.9-2.9Z"), line("M10.9 5.3h2.2")],
 });
-export { fillIcons, uiIcon };
+export { fillIcons };
+
+/**
+ * uiIcon, as a function of this file's own rather than passed on: in the release
+ * build only that makes a module that draws an icon as it loads wait for the icons above.
+ */
+export function uiIcon(name, className) {
+    return draw(name, className);
+}
