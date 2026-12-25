@@ -2,7 +2,7 @@
 // refused or didn't finish (CameraFilterWaitingView): what it says, then its
 // buttons right under it, the main one first.
 import { action, el, quiet } from "./create-sheet.js";
-import { isPictureRefused, isRefused, NOT_BUILT } from "./job.js";
+import { isPictureRefused, isRefused, isUndrawable, NOT_BUILT } from "./job.js";
 
 /** CameraFilterCutoutPrompt.refusal: what a refused picture says, here and on the picture's card. */
 export const pictureRefusal = (reason) => reason === "real_person"
@@ -15,6 +15,7 @@ const STAGES = ["Design", "Glow", "Pieces"];
 function words(job) {
     if (isPictureRefused(job)) return pictureRefusal(job.refusalReason);
     if (job.phase === "offline") return { title: "Can't connect", message: "Check your connection, then retry." };
+    if (isUndrawable(job)) return { title: job.failure, message: null };
     if (job.phase === "failed") return {
         title: isRefused(job) ? "Give it a new twist" : "Your filter didn’t finish",
         message: job.failure === NOT_BUILT && job.jobId ? "Your idea is still here, and you have your try back." : job.failure,
@@ -45,7 +46,7 @@ export function jobScreen(job, does) {
     const back = (main = false) => (main ? action : quiet)("Back to camera", does.back), stop = quiet("Stop making", does.stop);
     let buttons;
     if (failed && isPictureRefused(job)) buttons = [action(COLORS_ONLY, does.colors), hasIdea && quiet("Edit my idea", does.edit), back()];
-    else if (failed && isRefused(job)) buttons = [...(hasIdea ? [action("Edit my idea", does.edit), quiet("Try Tiny crown", does.starter)] : [action("Try Tiny crown", does.starter)]), back()];
+    else if (failed && (isRefused(job) || isUndrawable(job))) buttons = [...(hasIdea ? [action("Edit my idea", does.edit), quiet("Try Tiny crown", does.starter)] : [action("Try Tiny crown", does.starter)]), back()];
     else if (failed) buttons = [does.count && el("p", { class: "maker-count", text: does.count }), action("Try again", does.retry), quiet("Edit idea", does.edit), back()];
     else if (job.phase === "offline") buttons = [action("Retry", does.check), back(), stop];
     else buttons = [job.phase === "stalled" && quiet("Check again", does.check), back(true), stop];

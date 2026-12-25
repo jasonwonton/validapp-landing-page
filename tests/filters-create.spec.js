@@ -274,6 +274,7 @@ const refusals = [
     { job: 'refused', title: 'Give it a new twist', line: 'That filter isn\'t available. Try different words.', buttons: ['Edit my idea', 'Try Tiny crown', 'Back to camera'] },
     { job: 'failed', title: 'Your filter didn’t finish', line: 'Your idea is still here, and you have your try back.', buttons: ['Try again', 'Edit idea', 'Back to camera'] },
     { job: 'undrawable', title: 'Your filter didn’t finish', line: 'That filter couldn\'t be created.', buttons: ['Try again', 'Edit idea', 'Back to camera'] },
+    { job: 'cannotdraw', title: 'We couldn\'t make that filter', buttons: ['Edit my idea', 'Try Tiny crown', 'Back to camera'] },
     { job: 'picture', picture: true, title: 'We can\'t use that picture', line: 'We couldn\'t put what\'s in your picture in a filter. You can still make one from its colors.', buttons: ['Make a filter from its colors', 'Back to camera'] },
     { job: 'person', picture: true, title: 'We can only use its colors', line: /We can't put real people in filters\./, buttons: ['Make a filter from its colors', 'Back to camera'] },
 ];
@@ -287,7 +288,7 @@ for (const { job, picture, title, line, buttons } of refusals) {
         } else await create(page);
         await expect(bar(page).getByText('Making your filter…')).toBeVisible();
         await expect(sheet(page).getByRole('heading', { name: title })).toBeVisible();
-        await expect(sheet(page).getByText(line)).toBeVisible();
+        if (line) await expect(sheet(page).getByText(line)).toBeVisible();
         expect(await sheet(page).locator('.maker-choices button').allTextContents()).toEqual(buttons);
         await shot(page, `job-${job}`);
         expect(await page.evaluate(() => fm.filters.wears)).toEqual([]);
@@ -298,7 +299,7 @@ for (const { job, picture, title, line, buttons } of refusals) {
         await expect(sheet(page).getByRole('heading', { name: title })).toBeVisible();
         await page.evaluate(() => { fm.server.outcome = 'ready'; });
         await button(sheet(page), buttons[0]).click();
-        if (job === 'refused') {
+        if (['refused', 'cannotdraw'].includes(job)) {
             await expect(sheet(page).getByRole('textbox', { name: 'What should your filter do?' })).toHaveValue('Neon cat ears');
             await expect(bar(page)).toBeHidden();
             return;

@@ -168,8 +168,9 @@ export function demoFiltersAPI() {
             if (outcome === "stuck" || age < (outcome === "slow" ? 8_000 : 900)) return open;
             if (outcome === "undrawable") return { ...open, status: "ready", filter: read(server.rows.find((row) => row.filter.name === "Blue hair")).filter };
             // Its try comes back.
-            if (["failed", "refused", "picture", "person"].includes(outcome) && !job.returned) { job.returned = true; server.remaining += 1; keep(); }
+            if (["failed", "refused", "picture", "person", "cannotdraw"].includes(outcome) && !job.returned) { job.returned = true; server.remaining += 1; keep(); }
             if (outcome === "failed") return { ...open, status: "failed", error: "That filter could not be built. Please try again." };
+            if (outcome === "cannotdraw") return { ...open, status: "failed", error: "We couldn't make that filter", failureKind: "cannot_draw" };
             if (outcome === "refused") return { ...open, status: "failed", error: "That filter isn't available. Try different words.", refusalKind: "idea" };
             if (outcome === "picture" || outcome === "person") return { ...open, status: "failed", error: "That filter isn't available. Try different words.", refusalKind: "picture", refusalReason: outcome === "person" ? "real_person" : null };
             if (!job.id) {

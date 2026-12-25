@@ -24,6 +24,8 @@ const REFUSALS = new Set([
 /** Still on its way: nothing else starts meanwhile. */
 export const isMaking = (job) => Boolean(job) && ["making", "stalled", "offline"].includes(job.phase);
 export const isRefused = (job) => job?.phase === "failed" && REFUSALS.has(job.failure);
+/** A browser can't draw that idea, so the same words again would end the same way. */
+export const isUndrawable = (job) => job?.phase === "failed" && job.failureKind === "cannot_draw";
 /** The picture was refused, not the words. A server that doesn't say meant the picture. */
 export const isPictureRefused = (job) => isRefused(job) && job.cutout === true && (job.refusalKind || "picture") === "picture";
 
@@ -137,7 +139,7 @@ export function createFilterJob({ api, store, page = { hidden: () => false, show
                     return void onAnswer();
                 }
                 if (answer.status === "failed") {
-                    set({ phase: "failed", failure: answer.error || NOT_CREATED, refusalKind: answer.refusalKind, refusalReason: answer.refusalReason });
+                    set({ phase: "failed", failure: answer.error || NOT_CREATED, refusalKind: answer.refusalKind, refusalReason: answer.refusalReason, failureKind: answer.failureKind });
                     return void onAnswer();
                 }
                 if (answer.status !== job.status || answer.progress?.approved !== job.progress?.approved || answer.progress?.total !== job.progress?.total) {
@@ -169,7 +171,7 @@ export function createFilterJob({ api, store, page = { hidden: () => false, show
             job = {
                 requestId: newId(), idea, detail, prompt: instruction(idea, detail), hasPicture: Boolean(chosen),
                 cutout: Boolean(chosen) && cutout === true, look: chosen && cutout ? look : null,
-                jobId: null, startedAt: now(), status: null, progress: null, failure: null, refusalKind: null, refusalReason: null, filter: null,
+                jobId: null, startedAt: now(), status: null, progress: null, failure: null, refusalKind: null, refusalReason: null, failureKind: null, filter: null,
             };
             void watch();
             return true;

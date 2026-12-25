@@ -69,7 +69,7 @@ export function createFiltersAPI({ api }) {
         async job(jobId) {
             const row = await call(`/camera-filters/generation-jobs/${id(jobId)}`);
             return { status: row.status, filter: parseSavedFilter(row.filter), progress: row.progress || null, error: row.error || null,
-                refusalKind: row.refusal_kind || null, refusalReason: row.refusal_reason || null };
+                refusalKind: row.refusal_kind || null, refusalReason: row.refusal_reason || null, failureKind: row.failure_kind || null };
         },
         cancelJob: async (jobId) => (await call(`/camera-filters/v2/generation-jobs/${id(jobId)}`, { method: "DELETE" }))?.status || "failed",
         recordTryOn: (jobId, durationMs) => call(`/camera-filters/generation-jobs/${id(jobId)}/try-on-ready`, { method: "PUT", body: { duration_ms: durationMs } }),

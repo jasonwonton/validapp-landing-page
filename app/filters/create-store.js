@@ -4,7 +4,7 @@
 
 const PREFIX = "valid:filters.making.", CONFIRMED = "valid:filters.confirmed.";
 const DATABASE = "valid-filters", PICTURES = "pictures", WAIT_MS = 3_000;
-const KEPT = ["requestId", "idea", "detail", "prompt", "hasPicture", "cutout", "look", "jobId", "startedAt", "status", "phase", "failure", "refusalKind", "refusalReason"];
+const KEPT = ["requestId", "idea", "detail", "prompt", "hasPicture", "cutout", "look", "jobId", "startedAt", "status", "phase", "failure", "refusalKind", "refusalReason", "failureKind"];
 
 const storage = (action) => { try { return action(localStorage); } catch (_) { return null; } };
 
