@@ -1,16 +1,15 @@
 // Localhost demo fixtures for the parent-approval routes, with the server's
 // exact shapes and refusals (six7 app/api/parent_approval.py,
-// parent_approval_child_phone.py, app/services/parent_photo_check.py). Only
+// parent_approval_view.py, app/services/parent_photo_check.py). Only
 // reachable on the demo with ?under13=1 (the switch is off everywhere else).
 // Requests are kept for this tab, so a reload finds them as on the server.
 //
 // URL params (all optional):
 //   u13Policy=disabled   GET /policy answers enabled: false ("My parent is here" stays off)
 //   u13Photo=approved    (default) the first photo approves
-//   u13Photo=retake      the first photo is a retake with the server's reason; the next approves
+//   u13Photo=retake      the first photo misses the thumbs-up; the next approves
+//   u13Photo=unclear     the first two photos don't clearly show an adult; the third approves
 //   u13Photo=noface      a retake with no reason (the app's fallback words); the next approves
-//   u13Photo=parentcode  photos are "teen/unsure": retake + needs_parent_code until a parent
-//                        code is confirmed, then the next photo approves (as the server does)
 //   u13Photo=unavailable every photo answers 503 "We couldn't check the photo just now. Please try again."
 //   u13Rate=1            every photo answers 429 "Too many photos for now. Please wait a bit and try again."
 //   u13Expired=1         the request has expired: a photo answers 400 and /status says "expired"
@@ -20,28 +19,27 @@
 // Codes: 123456 confirms; 111111 was used already (400, never 404); any other
 // code answers 400 "Invalid or expired code". A number already confirmed on
 // the approval answers { is_approved: true }, and no text is sent.
-// Any 10-digit number works except 5555550100 for a parent (400 "Use a real
-// phone number for parent access." at confirm) and one ending in 5550100 for
-// the child (409: it already has an account).
+// Any 10-digit number works except 5555550100 (400 "Use a real phone number
+// for parent access." at confirm).
 
 import { demoError } from "../../feature-request.js";
 
 const NOTICE = {
-    version: "parent-approval-2026-10-23a",
+    version: "parent-approval-2026-12-24a",
     title: "Your child wants to join Valid",
     account: "Name, age, phone number, school, and grade.",
     sharing: "Votes, messages, photos, and videos. Contacts too, if they allow it. Friends can see what they share and could screenshot it.",
     connections: "Under 13, they can only add classmates, people in their contacts, or people who have their number saved. Only those people can add them, too. Username search, add links, and QR codes are unavailable. This limit can’t be turned off.",
     privacy: "Stored securely with the providers that run our servers, texts, and notifications. We never sell it.",
-    choices: "Read their chats and polls, change what they can do, or delete their account, all from your phone.",
+    choices: "Add your number at the end, and you can read their chats and polls, change what they can do, or delete their account.",
     privacy_url: "https://validapp.lol/privacy-policy.html",
     statement: "I'm their parent or guardian, and I agree.",
 };
 
 const STORED = "valid:demo:parent-approvals";
-const SAME_NUMBER = "Use your own phone number, not your parent's.";
+const NOT_CLEAR = "We couldn’t see you clearly. Face the light and take off hats or sunglasses.";
+const STILL_NOT_CLEAR = "Still not working? Ask another parent or guardian to take the photo.";
 const NOT_OPEN = "This approval request cannot be changed";
-const NUMBER = { "phone": "draft", "child-phone": "approved", "parent-view": "approved" };
 
 export function createDemo() {
     const params = new URLSearchParams(location.search);
@@ -65,17 +63,13 @@ export function createDemo() {
         };
     }
 
-    /** The three numbers' code routes. */
-    function number(found, which, confirming, body) {
+    /** The parent's own number, once the account is made. */
+    function viewNumber(found, confirming, body) {
         const phone = digits(body?.phone_number);
-        const held = which === "child-phone" ? found.childPhone : which === "parent-view" ? found.parentPhone : null;
-        if (held && held === phone && found.status === "approved") return confirming ? serialize(found) : { status: "approved", is_approved: true };
-        if (which === "parent-view" && params.get("u13Linked") === "1") throw demoError(400, "A parent is already linked to this account");
-        if (serialize(found).status !== NUMBER[which]) throw demoError(which === "phone" && !confirming ? 409 : 400, NOT_OPEN);
-        if (which === "child-phone" && phone === found.parentPhone && !confirming) throw demoError(400, SAME_NUMBER);
-        if (which === "child-phone" && found.childPhone && found.childPhone !== phone) throw demoError(400, "Use the number you confirmed.");
+        if (found.parentPhone && found.parentPhone === phone) return confirming ? serialize(found) : { status: "approved", is_approved: true };
+        if (params.get("u13Linked") === "1") throw demoError(400, "A parent is already linked to this account");
+        if (found.status !== "approved" || found.parentPhone) throw demoError(400, NOT_OPEN);
         if (!confirming) {
-            if (which === "child-phone" && phone.endsWith("5550100")) throw demoError(409, "An account already exists for this phone number. Use Log In instead.");
             if (params.get("u13SendLimit") === "1") throw demoError(429, "Too many verification attempts. Try again in a little while.");
             const now = Date.now();
             return {
@@ -88,8 +82,8 @@ export function createDemo() {
         if (!body?.code) throw demoError(422, "Enter the code sent to your phone");
         if (body.code === "111111") throw demoError(400, "Verification code has expired. Request a new code.");
         if (body.code !== "123456") throw demoError(400, "Invalid or expired code");
-        if (which !== "child-phone" && phone === "5555550100") throw demoError(400, "Use a real phone number for parent access.");
-        found[which === "child-phone" ? "childPhone" : "parentPhone"] = phone;
+        if (phone === "5555550100") throw demoError(400, "Use a real phone number for parent access.");
+        found.parentPhone = phone;
         return serialize(found);
     }
 
@@ -102,24 +96,18 @@ export function createDemo() {
         await wait(200);
         if (path === "/parent-approvals/policy" && method === "GET") {
             const enabled = params.get("u13Policy") !== "disabled";
-            return { ...NOTICE, enabled, web_signup_enabled: enabled, child_phone_code: true };
+            return { ...NOTICE, enabled, web_signup_enabled: enabled, parent_view_last: true };
         }
         if (!token || !/^pa_[0-9a-f]{64}$/.test(token)) throw demoError(401, "Invalid approval request");
         if (path === "/parent-approvals/request" && method === "POST") {
             if (!body?.consent || body.notice_version !== NOTICE.version) throw demoError(422, "Read the current parent notice and give permission to continue");
             if (!(body.age >= 1 && body.age <= 12) || String(body.device_installation_id || "").length < 8) throw demoError(422, "Validation error");
-            const found = { id: crypto.randomUUID(), status: "draft", reason: null, parentPhone: null, childPhone: null, photoDeleted: false, expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString() };
+            const found = { id: crypto.randomUUID(), status: "draft", reason: null, parentPhone: null, photoDeleted: false, expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString() };
             requests.set(token, found);
             return serialize(found);
         }
-        const [, which, step] = path.match(/^\/parent-approvals\/(phone|child-phone|parent-view)\/(request|confirm)$/) || [];
-        if (which && method === "POST") return number(row(token), which, step === "confirm", body);
-        if (path === "/parent-approvals/cancel" && method === "POST") {
-            const found = row(token);
-            if (!["approved", "withdrawn"].includes(found.status)) throw demoError(400, NOT_OPEN);
-            found.status = "withdrawn";
-            return null;
-        }
+        const [, step] = path.match(/^\/parent-approvals\/parent-view\/(request|confirm)$/) || [];
+        if (step && method === "POST") return viewNumber(row(token), step === "confirm", body);
         if (path === "/parent-approvals/photo" && method === "POST") {
             const found = row(token);
             if (!(options.body instanceof Blob) || !options.body.size) throw demoError(422, "Take an approval photo first");
@@ -131,10 +119,8 @@ export function createDemo() {
             if (photoMode === "unavailable") throw demoError(503, "We couldn't check the photo just now. Please try again.");
             photos += 1;
             found.photoDeleted = true;
-            const retake = (reason, needsParentCode = false) => ({ ...serialize(found), reason, check: "retake", needs_parent_code: needsParentCode });
-            if (photoMode === "parentcode" && !found.parentPhone) {
-                return retake("We couldn't confirm this is a parent. Ask your parent to take it, or confirm with their phone.", true);
-            }
+            const retake = (reason) => ({ ...serialize(found), reason, check: "retake", needs_parent_code: false });
+            if (photoMode === "unclear" && photos < 3) return retake(photos === 1 ? NOT_CLEAR : STILL_NOT_CLEAR);
             if (photoMode === "retake" && photos === 1) return retake("We can't see a thumbs-up. Hold it up next to your face.");
             if (photoMode === "noface" && photos === 1) return retake(null);
             found.status = "approved";

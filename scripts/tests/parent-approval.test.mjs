@@ -3,11 +3,12 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
-    cancelApproval, childNumber, fetchApprovalStatus, fetchPolicy, parentNumber, startApproval, uploadApprovalPhoto, viewNumber,
+    confirmViewCode, fetchApprovalStatus, fetchPolicy, requestViewCode, startApproval, uploadApprovalPhoto,
 } from "../../app/signup/parent-approval/api.js";
+import { createDemo } from "../../app/signup/parent-approval/demo.js";
 import {
-    COPY, UNDER_THIRTEEN_AGE, errorMessage, formatPhone, isOpen, isSameNumberRefusal, isSettledRefusal, newApprovalToken,
-    noticeCards, numberRefusal, phoneDigits, photoOutcome, previousStep, statusStepFor, stepForStatus, uploadSize,
+    COPY, UNDER_THIRTEEN_AGE, errorMessage, formatPhone, isOpen, isSettledRefusal, isWholeCode, isWholeNumber,
+    newApprovalToken, noticeCards, phoneDigits, previousStep, stepForStatus, uploadSize,
 } from "../../app/signup/parent-approval/model.js";
 import { createReceipt } from "../../app/signup/parent-approval/receipt.js";
 
@@ -34,45 +35,34 @@ test("the approval token is pa_ + 64 hex made on the device", () => {
     assert.equal(UNDER_THIRTEEN_AGE, 12);
 });
 
-test("photo answers lead where iOS goes", () => {
-    assert.equal(photoOutcome({ check: "passed", status: "approved" }), "status");
-    assert.equal(photoOutcome({ check: "retake", needs_parent_code: false }), "retake");
-    assert.equal(photoOutcome({ check: "retake", needs_parent_code: true }), "parentCode");
-    assert.equal(photoOutcome({ status: "approved" }), "status");
+test("a request's status shows iOS's screen for it", () => {
     assert.equal(stepForStatus("approved"), "approved");
     assert.equal(stepForStatus("needs_photo"), "needsPhoto");
     for (const status of ["declined", "withdrawn", "expired"]) assert.equal(stepForStatus(status), "declined");
     assert.equal(stepForStatus("draft"), "photo");
     assert.equal(stepForStatus("pending"), "pending");
+    assert.equal(isSettledRefusal({ status: 409 }), true);
+    assert.equal(isSettledRefusal({ status: 429 }), false);
 });
 
-test("the web is open only when parent approval and the web's own switch both are", () => {
-    assert.equal(isOpen({ enabled: true, web_signup_enabled: true }), true);
-    for (const policy of [null, {}, { enabled: true }, { enabled: true, web_signup_enabled: false }, { enabled: false, web_signup_enabled: true }]) assert.equal(isOpen(policy), false);
+test("the web is open only when both switches are, on a server with these screens' order", () => {
+    const open = { enabled: true, web_signup_enabled: true, parent_view_last: true };
+    assert.equal(isOpen(open), true);
+    for (const missing of Object.keys(open)) {
+        assert.equal(isOpen({ ...open, [missing]: false }), false);
+        assert.equal(isOpen({ ...open, [missing]: undefined }), false);
+    }
+    assert.equal(isOpen(null), false);
 });
 
 test("Back goes one screen back, and off the flow only where a phone changes hands or a request ends", () => {
-    const order = { notice: "intro", photo: "notice", needsPhoto: "photo", parentPhone: "photo", parentCode: "parentPhone", childPhone: "approved", childCode: "childPhone", sameNumber: "childPhone", monitoringCode: "monitoring" };
-    for (const [step, before] of Object.entries(order)) assert.equal(previousStep(step), before);
+    for (const [step, before] of Object.entries({ notice: "intro", photo: "notice", needsPhoto: "photo", monitoringCode: "monitoring" })) assert.equal(previousStep(step), before);
     for (const step of ["intro", "loading", "approved", "pending", "declined", "monitoring"]) assert.equal(previousStep(step), null);
 });
 
-test("a refused code keeps its own screen while the request is still good for it", () => {
-    for (const step of ["childPhone", "childCode", "sameNumber"]) assert.equal(statusStepFor(step), stepForStatus("approved"));
-    for (const step of ["notice", "photo", "parentPhone", "parentCode"]) assert.equal(statusStepFor(step), stepForStatus("draft"));
-    assert.equal(isSettledRefusal({ status: 409 }), true);
-    assert.equal(isSettledRefusal({ status: 429 }), false);
-    assert.equal(isSameNumberRefusal({ status: 400, detail: "Use your own phone number, not your parent's." }), true);
-    assert.equal(isSameNumberRefusal({ status: 400, detail: "Invalid or expired code" }), false);
-    assert.equal(isSameNumberRefusal({ status: 422, detail: [{ msg: "x" }] }), false);
-});
-
-test("a number no code can change goes back to its screen; only one of them needs a parent again", () => {
-    assert.equal(numberRefusal({ status: 400, detail: "Use the number you confirmed." }), "otherNumber");
-    assert.equal(numberRefusal({ status: 400, detail: "A parent is already linked to this account" }), "alreadyLinked");
-    for (const other of [{ status: 400, detail: "Verification code has expired. Request a new code." }, { status: 429, detail: "Use the number you confirmed." }, { status: 422, detail: [{ msg: "x" }] }, null]) {
-        assert.equal(numberRefusal(other), null);
-    }
+test("the number goes at ten digits and the code at four", () => {
+    assert.deepEqual(["415555012", "4155550123"].map((phone) => isWholeNumber({ phone })), [false, true]);
+    assert.deepEqual(["123", "1234", "123456"].map((code) => isWholeCode({ code })), [false, true, true]);
 });
 
 test("a phone number is formatted while it is typed", () => {
@@ -80,26 +70,20 @@ test("a phone number is formatted while it is typed", () => {
     assert.deepEqual(["415", "41555", "4155550123", "+1 415 555 0123"].map(formatPhone), ["415", "(415) 55", "(415) 555-0123", "(415) 555-0123"]);
 });
 
-test("the browser keeps the request and, in this tab, the confirmed number; anything odd reads as nothing", () => {
-    const memory = () => { const values = new Map(); return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key), values }; };
-    const local = memory();
-    const session = memory();
-    const receipt = createReceipt({ local: () => local, session: () => session });
+test("the browser keeps the request, never a number; anything odd reads as nothing", () => {
+    const values = new Map();
+    const local = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
+    const receipt = createReceipt(() => local);
     const token = newApprovalToken();
     assert.equal(receipt.read(), null);
     receipt.save({ token, age: 12, phone: "4155550188" });
-    assert.deepEqual([...local.values.values()].map((value) => JSON.parse(value)), [{ token, age: 12 }]);
-    assert.deepEqual(receipt.read(), { token, age: 12, childPhone: null });
-    receipt.saveChildPhone(token, "4155550123");
-    assert.deepEqual(receipt.read(), { token, age: 12, childPhone: "4155550123" });
-    // Another request's number is not this one's.
-    receipt.save({ token: newApprovalToken(), age: 12 });
-    assert.equal(receipt.read().childPhone, null);
+    assert.deepEqual([...values.values()].map((value) => JSON.parse(value)), [{ token, age: 12 }]);
+    assert.deepEqual(receipt.read(), { token, age: 12 });
     receipt.forget();
     assert.equal(receipt.read(), null);
-    assert.equal(local.values.size + session.values.size, 0);
+    assert.equal(values.size, 0);
     for (const odd of ["{", "null", '{"token":"pa_x","age":12}', JSON.stringify({ token, age: 13 })]) { local.setItem("valid:parent-approval", odd); assert.equal(receipt.read(), null); }
-    const blocked = createReceipt({ local: () => { throw new Error("blocked"); }, session: () => { throw new Error("blocked"); } });
+    const blocked = createReceipt(() => { throw new Error("blocked"); });
     blocked.save({ token, age: 12 });
     blocked.forget();
     assert.equal(blocked.read(), null);
@@ -131,12 +115,8 @@ test("the notice cards follow the server's notice, in iOS's order", () => {
 test("copy is iOS's, curly apostrophes included, and never says AI", () => {
     assert.equal(COPY.introSubtitle, "Because you’re under 13, we need your parent or guardian’s permission before you can create an account.");
     assert.equal(COPY.imTheKid, "I’m the kid, let’s go");
-    assert.equal(COPY.parentPhoneSubtitle, "Use your own number, not your child’s. We’ll text a code to confirm it’s you.");
-    assert.equal(COPY.childPhoneTitle, "Your phone number");
-    assert.equal(COPY.childPhoneSubtitle, "Use your own number, not your parent’s. We’ll text you a code.");
-    assert.equal(COPY.sameNumberTitle, "That’s the number we have for your parent.");
-    assert.equal(COPY.sameNumberBody, "Ask your parent to approve again with their own phone. Then you can use this number.");
-    assert.equal(COPY.differentNumber, "Use a different number");
+    assert.equal(COPY.monitoringTitle, "Want to see\ntheir account?");
+    assert.equal(COPY.childNumber, "Use your own number, not your child’s.");
     assert.equal(COPY.secondsBody, "We check the photo right away, then delete it.");
     for (const value of Object.values(COPY)) if (typeof value === "string") assert.doesNotMatch(value, /\bAI\b|Claude|Anthropic/);
 });
@@ -149,16 +129,13 @@ test("api.js sends the capability header and the bodies the server reads", async
     await fetchPolicy(request);
     await startApproval(request, token, { age: 12, deviceInstallationId: "install-1234", noticeVersion: "parent-approval-2026-10-23a" }, "first-token");
     await uploadApprovalPhoto(request, token, jpeg, "one-use-token");
-    for (const number of [parentNumber, childNumber, viewNumber]) {
-        await number.request(request, token, "4155550123");
-        await number.confirm(request, token, "4155550123", "123456");
-    }
     await fetchApprovalStatus(request, token);
-    await cancelApproval(request, token);
+    await requestViewCode(request, token, "4155550123", "view-token");
+    await requestViewCode(request, token, "4155550123", null);
+    await confirmViewCode(request, token, "4155550123", "123456");
     assert.deepEqual(calls.map((call) => [call.options.method || "GET", call.path.replace("/parent-approvals/", "")]), [
-        ["GET", "policy"], ["POST", "request"], ["POST", "photo"], ["POST", "phone/request"], ["POST", "phone/confirm"],
-        ["POST", "child-phone/request"], ["POST", "child-phone/confirm"], ["POST", "parent-view/request"], ["POST", "parent-view/confirm"],
-        ["GET", "status"], ["POST", "cancel"],
+        ["GET", "policy"], ["POST", "request"], ["POST", "photo"], ["GET", "status"],
+        ["POST", "parent-view/request"], ["POST", "parent-view/request"], ["POST", "parent-view/confirm"],
     ]);
     assert.equal(calls[0].options.headers, undefined);
     for (const call of calls.slice(1)) assert.equal(call.options.headers["X-Parent-Approval-Token"], token);
@@ -167,17 +144,32 @@ test("api.js sends the capability header and the bodies the server reads", async
     assert.equal(calls[2].options.body, jpeg);
     assert.equal(calls[2].options.headers["Content-Type"], "image/jpeg");
     assert.equal(calls[2].options.headers["X-Turnstile-Token"], "one-use-token");
-    for (const index of [3, 5, 7]) {
-        assert.deepEqual(JSON.parse(calls[index].options.body), { phone_number: "4155550123" });
-        assert.deepEqual(JSON.parse(calls[index + 1].options.body), { phone_number: "4155550123", code: "123456" });
-    }
+    assert.deepEqual(calls.slice(4).map((call) => JSON.parse(call.options.body)), [
+        { phone_number: "4155550123", turnstile_token: "view-token" }, { phone_number: "4155550123" }, { phone_number: "4155550123", code: "123456" },
+    ]);
     for (const call of calls) assert.equal(call.options.auth, false);
 });
 
-test("a code request carries the bot check's token when there is one", async () => {
-    const bodies = [];
-    const request = async (path, options) => { bodies.push(JSON.parse(options.body)); return {}; };
-    await childNumber.request(request, "pa_x", "4155550123", "one-use-token");
-    await childNumber.request(request, "pa_x", "4155550123", null);
-    assert.deepEqual(bodies, [{ phone_number: "4155550123", turnstile_token: "one-use-token" }, { phone_number: "4155550123" }]);
+test("a request the server deleted reads as over; any other failure is a failure", async () => {
+    const refuse = (status) => async () => { throw Object.assign(new Error("refused"), { status }); };
+    assert.deepEqual(await fetchApprovalStatus(refuse(400), "pa_x"), { status: "expired", reason: null });
+    await assert.rejects(fetchApprovalStatus(refuse(503), "pa_x"), { status: 503 });
+});
+
+test("the demo answers a photo that isn't clear as the server does, and never asks for a code", async () => {
+    globalThis.location = { search: "?u13Photo=unclear" };
+    globalThis.sessionStorage = { getItem: () => null, setItem() {} };
+    const { request } = createDemo();
+    const token = newApprovalToken();
+    const policy = await fetchPolicy(request);
+    assert.equal(isOpen(policy), true);
+    assert.equal(policy.choices, "Add your number at the end, and you can read their chats and polls, change what they can do, or delete their account.");
+    await startApproval(request, token, { age: 12, deviceInstallationId: "install-1234", noticeVersion: policy.version });
+    const answers = [];
+    for (let photo = 0; photo < 3; photo += 1) answers.push(await uploadApprovalPhoto(request, token, new Blob(["x"])));
+    assert.deepEqual(answers.map(({ check, reason, needs_parent_code: code }) => [check, reason, code]), [
+        ["retake", "We couldn’t see you clearly. Face the light and take off hats or sunglasses.", false],
+        ["retake", "Still not working? Ask another parent or guardian to take the photo.", false],
+        ["passed", null, false],
+    ]);
 });

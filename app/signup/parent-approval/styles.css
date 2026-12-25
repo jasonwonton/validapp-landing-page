@@ -52,9 +52,13 @@
     padding: 10px 40px max(16px, env(safe-area-inset-bottom));
     text-align: center;
 }
-.pa-actions .primary-button { margin: 0; font-size: 1.25rem; }
+.pa-actions:empty { padding-block: 0 max(4px, env(safe-area-inset-bottom)); }
+.pa-screen .primary-button { margin: 0; font-size: 1.25rem; }
 .pa-secondary { min-height: 44px; color: var(--muted); }
 .pa-secondary:disabled { text-decoration: none; }
+/* Always in sight, above the keyboard too (ParentViewOfferForm). */
+.pa-skip { width: 100%; min-height: 60px; color: var(--ink); font-size: 1.25rem; text-decoration: none; }
+.pa-change-phone { min-height: 44px; color: var(--ink); font-size: 1.125rem; }
 
 .pa-entry {
     display: grid;
@@ -62,8 +66,9 @@
     padding-block: 0;
 }
 .pa-entry.signup-entry-step:has(> .signup-step-logo) { padding-top: 0; }
-.pa-entry .pa-title-block p { color: var(--muted); font-size: 1rem; }
-.pa-entry > label { display: grid; gap: 7px; text-align: left; }
+.pa-entry > .pa-logo, .pa-entry > .text-button { justify-self: center; }
+.pa-entry > .pa-logo { width: 200px; }
+.pa-entry.signup-code-step .pa-title-block p { color: var(--muted); }
 .pa-entry input { color: var(--ink); }
 /* Sign-up's fields are 16px; these grow with larger text. */
 .parent-approval-flow.signup-flow .pa-entry input:not([type="checkbox"]) { font-size: 1rem; }
@@ -106,8 +111,18 @@
     border-radius: 50%;
     animation: play-gear-spin .8s linear infinite;
 }
+/* On a phone each screen starts at the top; iOS draws the logo in a taller box. */
+@media (max-width: 600px) and (min-height: 641px) {
+    .pa-body > :first-child:not(.signup-code-step) { margin-top: 0; }
+    .pa-body .pa-logo { margin-block: 36px; }
+    .pa-body > .pa-logo.is-small { margin-block: 28px; }
+    .pa-body > .pa-emoji { margin-block: 20px 8px; }
+}
 @media (max-height: 640px) {
     .pa-body { gap: 12px; padding: 4px 16px 12px; }
+    .pa-entry { gap: 9px; }
+    .pa-entry > .pa-logo { width: 120px; }
+    .pa-skip { min-height: 48px; }
     /* Share the back row with the wordmark so the intro cards get the height. */
     .parent-approval-flow[data-step="intro"] .pa-body > .pa-logo {
         position: absolute;

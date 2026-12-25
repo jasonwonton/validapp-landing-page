@@ -1,25 +1,22 @@
-// Under-13 parent approval on the web, at parity with iOS ParentApprovalView
-// and ParentApprovalModel. In order: the child hands the phone over (intro),
-// the server's notice with the consent tick, the approval photo (a live
-// camera, never a file picker), the parent's phone when the server asks for
-// it, then the child's own number and its code. Nothing here creates an
-// account: the approved request's token and the child's number go back to
-// sign-up, which sends them with the account. Once that exists, sign-up opens
-// this again for the last, optional step: a parent's number for the read-only
-// view, unless one was confirmed on the way.
+// Under-13 parent approval on the web, at parity with iOS ParentApprovalView,
+// ParentApprovalModel and ParentViewOfferView. In order: the child hands the
+// phone over (intro), the server's notice with the consent tick, and a photo
+// that clearly shows an adult (a live camera, never a file picker), or a
+// retake. Nothing here creates an account: the approved request's token goes
+// back to sign-up, which goes on as for everyone, with the child's own number.
+// Once the account exists, sign-up opens this again for the last, optional
+// step: a parent's own number for the read-only view.
 //
 // Loaded only when the under-13 switch is on (app.js UNDER_13_WEB_SIGNUP,
 // OFF; or the localhost demo with ?under13=1). With the switch off this
 // module is never imported and no /parent-approvals request is ever made.
 
 import { createFeatureRequest } from "../../feature-request.js";
-import {
-    cancelApproval, childNumber, fetchApprovalStatus, fetchPolicy, parentNumber, startApproval, uploadApprovalPhoto, viewNumber,
-} from "./api.js";
+import { confirmViewCode, fetchApprovalStatus, fetchPolicy, requestViewCode, startApproval, uploadApprovalPhoto } from "./api.js";
 import { createApprovalCamera } from "./camera.js";
 import {
-    COPY, UNDER_THIRTEEN_AGE, errorMessage, formatPhone, isOpen, isSameNumberRefusal, isSettledRefusal,
-    newApprovalToken, noticeCards, numberRefusal, phoneDigits, photoOutcome, previousStep, statusStepFor, stepForStatus,
+    COPY, UNDER_THIRTEEN_AGE, errorMessage, formatPhone, isOpen, isSettledRefusal, isWholeCode, isWholeNumber,
+    newApprovalToken, noticeCards, phoneDigits, previousStep, stepForStatus,
 } from "./model.js";
 import { createReceipt } from "./receipt.js";
 import { frameMarkup, stepMarkup } from "./view.js";
@@ -39,27 +36,17 @@ function ensureStylesheet() {
     return loaded;
 }
 
-/** The phone screens: whose number, and the screen its code goes on. */
-const NUMBERS = {
-    parentPhone: { code: "parentCode", routes: parentNumber },
-    childPhone: { code: "childCode", routes: childNumber },
-    monitoring: { code: "monitoringCode", routes: viewNumber },
-};
-const PHONE_OF = Object.fromEntries(Object.entries(NUMBERS).map(([phone, { code }]) => [code, phone]));
-
 /**
  * @param {object} options
  * @param {() => object} options.getAPI
  * @param {boolean} options.demoMode
  * @param {() => string} options.getInstallId the same device installation id sign-up sends
  * @param {(slot: Element) => Promise<string|null>} [options.botCheck] app.js parentCodeCheck
- * @param {(phone: string) => Promise<{ exists?: boolean, vote_count?: number }>} options.checkNumber sign-up's own check of a number (how many votes wait for it)
- * @param {() => void} options.onHasAccount the child's number already has an account
- * @param {(approval: { token: string, age: number, phone: string, votes: number, monitoring: boolean }) => void} options.onApproved
+ * @param {(approval: { token: string, age: number }) => void} options.onApproved
  * @param {() => void} options.onViewDone the last step is over, with or without a number
  * @param {() => void} options.onBackToAge
  */
-export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck = null, checkNumber, onHasAccount, onApproved, onViewDone, onBackToAge }) {
+export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck = null, onApproved, onViewDone, onBackToAge }) {
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
     const camera = createApprovalCamera();
     const receipt = createReceipt();
@@ -69,16 +56,16 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
     let shown = false;
     let opening = false;
 
-    /** A new request, or the one this browser already opened (`saved`). */
-    function fresh({ saved = null, childTyped = "", policy = state?.policy || null } = {}) {
+    /** A new request, the one this browser already opened (`saved`), or the approval of the account just made (`child`). */
+    function fresh({ saved = null, child = null, during = false, policy = state?.policy || null } = {}) {
         if (state?.photoURL) URL.revokeObjectURL(state.photoURL);
+        const known = saved || child;
         state = {
-            copy: COPY, step: saved ? "loading" : "intro", token: saved?.token || newApprovalToken(), age: saved?.age || UNDER_THIRTEEN_AGE,
-            policy, open: isOpen(policy), cards: noticeCards(policy), consent: false, hasRequest: Boolean(saved),
-            phone: "", phoneDisplay: "", code: "", codeSession: null, resendSeconds: 0,
-            confirmedForPhoto: false, childPhone: saved?.childPhone || null, childTyped, votes: 0,
+            copy: COPY, step: child ? "monitoring" : saved ? "loading" : "intro", token: known?.token || newApprovalToken(), age: saved?.age || UNDER_THIRTEEN_AGE,
+            policy, open: isOpen(policy), cards: noticeCards(policy), consent: false, hasRequest: Boolean(known), during,
+            childPhone: child?.phone || null, phone: "", phoneDisplay: "", code: "", codeSession: null, resendSeconds: 0,
             photoBlob: null, photoURL: null, cameraOpen: false, cameraReady: false,
-            monitoring: false, reason: null, error: null, parentAgain: false, busy: false, visit: 0,
+            reason: null, error: null, busy: false, visit: 0,
         };
     }
 
@@ -104,13 +91,21 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
             void act(target.dataset.paAction, target);
         });
         dialog.addEventListener("input", (event) => {
-            if (event.target.id === "parentApprovalPhone") {
-                state.phoneDisplay = formatPhone(event.target.value);
-                state.phone = phoneDigits(event.target.value);
-                if (event.target.value !== state.phoneDisplay) event.target.value = state.phoneDisplay;
-            } else if (event.target.id === "parentApprovalCode") {
-                state.code = event.target.value.replace(/\D/g, "").slice(0, 10);
-                if (event.target.value !== state.code) event.target.value = state.code;
+            const field = event.target;
+            if (field.id === "parentApprovalPhone") {
+                const digits = phoneDigits(field.value);
+                // What was wrong was about the number before.
+                if (digits !== state.phone) clearError();
+                state.phone = digits;
+                state.phoneDisplay = formatPhone(digits);
+                if (field.value !== state.phoneDisplay) field.value = state.phoneDisplay;
+                setReady("send-code", isWholeNumber(state));
+                // The keypad covers the button (PhoneNumberEntryForm puts it away too).
+                if (isWholeNumber(state) && matchMedia("(pointer: coarse)").matches) field.blur();
+            } else if (field.id === "parentApprovalCode") {
+                state.code = field.value.replace(/\D/g, "").slice(0, 10);
+                if (field.value !== state.code) field.value = state.code;
+                setReady("confirm-code", isWholeCode(state));
             }
         });
         dialog.addEventListener("keydown", (event) => {
@@ -125,6 +120,17 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
         return dialog;
     }
 
+    function setReady(action, ready) {
+        const button = dialog.querySelector(`[data-pa-action="${action}"]`);
+        if (button) button.disabled = state.busy || !ready;
+    }
+
+    function clearError() {
+        state.error = null;
+        dialog.querySelector("#parentApprovalError")?.setAttribute("hidden", "");
+        dialog.querySelector("#parentApprovalPhone")?.removeAttribute("aria-invalid");
+    }
+
     function render({ focus = false } = {}) {
         const { body, actions } = stepMarkup(state);
         const bodyElement = dialog.querySelector("[data-pa-body]");
@@ -137,13 +143,16 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
         dialog.querySelector(".signup-back-button").setAttribute("aria-label", previousStep(state.step) || state.cameraOpen || state.photoURL ? COPY.back : COPY.backToAge);
         if (focus) {
             bodyElement.scrollTop = 0;
-            // The field, or the new screen's title for a screen reader.
-            (dialog.querySelector("#parentApprovalPhone, #parentApprovalCode") || dialog.querySelector("#parentApprovalTitle"))?.focus({ preventScroll: true });
+            // The code's field, or the new screen's title for a screen reader. Not the
+            // optional number's: the keypad would come up over it (ParentViewOfferForm).
+            (dialog.querySelector("#parentApprovalCode") || dialog.querySelector("#parentApprovalTitle"))?.focus({ preventScroll: true });
         } else if (focused) dialog.querySelector(`[data-pa-action="${focused}"], #${focused}`)?.focus({ preventScroll: true });
         if (state.cameraOpen && !state.photoURL) {
             const video = dialog.querySelector("[data-pa-video]");
             if (video && !camera.live) void startCamera(video);
         }
+        // Larger text can push what went wrong under the docked buttons.
+        if (state.error) dialog.querySelector("#parentApprovalError")?.scrollIntoView({ block: "nearest" });
     }
 
     /** Shows a step. An answer still on its way to the last one no longer moves the screen. */
@@ -151,8 +160,7 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
         state.visit += 1;
         state.busy = false;
         state.error = null;
-        state.parentAgain = false;
-        if (NUMBERS[step]) {
+        if (step === "monitoring") {
             clearInterval(resendTimer);
             state.code = "";
         }
@@ -178,17 +186,11 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
         } catch (error) {
             // Left during the request: not that screen any more.
             if (!here()) return;
-            if (isSameNumberRefusal(error)) return go("sameNumber");
-            const refused = numberRefusal(error);
-            // Back to the number, where the way on is: another one, a parent, or Skip.
-            if (refused && PHONE_OF[state.step]) go(PHONE_OF[state.step]);
-            if (refused) state.parentAgain = refused === "otherNumber";
             state.error = errorMessage(error);
-            if (refused) return render();
-            // Refused because the request moved on (approved, expired): show that instead.
-            if (state.hasRequest && isSettledRefusal(error) && !state.step.startsWith("monitoring")) {
+            // Refused because the request is over (approved, expired): show that instead.
+            if (!state.childPhone && state.hasRequest && isSettledRefusal(error)) {
                 const result = await fetchApprovalStatus(request, state.token).catch(() => null);
-                if (here() && result && stepForStatus(result.status) !== statusStepFor(state.step)) go(applyStatus(result));
+                if (here() && result && stepForStatus(result.status) !== "photo") go(applyStatus(result));
             }
         } finally {
             if (here()) {
@@ -200,7 +202,6 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
 
     /** What the server says of the request, and the step for it. */
     function applyStatus(result) {
-        state.monitoring = result?.monitoring === true;
         state.reason = result?.reason || null;
         const step = stepForStatus(result?.status);
         if (step === "needsPhoto" || step === "photo") state.consent = true;
@@ -229,40 +230,19 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
         return check || null;
     }
 
-    async function sendCode(here, phoneStep) {
-        const asked = state;
+    /** Texts the parent a code, unless the number was confirmed before (another tab, an answer that was lost). */
+    async function sendCode(here) {
         const check = await checked(here);
-        const session = await NUMBERS[phoneStep].routes.request(request, state.token, state.phone, check);
+        const session = await requestViewCode(request, state.token, state.phone, check);
         if (!here()) return null;
-        // Confirmed on this approval before (another tab, or this one closed since): no text is coming.
-        if (session?.is_approved === true && phoneStep !== "parentPhone") {
-            if (phoneStep === "childPhone") await askVotes();
-            return numberConfirmed(asked, phoneStep, asked.phone, here);
+        if (session?.is_approved === true) {
+            viewDone();
+            return null;
         }
         state.codeSession = session;
         state.code = "";
         startResendCountdown(session?.resend_available_at);
-        return NUMBERS[phoneStep].code;
-    }
-
-    /** The server has this number on the approval: on to sign-up, or to the app after the last step. */
-    function numberConfirmed(asked, phoneStep, phone, here) {
-        // Started over or signed in meanwhile: nothing of it is kept.
-        if (state !== asked) return null;
-        clearInterval(resendTimer);
-        if (phoneStep === "childPhone") {
-            receipt.saveChildPhone(state.token, phone);
-            state.childPhone = phone;
-            if (here()) finish();
-        } else if (here()) viewDone();
-        return null;
-    }
-
-    /** How many votes wait for the child's number, for sign-up's banner. */
-    async function askVotes() {
-        const asked = state;
-        const known = await checkNumber(asked.phone).catch(() => null);
-        asked.votes = Math.max(0, Number(known?.vote_count || 0));
+        return state.step === "monitoringCode" ? null : "monitoringCode";
     }
 
     function startResendCountdown(availableAt) {
@@ -339,23 +319,15 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
         onBackToAge();
     }
 
-    /** The child's own number, confirmed or the one they asked for; never what was typed on the parent's screens. */
-    function showChildPhone() {
-        state.phone = state.childPhone || state.childTyped;
-        state.phoneDisplay = formatPhone(state.phone);
-        return "childPhone";
-    }
-
-    /** The child's number is confirmed: on to sign-up. Back from there comes here again. */
+    /** The phone is the child's again: on with sign-up. */
     function finish() {
-        const { token, age, childPhone, votes, monitoring } = state;
-        state.step = showChildPhone();
-        state.parentAgain = false;
         close();
-        onApproved({ token, age, phone: childPhone, votes, monitoring });
+        onApproved({ token: state.token, age: state.age });
     }
 
+    /** The last step is over, with or without a number. */
     function viewDone() {
+        state.visit += 1;
         close();
         onViewDone();
     }
@@ -366,13 +338,11 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
             const [result] = await Promise.all([known || fetchApprovalStatus(request, state.token), state.policy || loadPolicy()]);
             if (!here()) return null;
             const step = applyStatus(result);
-            if (step === "declined") {
-                fresh();
-                render({ focus: true });
-                return null;
-            }
-            if (step === "approved" && state.childPhone) return showChildPhone();
-            return step;
+            // From a later step of sign-up, one that is over says so.
+            if (step !== "declined" || state.during) return step;
+            fresh();
+            render({ focus: true });
+            return null;
         });
     }
 
@@ -415,73 +385,27 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
                 const result = await uploadApprovalPhoto(request, state.token, state.photoBlob, check);
                 if (!here()) return null;
                 dropPhoto();
-                state.confirmedForPhoto = false;
-                const outcome = photoOutcome(result);
-                if (outcome === "status") return applyStatus(result);
+                if (result?.check !== "retake") return applyStatus(result);
                 state.reason = result.reason || null;
-                return outcome === "parentCode" ? "parentPhone" : "needsPhoto";
+                return "needsPhoto";
             });
-        case "send-code": {
-            if (state.phone.length !== 10) {
-                state.error = COPY.tenDigits;
+        case "send-code":
+            if (!isWholeNumber(state)) return;
+            if (state.phone === state.childPhone) {
+                state.error = COPY.childNumber;
                 return render();
             }
-            const phoneStep = state.step;
-            if (phoneStep !== "childPhone") return run((here) => sendCode(here, phoneStep));
-            // Back from sign-up with the number already confirmed: no second code.
-            if (state.childPhone === state.phone) return finish();
+            return run(sendCode);
+        case "resend": return run(sendCode);
+        case "change-phone": return go("monitoring");
+        case "confirm-code":
+            if (!isWholeCode(state)) return;
             return run(async (here) => {
-                try {
-                    const step = await sendCode(here, phoneStep);
-                    if (step) void askVotes();
-                    return step;
-                } catch (error) {
-                    if (Number(error?.status) !== 409 || !here()) throw error;
-                    onHasAccount();
-                    return null;
-                }
-            });
-        }
-        case "resend": return run(async (here) => { await sendCode(here, PHONE_OF[state.step]); return null; });
-        case "change-phone": return go(PHONE_OF[state.step]);
-        case "confirm-code": {
-            if (state.code.length < 4 || state.code.length > 10) {
-                state.error = COPY.enterCode;
-                return render();
-            }
-            const phoneStep = PHONE_OF[state.step];
-            const phone = state.phone;
-            return run(async (here) => {
-                const asked = state;
-                const result = await NUMBERS[phoneStep].routes.confirm(request, state.token, phone, state.code);
-                if (phoneStep !== "parentPhone") return numberConfirmed(asked, phoneStep, phone, here);
-                clearInterval(resendTimer);
-                state.phone = "";
-                state.phoneDisplay = "";
-                state.code = "";
-                const step = applyStatus(result);
-                state.confirmedForPhoto = step === "photo";
-                return step;
-            });
-        }
-        case "approved":
-            return go(showChildPhone());
-        case "different-number":
-            state.phone = "";
-            state.phoneDisplay = "";
-            return go("childPhone");
-        case "approve-again":
-            // The parent is here: this approval is over, and a new request
-            // starts at the notice. The number stays for the child's step.
-            return run(async (here) => {
-                if (!state.policy) await loadPolicy();
-                await cancelApproval(request, state.token).catch((error) => { if (!isSettledRefusal(error)) throw error; });
-                receipt.forget();
-                if (!here()) return null;
-                fresh({ childTyped: state.phone });
-                go(state.open ? "notice" : "intro");
+                await confirmViewCode(request, state.token, state.phone, state.code);
+                if (here()) viewDone();
                 return null;
             });
+        case "approved": return finish();
         case "skip": return viewDone();
         case "start-over":
             receipt.forget();
@@ -509,41 +433,32 @@ export function createParentApproval({ getAPI, demoMode, getInstallId, botCheck 
          * Opens the flow over sign-up, at the step it was left on.
          * `still`: nobody asked; a request this browser kept comes back by
          * itself while that holds, unless it is over or the server can't say.
-         * `refused`: why the account was refused (the number, or the approval).
-         * `account`: the approval of the account just made, for the last step.
+         * `ended`: the approval sign-up holds, refused with the account: its state now.
+         * `child`: { token, phone } of the account just made, for the last step.
          */
-        async open({ still = null, refused = null, account = null } = {}) {
+        async open({ still = null, ended = null, child = null } = {}) {
             if (dialog?.open || opening || (still && !still())) return;
             ensureDialog();
-            if (account) {
-                fresh({ saved: account });
-                state.step = "monitoring";
+            if (child) {
+                fresh({ child });
                 return show();
             }
-            if (!state || state.step === "declined") fresh({ saved: receipt.read() });
+            if (ended) fresh({ saved: ended, during: true });
+            else if (!state || state.step === "declined") fresh({ saved: receipt.read() });
             let result = null;
-            if (still || refused) {
+            if (still) {
                 opening = true;
                 result = await fetchApprovalStatus(request, state.token).catch(() => null);
                 opening = false;
                 if (!state) return;
-                const step = result && applyStatus(result);
-                if (still && (!result || step === "declined" || !still())) {
+                if (!result || applyStatus(result) === "declined" || !still()) {
                     state = null;
                     return;
-                }
-                if (still && step === "approved" && state.childPhone) return finish();
-                if (refused) {
-                    state.childPhone = null;
-                    state.step = isSameNumberRefusal(refused) ? "sameNumber" : step === "declined" ? step : "childPhone";
-                    // Not for want of a code (428), and the approval reads as good: why, and a parent can approve again.
-                    state.parentAgain = state.step === "childPhone" && Number(refused.status) === 400;
-                    if (state.parentAgain) state.error = errorMessage(refused);
                 }
             }
             show();
             if (state.step === "loading") return resume(result);
-            if (!state.policy && !refused) await run(async () => { await loadPolicy(); return null; });
+            if (!state.policy) await run(async () => { await loadPolicy(); return null; });
         },
         close,
         /** Forget the request on screen (sign-up started over or signed out). `receipt`: also what this browser keeps of it. */
