@@ -136,6 +136,7 @@ function syncForYou() {
         getSchoolName: () => state.profile?.school_name || null,
         openFriend: (userId, friend) => classmateOnTop(() => openFeedRowProfile(userId, friend)),
         friendBlocked: id => state.blockedPeopleAccount === api?.user?.id && state.playBlockedUserIds.includes(id),
+        sendGameVideo: () => sendGameVideo(),
         switchHost: $("#feedPanel"),
         feedUnread: () => state.feedUnread,
         feedPageChanged: () => { renderTabBadges(); if (state.activePanel === "feed" && state.feedItems.length) renderFeed(); },
@@ -460,6 +461,8 @@ async function refreshWeeklyGameRanks(generation, { force = false } = {}) {
 
 /** The web's own switch for the camera games (weekly-game/compat.js). A server that doesn't send it means on. */
 const cameraGamesOn = () => state.config?.web_camera_games_enabled !== false;
+// A finished round goes to the camera's own review, then Send to. Chats takes web videos only through the ingest.
+const sendGameVideo = () => cameraGamesOn() && (chatsOn() || storiesOn()) && state.config?.enable_web_media_ingest === true ? (video, onClosed) => openCamera({ video, onClosed }) : null;
 
 async function refreshWeeklyGame({ forceRanks = false } = {}) {
     if (!api.user?.id || !api.getWeeklyGame) { resetWeeklyGameEntry(); return; }
@@ -502,8 +505,7 @@ async function openWeeklyGame({ release = null, launch = false } = {}) {
         // Closing a game refreshes its rank on the Inbox row.
         weeklyGame ||= createWeeklyGame({ api, getProfilePhoto: () => state.profile?.profile_picture_url, onClose: () => { void refreshWeeklyGame({ forceRanks: true }); },
             cameraGames: cameraGamesOn,
-            // A finished round goes to the camera's own review, then Send to. Chats takes web videos only through the ingest.
-            sending: () => cameraGamesOn() && (chatsOn() || storiesOn()) && state.config?.enable_web_media_ingest === true ? (video) => void openCamera({ video }) : null });
+            sending: sendGameVideo });
         await weeklyGame.open({ release, launch });
     } catch (error) { showToast(userMessage(error, 'Could not open the weekly game.')); }
     finally { weeklyGameOpening = false; }
@@ -10980,7 +10982,7 @@ function preloadCameraRoute() {
     return preloadRoute("chats").then((route) => (chatsRouteModule = route));
 }
 
-async function openCamera({ startsWithStory = false, day1 = null, video = null } = {}) {
+async function openCamera({ startsWithStory = false, day1 = null, video = null, onClosed = null } = {}) {
     if (!api.user?.id || !(chatsOn() || storiesOn())) return false;
     const status = mementosOn() ? mementoDay.status() : null;
     // CameraTabState.opening: no answer yet counts as due. The day-one step
@@ -11001,6 +11003,7 @@ async function openCamera({ startsWithStory = false, day1 = null, video = null }
             void refreshMementoDay({ force: true });
             void feedView?.refreshStories?.();
             void day1?.closed();
+            onClosed?.();
         },
     });
 }

@@ -5209,7 +5209,11 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             $("[data-chat-media-dialog]").classList.add("is-shoot-first");
             $("[data-chat-media-dialog]").showModal();
             // A finished game: straight to the review, and Retake is the camera.
-            if (video) { void prepareSelectedChatMedia(video.file, { durationMsHint: video.durationMs, poster: video.poster }); return true; }
+            if (video) {
+                void prepareSelectedChatMedia(video.file, { durationMsHint: video.durationMs, poster: video.poster })
+                    .then(() => { if (video.challenge && selectedChatMedia) selectedChatMedia.cameraChallenge = { game: video.challenge }; });
+                return true;
+            }
             void startChatCamera();
             $('[data-chat-camera]').focus({ preventScroll: true });
         }

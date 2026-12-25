@@ -206,6 +206,7 @@ export async function createForYou(context) {
         openProfile: (post) => openProfile(post, feed),
         openFriend: context.openFriend,
         friendBlocked: id => list.blockedAccounts.has(id) || context.friendBlocked?.(id),
+        sendGameVideo: () => context.sendGameVideo?.() || null,
         openProfileById: (options) => openProfileById(options),
         // While Discover is off, tags and sounds draw as plain text and these resolve at once.
         discoverOn: discoverOn(),

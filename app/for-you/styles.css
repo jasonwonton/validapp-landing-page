@@ -180,6 +180,11 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 }
 span.fy-owner { cursor: default; line-height: 44px; }
 .fy-relation { flex: none; padding: 3px 8px; border: 1px solid rgba(255,255,255,.55); border-radius: 999px; background: rgba(255,255,255,.22); font-size: 13px; line-height: 1; }
+/* ForYouChallengeTag: 36 high, with a finger's 44 around it. */
+.fy-challenge-tag { display: block; max-width: 100%; min-height: 44px; margin-block: 0; padding: 4px 0; border: 0; background: none; cursor: pointer; }
+.fy-challenge-tag > span { display: flex; gap: 8px; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; background: #fff; color: #000; text-shadow: none; }
+.fy-challenge-tag .fy-icon { flex: none; width: 16.25px; height: 16.25px; --weight: 10.5; }
+.fy-challenge-tag b { overflow: hidden; overflow: clip visible; min-width: 0; font-size: 15px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 /* ForYouCaptionPreview: one line, and a tap on it (8 px above to 20 px below) opens the rest in a box. */
 .fy-caption { position: relative; min-width: 0; }
 .fy-caption-toggle { position: absolute; inset: -8px 0 -20px; padding: 0; border: 0; background: none; cursor: pointer; }

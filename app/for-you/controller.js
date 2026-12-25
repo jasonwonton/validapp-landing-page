@@ -112,6 +112,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (post === current?.post) current.music?.paint();
             paintRepost(post, hooks.reposts.preview(post.id), page);
             if (post.reply_to || post.reply_to_comment) void paintReplySource(page, post);
+            if (page.querySelector("[data-fy-challenge]")) void paintChallenge(page, post);
             const caption = page.querySelector("[data-fy-caption]");
             if (caption) clampObserver.observe(caption);
         },
@@ -972,6 +973,23 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         });
     }
 
+    // A video made in one of the camera's challenges: "Play: ..." opens it.
+    async function paintChallenge(page, post) {
+        const markup = await import("./challenge-tag.js").then(({ challengeTagMarkup }) => challengeTagMarkup(post, hooks.config?.()), () => "");
+        const slot = pager.page(post.id) === page && page.querySelector("[data-fy-challenge]");
+        if (signal.aborted || !slot || !markup) return;
+        slot.innerHTML = markup;
+        slot.hidden = false;
+    }
+
+    async function openChallenge(post) {
+        if (!shown || sheetsOpen || current?.post !== post) return;
+        await withSheet(() => underScreen(async () => {
+            const { playChallenge } = await import("./challenge-tag.js");
+            await playChallenge(post, { send: hooks.sendGameVideo?.() });
+        }));
+    }
+
     // Only a full screen interrupts a photo's music. Resuming on dismissal
     // of the friends sheet would re-arm the timeout on an audible track.
     async function withCover(open, active) {
@@ -1232,6 +1250,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (action === "follow") return void followFromPost(post);
         if (action === "friends-liked") return void openPerson(post);
         if (action === "comments") return void openComments(post);
+        if (action === "challenge") return void openChallenge(post);
         if (action === "share") return void openShare(post);
         if (action === "options") return void openPostOptions(post);
         if (action === "sound" && post.sound?.id) return void openSound(post);

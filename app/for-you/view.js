@@ -205,6 +205,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
                 ${owner.identity_kind === "alt" && owner.creator_badge ? CREATOR_MARK : ""}${owner.identity_kind === "alt" && owner.school_email_verified ? SCHOOL_MARK : ""}
                 ${tag ? `<span class="fy-relation">${esc(tag)}</span>` : ""}
             </div>
+            ${post.camera_challenge?.game && !watchOnlyLine ? "<div data-fy-challenge hidden></div>" : ""}
             ${captionMarkup(post, { tags: discover, likes })}
             ${watchOnlyLine ? `<p class="fy-watch-only">${ICONS.eye}<span>${esc(watchOnlyLine)}</span></p>` : ""}
         </div>
