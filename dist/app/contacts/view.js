@@ -5,10 +5,11 @@
 // Hooks:
 //   the sheet        [data-contacts-action] choose | not-now | done | retry | invite-friends
 //   the screen       [data-contacts-action] back | choose | tab (data-tab) | switch | reload | more | invite-friends
+//                    invite-picked | stop-inviting
 //   a friend's row   [data-add-slot] Add (friends/rows.js), [data-contacts-profile]
-//   anyone else's    [data-contacts-invite]
+//   anyone else's    [data-contacts-invite], or on the screen [data-contacts-pick] with a number to text
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { COPY, countsLine, initials } from "./model.js";
 
@@ -79,8 +80,10 @@ function face(name, url) {
     return `<span class="contacts-face" aria-hidden="true">${image || `<span>${escapeHTML(letters)}</span>`}</span>`;
 }
 
-function rowMarkup({ name, avatar = null, lines = [], trailing = "", profile = null, key }) {
+function rowMarkup({ name, avatar = null, lines = [], trailing = "", profile = null, pick = false, key }) {
     const copy = `${face(name, avatar)}<span class="contacts-copy"><strong>${escapeHTML(name)}</strong>${lines.filter(Boolean).map((line) => `<small>${escapeHTML(line)}</small>`).join("")}</span>`;
+    // The whole row is the target. screen.js sets who is picked, so a tap redraws nothing.
+    if (pick) return `<li class="contacts-row" data-key="${escapeHTML(key)}"><button class="contacts-person contacts-pick" type="button" role="checkbox" aria-checked="false" data-contacts-pick="${escapeHTML(key)}">${copy}<span class="contacts-mark" aria-hidden="true">${uiIcon("check")}</span></button></li>`;
     return `<li class="contacts-row" data-key="${escapeHTML(key)}">${profile
         ? `<button class="contacts-person" type="button" data-contacts-profile="${escapeHTML(profile)}">${copy}</button>`
         : `<span class="contacts-person">${copy}</span>`}${trailing}</li>`;
@@ -96,12 +99,21 @@ export function friendRowMarkup(friend, { avatar, opens = false }) {
 
 export function invitePillMarkup({ id, name, invited }) {
     return invited
-        ? `<span class="contacts-invited">${uiIcon("check")}${escapeHTML(COPY.invited)}</span>`
+        ? `<span class="contacts-invited">${escapeHTML(COPY.invited)}</span>`
         : `<button class="contacts-invite" type="button" data-contacts-invite="${escapeHTML(id)}" aria-label="${escapeHTML(`${COPY.invite} ${name}`)}">${escapeHTML(COPY.invite)}</button>`;
 }
 
 export function inviteRowMarkup({ id, name, invited = false, invites = true, lines = [] }) {
     return rowMarkup({ key: id, name, lines, trailing: invites ? invitePillMarkup({ id, name, invited }) : "" });
+}
+
+/** Someone who can be texted from here: a circle to pick them. */
+export const pickRowMarkup = ({ id, name, lines = [] }) => rowMarkup({ key: id, name, lines, pick: true });
+
+/** "Invite 3"; once one of them has been to Messages, the next by name, and a way to stop. */
+export function inviteBarMarkup({ waiting, inviting, busy }) {
+    const label = `${COPY.invite} ${inviting ? waiting[0].name : waiting.length.toLocaleString()}`;
+    return `<div class="contacts-invite-bar">${inviting ? action("stop-inviting", "text-button contacts-quiet", COPY.notNow) : ""}<button class="primary-button" type="button" data-contacts-action="invite-picked"${busy ? ' aria-busy="true"' : ""}><span>${escapeHTML(label)}</span></button></div>`;
 }
 
 export function sectionMarkup(title, rows) {

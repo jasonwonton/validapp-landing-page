@@ -4,7 +4,7 @@
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { mediaImageMarkup } from "../media-url.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 import { displayMember, escapeChatHTML, friendInvitationOpener, invitedByDisplayName, isGroupChatSummary, safeMediaURL, SAY_HI_WAVE } from "./models.js";
 
@@ -67,7 +67,7 @@ export function createInvitationReview({
                 const tag = member.is_blocked_by_viewer === true ? `<em class="blocked">Blocked</em>` : member.role === 'owner' ? `<em>Owner</em>` : '';
                 return `<div class="chat-invite-person"><span class="chat-avatar">${image ? mediaImageMarkup(image, { initials: initial }) : `<span>${escapeChatHTML(initial)}</span>`}</span><span><strong>${escapeChatHTML(displayMember(member))}</strong><small>${member.status === 'accepted' ? 'In the group' : 'Invited'}</small></span>${tag}</div>`;
             }).join('')}</section>`;
-        const blocked = invitationHasBlockedMembers(invitation) ? `<p class="chat-invite-blocked" role="note"><span aria-hidden="true">!</span>Someone you blocked is in this group.</p>` : '';
+        const blocked = invitationHasBlockedMembers(invitation) ? `<p class="chat-invite-blocked" role="note">${uiIcon("warning-filled")}Someone you blocked is in this group.</p>` : '';
         const decisions = `<div class="chat-invite-actions"><button type="button" class="chat-invite-decline" data-invite-decline ${busy ? 'disabled' : ''}>${uiIcon('close')}<span>${declineLabel}</span></button><button type="button" class="chat-invite-accept" data-invite-accept ${busy || (friendRequest && (!invitation.cardReady || senderUnavailable(invitation))) || (isGroupChatSummary(chat) && invitation.loadingPeople) ? 'disabled' : ''}>${working ? '<span>Accepting…</span>' : `${uiIcon('check')}<span>${acceptLabel}</span>`}</button></div>`;
         if (friendRequest && invitation.preview?.count) {
             const previous = body.querySelector(".chat-request-timeline");
@@ -111,7 +111,7 @@ export function createInvitationReview({
         const current = invitation;
         if (invitationHasBlockedMembers(current)) {
             feedback('warning');
-            if (!await confirmSheet({ title: "Someone you blocked is here", message: `Do you still want to join ${current.chat.display_name}?`, confirmLabel: "Join anyway", cancelLabel: "Not now" })) return;
+            if (!await confirmSheet({ mark: "warning-filled", title: "Someone you blocked is here", message: `Do you still want to join ${current.chat.display_name}?`, confirmLabel: "Join anyway", cancelLabel: "Not now" })) return;
         }
         if (!sameInvitation(current)) return;
         // A known friend request accepts in one tap, unless it carries a
@@ -138,7 +138,7 @@ export function createInvitationReview({
             const message = review.unavailable ? "Valid couldn't verify these people against your contacts. Only accept invitations from people you know."
                 : review.names.length === 1 ? `${review.names[0]} isn't in your contacts. Only accept invitations from people you know.`
                 : `${new Intl.ListFormat(undefined, { type: 'conjunction' }).format(review.names)} aren't in your contacts. Only accept invitations from people you know.`;
-            if (!await confirmSheet({ title, message, confirmLabel: "Yes, accept", cancelLabel: "No" })) return;
+            if (!await confirmSheet({ mark: "person-question", title, message, confirmLabel: "Yes, accept", cancelLabel: "No" })) return;
         }
         if (sameInvitation(current)) await acceptInvitation();
     }

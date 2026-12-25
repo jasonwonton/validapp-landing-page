@@ -1,4 +1,5 @@
 // One explicitly confirmed import. Only Valid resolves the pasted handle or links.
+import { uiIcon } from "../ui-icons-more.js";
 import { openSheet } from "./sheets.js";
 import { esc } from "./view.js";
 import { readIdentity, audienceTitle } from "./post-model.js";
@@ -65,14 +66,14 @@ function cover(item, chosen) {
     const caption = esc(item.caption || "Video");
     return `<label class="fy-import-cover">
         ${thumbnail(item.cover_url)}
-        ${enabled ? `<input type="checkbox" data-video aria-label="${caption}" value="${esc(item.source_video_id)}" ${chosen.has(item.source_video_id) ? "checked" : ""}>` : ""}
+        ${enabled ? `<input type="checkbox" data-video aria-label="${caption}" value="${esc(item.source_video_id)}" ${chosen.has(item.source_video_id) ? "checked" : ""}><i aria-hidden="true">${uiIcon("check")}</i>` : ""}
         <span class="fy-import-caption">${caption}</span>
         <small>${!enabled ? esc(item.reason_message || "Skipped") : duration}</small>
     </label>`;
 }
 
 function rows(items) {
-    const labels = { posted: "✓", posting: "Importing", queued: "Waiting", removed: "Removed", failed: "Failed" };
+    const labels = { posted: uiIcon("check", "fy-icon"), posting: "Importing", queued: "Waiting", removed: "Removed", failed: "Failed" };
     return items.map(item => `<div class="fy-import-result"><span>${esc(item.caption || "Video")}
         ${item.reason_message ? `<small>${esc(item.reason_message)}</small>` : ""}</span>
         <strong>${labels[item.state] || "Skipped"}</strong></div>`).join("");
@@ -184,7 +185,7 @@ export async function importTikTok({ api, identity, current }) {
                         <input type="checkbox" data-match aria-label="Match my name, photo and bio" ${match ? "checked" : ""}></label>`}
                     <div class="fy-import-controls"><p data-picked></p>
                     ${choices.length ? `<select aria-label="Who sees these videos" data-audience ${choices.length === 1 ? "disabled" : ""}>
-                        ${choices.map(value => `<option value="${value}" ${wanted === value ? "selected" : ""}>Posts to: ${esc(audienceTitle(value))}</option>`).join("")}</select>` : "<p>This profile can’t import videos right now.</p>"}</div>
+                        ${choices.map(value => `<option value="${value}" ${wanted === value ? "selected" : ""}>Posts to: ${esc(audienceTitle(value))}</option>`).join("")}</select>${choices.length > 1 ? uiIcon("chevron-down") : ""}` : "<p>This profile can’t import videos right now.</p>"}</div>
                     <div class="fy-import-videos">${s.items.map(item => cover(item, chosen)).join("")}</div>
                     <p>Importing links this TikTok account to your Valid account and posts the selected videos.</p>
                     ${s.failure_message ? `<p>${esc(s.failure_message)}</p>` : ""}
@@ -212,7 +213,7 @@ export async function importTikTok({ api, identity, current }) {
                         if (!otherProfile()) changed = true;
                         const chosen = items.filter(item => item.state !== "listed");
                         const profileState = s.profile?.state;
-                        const profile = ["applied", "partial"].includes(profileState) ? "Profile updated to match your TikTok"
+                        const profile = ["applied", "partial"].includes(profileState) ? `Profile updated to match your TikTok${uiIcon("check")}`
                             : profileState === "failed" ? "Your profile couldn’t be updated" : "Updating your profile…";
                         host.innerHTML = `<div class="fy-import-card">${s.profile?.use_profile ? `<p>${profile}</p>` : ""}
                             <h3>${count} of ${chosen.length} posted</h3>
@@ -226,14 +227,14 @@ export async function importTikTok({ api, identity, current }) {
                 }
                 if (s.failure_code === "tiktok_handle_taken") {
                     host.innerHTML = `<div class="fy-import-card"><h3>This TikTok is linked to another Valid account.</h3>
-                        <p>${s.reported_holder ? "Reported. We’ll check it and move it to you if it’s yours." : "If it’s yours, report it. We’ll check, then move it to you and take down what they imported."}</p>
+                        <p${s.reported_holder ? ' class="is-reported"' : ""}>${s.reported_holder ? uiIcon("checkmark-circle-filled") + "Reported. We’ll check it and move it to you if it’s yours." : "If it’s yours, report it. We’ll check, then move it to you and take down what they imported."}</p>
                         ${s.can_report_holder ? button("report", "Report it", "primary") : ""}</div>${button("another", "Try a different TikTok")}`;
                     return;
                 }
                 if (s.state === "ready") return bound() ? preview(s) : form();
                 const removed = Number(s.removed || s.counts?.removed) || 0;
                 if (!count && !removed && s.state !== "done") {
-                    host.innerHTML = `<div class="fy-import-card"><h3>${s.state === "cancelled" ? "Import stopped." : esc(s.failure_message || "That didn’t work. Try again in a bit.")}</h3></div>
+                    host.innerHTML = `<div class="fy-import-card fy-import-center">${uiIcon(s.state === "cancelled" ? "stop-circle" : "alert-circle")}<h3>${s.state === "cancelled" ? "Import stopped." : esc(s.failure_message || "That didn’t work. Try again in a bit.")}</h3></div>
                         ${button("another", "Try again")}`;
                     return;
                 }
@@ -244,7 +245,7 @@ export async function importTikTok({ api, identity, current }) {
                 const failed = items.filter(item => item.state === "failed" || (item.state === "skipped" && item.reason !== "cancelled"));
                 host.innerHTML = `<div class="fy-import-card fy-import-center">
                     ${removed && !count ? `<h3>Removed ${removed} ${removed === 1 ? "post" : "posts"}</h3><p>Your imported TikToks are off your profile.</p>`
-                        : `<h3>${esc(summary.join(" · "))}</h3>${count ? `<p>${esc(scope() || "They’re on your For You profile now.")}</p>` : ""}`}
+                        : `${uiIcon("checkmark-circle-filled")}<h3>${esc(summary.join(" · "))}</h3>${count ? `<p>${esc(scope() || "They’re on your For You profile now.")}</p>` : ""}`}
                     ${nameNote ? `<p>${esc(nameNote)}</p>` : ""}</div>
                     ${failed.length ? `<div class="fy-import-card">${rows(failed)}</div>` : ""}
                     ${s.can_retry && bound() ? button("confirm-retry", "Try again") : ""}`;

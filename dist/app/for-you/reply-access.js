@@ -13,6 +13,7 @@
 
 import { serverClock } from "../server-clock.js";
 import { linkExpiry } from "./contract.js";
+import { photoAnswered } from "./photos.js";
 
 // A computer that slept runs its timers late, so the clock is read this often.
 const CHECK_MS = 1000;
@@ -72,7 +73,7 @@ export function renewReply(post, card) {
         if (card[field] === undefined) delete post[field];
         else post[field] = card[field];
     }
-    if (card.owner?.avatar_url) post.owner = { ...post.owner, avatar_url: card.owner.avatar_url };
+    photoAnswered(card.owner, post);
     ended.delete(post);
     holdReply(post);
 }

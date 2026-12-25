@@ -2,10 +2,13 @@
 // a question, cropping its square artwork, spending the aura, and "My questions"
 // with their review states and results. Loaded on demand (app.js questionScreen).
 
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { showToast } from "../toast.js";
 import { userMessage } from "../user-message.js";
+
+const BADGE_ICONS = { pending: "clock-filled", approved: "checkmark-circle-filled", rejected: "close-circle-filled", inactive: "pause-circle-filled" };
 
 function readFileDataURL(file) {
     return new Promise((resolve, reject) => {
@@ -74,7 +77,7 @@ export function createQuestionScreen({
         state.questionArtworkFile = null;
         state.questionArtworkSourceFile = null;
         state.questionArtworkProcessing = false;
-        $("#questionImagePreview").innerHTML = `<span class="question-image-placeholder"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="9" cy="10" r="2"></circle><path d="m5.5 17 4.5-4 3 2.5 2.5-2 3 3.5"></path></svg><strong>Tap to add an image</strong><small>Square artwork works best.</small></span>`;
+        $("#questionImagePreview").innerHTML = `<span class="question-image-placeholder">${uiIcon("photo")}<strong>Tap to add an image</strong><small>Square artwork works best.</small></span>`;
         $("#adjustQuestionCrop").classList.add("hidden");
         $(".question-image-change").textContent = "Choose image";
     }
@@ -370,14 +373,14 @@ export function createQuestionScreen({
     // QuestionSubmissionHistoryViews: the same three states and words as iOS.
     function questionSubmissionStateMarkup(question) {
         if (question.status === "pending") {
-            return `<div class="question-history-state pending"><strong>Waiting for review</strong><span>Valid's moderation team is reviewing your question.</span></div>`;
+            return `<div class="question-history-state pending">${uiIcon("clock-filled")}<strong>Waiting for review</strong><span>Valid's moderation team is reviewing your question.</span></div>`;
         }
         if (question.status === "rejected") {
             const reason = String(question.rejection_reason || "").trim();
-            return `<div class="question-history-state rejected"><strong>Not approved</strong><span>${escapeHTML(reason || "This question wasn’t approved for your school. It stays here so you can review the decision.")}</span></div>`;
+            return `<div class="question-history-state rejected">${uiIcon("close-circle-filled")}<strong>Not approved</strong><span>${escapeHTML(reason || "This question wasn’t approved for your school. It stays here so you can review the decision.")}</span></div>`;
         }
         if (question.status === "approved" && question.question_is_active === false) {
-            return `<div class="question-history-state inactive"><strong>Question deactivated</strong><span>It won’t appear in future school polls. Existing votes and results are kept.</span></div>`;
+            return `<div class="question-history-state inactive">${uiIcon("pause-circle-filled")}<strong>Question deactivated</strong><span>It won’t appear in future school polls. Existing votes and results are kept.</span></div>`;
         }
         return "";
     }
@@ -405,7 +408,7 @@ export function createQuestionScreen({
             return;
         }
         if (!state.questionSubmissions.length) {
-            list.innerHTML = `<div class="question-history-empty"><strong>No questions yet</strong><p>Questions you submit will appear here with their review status and results.</p><button class="mini-button" type="button" data-question-submit-empty>Submit a question</button></div>`;
+            list.innerHTML = `<div class="question-history-empty">${uiIcon("chat")}<strong>No questions yet</strong><p>Questions you submit will appear here with their review status and results.</p><button class="mini-button" type="button" data-question-submit-empty>Submit a question</button></div>`;
             return;
         }
         list.innerHTML = state.questionSubmissions.map((question) => {
@@ -414,11 +417,11 @@ export function createQuestionScreen({
             const canRemove = question.status === "pending" || (question.status === "approved" && question.question_is_active !== false);
             const removalLabel = question.status === "approved" ? "Deactivate question" : "Delete submission";
             return `<article class="question-history-card" data-question-submission="${escapeHTML(question.id)}" tabindex="-1">
-                <header><span class="question-history-badge ${status.kind}">${escapeHTML(status.label)}</span><time datetime="${escapeHTML(question.submitted_at || "")}">Submitted ${escapeHTML(questionSubmissionDate(question.submitted_at))}</time></header>
-                <div class="question-history-summary">${imageURL ? mediaImageMarkup(imageURL) : `<span class="question-history-image-placeholder" aria-hidden="true">▧</span>`}<div><strong>${escapeHTML(question.question_text || "Question")}</strong><small>${question.is_anonymous ? "Posted anonymously" : "Posted with your name"}</small></div></div>
+                <header><span class="question-history-badge ${status.kind}">${uiIcon(BADGE_ICONS[status.kind])}${escapeHTML(status.label)}</span><time datetime="${escapeHTML(question.submitted_at || "")}">Submitted ${escapeHTML(questionSubmissionDate(question.submitted_at))}</time></header>
+                <div class="question-history-summary">${imageURL ? mediaImageMarkup(imageURL) : `<span class="question-history-image-placeholder" aria-hidden="true">${uiIcon("photo")}</span>`}<div><strong>${escapeHTML(question.question_text || "Question")}</strong><small>${uiIcon(question.is_anonymous ? "eye-slash-filled" : "person-filled")}${question.is_anonymous ? "Posted anonymously" : "Posted with your name"}</small></div></div>
                 ${questionSubmissionStateMarkup(question)}
                 ${questionPollActivityMarkup(question)}
-                ${canRemove ? `<button class="question-history-remove" type="button" data-remove-question-submission="${escapeHTML(question.id)}">${escapeHTML(removalLabel)}</button>` : ""}
+                ${canRemove ? `<button class="question-history-remove" type="button" data-remove-question-submission="${escapeHTML(question.id)}">${uiIcon(question.status === "approved" ? "pause-circle" : "trash")}${escapeHTML(removalLabel)}</button>` : ""}
             </article>`;
         }).join("");
     }

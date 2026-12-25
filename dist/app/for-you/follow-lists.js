@@ -10,16 +10,19 @@
 // server leaves out anyone you couldn't otherwise see, and tells us when
 // Message can replace Following (or appear beside a mutual follower).
 
+import { uiIcon } from "../ui-icons-more.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { currentForYouSelection, forYouScreens, forYouUserId, PROFILES_CHANGED } from "./profile-gate.js";
 import { COPY, canFollow } from "./model.js";
 import { publicListPhotos } from "./follow-photos.js";
-import { ICONS, SCHOOL_MARK, esc } from "./view.js";
+import { ICONS, SCHOOL_MARK, esc, photoMarkup } from "./view.js";
 import { ensureSetupStyles, noticeMarkup } from "./setup.js";
 import {
     ACTION_TITLE, LIST_COPY, closedHidden, closedReason, initialSort, knownLine, newPostsLabel, othersAction, ownAction,
     sectionHeader, sortOptions,
 } from "./follow-lists-model.js";
+
+const REMOVE = uiIcon("person-x-filled", "fy-icon"), UNFOLLOW = uiIcon("person-badge-minus", "fy-icon");
 
 let serial = 0;
 
@@ -210,8 +213,7 @@ export async function openFollowLists({
             return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true" data-follow-photo="${esc(row.id)}" data-version="${esc(row.avatar_version || "")}">${ICONS.person}</span>`;
         }
         if (!row.avatar_url || (photos && row.has_avatar === false)) return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true">${ICONS.person}</span>`;
-        mediaKeys?.handHeaders?.(row.avatar_url, row.avatar_request_headers);
-        return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true"><img src="${esc(row.avatar_url)}" alt="" decoding="async" loading="lazy" referrerpolicy="no-referrer"></span>`;
+        return photoMarkup(row, 'class="fy-setup-avatar" data-size="44"');
     }
 
     function rowMarkup(row, model) {
@@ -272,9 +274,9 @@ export async function openFollowLists({
         // The search box stays as typed: only what's under it is redrawn.
         if (!content.querySelector("[data-follows-search]")) {
             content.innerHTML = `<div class="fy-follows-controls">
-                    <label class="fy-follows-search"><svg class="fy-setup-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+                    <label class="fy-follows-search">${uiIcon("search", "fy-setup-icon")}
                         <input data-follows-search type="search" placeholder="${esc(LIST_COPY.search)}" aria-label="${esc(LIST_COPY.search)}" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search">
-                        <button class="fy-follows-clear" type="button" data-follows="clear" aria-label="${esc(LIST_COPY.clearSearch)}" hidden>${ICONS.close}</button>
+                        <button class="fy-follows-clear" type="button" data-follows="clear" aria-label="${esc(LIST_COPY.clearSearch)}" hidden>${uiIcon("close-circle-filled", "fy-icon")}</button>
                     </label>
                     <button class="fy-follows-sort" type="button" data-follows="sort"></button>
                 </div>
@@ -286,7 +288,7 @@ export async function openFollowLists({
         const options = sortOptions(model.name, own);
         const sort = content.querySelector("[data-follows=sort]");
         sort.hidden = Boolean(activeQuery(model)) || options.length < 2;
-        sort.innerHTML = `<span><span class="fy-follows-muted">${esc(LIST_COPY.sortBy)} </span>${esc(LIST_COPY.sorts[model.sort])}</span><svg class="fy-setup-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v15m0 0-3.5-3.5M8 19l3.5-3.5M16 20V5m0 0-3.5 3.5M16 5l3.5 3.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+        sort.innerHTML = `<span><span class="fy-follows-muted">${esc(LIST_COPY.sortBy)} </span>${esc(LIST_COPY.sorts[model.sort])}</span>${uiIcon("sort", "fy-setup-icon")}`;
         const rows = model.rows.map((row, index) => {
             const header = own ? null : sectionHeader(model.rows, index);
             return `${header ? `<li class="fy-follows-section" role="presentation"><h3>${esc(header)}</h3></li>` : ""}${rowMarkup(row, model)}`;
@@ -396,7 +398,7 @@ export async function openFollowLists({
     }
 
     async function block(model, row) {
-        const ok = await confirmSheet({ title: LIST_COPY.blockTitle, message: blockMessage, confirmLabel: LIST_COPY.block, cancelLabel: COPY.cancel, destructive: true });
+        const ok = await confirmSheet({ title: LIST_COPY.blockTitle, message: blockMessage, confirmLabel: LIST_COPY.block, confirmIcon: "hand", cancelLabel: COPY.cancel, destructive: true });
         if (!ok || !canAct(model, row)) return;
         model.working.add(row.id);
         render();
@@ -446,16 +448,16 @@ export async function openFollowLists({
         const choices = [];
         if (own) {
             choices.push(model.name === "followers"
-                ? { key: "remove", label: LIST_COPY.removeFollower, destructive: true }
-                : { key: "unfollow", label: LIST_COPY.unfollow, destructive: true });
+                ? { key: "remove", label: LIST_COPY.removeFollower, icon: REMOVE, destructive: true }
+                : { key: "unfollow", label: LIST_COPY.unfollow, icon: UNFOLLOW, destructive: true });
         } else if (showsFollow(row) && (row.is_following || row.is_requested)) {
-            choices.push({ key: "unfollow", label: row.is_following ? LIST_COPY.unfollow : LIST_COPY.cancelRequest, destructive: true });
+            choices.push({ key: "unfollow", label: row.is_following ? LIST_COPY.unfollow : LIST_COPY.cancelRequest, icon: UNFOLLOW, destructive: true });
         }
         choices.push({ key: "block", label: LIST_COPY.block, icon: ICONS.hand, destructive: true });
         const choice = await menuSheet(`@${row.username}`, choices);
         if (choice === "block") return block(model, row);
         if (choice === "remove") {
-            const ok = await confirmSheet({ title: `Remove @${row.username} as a follower? They won’t be told.`, message: `They stop following @${handle}. They can follow again later.`, confirmLabel: LIST_COPY.remove, cancelLabel: COPY.cancel, destructive: true });
+            const ok = await confirmSheet({ title: `Remove @${row.username} as a follower? They won’t be told.`, message: `They stop following @${handle}. They can follow again later.`, confirmLabel: LIST_COPY.remove, confirmIcon: "person-x-filled", cancelLabel: COPY.cancel, destructive: true });
             if (ok) return drop(model, row, () => setupAPI.removeFollower(identityId, row.id), `Couldn’t remove @${row.username}. Try again.`);
         }
         if (choice === "unfollow") {

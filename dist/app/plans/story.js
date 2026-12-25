@@ -10,7 +10,7 @@
 import { badgeHandle, canvasFile, download, drawCard, loadImage } from "../memento/share.js";
 import { shareCardFile } from "../votes-are-in/model.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { ownPhoto, storyTitle } from "./model.js";
 
 /**
@@ -79,6 +79,7 @@ export function mountStoryBar({host,url,title,haptic}) {
             if (result === "saved") saved = true;
             if (result !== "cancelled") haptic();
         } catch (reason) {
+            window.ValidPreferences?.haptic?.("error");
             error = reason?.name === "InvalidStateError" ? "Couldn’t open the share sheet. Try again."
                 : `Couldn’t ${key === "save" ? "save" : "share"} this pic. Try again.`;
         } finally {

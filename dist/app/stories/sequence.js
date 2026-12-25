@@ -4,7 +4,7 @@
 // once loaded, or "Story unavailable" when there are none. iOS:
 // Views/Feed/StorySequenceViewer.swift, ViewModels/Stories/StorySequence.swift,
 // ChatMessage.sharedStoryAuthor.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { storyFeedAuthors } from "./index.js";
 
 const KNOWN_TYPES = new Set(["photo", "video"]);
@@ -118,7 +118,7 @@ export function createStorySequenceOpener({ root, api, getUser, loadViewer, load
         if (!placeholder.open) placeholder.showModal();
     }
     function showUnavailable() {
-        state.innerHTML = `<span class="story-sequence-icon" aria-hidden="true">${uiIcon("clock")}</span><strong>Story unavailable</strong><small>It may have expired or been removed.</small>`;
+        state.innerHTML = `<span class="story-sequence-icon" aria-hidden="true">${uiIcon("clock-x")}</span><strong>Story unavailable</strong><small>It may have expired or been removed.</small>`;
         if (!placeholder.open) placeholder.showModal();
     }
 

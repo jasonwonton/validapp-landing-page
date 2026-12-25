@@ -24,6 +24,13 @@ function avatars(people, more, messageId, api) {
     }).join("")}${more > 0 ? `<b>+${more}</b>` : ""}</span>`;
 }
 
+// Beside the last message of a run from someone else (ChatMessageBubble.senderAvatar).
+export function senderAvatarMarkup(message, api) {
+    const initial = Array.from(message.sender_first_name || "Student")[0].toUpperCase();
+    const image = safeMediaURL(message.sender_profile_picture_url, api);
+    return `<span class="chat-sender-avatar" aria-hidden="true">${image ? mediaImageMarkup(image, { initials: initial, attributes: `data-media-key="${esc(`sender:${message.id}`)}"` }) : esc(initial)}</span>`;
+}
+
 export function readStatusMarkup(message, readers, api) {
     if (!readers.length) return "";
     const names = readers.map(displayMember);

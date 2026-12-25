@@ -6,7 +6,7 @@
 // [data-poke-person="<user id>"] and [data-poke-back="<poke id>"]. No
 // inline styles (the CSP allows none).
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { COPY, initials } from "./model.js";
 
@@ -19,11 +19,11 @@ export function escapeHTML(value) {
 export const escapeAttribute = escapeHTML;
 
 // SF Symbol hand.point.right.fill, drawn for the web.
-const HAND = `<svg class="poke-hand" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2.8 11c0-2.1 1.6-3.8 3.7-3.8H11.5V19H8.2a5.4 5.4 0 0 1-5.4-5.4Z"/><rect x="9.5" y="7.2" width="12.8" height="3.6" rx="1.8"/><rect x="9" y="11.5" width="7.2" height="2.4" rx="1.2"/><rect x="9" y="14.3" width="6.6" height="2.3" rx="1.15"/><rect x="9" y="17" width="5.4" height="2" rx="1"/></svg>`;
+const HAND = uiIcon("point-right", "poke-hand");
 const SPINNER = '<span class="pokes-spinner" aria-hidden="true"></span>';
 
 function banner(message, attribute) {
-    return `<button class="pokes-error" type="button" ${attribute} aria-description="${escapeAttribute(COPY.dismissesMessage)}"><span class="pokes-error-mark" aria-hidden="true">!</span><span>${escapeHTML(message)}</span>${uiIcon("close")}</button>`;
+    return `<button class="pokes-error" type="button" ${attribute} aria-description="${escapeAttribute(COPY.dismissesMessage)}">${uiIcon("alert-circle-filled", "pokes-error-mark")}<span>${escapeHTML(message)}</span>${uiIcon("close")}</button>`;
 }
 
 // MARK: - The profile (ProfilePokeSlot, compact)

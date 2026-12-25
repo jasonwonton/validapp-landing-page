@@ -3,6 +3,7 @@
 // pans, both are clamped so the circle is always covered. The result follows
 // APIClient+Users.swift prepareProfilePictureUploadData: at most 1024 px,
 // white-backed JPEG at quality 0.82.
+import { uiIcon } from "./ui-icons-more.js";
 import { setRuntimeStyles } from "./runtime-style.js";
 
 const MIN_ZOOM = 1;
@@ -74,7 +75,7 @@ export async function cropAvatar(file, { title = "Adjust photo", instructions = 
     stage.append(photo, ring);
     const header = element("header", "avatar-crop-header");
     const cancel = element("button", "avatar-crop-cancel", { type: "button", "aria-label": "Cancel" });
-    cancel.textContent = "×";
+    cancel.innerHTML = uiIcon("close");
     const heading = element("h2", "", { id: "avatarCropTitle" });
     heading.textContent = title;
     header.append(cancel, heading, element("span", "", { "aria-hidden": "true" }));

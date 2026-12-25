@@ -53,7 +53,7 @@
     overflow: hidden;
     margin-bottom: 4px;
     color: var(--ink);
-    font: 400 22px/1.1 var(--app-font);
+    font: 400 22px/1 var(--app-font);
 }
 
 .votes-entry-copy small {
@@ -66,13 +66,13 @@
 
 .votes-entry-share {
     align-self: flex-end;
-    margin: 10px 3px 3px 0;
-    padding: 5px 18px;
+    margin: 15px 3px 3px 0;
+    padding: 3px 16px;
     color: var(--on-peach);
     background: var(--peach);
-    border: 2px solid var(--outline);
+    border: 2px solid #000;
     border-radius: 99px;
-    box-shadow: 3px 3px var(--outline);
+    box-shadow: 3px 3px #000;
     font-size: 16px;
 }
 
@@ -104,6 +104,9 @@
 }
 
 .votes-header { display: flex; }
+.votes-round-button .ui-icon { width: 23.75px; height: 23.75px; --weight: 10.5; }
+.votes-share-icon .ui-icon { width: 18.75px; height: 18.75px; --weight: 10.5; }
+.votes-entry small .ui-icon { width: 15px; height: 15px; --weight: 6.4; }
 .votes-round-button {
     width: 44px;
     height: 44px;
@@ -240,14 +243,7 @@
     letter-spacing: clamp(-.4px, calc(1cqw - 3px), 0px);
 }
 
-.votes-step[data-votes-action="next"]::after, .votes-chat::after {
-    content: "";
-    flex: 0 0 7px;
-    height: 7px;
-    border: solid currentColor;
-    border-width: 2.5px 2.5px 0 0;
-    transform: rotate(45deg);
-}
+.votes-step .ui-icon { flex: none; width: 17.5px; height: 17.5px; --weight: 10.5; }
 
 .votes-step.primary, .votes-open {
     border: 2.5px solid #000;
@@ -310,8 +306,8 @@
     margin: 14px auto 0;
     font-weight: 400;
     font-size: min(12.5cqw, 43px);
-    line-height: 1.05;
     letter-spacing: -1.2px;
+    line-height: .91;
 }
 
 .votes-open {
@@ -357,12 +353,11 @@
 .votes-voter-name {
     max-width: 100%;
     margin: 9px 0 3px;
-    overflow: hidden;
+    overflow: hidden; overflow: clip visible; min-width: 0;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 400;
     font-size: min(12cqw, 40px);
-    line-height: 1.1;
     letter-spacing: -1px;
 }
 

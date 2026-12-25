@@ -1,125 +1,110 @@
-// Interface symbols, not replacements for user content or product reactions.
-// Portable drawings for the same semantic symbols used by MainTabView.
-// Keep every silhouette inside the 24-point grid (including its stroke).
-const paths = {
-    bookmark: '<path d="M6 3h12v19l-6-4-6 4Z"/>',
-    'bookmark-slash': '<path d="m3 3 18 18M8 3h10v12M6 8v14l6-4 6 4"/>',
-    trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>',
-    'trash-filled': '<path d="M3 6h18M9 6V3h6v3"/><path d="m5 8 1 13h12l1-13Z" fill="currentColor" stroke="none"/>',
+// The interface icons: our own drawings, one per idea, on a 24 by 24 grid with the
+// ink in the middle. tests/ui-icons.spec.js measures each one and stops a second
+// copy of a drawing from coming back into a screen.
+//
+// Each entry is [frame, shape, shape...]. The frame is how much of the grid the
+// box shows, chosen so that every icon in a box of one size is as big as the
+// iPhone's symbol of one point size: box = points x 1.25 (a 20 pt symbol is a
+// 25px box). A wide icon may reach past its box, as the iPhone's do.
+// Lines are 8.8% of the box, the iPhone's semibold. For its other weights, CSS
+// sets --weight on the icon: regular 6.4, medium 7.7, bold 10.5, heavy 12, black
+// 13.2. The iPhone's plainest marks (arrows, x, check) are heavier than the rest
+// at every weight: their lines are marked w1, w2 or w3 (styles.css).
+//
+// This file loads with the app, so it holds only what the first screens show.
+// The rest is in ui-icons-more.js, which every other module imports from.
+const line = (d, w) => `<path${!w ? "" : /^[wp]/.test(w) ? ` class="${w}"` : ` stroke-width="${w}"`} d="${d}"/>`;
+const solid = (d) => `<path fill="currentColor" stroke="none" d="${d}"/>`;
+const cut = (d) => `<path fill="currentColor" stroke="none" fill-rule="evenodd" d="${d}"/>`;
+const full = (d, w) => `<path fill="currentColor"${w ? ` stroke-width="${w}"` : ""} d="${d}"/>`;
+export const shapes = { line, solid, cut, full };
 
-    newspaper: '<path d="M19 19.5H5a2.5 2.5 0 0 1-2.5-2.5V4.5h16V17a2.5 2.5 0 0 0 2.5 2.5 2 2 0 0 0 .5-2V8h-3M6 8h9M11 11.5h4M11 15h4M6 11.5h2v4H6Z"/>',
-    'shuffle-circle': '<circle cx="12" cy="12" r="9.5"/><path d="M7 8.5h1.5c3 0 4 7 7 7H17m-2-2 2 2-2 2M7 15.5h1.5c1 0 1.7-.8 2.5-2M13 10.5c.8-1.2 1.5-2 2.5-2H17m-2-2 2 2-2 2" stroke-width="1.5"/>',
-    forward: '<path d="m3 5 9 7-9 7Zm9 0 9 7-9 7Z" fill="currentColor" stroke="none"/>',
-    'play-circle': '<circle cx="12" cy="12" r="9.5"/><path d="m10 7.7 6.5 4.3-6.5 4.3Z" fill="currentColor" stroke="none"/>',
-    'chat-pair': '<path d="M13 15.5H8l-4.5 3v-4A3.5 3.5 0 0 1 1.5 11V7A3.5 3.5 0 0 1 5 3.5h8A3.5 3.5 0 0 1 16.5 7v5a3.5 3.5 0 0 1-3.5 3.5Z"/><path d="M19.5 8.5a3 3 0 0 1 3 3v4a3 3 0 0 1-2 2.8v3.2L16 18.5h-4a3 3 0 0 1-2.4-1"/>',
-    'person-circle': '<circle cx="12" cy="12" r="9.5"/><path d="M15.2 9a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 0 1 6.4 0ZM5.5 19c.8-3.1 3-4.7 6.5-4.7s5.7 1.6 6.5 4.7"/>',
-    'mic-off': '<path d="m3 3 18 18M8 8v5a4 4 0 0 0 6.8 2.8M16 10V6a4 4 0 0 0-7-2.6M5 11v2a7 7 0 0 0 12 5M19 11v2M12 20v2M8 22h8"/>',
-    'video-off': '<path d="m3 3 18 18M15 9l7-4v14l-7-4M6 5h6a3 3 0 0 1 3 3v3M15 16v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7"/>',
-    hangup: '<path d="M3 15v-4c5-5 13-5 18 0v4l-5-1v-3a12 12 0 0 0-8 0v3z"/>',
-    stop: '<rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor" stroke="none"/>',
-    speaker: '<path d="M3 9h4l5-5v16l-5-5H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/>',
-    play: '<path d="m8 4 12 8-12 8z" fill="currentColor"/>',
-    pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>',
-    mic: '<rect x="8" y="2" width="8" height="13" rx="4"/><path d="M5 11v2a7 7 0 0 0 14 0v-2M12 20v2M8 22h8"/>',
-    // Upright, open blades and round handles, matching the native scissors control.
-    scissors: '<g transform="translate(1.92 1.92) scale(.84)"><circle cx="6" cy="18" r="3.5"/><circle cx="18" cy="18" r="3.5"/><path d="M8.5 15.5 19 2M15.5 15.5 5 2"/></g>',
-    infinity: '<path d="M12 12C9 8 7.5 7 5.5 7a5 5 0 0 0 0 10c2 0 3.5-1 6.5-5s4.5-5 6.5-5a5 5 0 0 1 0 10c-2 0-3.5-1-6.5-5Z"/>',
-    'view-once': '<circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="m10 9 2-2v10" stroke="#ffb15e"/>',
-    'camera-filled': '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M8 4h8l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3l2-3Zm4 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z"/>',
-    camera: '<path d="M8 5h8l2 3h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h2Z"/><circle cx="12" cy="14" r="4"/>',
-    flip: '<path d="M4 9a8 8 0 0 1 13-4l3 3M20 3v5h-5M20 15a8 8 0 0 1-13 4l-3-3M4 21v-5h5"/>',
-    link: '<path d="M9.5 14.5 14.5 9M8 17H6.5a4.5 4.5 0 0 1 0-9H10M16 7h1.5a4.5 4.5 0 0 1 0 9H14"/>',
-    chat: '<path d="M4 4h16v12H9l-5 4z"/><path d="M8 8h8M8 12h5"/>',
-    compose: '<path d="M10 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6M10 14l1-4L19 2l3 3-8 8Z"/>',
-    search: '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>',
-    next: '<path d="m9 4 8 8-8 8"/>',
-    back: '<path d="m15 4-8 8 8 8"/>',
-    close: '<path d="m6 6 12 12M6 18 18 6"/>',
-    expand: '<path d="M4 11V4h7M4 4l6 6m10 3v7h-7m7 0-6-6"/>',
-    'calendar-plus': '<path d="M12 21H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6M7 2v4m10-4v4M3 9h18M18 14v8m-4-4h8"/>',
-    plus: '<path d="M12 4v16M4 12h16"/>',
-    paperplane: '<path d="m3 10 18-7-7 18-3-8-8-3Z" fill="currentColor"/><path d="m11 13 6-6" stroke="var(--peach)"/>',
-    send: '<path d="M12 20V4m-7 7 7-7 7 7"/>',
-    down: '<path d="M12 4v16m-7-7 7 7 7-7"/>',
-    lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
-    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>',
-    // iOS mappin.and.ellipse: where a plan is.
-    place: '<circle cx="12" cy="6" r="3.5"/><path d="M12 9.5v8M8.5 13.6c-3.2.5-5.5 1.8-5.5 3.4 0 2.1 4 3.8 9 3.8s9-1.7 9-3.8c0-1.6-2.3-2.9-5.5-3.4"/>',
-    phone: '<path d="m7 3 3 5-3 3c2 3 3 4 6 6l3-3 5 3-1 4C10 22 2 14 3 4z"/>',
-    video: '<rect x="2" y="5" width="13" height="14" rx="3"/><path d="m15 9 7-4v14l-7-4"/>',
-    heart: '<path d="M12 21 3.6 12.6C-1.3 7.6 5.4 1 10.3 5.9L12 7.6l1.7-1.7c4.9-4.9 11.6 1.7 6.7 6.7Z"/>',
-    'shield-check': '<path d="M12 2 3 6v6c0 5 9 10 9 10s9-5 9-10V6Z"/><path d="m8 12 3 3 5-6"/>',
-    'person-question': '<path d="M17 20a9 9 0 1 1 4-8M5 19c0-6 10-6 10-1"/><circle cx="11" cy="9" r="3"/><path d="M18 15a2 2 0 1 1 3 1.7c-1 .5-1 1-1 1.3m0 3v.1"/>',
-    // Play and the weekly game (PlayLockedView, InviteFriendsView, NominationSearchView, EasterEggGameView).
-    // SF message.fill: a filled round speech bubble with its tail at the lower left.
-    'message-fill': '<path fill="currentColor" stroke="none" d="M12 3.2c5.4 0 9.8 3.6 9.8 8.1s-4.4 8.1-9.8 8.1c-1 0-2-.1-2.9-.4-1.4 1.1-3.3 1.8-5.5 1.8.9-.9 1.6-2 1.8-3.4C3.3 16 2.2 13.8 2.2 11.3c0-4.5 4.4-8.1 9.8-8.1Z"/>',
-    // SF person.crop.circle.badge.xmark.
-    'person-circle-x': '<circle cx="11" cy="11" r="8.5"/><circle cx="11" cy="9" r="3"/><path d="M5.4 17.2c1.3-2 3.2-3 5.6-3 1.1 0 2.1.2 3 .6"/><path d="m17.5 17.5 4 4m0-4-4 4"/>',
-    // SF person.2.fill: two filled people, the back one smaller.
-    'person-2-fill': '<g fill="currentColor" stroke="none"><circle cx="9" cy="7.5" r="3.6"/><path d="M2 19.5c0-3.6 3.1-6.2 7-6.2s7 2.6 7 6.2c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1Z"/><circle cx="17" cy="8.5" r="2.8"/><path d="M17.6 12.9c2.6.3 4.4 2.3 4.4 4.9 0 .5-.4.9-.9.9h-3.3c-.1-2.3-1.1-4.3-2.8-5.6.8-.2 1.7-.3 2.6-.2Z"/></g>',
-    'person-slash': '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 13-6.2M3 3l18 18"/>',
-    'person-badge-plus': '<circle cx="10" cy="8" r="4"/><path d="M3 21v-1a7 7 0 0 1 11-5.7M19 14v6M16 17h6"/>',
-    gamecontroller: '<path d="M7.5 7h9a5 5 0 0 1 4.8 6.4l-1 3.4a2.6 2.6 0 0 1-4.4 1L14.4 16H9.6l-1.5 1.8a2.6 2.6 0 0 1-4.4-1l-1-3.4A5 5 0 0 1 7.5 7Z"/><path d="M8 10v3M6.5 11.5h3"/><circle cx="15.5" cy="10.5" r=".6" fill="currentColor"/><circle cx="17.2" cy="12.5" r=".6" fill="currentColor"/>',
-    sparkles: '<path fill="currentColor" stroke="none" d="M10 2.5c.6 3.9 2.6 5.9 6.5 6.5-3.9.6-5.9 2.6-6.5 6.5-.6-3.9-2.6-5.9-6.5-6.5 3.9-.6 5.9-2.6 6.5-6.5ZM18 13c.3 2 1.3 3 3.3 3.3-2 .3-3 1.3-3.3 3.3-.3-2-1.3-3-3.3-3.3 2-.3 3-1.3 3.3-3.3ZM5.5 15.5c.2 1.4.9 2.1 2.3 2.3-1.4.2-2.1.9-2.3 2.3-.2-1.4-.9-2.1-2.3-2.3 1.4-.2 2.1-.9 2.3-2.3Z"/>',
-    'arrow-right': '<path d="M4 12h15m-6-6 6 6-6 6"/>',
-    // SF pause.fill: two rounded filled bars.
-    'pause-fill': '<rect x="6" y="4.5" width="4" height="15" rx="1.2" fill="currentColor" stroke="none"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" fill="currentColor" stroke="none"/>',
-    // Original drawing in the spirit of SF Symbols flame.fill (StreakCounterView.swift):
-    // the tip leans left over a round body, a lick on the left, a small flame cut out.
-    fire: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6.6 1.9C9.5 1.2 13.6 2.2 16.2 4.4C18.9 6.7 20 10.3 20 13.6C20 18.7 16.6 22.5 12 22.5C7.5 22.5 4 19.2 4 14.7C4 12.2 4.9 10.2 5.6 8.3C5.8 7.6 6.1 7.1 6.6 7.1C7.6 7.1 8.3 8.1 8.7 9.1C8.9 6.8 7.8 4.5 6.2 2.9C5.8 2.5 6 1.9 6.6 1.9ZM11.9 11.3C13.2 12.6 14 14.4 14 16.2C14 18.3 12.9 19.8 11.4 19.8C9.9 19.8 8.9 18.5 8.9 17C8.9 15.6 9.4 14.4 10.3 13.6C10.5 14.2 10.8 14.7 11.2 15C11.1 13.6 11.3 12.3 11.9 11.3Z"/>',
-    group: '<circle cx="12" cy="7" r="3" fill="currentColor" stroke="none"/><circle cx="4.5" cy="9" r="2.5" fill="currentColor" stroke="none"/><circle cx="19.5" cy="9" r="2.5" fill="currentColor" stroke="none"/><path d="M6 21v-3a6 6 0 0 1 12 0v3ZM1 20v-3a4 4 0 0 1 4-4M23 20v-3a4 4 0 0 0-4-4"/>',
-    person: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
-    gear: '<path fill="currentColor" d="M10.3 2h3.4l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 2.9-2 1.7c.1.6.1 1.3 0 1.9l2 1.7-1.7 2.9-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.7-2.9 2-1.7a6 6 0 0 1 0-1.9l-2-1.7 1.7-2.9 2.5.9c.5-.4 1.1-.7 1.7-.9L10.3 2Zm1.7 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" transform="translate(0 1.5)"/>',
-    check: '<path d="m5 12 4 4L19 6"/>',
-    edit: '<path d="m4 16-1 5 5-1L21 7l-4-4Z M14 6l4 4"/>',
-    flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
-    reply: '<path d="m9 4-7 7 7 7M2 11h11a8 8 0 0 1 8 8"/>',
-    copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V3H3v13h5"/>',
-    smile: '<circle cx="12" cy="12" r="9"/><path d="M8 15c2 3 6 3 8 0M8 8h.01M16 8h.01"/>',
-    more: '<circle cx="4" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="20" cy="12" r="1"/>',
-    'activity': '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>',
-    leave: '<path d="M13 4H4v16h9M10 12h12m-4-4 4 4-4 4"/>',
-    'memento': '<path d="m5 15-3-1L5 2l13 3-1 3"/><rect x="7" y="8" width="15" height="13" rx="2"/><circle cx="12" cy="12" r="1" fill="currentColor"/><path d="m8 19 4-4 3 3 3-4 3 5"/>',
-    photo: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="2"/><path d="m3 17 6-6 4 4 3-3 5 5"/>',
-    // MementoStreakHourglass.swift: caps, tinted glass, full top bulb (the chat
-    // view draws the sand level from the time left).
-    hourglass: '<path fill="currentColor" fill-opacity=".28" stroke="none" d="M6.5 4.5h11c0 4-4.3 6-4.3 7.5s4.3 3.5 4.3 7.5h-11c0-4 4.3-6 4.3-7.5S6.5 8.5 6.5 4.5Z"/><path fill="currentColor" stroke="none" d="M7.3 5.6h9.4c-.6 2.6-3.5 4.3-3.5 6.4h-2.4c0-2.1-2.9-3.8-3.5-6.4Z"/><rect x="4.5" y="2" width="15" height="2.6" rx="1.3" fill="currentColor" stroke="none"/><rect x="4.5" y="19.4" width="15" height="2.6" rx="1.3" fill="currentColor" stroke="none"/>',
-    // bubble.left.and.bubble.right.fill look-alike (Chats empty state).
-    'chat-pair-filled': '<path fill="currentColor" stroke="none" d="M5 3h8a3.5 3.5 0 0 1 3.5 3.5v5A3.5 3.5 0 0 1 13 15H8l-4.3 3.2c-.5.4-1.2 0-1.2-.6V14.4A3.5 3.5 0 0 1 1.5 11.5v-5A3.5 3.5 0 0 1 5 3Z"/><path fill="currentColor" stroke="none" d="M18 8h1.5a3 3 0 0 1 3 3v4a3 3 0 0 1-1.5 2.6v2.8c0 .5-.6.8-1 .5L16.4 18H12a3 3 0 0 1-2.4-1.2H13a5 5 0 0 0 5-5Z"/>',
-    'eye-slash': '<path d="M2 12s3.6-6.5 10-6.5c2 0 3.7.6 5.1 1.5M22 12s-3.6 6.5-10 6.5c-2 0-3.7-.6-5.1-1.5"/><path d="M9.5 14.5a3.5 3.5 0 0 1 5-5"/><path d="m3 3 18 18"/>',
-    'save-down': '<path d="M12 3v12m-5-5 5 5 5-5M5 20h14"/>',
-    retake: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.6"/><path d="M4 3.5v5.1h5.1"/>',
-    'text-search': '<circle cx="11" cy="11" r="7.5"/><path d="m16.5 16.5 5 5M8 9h6M8 12h4.5M8 15h3"/>',
-    // SF Symbols bell (ChatsTopBar's bell): bell-badge's outline without the dot.
-    bell: '<path d="M12 3.2a6 6 0 0 1 6 6V14l1.7 2.5a.9.9 0 0 1-.75 1.4H5.05a.9.9 0 0 1-.75-1.4L6 14V9.2a6 6 0 0 1 6-6ZM9.7 20.5a2.4 2.4 0 0 0 4.6 0"/>',
-    // SF Symbols bell.badge.fill: a filled bell with the badge dot top right.
-    'bell-badge': '<path fill="currentColor" stroke="none" d="M10.5 3.2a1.5 1.5 0 0 1 3 .1 6 6 0 0 1 1.3.5 4.5 4.5 0 0 0 4.2 6.2V14l1.6 2.4A1 1 0 0 1 19.8 18H4.2a1 1 0 0 1-.8-1.6L5 14v-3.5a6 6 0 0 1 5.5-6Zm-1 15.8h5a2.5 2.5 0 0 1-5 0Z"/><circle cx="19" cy="5" r="3" fill="currentColor" stroke="none"/>',
-    // Tab bar (MainTabItems.swift TabIcon): outlined, and filled while selected.
-    // Look-alikes of house, hand.tap, bubble.left.and.bubble.right and person.crop.circle.
-    'tab-feed': '<path d="M3 10.8 12 3.2l9 7.6"/><path d="M5.5 8.9V19.5a1.5 1.5 0 0 0 1.5 1.5h3v-5.2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V21h3a1.5 1.5 0 0 0 1.5-1.5V8.9"/>',
-    'tab-feed-filled': '<path fill="currentColor" stroke="none" d="M12 2.4a1 1 0 0 1 .65.24l9 7.6a1 1 0 0 1-1.3 1.53L19.2 10.8v8.7a2.3 2.3 0 0 1-2.3 2.3H14.4v-6a1.2 1.2 0 0 0-1.2-1.2h-2.4a1.2 1.2 0 0 0-1.2 1.2v6H7.1a2.3 2.3 0 0 1-2.3-2.3v-8.7l-1.15.97a1 1 0 0 1-1.3-1.53l9-7.6A1 1 0 0 1 12 2.4Z"/>',
-    'tab-play': '<path d="M7.6 6.2a4.4 4.4 0 0 1 7.8 0"/><path d="M10 15.6V8a1.5 1.5 0 0 1 3 0v4.4a1.25 1.25 0 0 1 2.5 0v.5a1.25 1.25 0 0 1 2.5 0v4.2c0 2.9-2 4.8-5 4.8h-1.2c-1.9 0-3-.8-4.1-2.3l-2.4-3.4a1.3 1.3 0 0 1 2-1.6Z"/>',
-    'tab-play-filled': '<path d="M7.6 6.2a4.4 4.4 0 0 1 7.8 0"/><path fill="currentColor" d="M10 15.6V8a1.5 1.5 0 0 1 3 0v4.4a1.25 1.25 0 0 1 2.5 0v.5a1.25 1.25 0 0 1 2.5 0v4.2c0 2.9-2 4.8-5 4.8h-1.2c-1.9 0-3-.8-4.1-2.3l-2.4-3.4a1.3 1.3 0 0 1 2-1.6Z"/>',
-    'tab-chats': '<path d="M5 3h7a3.5 3.5 0 0 1 3.5 3.5V10a3.5 3.5 0 0 1-3.5 3.5H8l-4.5 3.2v-3.4A3.5 3.5 0 0 1 1.5 10V6.5A3.5 3.5 0 0 1 5 3Z"/><path d="M17.6 8.5h1.9a3 3 0 0 1 3 3V15a3 3 0 0 1-2 2.83v3.37L16.8 18H12a3 3 0 0 1-2.75-1.8"/>',
-    'tab-chats-filled': '<path fill="currentColor" stroke="none" d="M12 8.5h7.5a3 3 0 0 1 3 3V15a3 3 0 0 1-2 2.83v3.37L16.8 18H12a3 3 0 0 1-3-3v-3.5a3 3 0 0 1 3-3Z"/><path fill="currentColor" stroke="var(--tab-icon-cutout, var(--aqua))" stroke-width="2" d="M5 3h7a3.5 3.5 0 0 1 3.5 3.5V10a3.5 3.5 0 0 1-3.5 3.5H8l-4.5 3.2v-3.4A3.5 3.5 0 0 1 1.5 10V6.5A3.5 3.5 0 0 1 5 3Z"/>',
-    'tab-profile': '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="9.4" r="3.2"/><path d="M5.7 18.4c1.4-2.3 3.6-3.5 6.3-3.5s4.9 1.2 6.3 3.5"/>',
-    'tab-profile-filled': '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4.15 18.2A10 10 0 1 1 19.85 18.2C18.4 15.9 15.5 14.6 12 14.6S5.6 15.9 4.15 18.2ZM15.4 9.4a3.4 3.4 0 1 0-6.8 0 3.4 3.4 0 0 0 6.8 0Z"/>',
-    // SF Symbols lock.fill (FeedVoteLockedView).
-    'lock-filled': '<path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" stroke-width="2.4"/><rect x="4.5" y="10" width="15" height="12" rx="2.6" fill="currentColor" stroke="none"/>',
-    ellipsis: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g>',
-    // SF Symbols ellipsis.circle (QuestionDetailToolbar).
-    'ellipsis-circle': '<circle cx="12" cy="12" r="9.5"/><circle cx="7.6" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="16.4" cy="12" r="1.2" fill="currentColor" stroke="none"/>',
-    // SF Symbols checkmark.seal.fill ("Valid team", BoostFeedbackSheet.swift).
-    'seal-check': '<path fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" d="M12.00 1.60 14.23 3.69 17.20 2.99 18.08 5.92 21.01 6.80 20.31 9.77 22.40 12.00 20.31 14.23 21.01 17.20 18.08 18.08 17.20 21.01 14.23 20.31 12.00 22.40 9.77 20.31 6.80 21.01 5.92 18.08 2.99 17.20 3.69 14.23 1.60 12.00 3.69 9.77 2.99 6.80 5.92 5.92 6.80 2.99 9.77 3.69Z"/><path d="m8 12.2 2.8 2.8 5.2-5.6" stroke="var(--seal-check-mark, #fff)" stroke-width="2.2"/>',
-    // Send To (CaptureSendSheet, SendToRecipientList): SF Symbols
-    // checkmark.circle.fill, circle and circle.dashed (the My Story row).
-    'checkmark-circle-filled': '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m7.4 12.3 3.1 3.1 6.1-6.6" stroke="var(--check-ink, #fff)" stroke-width="2.4"/>',
-    'circle-outline': '<circle cx="12" cy="12" r="9.5"/>',
-    'circle-dashed': '<circle cx="12" cy="12" r="9.5" stroke-dasharray="3.2 2.75" stroke-width="2.4"/>',
-    // SF Symbols crown.fill (GodModeCard.swift).
-    'crown-filled': '<path fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" d="M3.6 8.6 7.6 14 12 7.2l4.4 6.8 4-5.4-1.5 8.6H5.1Z"/><circle cx="3.4" cy="7.6" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="5.4" r="1.6" fill="currentColor" stroke="none"/><circle cx="20.6" cy="7.6" r="1.6" fill="currentColor" stroke="none"/><rect x="5.1" y="18.4" width="13.8" height="2.6" rx="1.1" fill="currentColor" stroke="none"/>',
+const icons = {
+    chat: [23.8, line("M5.4 3.28h13.2a3 3 0 0 1 3 3v7.7a3 3 0 0 1-3 3h-6.5l-3.6 3.5a.75.75 0 0 1-1.3-.5v-3H5.4a3 3 0 0 1-3-3V6.28a3 3 0 0 1 3-3Z"), line("M7.2 7.48h9.6M7.2 10.28h9.6M7.2 13.08h5.6", 1.65)],
+    bubble: [23.6, line("M5.4 3.28h13.2a3 3 0 0 1 3 3v7.7a3 3 0 0 1-3 3h-6.5l-3.6 3.5a.75.75 0 0 1-1.3-.5v-3H5.4a3 3 0 0 1-3-3V6.28a3 3 0 0 1 3-3Z")],
+    "bubble-question": [23.4, cut("M5.6 2.17h12.8A4 4 0 0 1 22.4 6.18v7.6a4 4 0 0 1-4 4h-5.7l-3.9 3.7a1.25 1.25 0 0 1-2.1-.9v-2.8H5.6a4 4 0 0 1-4-4V6.18a4 4 0 0 1 4-4ZM12 12.98a1.1 1.1 0 0 1-1.1-1.1c0-1.45.85-2.15 1.6-2.7 .65-.45 1-.75 1-1.35 0-.75-.6-1.2-1.45-1.2-.8 0-1.35.35-1.65 1.05a1.1 1.1 0 0 1-2-.9C9.05 5.28 10.3 4.43 12.1 4.43c2.15 0 3.65 1.3 3.65 3.25 0 1.6-.95 2.45-1.8 3.05-.6.45-.85.65-.85 1.15a1.1 1.1 0 0 1-1.1 1.1ZM10.7 15.08a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0Z")],
+    "bubble-quote": [23.4, cut("M5.6 2.17h12.8A4 4 0 0 1 22.4 6.18v7.6a4 4 0 0 1-4 4h-5.7l-3.9 3.7a1.25 1.25 0 0 1-2.1-.9v-2.8H5.6a4 4 0 0 1-4-4V6.18a4 4 0 0 1 4-4ZM7.1 8.73a2.15 2.15 0 1 1 4.3 0c0 2.05-1.1 3.7-3 4.4a.75.75 0 0 1-.6-1.35c.75-.4 1.2-.85 1.4-1.4A2.15 2.15 0 0 1 7.1 8.73ZM12.7 8.73a2.15 2.15 0 1 1 4.3 0c0 2.05-1.1 3.7-3 4.4a.75.75 0 0 1-.6-1.35c.75-.4 1.2-.85 1.4-1.4A2.15 2.15 0 0 1 12.7 8.73Z")],
+    "message-fill": [23, solid("M12 2.85C18 2.85 22.6 6.55 22.6 11.35S18 19.85 12 19.85c-1.15 0-2.3-.15-3.35-.4-1.3.95-2.9 1.55-4.7 1.7a.7.7 0 0 1-.55-1.15c.8-.95 1.2-1.95 1.25-3C2.6 15.45 1.4 13.55 1.4 11.35 1.4 6.55 6 2.85 12 2.85Z")],
+    person: [26.9, line("M8.4 7.05a3.6 4 0 1 0 7.2 0a3.6 4 0 1 0-7.2 0Z"), line("M4.3 19.65C4.3 17.01 7.53 14.15 12 14.15S19.7 17.01 19.7 19.65C19.7 20.5 19.2 20.95 18.35 20.95H5.65C4.8 20.95 4.3 20.5 4.3 19.65Z")],
+    "person-filled": [26.9, solid("M7.55 7.03a4.45 4.95 0 1 0 8.9 0a4.45 4.95 0 1 0-8.9 0Z"), solid("M3 20.63C3 17 6.78 13.43 12 13.43S21 17 21 20.63C21 21.48 20.5 21.93 19.65 21.93H4.35C3.5 21.93 3 21.48 3 20.63Z")],
+    "person-slash": [24.8, line("M14.27 10.15c.81-.73 1.33-1.85 1.33-3.1 0-2.21-1.61-4-3.6-4-1.26 0-2.37.72-3.01 1.81"), line("M16.73 20.95H5.65c-.85 0-1.35-.45-1.35-1.3 0-2.25 2.35-4.66 5.81-5.32"), line("M3.4 3.45L20.6 20.65")],
+    "person-circle-x": [24.7, line("M9.2 20.1A9.1 9.1 0 1 0 4.35 10.9"), solid("M10.35 8.95a2.95 3.3 0 1 0 5.9 0a2.95 3.3 0 1 0-5.9 0Z"), solid("M11.25 18.75c.05-1.7-.55-3.2-1.6-4.35 .95-.5 2.2-.8 3.65-.8 2.95 0 5.3 1.3 6.3 3.6A8.6 8.6 0 0 1 11.25 18.75Z"), cut("M.45 16.55a4.95 4.95 0 1 0 9.9 0a4.95 4.95 0 1 0-9.9 0ZM5.4 15.52l.92-.91c.28-.29.74-.29 1.02 0 .29.28.29.74 0 1.02L6.43 16.55l.91.92c.29.28.29.74 0 1.02-.28.29-.74.29-1.02 0l-.92-.91-.92.91c-.28.29-.74.29-1.02 0-.29-.28-.29-.74 0-1.02L4.37 16.55l-.91-.92c-.29-.28-.29-.74 0-1.02 .28-.29.74-.29 1.02 0Z")],
+    "person-badge-plus": [24.4, line("M6.38 6.6a3.3 3.8 0 1 0 6.6 0a3.3 3.8 0 1 0-6.6 0Z"), line("M11.08 19.4H3.68c-.95 0-1.6-.65-1.45-1.6 .5-2.95 3.6-4.8 7.45-4.8 1.05 0 2.05.1 2.95.35"), cut("M12.68 17.2a5.1 5.1 0 1 0 10.2 0a5.1 5.1 0 1 0-10.2 0ZM17.02 16.45V14.95A.75.75 0 0 1 18.52 14.95V16.45H20.02A.75.75 0 0 1 20.02 17.95H18.52V19.45A.75.75 0 0 1 17.02 19.45V17.95H15.52A.75.75 0 0 1 15.52 16.45Z")],
+    "person-question": [25.5, solid("M5.43 8.3a3.95 4.5 0 1 0 7.9 0a3.95 4.5 0 1 0-7.9 0Z"), solid("M1.27 20.3C1.27 17.19 4.68 14 9.37 14S17.47 17.19 17.47 20.3C17.47 21.15 16.97 21.6 16.12 21.6H2.63C1.78 21.6 1.27 21.15 1.27 20.3Z"), line("M16.68 6a2.45 2.45 0 1 1 3.6 2.15c-.75.4-1.15.9-1.15 1.65"), solid("M17.88 12.7a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0-2.5 0Z")],
+    "person-2-fill": [21.7, solid("M12.55 7.73a3.35 3.85 0 1 0 6.7 0a3.35 3.85 0 1 0-6.7 0Z"), solid("M8.75 18.83C8.75 15.95 11.75 12.93 15.9 12.93S23.05 15.95 23.05 18.83C23.05 19.68 22.55 20.13 21.7 20.13H10.1C9.25 20.13 8.75 19.68 8.75 18.83Z"), solid("M3.75 8.82a2.85 3.3 0 1 0 5.7 0a2.85 3.3 0 1 0-5.7 0Z"), solid("M9.35 13.77C7.75 14.98 6.85 16.63 6.85 18.58c0 .2 0 .35.05.55H2.15C1.4 19.13.95 18.72.95 17.97c0-2.8 2.55-4.95 5.9-4.95 .9 0 1.75.15 2.5.75Z")],
+    search: [25.9, line("M3.2 10.1a6.9 6.9 0 1 0 13.8 0a6.9 6.9 0 1 0-13.8 0Z", "w1"), line("M15.3 15.3l5.3 5.3", "w3")],
+    next: [25.2, line("M8.2 4.2l7.6 7.8-7.6 7.8", "w2")],
+    back: [25.2, line("M15.8 4.2L8.2 12l7.6 7.8", "w2")],
+    close: [25.3, line("M5.2 5.2l13.6 13.6M18.8 5.2L5.2 18.8", "w1")],
+    plus: [30.4, line("M12 3.4v17.2M3.4 12h17.2", "w1")],
+    check: [23.6, line("M4.9 13.35l4.6 5.4L19.1 5.25", "w3")],
+    down: [25.6, line("M12 3.9V20.1M5.1 13.2L12 20.1l6.9-6.9", "w1")],
+    "arrow-right": [25.7, line("M3.9 12H20.1M13.2 5.1L20.1 12l-6.9 6.9", "w1")],
+    more: [25.4, solid("M2.05 12a1.95 1.95 0 1 0 3.9 0a1.95 1.95 0 1 0-3.9 0Z"), solid("M10.05 12a1.95 1.95 0 1 0 3.9 0a1.95 1.95 0 1 0-3.9 0Z"), solid("M18.05 12a1.95 1.95 0 1 0 3.9 0a1.95 1.95 0 1 0-3.9 0Z")],
+    "ellipsis-circle": [24.8, line("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z"), solid("M6.15 12a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0Z"), solid("M10.6 12a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0Z"), solid("M15.05 12a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0Z")],
+    "checkmark-circle-filled": [24.8, cut("M1.9 12a10.1 10.1 0 1 0 20.2 0a10.1 10.1 0 1 0-20.2 0ZM8.41 11.99L10.78 14.36L15.49 7.82A1 1 0 0 1 17.11 8.98L11.71 16.48A1 1 0 0 1 10.19 16.61L6.99 13.41A1 1 0 0 1 8.41 11.99Z")],
+    "alert-circle-filled": [24.8, cut("M1.9 12a10.1 10.1 0 1 0 20.2 0a10.1 10.1 0 1 0-20.2 0ZM13.15 6.6L13.15 12.5A1.15 1.15 0 0 1 10.85 12.5L10.85 6.6A1.15 1.15 0 0 1 13.15 6.6ZM10.62 16.35a1.38 1.38 0 1 0 2.76 0a1.38 1.38 0 1 0-2.76 0Z")],
+    warning: [26.6, line("M10.25 4.15a2.05 2.05 0 0 1 3.5 0l7.9 13.6a2.05 2.05 0 0 1-1.75 3.05H4.1a2.05 2.05 0 0 1-1.75-3.05Z"), line("M12 9.7v4"), solid("M10.7 17.1a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0Z")],
+    "warning-filled": [26.6, cut("M10.03 3.17c.42-.68 1.17-1.1 1.97-1.1 .8 0 1.55.42 1.97 1.1l8.89 15.3c.39.71.39 1.57-.02 2.28-.4.7-1.14 1.14-1.95 1.16H3.11c-.81-.02-1.55-.46-1.95-1.16-.41-.71-.41-1.57-.02-2.28ZM13.15 9.73L13.15 14.56A1.15 1.15 0 0 1 10.85 14.56L10.85 9.73A1.15 1.15 0 0 1 13.15 9.73ZM10.62 17.72a1.38 1.38 0 1 0 2.76 0a1.38 1.38 0 1 0-2.76 0Z")],
+    "bell-badge": [26, solid("M13.85 2.05A3.2 3.2 0 0 0 9 3.65C6.3 4.75 4.7 7.15 4.7 10.15c0 2.95-.6 4.1-2.15 5.6C.9 17.4 1.65 19.25 3.8 19.25h16.4c2.15 0 2.9-1.85 1.25-3.5-1.3-1.25-1.9-2.3-2.1-4.45A5.15 5.15 0 0 1 13.85 2.05Z"), solid("M8.3 20.3h7.4a3.75 2.7 0 0 1-7.4 0Z"), solid("M14.7 6a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0-7.6 0Z")],
+    heart: [26.4, line("M12 20.65C6.1 16.65 2.4 13.05 2.4 8.65 2.4 5.65 4.6 3.35 7.45 3.35 9.35 3.35 11 4.35 12 6.05 13 4.35 14.65 3.35 16.55 3.35 19.4 3.35 21.6 5.65 21.6 8.65 21.6 13.05 17.9 16.65 12 20.65Z")],
+    "heart-filled": [26.4, full("M12 20.65C6.1 16.65 2.4 13.05 2.4 8.65 2.4 5.65 4.6 3.35 7.45 3.35 9.35 3.35 11 4.35 12 6.05 13 4.35 14.65 3.35 16.55 3.35 19.4 3.35 21.6 5.65 21.6 8.65 21.6 13.05 17.9 16.65 12 20.65Z", 2)],
+    "hand-filled": [24.6, solid("M3.2 14.4V6.6a1.35 1.35 0 0 1 2.7 0V10.9a.45.45 0 0 0 .9 0V4.05a1.4 1.4 0 0 1 2.8 0v6.3a.45.45 0 0 0 .9 0V2.9a1.4 1.4 0 0 1 2.8 0v7.45a.45.45 0 0 0 .9 0V4.7a1.4 1.4 0 0 1 2.8 0v8.5l1.05-2.35a1.4 1.4 0 0 1 2.65.95l-2.15 5.9c-1.2 3.2-3.3 4.8-6.7 4.8C6.8 22.5 3.2 19.2 3.2 14.4Z")],
+    "shuffle-circle": [24.8, line("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z"), line("M6.7 9.3H8c3.3 0 4.3 5.4 7.3 5.4h1.7M6.7 14.7H8c1.3 0 2.2-.75 2.95-1.7M13.1 11c.65-.95 1.35-1.7 2.2-1.7h1.7M15.5 7.3l2 2-2 2M15.5 12.7l2 2-2 2", 1.5)],
+    forward: [20.4, solid("M1.17 6.7V17.3c0 1.21 1.26 1.95 2.28 1.3l8.09-5.21c.49-.29.79-.82.79-1.39 0-.57-.3-1.1-.79-1.4L3.45 5.4c-1.02-.65-2.28.09-2.28 1.3ZM11.68 6.7V17.3c0 1.21 1.25 1.95 2.28 1.3l8.09-5.21c.49-.29.79-.82.79-1.39 0-.57-.3-1.1-.79-1.4L13.96 5.4c-1.03-.65-2.28.09-2.28 1.3Z")],
+    "camera-filled": [23.2, cut("M7.87 5.11l.79-1.41c.44-.76 1.25-1.21 2.11-1.19h2.46c.86-.02 1.67.43 2.12 1.19l.78 1.41c.22.4.5.57.94.57h2.51c1.66 0 3.01 1.36 3.01 3.05v9.72c0 1.68-1.35 3.05-3.01 3.05H4.42c-1.66 0-3.01-1.37-3.01-3.05V8.73c0-1.69 1.35-3.05 3.01-3.05H6.93c.44 0 .72-.17.94-.57ZM7.1 13.13a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0-9.8 0ZM9.1 13.13a2.9 2.9 0 1 0 5.8 0a2.9 2.9 0 1 0-5.8 0ZM17.55 9.03a1.15 1.15 0 1 0 2.3 0a1.15 1.15 0 1 0-2.3 0Z")],
+    faceid: [26, line("M2.9 7.6V5.3a2.4 2.4 0 0 1 2.4-2.4h2.3M16.4 2.9h2.3a2.4 2.4 0 0 1 2.4 2.4v2.3M21.1 16.4v2.3a2.4 2.4 0 0 1-2.4 2.4h-2.3M7.6 21.1H5.3a2.4 2.4 0 0 1-2.4-2.4v-2.3"), line("M8.3 8.8v1.5M15.7 8.8v1.5M12.3 8.8v3.9h-1M8.6 15.6c.95.95 2.1 1.4 3.4 1.4s2.45-.45 3.4-1.4", 1.7)],
+    lock: [27.7, line("M7.4 10.65h9.2a2.3 2.3 0 0 1 2.3 2.3v5.8a2.3 2.3 0 0 1-2.3 2.3h-9.2a2.3 2.3 0 0 1-2.3-2.3v-5.8a2.3 2.3 0 0 1 2.3-2.3Z"), line("M8 10.35V6.95a4 4 0 0 1 8 0v3.4")],
+    "lock-filled": [27.7, solid("M7 10.05h10a2.9 2.9 0 0 1 2.9 2.9v6.5a2.9 2.9 0 0 1-2.9 2.9h-10a2.9 2.9 0 0 1-2.9-2.9v-6.5a2.9 2.9 0 0 1 2.9-2.9Z"), line("M8 10.15V6.85a4 4 0 0 1 8 0V10.15")],
+    clock: [24.8, line("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z"), line("M12 6.5V12H7.9")],
+    "clock-filled": [24.8, cut("M1.9 12a10.1 10.1 0 1 0 20.2 0a10.1 10.1 0 1 0-20.2 0ZM13 6L13 12.4A1 1 0 0 1 12 13.4L7.4 13.4A1 1 0 0 1 7.4 11.4L11 11.4L11 6A1 1 0 0 1 13 6Z")],
+    "shield-grid": [25.8, line("M11.25 3.03a2 2 0 0 1 1.5 0l5.7 2.3a1.9 1.9 0 0 1 1.2 1.75v4.85c0 4.2-2.55 7.2-6.75 9.05a2.2 2.2 0 0 1-1.8 0C6.9 19.13 4.35 16.13 4.35 11.93V7.08A1.9 1.9 0 0 1 5.55 5.33Z"), solid("M12 3.33v8.8H4.7V7.13Z"), solid("M12 12.13h7.3c-.1 4-3 7.3-7.3 8.9Z")],
+    gamecontroller: [20.9, line("M7.3 5.33h9.4c2.3 0 3.7 1 4.45 3.1l1.7 5c.95 2.8.1 4.9-1.95 5.2-1.5.2-2.5-.5-3.5-2.1l-.6-.9c-.4-.6-.8-.85-1.5-.85H8.7c-.7 0-1.1.25-1.5.85l-.6.9c-1 1.6-2 2.3-3.5 2.1-2.05-.3-2.9-2.4-1.95-5.2l1.7-5C3.6 6.33 5 5.33 7.3 5.33Z"), line("M8 8.02v4M6 10.02h4", 1.7), solid("M16.45 8.73a1.15 1.15 0 1 0 2.3 0a1.15 1.15 0 1 0-2.3 0Z"), solid("M13.95 11.23a1.15 1.15 0 1 0 2.3 0a1.15 1.15 0 1 0-2.3 0Z")],
+    gear: [26.8, line("M9.25 4.82Q9.99 4.51 10.09 3.72L10.24 2.48Q10.34 1.68 11.14 1.68L12.86 1.68Q13.66 1.68 13.76 2.48L13.91 3.72Q14.01 4.51 14.75 4.82L15.13 4.98Q15.87 5.29 16.5 4.79L17.49 4.02Q18.12 3.53 18.68 4.09L19.91 5.32Q20.47 5.88 19.98 6.51L19.21 7.5Q18.71 8.13 19.02 8.87L19.18 9.25Q19.49 9.99 20.28 10.09L21.52 10.24Q22.32 10.34 22.32 11.14L22.32 12.86Q22.32 13.66 21.52 13.76L20.28 13.91Q19.49 14.01 19.18 14.75L19.02 15.13Q18.71 15.87 19.21 16.5L19.98 17.49Q20.47 18.12 19.91 18.68L18.68 19.91Q18.12 20.47 17.49 19.98L16.5 19.21Q15.87 18.71 15.13 19.02L14.75 19.18Q14.01 19.49 13.91 20.28L13.76 21.52Q13.66 22.32 12.86 22.32L11.14 22.32Q10.34 22.32 10.24 21.52L10.09 20.28Q9.99 19.49 9.25 19.18L8.87 19.02Q8.13 18.71 7.5 19.21L6.51 19.98Q5.88 20.47 5.32 19.91L4.09 18.68Q3.53 18.12 4.02 17.49L4.79 16.5Q5.29 15.87 4.98 15.13L4.82 14.75Q4.51 14.01 3.72 13.91L2.48 13.76Q1.68 13.66 1.68 12.86L1.68 11.14Q1.68 10.34 2.48 10.24L3.72 10.09Q4.51 9.99 4.82 9.25L4.98 8.87Q5.29 8.13 4.79 7.5L4.02 6.51Q3.53 5.88 4.09 5.32L5.32 4.09Q5.88 3.53 6.51 4.02L7.5 4.79Q8.13 5.29 8.87 4.98Z", 1.95), line("M8.95 12a3.05 3.05 0 1 0 6.1 0a3.05 3.05 0 1 0-6.1 0Z", 1.95)],
+    edit: [24, line("M2.9 21.1L8.59 19.44L20.55 7.48Q21.62 6.42 20.55 5.35L18.65 3.45Q17.58 2.38 16.52 3.45L4.56 15.41ZM18.15 9.88L14.12 5.85", "pen")],
+    "flag-filled": [25.1, line("M4.35 20.8V3.7"), full("M4.35 4.3c1.15-.8 2.7-1.2 4.3-1.2 3 0 4.6 1.5 7.2 1.5 1.15 0 2.05-.2 2.85-.5 .55-.2 1.05.15 1.05.7v8.7c0 .45-.25.8-.65 1-.95.4-2.05.6-3.25.6-2.6 0-4.2-1.5-7.2-1.5-1.6 0-3.15.4-4.3 1.2Z", 2)],
+    smile: [24.8, line("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z"), solid("M7.8 10a1.15 1.5 0 1 0 2.3 0a1.15 1.5 0 1 0-2.3 0Z"), solid("M13.9 10a1.15 1.5 0 1 0 2.3 0a1.15 1.5 0 1 0-2.3 0Z"), line("M7.9 14.3c1 1.45 2.4 2.2 4.1 2.2s3.1-.75 4.1-2.2", 1.8)],
+    exclamation: [25.1, line("M12 3.85v10.5", "w3"), solid("M10.15 19.75a1.85 1.85 0 1 0 3.7 0a1.85 1.85 0 1 0-3.7 0Z")],
+    hourglass: [26.8, line("M6.7 3h10.6M6.7 21h10.6", 2.2), line("M7.6 3.3v1.9c0 2.9 3 4.2 3 6.8s-3 3.9-3 6.8v1.9M16.4 3.3v1.9c0 2.9-3 4.2-3 6.8s3 3.9 3 6.8v1.9", 2), solid("M9 8.2h6c-.9 1.3-1.9 2.2-1.9 3.8v1.7c1.05 1.25 2.7 1.85 2.7 4.1v2H8.2v-2c0-2.25 1.65-2.85 2.7-4.1V12C10.9 10.4 9.9 9.5 9 8.2Z")],
+    refresh: [25.9, line("M20.1 13.65c0 4.47-3.63 8.1-8.1 8.1-4.47 0-8.1-3.63-8.1-8.1 0-4.47 3.63-8.1 8.1-8.1h.8M11.1 2.25l3.4 3.3-3.4 3.3", 2.2)],
+    link: [22.7, line("M14.12 15.94l-3.39 3.39c-1.68 1.68-4.4 1.68-6.08 0-1.68-1.68-1.68-4.4 0-6.08l3.18-3.18c1.43-1.43 3.67-1.67 5.37-.56M9.88 8.01l3.39-3.39c1.68-1.68 4.4-1.68 6.08 0 1.68 1.68 1.68 4.4 0 6.08l-3.18 3.18c-1.43 1.43-3.67 1.67-5.37.56")],
+    place: [24, full("M9.1 5.63a2.9 2.9 0 1 0 5.8 0a2.9 2.9 0 1 0-5.8 0Z", 1.2), line("M12 8.82v7.3"), line("M8.8 13.43c-3.8.45-6.4 1.7-6.4 3.5 0 2.25 4 3.9 9.6 3.9s9.6-1.65 9.6-3.9c0-1.8-2.6-3.05-6.4-3.5")],
+    paperplane: [23.6, solid("M21.73 3.58l-5.7 17.3c-.45 1.35-2.2 1.5-2.85.25l-3.05-5.9c-.2-.4-.15-.7.15-1.05l7.3-7.55-7.55 7.3c-.35.3-.65.35-1.05.15l-5.9-3.05C1.83 10.38 1.98 8.63 3.33 8.17L20.22 2.08c.95-.3 1.8.55 1.5 1.5Z")],
+    "id-card": [23.7, line("M4.7 4.4h14.6a2.8 2.8 0 0 1 2.8 2.8v9.6a2.8 2.8 0 0 1-2.8 2.8h-14.6a2.8 2.8 0 0 1-2.8-2.8v-9.6a2.8 2.8 0 0 1 2.8-2.8Z"), solid("M6.15 9.7a1.85 2.05 0 1 0 3.7 0a1.85 2.05 0 1 0-3.7 0Z"), solid("M4.7 15.7c0-1.7 1.4-2.9 3.3-2.9s3.3 1.2 3.3 2.9c0 .4-.25.6-.6.6H5.3c-.35 0-.6-.2-.6-.6Z"), line("M14.2 8.7h4.5M14.2 12h4.5M14.2 15.3h4.5", 1.5)],
+    key: [22.5, cut("M12 .83a5.9 5.9 0 0 1 2.3 11.3v1.9l1.9 1.9-1.9 1.9 1.9 2-2.95 2.95a1.3 1.3 0 0 1-1.85 0L9.7 21.03v-8.9A5.9 5.9 0 0 1 12 .83ZM10.45 5.13a1.55 1.55 0 1 0 3.1 0a1.55 1.55 0 1 0-3.1 0Z")],
+    "shield-check-filled": [26.2, cut("M11.15 1.76c.54-.23 1.16-.23 1.71 0l6.49 2.62c.82.32 1.36 1.11 1.37 1.99v5.53c0 4.79-2.91 8.21-7.69 10.32-.66.29-1.4.29-2.06 0-4.78-2.11-7.69-5.53-7.69-10.32V6.37c.01-.88.55-1.67 1.37-1.99ZM9 11.78L10.79 13.72L14.72 8.08A.95.95 0 0 1 16.28 9.17L11.68 15.77A.95.95 0 0 1 10.2 15.87L7.6 13.07A.95.95 0 0 1 9 11.78Z")],
+    "crown-filled": [22.1, full("M3.3 8.9l4.3 3.8L12 6.4l4.4 6.3 4.3-3.8-1.3 7H4.6Z", 1.6), solid("M1 7.9a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0ZM9.95 4.7a2.05 2.05 0 1 0 4.1 0a2.05 2.05 0 1 0-4.1 0ZM19.2 7.9a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0Z"), solid("M4.9 18.1h14.2l-.2 1.3a2.3 2.3 0 0 1-2.3 1.95H7.4a2.3 2.3 0 0 1-2.3-1.95Z")],
+    "seal-check": [20.8, cut("M10.2 3.4a2.5 2.5 0 0 1 3.6 0l.75.8c.3.3.65.45 1.05.45l1.15-.05a2.5 2.5 0 0 1 2.6 2.6l-.05 1.15c0 .4.15.75.45 1.05l.8.75a2.5 2.5 0 0 1 0 3.7l-.8.75c-.3.3-.45.65-.45 1.05l.05 1.15a2.5 2.5 0 0 1-2.6 2.6l-1.15-.05c-.4 0-.75.15-1.05.45l-.75.8a2.5 2.5 0 0 1-3.6 0l-.75-.8c-.3-.3-.65-.45-1.05-.45l-1.15.05a2.5 2.5 0 0 1-2.6-2.6l.05-1.15c0-.4-.15-.75-.45-1.05l-.8-.75a2.5 2.5 0 0 1 0-3.7l.8-.75c.3-.3.45-.65.45-1.05L4.65 7.2a2.5 2.5 0 0 1 2.6-2.6l1.15.05c.4 0 .75-.15 1.05-.45ZM8.61 11.99l2.17 2.17 4.51-6.25c.32-.44.95-.54 1.4-.22 .44.32.54.95.22 1.4l-5.2 7.2c-.17.23-.44.38-.73.41-.29.02-.58-.09-.79-.29l-3-3c-.39-.39-.39-1.03 0-1.42 .39-.39 1.03-.39 1.42 0Z")],
+    fire: [24.2, cut("M6.6 1.83C9.5 1.13 13.6 2.13 16.2 4.33C18.9 6.63 20 10.23 20 13.53C20 18.63 16.6 22.43 12 22.43C7.5 22.43 4 19.13 4 14.63C4 12.13 4.9 10.13 5.6 8.23C5.8 7.53 6.1 7.03 6.6 7.03C7.6 7.03 8.3 8.03 8.7 9.03C8.9 6.73 7.8 4.43 6.2 2.83C5.8 2.42 6 1.83 6.6 1.83ZM11.9 11.23C13.2 12.53 14 14.33 14 16.13C14 18.23 12.9 19.73 11.4 19.73C9.9 19.73 8.9 18.43 8.9 16.93C8.9 15.53 9.4 14.33 10.3 13.53C10.5 14.13 10.8 14.63 11.2 14.93C11.1 13.53 11.3 12.23 11.9 11.23Z")],
+    "tab-feed": [21.8, line("M2.3 11.7l8.4-7.4a1.95 1.95 0 0 1 2.6 0l8.4 7.4M17.9 8V4.5M5.1 9.8v8.3a2.1 2.1 0 0 0 2.1 2.1h9.6a2.1 2.1 0 0 0 2.1-2.1V9.8", 1.67), solid("M9.5 20.3v-6a1.1 1.1 0 0 1 1.1-1.1h2.8a1.1 1.1 0 0 1 1.1 1.1v6Z")],
+    "tab-feed-filled": [21.8, line("M2.3 11.58l8.4-7.4a1.95 1.95 0 0 1 2.6 0l8.4 7.4M17.9 7.87V4.38", 1.67), solid("M12 6.98L4.05 13.98v4.4a2.8 2.8 0 0 0 2.8 2.8h2.6v-5.7a1.2 1.2 0 0 1 1.2-1.2h2.7a1.2 1.2 0 0 1 1.2 1.2v5.7h2.6a2.8 2.8 0 0 0 2.8-2.8v-4.4Z")],
+    "tab-play": [24.6, line("M4.95 10.88A4.8 4.8 0 1 1 12.65 6.28", 1.6), line("M9.25 14.38L6.7 7.18a1.5 1.5 0 0 1 2.85-1l1.95 5.5-.45-1.3a1.35 1.35 0 0 1 2.55-.9l.45 1.3-.2-.55a1.3 1.3 0 0 1 2.45-.85l.4 1.15a1.25 1.25 0 0 1 2.3-.5c1.35 2.4 1.9 4.3 1.9 5.9 0 2.55-1.55 4.35-4.3 5.3-2.7.95-4.8.4-6.9-1.25L4.75 15.88a1.45 1.45 0 0 1 1.7-2.35Z", 1.6)],
+    "tab-play-filled": [24.6, line("M5 10.93A4.8 4.8 0 1 1 12.7 6.32", 1.6), full("M9.3 14.43L6.75 7.23a1.5 1.5 0 0 1 2.85-1l1.95 5.5-.45-1.3a1.35 1.35 0 0 1 2.55-.9l.45 1.3-.2-.55a1.3 1.3 0 0 1 2.45-.85l.4 1.15a1.25 1.25 0 0 1 2.3-.5c1.35 2.4 1.9 4.3 1.9 5.9 0 2.55-1.55 4.35-4.3 5.3-2.7.95-4.8.4-6.9-1.25L4.8 15.93a1.45 1.45 0 0 1 1.7-2.35Z", 1.7)],
+    "tab-chats": [19.4, line("M15.3 8.1V6.65a2.7 2.7 0 0 0-2.7-2.7H4.5a2.7 2.7 0 0 0-2.7 2.7v5a2.7 2.7 0 0 0 2.7 2.7h.55v2.2a.65.65 0 0 0 1.1.45L8.85 14.55", 1.49), line("M12.3 8.1h7.2a2.7 2.7 0 0 1 2.7 2.7v3.9a2.7 2.7 0 0 1-2.7 2.7h-.4v2a.65.65 0 0 1-1.1.45L15.45 17.4H12.3a2.7 2.7 0 0 1-2.7-2.7v-3.9a2.7 2.7 0 0 1 2.7-2.7Z", 1.49)],
+    "tab-chats-filled": [19.4, solid("M4.4 3h8.4a3.6 3.6 0 0 1 3.5 2.9h-4.2A4.3 4.3 0 0 0 7.8 10.2v5.35l-2.1 2a1 1 0 0 1-1.7-.75V15.2A3.6 3.6 0 0 1 .8 11.6V6.6A3.6 3.6 0 0 1 4.4 3Z"), solid("M12.2 7.25h7.4a3.6 3.6 0 0 1 3.6 3.6v4a3.6 3.6 0 0 1-3 3.55v1.55a1 1 0 0 1-1.7.75l-2.4-2.25h-3.9a3.6 3.6 0 0 1-3.6-3.6v-4a3.6 3.6 0 0 1 3.6-3.6Z")],
+    "tab-profile": [24.8, line("M3.1 12a8.9 8.9 0 1 0 17.8 0a8.9 8.9 0 1 0-17.8 0Z", 1.9), solid("M9.15 9.7a2.85 3.2 0 1 0 5.7 0a2.85 3.2 0 1 0-5.7 0Z"), solid("M5.95 17.9c1.05-2.35 3.3-3.7 6.05-3.7s5 1.35 6.05 3.7A8.4 8.4 0 0 1 12 20.6a8.4 8.4 0 0 1-6.05-2.7Z")],
+    "tab-profile-filled": [24.8, cut("M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0ZM8.85 9.3a3.15 3.5 0 1 0 6.3 0a3.15 3.5 0 1 0-6.3 0ZM5.4 17.7c1.3-2.2 3.75-3.4 6.6-3.4s5.3 1.2 6.6 3.4A8.8 8.8 0 0 1 12 20.9a8.8 8.8 0 0 1-6.6-3.2Z")],
+    "person-circle-clock": [24.7, line("M9.2 20.1A9.1 9.1 0 1 0 4.35 10.9"), solid("M10.35 8.95a2.95 3.3 0 1 0 5.9 0a2.95 3.3 0 1 0-5.9 0Z"), solid("M11.25 18.75c.05-1.7-.55-3.2-1.6-4.35 .95-.5 2.2-.8 3.65-.8 2.95 0 5.3 1.3 6.3 3.6A8.6 8.6 0 0 1 11.25 18.75Z"), cut("M.45 16.55a4.95 4.95 0 1 0 9.9 0a4.95 4.95 0 1 0-9.9 0ZM6.07 13.85L6.07 16.75A.68.68 0 0 1 5.4 17.43L3.4 17.43A.68.68 0 0 1 3.4 16.08L4.72 16.08L4.72 13.85A.68.68 0 0 1 6.07 13.85Z")],
+    "plus-circle-filled": [24.8, cut("M1.9 12a10.1 10.1 0 1 0 20.2 0a10.1 10.1 0 1 0-20.2 0ZM11 11V7.8A1 1 0 0 1 13 7.8V11H16.2A1 1 0 0 1 16.2 13H13V16.2A1 1 0 0 1 11 16.2V13H7.8A1 1 0 0 1 7.8 11Z")],
+    alarm: [25.1, cut("M3.6 12.43a8.4 8.4 0 1 0 16.8 0a8.4 8.4 0 1 0-16.8 0ZM12.95 7.43L12.95 12.83A.95.95 0 0 1 12 13.77L8.3 13.77A.95.95 0 0 1 8.3 11.88L11.05 11.88L11.05 7.43A.95.95 0 0 1 12.95 7.43Z"), line("M6.3 18.83l-1.5 1.9M17.7 18.83l1.5 1.9"), solid("M2 6.53a3.7 3.7 0 0 1 5.7-3.7L3 7.53c-.4.4-1 0-1-1ZM22 6.53a3.7 3.7 0 0 0-5.7-3.7L21 7.53c.4.4 1 0 1-1Z")],
 };
-export function uiIcon(name) {
-    if (!paths[name]) throw new Error(`Unknown interface icon: ${name}`);
-    return `<svg class="ui-icon" data-ui-icon="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[name]}</svg>`;
+
+export function addIcons(set) {
+    Object.assign(icons, set);
+    fillIcons();
+}
+
+export function uiIcon(name, className = "ui-icon") {
+    if (!icons[name]) throw new Error(`Unknown interface icon: ${name}`);
+    const [frame, ...body] = icons[name];
+    const edge = +(12 - frame / 2).toFixed(2);
+    return `<svg class="${className}" data-ui-icon="${name}" viewBox="${edge} ${edge} ${frame} ${frame}" overflow="visible" fill="none" stroke="currentColor" stroke-width="8.8%" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body.join("")}</svg>`;
+}
+
+// index.html names its icons (<svg data-icon="search"></svg>) and this draws
+// them: at startup, and again when ui-icons-more.js arrives with the rest.
+export function fillIcons(root = globalThis.document) {
+    for (const mark of root?.querySelectorAll?.("svg[data-icon]") || []) {
+        if (icons[mark.dataset.icon]) mark.outerHTML = uiIcon(mark.dataset.icon, mark.getAttribute("class") || "ui-icon");
+    }
 }

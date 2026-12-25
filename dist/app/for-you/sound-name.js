@@ -3,7 +3,7 @@
 // iPhone's. The server checks every name and says why it refuses one.
 
 import { presentSheet } from "../ui-dialogs.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { esc } from "./view.js";
 
 const COPY = Object.freeze({
