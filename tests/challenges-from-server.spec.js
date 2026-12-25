@@ -67,25 +67,42 @@ test('a new game comes in our server’s order, plays to the end and keeps your 
     await expect(page.locator('[data-challenge="desk-sprint"] small')).toHaveText(best);
 });
 
-test('in its frame a game reaches nothing, and no second script starts', async ({ page }) => {
+test('a game runs with no page around it, reaches nothing and starts no second script', async ({ page }) => {
     const made = newGame('arm-sprint', 'desk-sprint', 'Run at your desk'); await serve(page, [made]);
     await player(page, [made.listed]); await page.locator('[data-challenge="desk-sprint"]').click();
     await expect(game(page).locator('[data-start]')).toBeEnabled({ timeout: 20_000 });
+    // Its frame holds our own few lines and no game.
     const frame = page.frames().find(one => one.url().includes('/assets/weekly-game/host/'));
-    expect(await frame.evaluate(async () => {
-        const tried = {}, attempt = async (name, does) => { try { tried[name] = await does(); } catch (error) { tried[name] = error.name; } };
-        const script = (src, words) => new Promise(done => { const tag = document.createElement('script'); if (words) tag.textContent = words; else tag.src = src; tag.onload = () => done('ran'); tag.onerror = () => done('refused'); document.body.append(tag); if (words) done(window.inlined ? 'ran' : 'refused'); });
-        await attempt('blob', () => script(URL.createObjectURL(new Blob(['window.second=1'], { type: 'text/javascript' }))));
-        await attempt('inline', () => script('', 'window.inlined=1'));
+    expect(await frame.evaluate(() => [self.origin, typeof window.Six7Camera, document.scripts.length])).toEqual(['null', 'undefined', 1]);
+    const worker = page.workers().find(one => one.url().startsWith('blob:null/'));
+    expect(await worker.evaluate(async () => {
+        const tried = {}, attempt = async (name, does) => { try { tried[name] = await does() ?? 'nothing'; } catch (error) { tried[name] = error.name; } };
+        const blob = () => URL.createObjectURL(new Blob(['self.second=1'], { type: 'text/javascript' })), out = 'https://validappcdn.com/games/challenges/catalog.json';
+        await attempt('script', () => { importScripts(blob()); return 'ran'; });
+        await attempt('module', () => import(blob()).then(() => 'ran'));
         await attempt('eval', () => (0, eval)('1'));
-        await attempt('network', () => fetch('https://validappcdn.com/games/challenges/catalog.json').then(() => 'answered'));
-        await attempt('storage', () => localStorage.length);
-        await attempt('camera', () => navigator.mediaDevices.getUserMedia({ video: true }).then(() => 'on'));
-        await attempt('parent', () => parent.document.title);
-        return { ...tried, calls: Object.getOwnPropertyNames(self).filter(name => /RTC|WebTransport/.test(name)), second: window.second ?? null, made: window.madeLater, origin: self.origin };
-    })).toEqual({ blob: 'refused', inline: 'refused', eval: 'EvalError', network: 'TypeError', storage: 'SecurityError', camera: 'SecurityError', parent: 'SecurityError', calls: [], second: null, made: 'desk-sprint', origin: 'null' });
-    // The game still answers after the second rule.
+        await attempt('fetch', () => fetch(out).then(() => 'answered'));
+        await attempt('request', () => { const ask = new XMLHttpRequest(); ask.open('GET', out, false); ask.send(); return ask.status || 'nothing'; });
+        await attempt('storage', () => new Promise((done, fail) => { const open = indexedDB.open('x'); open.onsuccess = () => done('open'); open.onerror = () => fail(open.error); }));
+        await attempt('page', () => document.body); await attempt('parent', () => typeof parent); await attempt('camera', () => typeof navigator.mediaDevices);
+        return { ...tried, calls: Object.getOwnPropertyNames(self).filter(name => /RTC|WebTransport/.test(name)), second: self.second ?? null, made: self.madeLater, origin: self.origin };
+    })).toEqual({ script: 'NetworkError', module: 'TypeError', eval: 'EvalError', fetch: 'TypeError', request: 'NetworkError', storage: 'SecurityError', page: 'nothing', parent: 'undefined', camera: 'undefined', calls: [], second: null, made: 'desk-sprint', origin: 'null' });
     await game(page).locator('[data-start]').click(); await expect(game(page).locator('[data-time]')).toHaveText(/^\d+s/, { timeout: 20_000 });
+});
+
+test('there a game draws the same pictures and gives the same answers as in a page made for it', async ({ page }) => {
+    await pretendReader(page); await page.goto('/app/?signin=1');
+    const { release } = own('hand-ninja'), { script } = JSON.parse(readFileSync(new URL(`../assets/weekly-game/packages/${release.bundle.sha256}.six7game.json`, import.meta.url)));
+    const [prepared, handed] = await page.evaluate(async ({ release, script }) => {
+        const [{ CameraPackageSandbox }, { CAMERA_HOSTS, OPEN_HOST }] = await Promise.all([import('/app/weekly-game/package-engine.js'), import('/app/weekly-game/camera-hosts.js')]);
+        return Promise.all([[CAMERA_HOSTS[release.bundle.sha256].host], [OPEN_HOST, { script }]].map(async ([host, code]) => {
+            const box = new CameraPackageSandbox({ host, code, rules: release.rules, duration: 30 }); await box.load();
+            const answers = [await box.call('start', { protocol: 1, seed: 7, rules: release.rules, tracking: { version: 1, sample_rate_hz: 30, profile: 'responsive' } })];
+            for (let ms = 33; ms < 15_000; ms += 100) { const y = Math.floor(ms / 400) % 2 ? 2500 : 7000, x = Math.round(5000 + 3000 * Math.sin(ms / 700)); answers.push(await box.call('frame', { elapsed_ms: ms, samples: [[ms, 2500, y, 7500, 9500 - y]], hands: [[ms, 2, x, y, 10000 - x, 9500 - y]] })); }
+            return { pictures: [...box.spriteImages].map(([key, image]) => [key, image.naturalWidth, image.naturalHeight]), answers };
+        }));
+    }, { release, script });
+    expect(prepared.pictures.length).toBeGreaterThan(20); expect(JSON.parse(prepared.answers.at(-1)).score).toBeGreaterThan(5); expect(handed).toEqual(prepared);
 });
 
 test('a file that isn’t the one our server named never runs', async ({ page }) => {

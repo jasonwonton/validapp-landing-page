@@ -48,7 +48,7 @@ export async function verifyPackage(release, bytes) {
     for (const [name, value] of Object.entries(pkg.assets || {})) {
         if (/^[a-zA-Z0-9_-]{1,40}$/.test(name) && typeof value === 'string' && value.length <= 2800000 && /^data:(image\/(png|jpeg|gif)|audio\/(mp4|mpeg));base64,[A-Za-z0-9+/=]+$/.test(value)) assets[name] = value;
     }
-    return { assets, presentation: pkg.camera_presentation?.version === 1 ? pkg.camera_presentation : {}, ...(host ? { host: host.host } : handed ? { host: OPEN_HOST, code: { script: pkg.script, style: shortText(pkg.style, 65536) ? pkg.style || '' : '' } } : {}) };
+    return { assets, presentation: pkg.camera_presentation?.version === 1 ? pkg.camera_presentation : {}, ...(host ? { host: host.host } : handed ? { host: OPEN_HOST, code: { script: pkg.script } } : {}) };
 }
 export async function downloadPackage(release, signal) {
     validateRelease(release);
