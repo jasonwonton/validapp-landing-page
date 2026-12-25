@@ -24,7 +24,7 @@ if (process.env.VALID_BUILD_SKIP_GENERATORS !== "1") {
     await import('./lenses/build-face-tracker.mjs');
     await import('./stickers/build-subject-worker.mjs');
 }
-const staticDirectories = [".well-known", "app", "assets", "make", "quiz"];
+const staticDirectories = [".well-known", "app", "assets", "make", "quiz", "race-game"];
 const staticFiles = [
     "founding-creators.html",
     "_headers",

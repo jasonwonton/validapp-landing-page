@@ -58,7 +58,7 @@ function requestPath(rawURL = "/") {
 }
 
 async function resolveFile(root, pathname) {
-    if (pathname === "/quiz" || pathname === "/make") pathname += "/";
+    if (["/quiz", "/make", "/race-game"].includes(pathname)) pathname += "/";
     const candidatePath = pathname.endsWith("/") ? `${pathname}index.html` : pathname;
     const resolved = path.resolve(root, `.${candidatePath}`);
     if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) return null;
@@ -86,13 +86,13 @@ function sendText(response, status, body, headers = {}) {
 
 export async function createStaticOrigin({ root = defaultRoot } = {}) {
     const absoluteRoot = await realpath(path.resolve(root));
-    const appHeaders = await readHeaders(absoluteRoot, "/app/*"), makeHeaders = await readHeaders(absoluteRoot, "/make/*");
+    const appHeaders = await readHeaders(absoluteRoot, "/app/*"), makeHeaders = await readHeaders(absoluteRoot, "/make/*"), raceHeaders = await readHeaders(absoluteRoot, "/race-game/*");
     if (!appHeaders["Content-Security-Policy"]?.includes("frame-ancestors 'none'")) {
         throw new Error("dist/_headers must define an /app/* CSP with frame-ancestors 'none'");
     }
     return createServer(async (request, response) => {
         const pathname = requestPath(request.url);
-        const securityHeaders = (pathname?.startsWith("/app/") || pathname === "/quiz" || pathname?.startsWith("/quiz/")) ? appHeaders : (pathname === "/make" || pathname?.startsWith("/make/")) ? makeHeaders : {};
+        const securityHeaders = (pathname?.startsWith("/app/") || pathname === "/quiz" || pathname?.startsWith("/quiz/")) ? appHeaders : (pathname === "/make" || pathname?.startsWith("/make/")) ? makeHeaders : (pathname === "/race-game" || pathname?.startsWith("/race-game/")) ? raceHeaders : {};
         if (!pathname) return sendText(response, 400, "Bad request\n", securityHeaders);
         if (!new Set(["GET", "HEAD"]).has(request.method || "GET")) {
             return sendText(response, 405, "Method not allowed\n", { Allow: "GET, HEAD", ...securityHeaders });
