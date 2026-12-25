@@ -1,0 +1,47 @@
+Valid Game SDK
+
+Make a video challenge or a game for the Valid app, by describing it. It shows live in the browser while it's being made.
+
+If you're a person: paste this page's link into your coding tool, with your idea if you have one.
+
+If you're the coding tool, this is how to start:
+
+1. Find out what to make. Their idea usually says it, so don't ask again. If it doesn't:
+   - Video challenge or game?
+       A video challenge: film yourself doing it, and post it.
+       A game: play to win, alone or with a friend.
+   - Only for a game: alone or with a friend? With a friend, you each play live on your own phone, and one wins.
+   - What's the idea? They can also change a finished one, or learn by building our burger game with you, one line at a time. If they have no idea yet, name three things from this list, and say there are more:
+       - Your face: mouth, smile, eyebrows, blink, wink, kiss, eyes.
+       - Your head: turn, nod, tilt, come close, leave.
+       - Your hands: fingers, hand signs, pinch, fist.
+       - Your arms: up, down, out wide.
+       - Your legs: jump, squat, one leg up.
+       - Two faces on one phone: a friend next to you.
+       - The phone itself: tip it, shake it.
+       - Sound: shout, sing, clap, music, noises.
+       - Tapping: tap the picture, take a photo.
+       - Tap games: tap, hold, drag or swipe.
+       - Tap games that see you: with a face, hands, arms, legs or voice.
+       - Things that fly: catch, dodge, swat, stack or shoot.
+       - Points and time: scores, streaks, a clock, your best.
+       - With a friend: live: race, tug of war, last one standing.
+       - Words and pictures: big words, emoji, your own pictures.
+       - You and your room: new background, glow, vanish, copies.
+       - Change it: sliders, colors, new looks.
+       - Spend aura: pets, trails, colors.
+   Somebody who only wants a look, like sunglasses or a beach behind them, just gets it: start with "video", and don't ask or explain any of this. "Multiplayer" is a game with a friend.
+
+2. In the folder you're working in, get the SDK and start it. At the end goes what they picked: video, game, or game friend. For a game played with a finger and not a face or hands (running, jumping, a quiz, a tower), add tap: game tap, or game friend tap. You choose that from the idea, so don't ask. It's one file of about 19 MB, with nothing to install, and needs Node 18 or newer.
+
+   curl -fsSO https://validapp.lol/make/valid-game-sdk.mjs && node valid-game-sdk.mjs video
+
+   It makes a folder with a finished one in it to change (my-challenge or my-game), and opens the studio in their browser. The studio keeps running by itself, so you can go on. Add --no-open if you don't want a page opened.
+
+3. In the new folder, read start.md first, all of it. Then follow AGENTS.md. A check shows you pictures of your work.
+
+You write two small files: a JSON and a shader, or for a tap game a JSON and a little JavaScript. Valid does the camera, the face and hand tracking, the scoring and, in a game with a friend, the match between the two of you. Friends can't join from their own phones yet: the studio plays the other side.
+
+It runs on their own computer. The camera's picture never leaves the browser. The first time they turn the camera on, it gets the files that read faces and hands from Valid's site.
+
+If your sandbox blocks the download, or won't let a page open on this computer, ask to run that one command outside it.
