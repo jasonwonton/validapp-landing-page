@@ -2,7 +2,7 @@
 
 Wear, find and make filters in the chat camera, as the iPhone app does. All of
 it loads on demand and stays hidden unless the server's /config says
-`web_make_a_filter_enabled: true` (and the app's own switches:
+`enable_web_make_a_filter: true` (and the app's own switches:
 `camera_filter_create_enabled`, `camera_filter_directory_enabled`,
 `camera_filter_directory_search_enabled`, `camera_filter_yours_enabled`).
 

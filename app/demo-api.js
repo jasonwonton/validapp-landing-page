@@ -1176,7 +1176,7 @@ export class DemoAPI {
             ...(query.get("challenges") === "1" && { camera_filter_directory_enabled: true }),
             // ?filters=1: Make a Filter and the filters people made (filters/demo.js).
             ...(query.get("filters") === "1" && {
-                web_make_a_filter_enabled: true, camera_filter_create_enabled: true, camera_filter_directory_enabled: true,
+                enable_web_make_a_filter: true, camera_filter_create_enabled: true, camera_filter_directory_enabled: true,
                 camera_filter_directory_search_enabled: true, camera_filter_made_with_enabled: true, camera_filter_yours_enabled: true,
             }),
             // ?cameragames=0: the web's camera games switched off.
