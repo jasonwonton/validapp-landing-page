@@ -1,4 +1,5 @@
 import { releaseStreamRequest, startCameraPreview } from './camera/stream-request.js';
+import { createMadeFilters } from './lenses/made-filters.js';
 import { uiIcon } from './ui-icons-more.js';
 import { setRuntimeStyles } from './runtime-style.js';
 import { centerCrop, drawScaled } from './camera/photo-pipeline.js';
@@ -101,7 +102,7 @@ function stillRegion(width, height, videoWidth, videoHeight, aspect) {
 // way round: its flip picks which goes first), with no lenses or library. It
 // shows the Memento as it will be: a 3:4 frame with the small photo's place in
 // its corner (MementoFrameGeometry), the second camera live in that corner.
-export function createLiveCamera({ container, onCapture, onFallback, singlePhoto = false, initialFacing = 'environment', maxDimension = 2560, aspect = 3 / 4, haptic = null, recording = null, onExplore = null, memento = false, mementoHint = "Back camera first, then you", signal }) {
+export function createLiveCamera({ container, onCapture, onFallback, singlePhoto = false, initialFacing = 'environment', maxDimension = 2560, aspect = 3 / 4, haptic = null, recording = null, onExplore = null, onMakeFilter = null, memento = false, mementoHint = "Back camera first, then you", signal }) {
     container.innerHTML = `<div class="live-camera-stage"><video autoplay muted playsinline aria-label="Live camera preview"></video><canvas class="live-camera-overlay" aria-hidden="true" hidden></canvas><img class="live-camera-inset" alt="Memento preview" hidden><span class="live-camera-focus" aria-hidden="true" hidden></span><button type="button" class="live-camera-flash" data-camera-flash hidden></button><button type="button" class="live-camera-flip" data-camera-flip aria-label="Switch front and rear camera" disabled>${uiIcon('flip')}</button><button type="button" class="live-camera-zoom" data-camera-zoom hidden>1×</button><div class="live-camera-zoom-stops" role="group" aria-description="Pinch the preview to zoom between them" hidden></div><button type="button" class="live-camera-wide" data-camera-wide aria-label="Wide selfie" aria-description="Shows more of the scene around you" hidden></button><span class="live-camera-timer" role="timer" aria-live="off" hidden></span><div class="live-camera-message" role="status"></div></div><div class="live-camera-controls"><button type="button" data-camera-library aria-label="Choose a photo instead">${uiIcon('memento')}</button><div class="live-camera-shutter-wrap"><span class="live-camera-lock" aria-hidden="true" hidden>${uiIcon('lock-open-filled')}${uiIcon('lock-filled')}<i>${uiIcon('back')}</i></span><span class="live-camera-mic-off" aria-hidden="true" hidden>${icons.micOff}</span><button type="button" class="camera-shutter" data-haptic="manual" data-camera-shutter aria-label="Take photo" disabled><span></span></button></div><span aria-hidden="true"></span></div><p class="live-camera-hint">Tap to capture</p><div class="live-camera-alternatives"><button type="button" data-camera-retry hidden>Try camera again</button><button type="button" data-camera-single hidden>Use one photo</button></div><div class="live-camera-screen-flash" hidden></div>${memento ? `<strong class="live-camera-title">Memento</strong><span class="live-camera-next" role="img">${uiIcon('person-circle')}${uiIcon('camera')}<small></small></span><span class="live-camera-step" aria-live="polite"></span><button type="button" class="live-camera-retake-back" data-camera-retake-back aria-label="Retake the back photo" hidden>${uiIcon('retake')}<span>Retake back</span></button>` : ''}`;
     const $ = selector => container.querySelector(selector);
     const video = $('video'), message = $('.live-camera-message'), stage = $('.live-camera-stage');
@@ -196,13 +197,17 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
     // Hooks: open() attaches, close() detaches, grabPhoto() and the recorder
     // composite onto the output. The overlay canvas and carousel live inside .live-camera-stage.
     let lenses = null, lensesLoad = null;
+    const made = createMadeFilters();
     function attachLenses() {
         if (lensesLoad) return;
         const load = lensesLoad = import('./lenses/index.js').then(({ attachCameraLenses }) => {
-            if (lensesLoad === load && opened) lenses = attachCameraLenses({ stage, video, onExplore });
-        }).catch(() => {});
+            if (lensesLoad !== load || !opened) return;
+            lenses = attachCameraLenses({ stage, video, onExplore, onMakeFilter, made });
+            made.attach(lenses);
+        }).catch(() => { if (lensesLoad === load) made.attach(null); });
+        made.expect();
     }
-    function detachLenses() { lensesLoad = null; lenses?.destroy(); lenses = null; }
+    function detachLenses() { lensesLoad = null; made.detach(); lenses?.destroy(); lenses = null; }
     // Photos and recordings are drawn mirrored like the preview for the front
     // camera (see grabPhoto/startRecording), so the lens follows the same flag.
     const compositeLenses = (context, width, height, live = false) => lenses?.composite(context, width, height, { mirrored, live });
@@ -963,5 +968,7 @@ export function createLiveCamera({ container, onCapture, onFallback, singlePhoto
         get mirrored() { return mirrored; },
         get video() { return video; },
         get recording() { return Boolean(rec); },
+        /** Filters people make: wear, worn, preview, subscribe, setMaking (docs/filters-people-make.md). */
+        filters: made.filters,
     };
 }

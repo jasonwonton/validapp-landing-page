@@ -1,0 +1,201 @@
+// Draws one made filter over the camera: its colours, skin, background and
+// worn layer through gl-picture.js, then its particles, parts and stickers on
+// a plain canvas on top, in the iPhone's order (AuraCamRenderer and
+// CameraLensDecorations). lenses/engine.js finds the faces and calls it.
+import { centerCrop } from "../camera/photo-pipeline.js";
+import { coverMapping, screenFace } from "../lenses/face-geometry.js";
+import { clamp, eyeFrame, smooth } from "./face-mesh.js";
+import { loadArt } from "./art.js";
+import { createFacePaint } from "./face-paint.js";
+import { createPicture } from "./gl-picture.js";
+import { HeadWarp, isWorn, layerArt, toLinear, wornLayer } from "./head-warp.js";
+import { MadeFace, look } from "./made-face.js";
+import { needsArt } from "./model.js";
+import { drawPart, drawWhole, trustedEyes } from "./parts.js";
+import { drawSymbols, particles, stickers } from "./symbols.js";
+
+const { hypot, max, min } = Math;
+/** Longest side the live picture is drawn at (the recording's size). */
+const SIDE = 1280;
+const ON_SKIN = new Set(["face", "forehead", "eyes", "left_eye", "right_eye", "nose", "cheeks", "left_cheek", "right_cheek", "mouth", "chin"]);
+const linearColor = (hex) => [1, 3, 5].map((i) => toLinear(parseInt(hex.slice(i, i + 2), 16) / 255));
+const tintOf = (recipe) => (recipe.semantic_effects || []).find((effect) => effect.target === "face_skin" && effect.operation === "tint" && (effect.amount ?? 1) > 0) || null;
+const isBehind = (part) => part.occlusion_mode === "behind_person";
+
+/** What a recipe asks for, worked out once. */
+export function plan(recipe) {
+    const parts = (recipe.asset_parts || []).filter((part) => part.status === "generated"), flat = parts.filter((part) => !isWorn(part)).sort((a, b) => a.z_index - b.z_index);
+    const onSkin = (part) => recipe.compiler === "ai" && part.fit_surface === "skin" && !isBehind(part) && ON_SKIN.has(part.anchor);
+    const style = recipe.background_style || "original", options = recipe.face_treatment === "glow_up" ? recipe.face_treatment_options || {} : null;
+    const grade = {
+        saturation: recipe.saturation ?? 1, contrast: recipe.contrast ?? 1, brightness: recipe.brightness ?? 0, bloom: recipe.bloom_intensity ?? 0,
+        vignette: recipe.vignette_intensity ?? 0, wash: recipe.wash_opacity ?? 0, light: linearColor(recipe.highlight_color || "#FFFFFF"), dark: linearColor(recipe.shadow_color || "#000000"),
+    };
+    const graded = grade.saturation !== 1 || grade.contrast !== 1 || grade.brightness !== 0 || grade.bloom > .01 || grade.vignette > 0 || grade.wash > .001;
+    const wall = style === "original" ? null : {
+        style, opacity: recipe.background_opacity > .001 ? recipe.background_opacity : 0, levels: recipe.posterize_levels || 0,
+        light: linearColor(recipe.background_secondary_color), dark: linearColor(recipe.background_color),
+    };
+    const tint = tintOf(recipe), layer = wornLayer(recipe), behind = flat.filter(isBehind);
+    return {
+        grade, wall, layer, behind, painted: flat.filter(onSkin), front: flat.filter((part) => !isBehind(part) && !onSkin(part)),
+        tint: tint && { color: linearColor(tint.color), amount: tint.amount ?? 1, foundation: tint.opaque_foundation ? 1 : 0 },
+        glow: options && { smoothing: toLinear(options.smoothing ?? .18), eyes: options.eye_enlargement ?? 0, cheeks: options.cheek_fullness ?? 0, fitted: options.expression_fitted_cheeks === true },
+        whole: !parts.length && recipe.asset_status === "generated", everyFace: recipe.tracks_every_face === true,
+        /** Needs the whole picture drawn, not only art over it. */
+        picture: Boolean(graded || tint || options || layer || wall || behind.length),
+        /** Needs to know where the person is. */
+        person: Boolean(wall || behind.length),
+        /** Needs to know where the face is: colours and drifting particles don't. */
+        face: Boolean(tint || options || layer || recipe.sticker_count > 0 && recipe.sticker_kind !== "none" || flat.some((part) => !["screen", "body"].includes(part.anchor)) || !parts.length && recipe.asset_status === "generated"),
+        /** Evens the skin itself, so the camera's own smoothing stays off (CameraSkinPassPolicy); not when it was asked to smooth. */
+        treatsFace: Boolean(options && !(options.smoothing > 0)),
+    };
+}
+
+/** How far the cheeks go out: less on a turned face's far side, and less in a smile (CameraCheekSculpt). */
+export function cheekTravel(fullness, face, eyes, axis, mouthOpen, fitted) {
+    const travel = .12 * (1 - (1 - clamp(fullness / .1, 0, 1)) ** 2);
+    if (!fitted) return travel;
+    const offset = Math.abs((eyes.x - face.x - face.width / 2) * axis.x + (eyes.y - face.y - face.height / 2) * axis.y);
+    return travel * clamp(1 - 2 * offset / max(1, face.width), .58, 1) * (1 - .42 * clamp(mouthOpen, 0, 1));
+}
+
+/** A saved filter ready to draw, its drawing read; null when it can't be drawn here. */
+export async function createMadeFilter(filter, { signal } = {}) {
+    const art = needsArt(filter.recipe) ? await loadArt(filter.artURL, { signal }) : null;
+    if (signal?.aborted || needsArt(filter.recipe) && !art) return null;
+    return createRecipeRenderer({ recipe: filter.recipe, art });
+}
+
+/** Null where this browser can't draw the filter (no WebGL). `art`: its drawing, an ImageBitmap or a canvas. */
+export function createRecipeRenderer({ recipe, art = null, person = null } = {}) {
+    const wants = plan(recipe);
+    let picture = null, losses = 0;
+    if (wants.picture && !(picture = createPicture())) return null;
+    const made = new MadeFace(), warp = wants.layer && new HeadWarp(wants.layer), worn = wants.layer && art ? layerArt(wants.layer, art) : null;
+    if (wants.layer && !worn) { picture?.destroy(); return null; }
+    const tintPaint = wants.tint && createFacePaint(), artPaint = wants.painted.length ? createFacePaint({ forArt: true }) : null;
+    let mouths = [], behindSheet = null, skinSheet = null;
+
+    /** One look by the tracker: every face's points, and which of them the lenses follow. */
+    function observe({ faces, width, height, anchors, main }, time) {
+        const found = faces.map((face, i) => anchors[i] && look(face.points, width, height, anchors[i]));
+        const seen = found[main] ?? null;
+        made.observe(seen, time);
+        if (seen) for (const paint of [tintPaint, artPaint]) paint?.update(seen.local);
+        mouths = found.map((one, i) => one && { x: anchors[i].bounds.x + anchors[i].bounds.width / 2, y: anchors[i].bounds.y + anchors[i].bounds.height / 2, mouthOpen: one.mouthOpen, jawOpen: one.jawOpen }).filter(Boolean);
+    }
+
+    /** The faces in a picture this size: the main one first (without a `rect` when nobody is there). */
+    function place(main, others, video, width, height, mirrored) {
+        const mapping = coverMapping(video.videoWidth, video.videoHeight, width, height, mirrored);
+        const first = main ? { ...screenFace(main, mapping), yaw: mirrored ? -made.yaw : made.yaw, mouthOpen: made.mouthOpen, jawOpen: made.jawOpen } : { rect: null, mouthOpen: 0, jawOpen: 0 };
+        first.eyes = main ? eyeFrame(first.leftEye, first.rightEye) : null;
+        const rest = wants.everyFace ? others.map((face) => {
+            const x = face.bounds.x + face.bounds.width / 2, y = face.bounds.y + face.bounds.height / 2;
+            const mouth = mouths.reduce((best, one) => !best || hypot(one.x - x, one.y - y) < hypot(best.x - x, best.y - y) ? one : best, null);
+            return { ...screenFace(face, mapping), yaw: 0, mouthOpen: mouth?.mouthOpen ?? 0, jawOpen: mouth?.jawOpen ?? 0 };
+        }) : [];
+        return [first, ...rest];
+    }
+
+    function tintAt(face, size, mirrored) {
+        if (!wants.tint || !face.eyes || !tintPaint.ready || face.rect.width < size.width * .08) return null;
+        const { eyes, rect } = face, [x, y, w, h] = tintPaint.box, side = mirrored ? -1 : 1;
+        return {
+            ...wants.tint, stencil: { canvas: tintPaint.canvas, version: tintPaint.version, box: [x * side, y, w * side, h] }, at: [eyes.x, eyes.y, eyes.ax, eyes.ay],
+            patches: tintPaint.cheeks.flatMap((cheek) => { const p = eyes.point({ x: cheek.x * side, y: cheek.y }); return [p.x, p.y, rect.width * .064, rect.height * .05]; }),
+        };
+    }
+
+    function glowAt(faces) {
+        const treated = wants.glow ? faces.filter((face) => face.rect) : [];
+        if (!treated.length) return null;
+        const boxes = [], ends = [], shapes = [], growth = 1.05 * wants.glow.eyes;
+        for (const face of treated) {
+            const { rect } = face, eyes = trustedEyes(rect, face.leftEye, face.rightEye);
+            boxes.push(rect.x, rect.y, rect.width, rect.height);
+            if (!eyes) { ends.push(0, 0, 0, 0); shapes.push(0, 0, 0, 0); continue; }
+            const { left, right, distance } = eyes, axis = { x: (right.x - left.x) / distance, y: (right.y - left.y) / distance }, middle = { x: (left.x + right.x) / 2, y: (left.y + right.y) / 2 };
+            const drop = face.mouth ? (face.mouth.y - middle.y) * axis.x - (face.mouth.x - middle.x) * axis.y : rect.height * .43;
+            ends.push(left.x, left.y, right.x, right.y);
+            shapes.push(cheekTravel(wants.glow.cheeks, rect, middle, axis, face.mouthOpen, wants.glow.fitted), growth / ((1 + growth) * .72), clamp(drop, rect.height * .31, rect.height * .56), 0);
+        }
+        return { boxes, eyes: ends, shapes, smoothing: wants.glow.smoothing, reach: [.45, .24] };
+    }
+
+    /** Parts behind the person, on a sheet the size of the picture. */
+    function drawBehind(faces, size, time) {
+        behindSheet ??= document.createElement("canvas").getContext("2d");
+        const { canvas } = behindSheet;
+        if (canvas.width !== size.width || canvas.height !== size.height) { canvas.width = size.width; canvas.height = size.height; } else behindSheet.clearRect(0, 0, size.width, size.height);
+        for (const face of faces) for (const part of wants.behind) drawPart(behindSheet, part, art, face, size, time);
+        behindSheet.version = (behindSheet.version || 0) + 1;
+        return { canvas, version: behindSheet.version };
+    }
+
+    /** Paint on the skin: only what lies on it, never over the eyes or teeth. */
+    function drawPainted(ctx, face, size, time, mirrored) {
+        if (!face.eyes || !artPaint.ready) return;
+        const { rect } = face, box = { x: rect.x - rect.width * .3, y: rect.y - rect.height * .4, width: rect.width * 1.6, height: rect.height * 1.9 }, scale = min(1, 640 / box.width);
+        skinSheet ??= document.createElement("canvas").getContext("2d");
+        const { canvas } = skinSheet, w = max(1, Math.ceil(box.width * scale)), h = max(1, Math.ceil(box.height * scale));
+        if (canvas.width < w || canvas.height < h) { canvas.width = max(w, canvas.width); canvas.height = max(h, canvas.height); }
+        skinSheet.setTransform(1, 0, 0, 1, 0, 0); skinSheet.clearRect(0, 0, canvas.width, canvas.height);
+        skinSheet.setTransform(scale, 0, 0, scale, -box.x * scale, -box.y * scale);
+        for (const part of wants.painted) drawPart(skinSheet, part, art, face, size, time);
+        artPaint.keep(skinSheet, face.eyes, mirrored);
+        ctx.drawImage(canvas, 0, 0, w, h, box.x, box.y, box.width, box.height);
+    }
+
+    function drawPicture(ctx, main, others, { video, base, width, height, mirrored, time, preview, check }) {
+        if (picture.lost) {
+            // Taken by the phone: once more, then the filter is dropped.
+            picture = (losses += 1) < 3 ? createPicture() : null;
+            if (!picture) return false;
+        }
+        const crop = centerCrop(video.videoWidth, video.videoHeight, width / height), scale = preview ? min(1, SIDE / max(width, height), crop.height / height) : 1;
+        const size = { width: max(1, Math.round(width * scale)), height: max(1, Math.round(height * scale)) }, faces = place(main, others, video, size.width, size.height, mirrored);
+        const mask = wants.person ? person?.mask(time, { crop, video, mirrored, still: !preview }) ?? null : null;
+        const shown = {
+            grade: wants.grade, wall: wants.wall, person: mask, tint: tintAt(faces[0], size, mirrored), glow: glowAt(faces),
+            behind: mask && wants.behind.length ? drawBehind(faces, size, time) : null, worn: null,
+        };
+        const layer = warp?.place(made, faces[0].eyes, { mirror: mirrored, time: preview ? time : null, now: time });
+        if (layer) shown.worn = { ...layer, art: worn };
+        const drawn = picture.draw(preview ? base || video : ctx.canvas, size.width, size.height, shown, preview && !base
+            ? { crop: { x: crop.x / video.videoWidth, y: crop.y / video.videoHeight, width: crop.width / video.videoWidth, height: crop.height / video.videoHeight }, mirrored } : { check });
+        if (drawn) ctx.drawImage(drawn, 0, 0, width, height);
+        return Boolean(drawn);
+    }
+
+    return {
+        wants, observe,
+        /** For tests and the slow-phone check: waits for the picture to be drawn. */
+        finish() { picture?.finish(); },
+        get failed() { return wants.picture && !picture; },
+        /** A slow phone: leaves out what costs most, when there is something to leave out. */
+        lighten() { return false; },
+        /**
+         * Draws the filter on `ctx`, which is over the video (`preview`) or
+         * holds a frame of it. `main` and `others` are the tracker's faces;
+         * `base` is the picture already treated by smooth skin. Answers
+         * whether the whole picture was drawn, and whether anything was.
+         */
+        render(ctx, width, height, { video, base = null, main, others = [], mirrored = false, time, preview = true, check = false }) {
+            const covers = wants.picture && drawPicture(ctx, main, others, { video, base, width, height, mirrored, time, preview, check });
+            const size = { width, height }, [first, ...rest] = place(main, others, video, width, height, mirrored);
+            let drawn = covers;
+            if (recipe.particle_count > 0 && recipe.particle_kind !== "none") { drawSymbols(ctx, recipe.particle_kind, recipe.particle_color, particles(recipe, size, time), .62); drawn = true; }
+            if (art) {
+                if (wants.painted.length && first.rect) { drawPainted(ctx, first, size, time, mirrored); drawn = true; }
+                for (const face of [first, ...rest]) for (const part of wants.front) drawn = drawPart(ctx, part, art, face, size, time) || drawn;
+                if (wants.whole) { drawWhole(ctx, recipe, art, first.rect ? { rect: first.rect } : null, size, time); drawn = true; }
+            }
+            if (recipe.sticker_count > 0 && recipe.sticker_kind !== "none") { drawSymbols(ctx, recipe.sticker_kind, recipe.sticker_color, stickers(recipe, first.rect, size, time)); drawn = true; }
+            return { covers, drawn };
+        },
+        destroy() { picture?.destroy(); picture = null; },
+    };
+}
