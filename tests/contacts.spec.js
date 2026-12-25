@@ -80,6 +80,90 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
     await page.waitForURL(/\/app\/\?signin=1$/);
 });
 
+/** Three friends who aren't on Valid, picked in this tab: Zara, Mila and Theo, in the list's order. */
+async function chooseThree(page) {
+    const screen = await openContacts(page);
+    await screen.getByRole("button", { name: /^Choose (More )?Friends$/ }).click();
+    const sheet = page.locator("#contactsSheet");
+    await sheet.getByRole("button", { name: "Choose Friends" }).click();
+    await expect(sheet.getByRole("heading", { name: "Friends on Valid (3)" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await screen.getByRole("tab", { name: /^Not on Valid/ }).click();
+    return screen;
+}
+const messages = (page) => page.evaluate(() => window.__validOpenedMessages || []);
+
+test("Contacts: pick several, then Messages for one person at a time, each with their own link", async ({ page }) => {
+    await actAs(page, CHROME_PHONE);
+    await signIn(page, "web");
+    const screen = await chooseThree(page);
+    const row = (name) => screen.getByRole("checkbox", { name });
+    await expect(screen.getByRole("checkbox")).toHaveCount(3);
+    await expect(screen.getByRole("button", { name: /^Invite/ })).toHaveCount(0);
+    // Anywhere on the row picks them, and again lets them go.
+    await screen.getByText("Theo Lindqvist").click();
+    await row("Mila Fontaine").click();
+    await row("Zara Novak").click();
+    await expect(row("Zara Novak")).toBeChecked();
+    await expect(screen.getByRole("button", { name: "Invite 3" })).toBeInViewport();
+    await row("Theo Lindqvist").click();
+    await row("Theo Lindqvist").click();
+    // The other tab and a new list change nothing.
+    await screen.getByRole("tab", { name: /^On Valid/ }).click();
+    await expect(screen.getByRole("button", { name: "Invite 3" })).toHaveCount(0);
+    await screen.getByRole("tab", { name: /^Not on Valid/ }).click();
+    await page.evaluate(() => window.dispatchEvent(new Event("valid:contacts-changed")));
+    await expect(screen.getByRole("checkbox", { checked: true })).toHaveCount(3);
+
+    await screen.getByRole("button", { name: "Invite 3" }).click();
+    const next = screen.getByRole("button", { name: "Invite Mila Fontaine" });
+    await expect(next).toBeVisible();
+    await expect(screen.getByRole("listitem").filter({ hasText: "Zara Novak" })).toContainText("Invited");
+    await expect(row("Zara Novak")).toHaveCount(0);
+    // Mila's opens only from a tap.
+    await page.waitForTimeout(400);
+    expect(await messages(page)).toHaveLength(1);
+    await next.click();
+    await expect(screen.getByRole("button", { name: "Invite Theo Lindqvist" })).toBeVisible();
+
+    // Stopped: whoever is left stays picked.
+    await screen.getByRole("button", { name: "Not now" }).click();
+    await expect(row("Theo Lindqvist")).toBeChecked();
+    await screen.getByRole("button", { name: "Invite 1" }).click();
+    await expect(screen.getByRole("button", { name: "Choose More Friends" })).toBeVisible();
+    await expect(screen.getByText("Invited")).toHaveCount(3);
+    const opened = await messages(page);
+    expect(opened.map((link) => link.match(/^sms:\+1(\d{10})\?&body=https%3A%2F%2Fvalidapp\.lol%2Finvite%2F[\w-]+$/)?.[1])).toEqual(["4155550123", "4155550125", "4155550124"]);
+    expect(new Set(opened.map((link) => link.split("body=")[1])).size).toBe(3);
+    await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(3);
+});
+
+test("Contacts: without a number to text there is nothing to pick, and Invite stays", async ({ page }) => {
+    await actAs(page, CHROME_PHONE);
+    await signIn(page, "iphone-on");
+    const screen = await openContacts(page);
+    await screen.getByRole("tab", { name: "Not on Valid (61)" }).click();
+    await expect(screen.getByRole("button", { name: "Invite Zara Novak" })).toBeVisible();
+    await expect(screen.getByRole("checkbox")).toHaveCount(0);
+    // Picked in this tab: circles for those three, and Invite for everybody else.
+    await page.goBack();
+    await chooseThree(page);
+    await screen.getByRole("button", { name: "Show more" }).click();
+    await expect(screen.getByRole("checkbox")).toHaveCount(3);
+    await expect(screen.getByRole("button", { name: /^Invite / })).toHaveCount(60);
+});
+
+test.describe("on a computer", () => {
+    test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" });
+    test("Contacts keeps an Invite for each person", async ({ page }) => {
+        await signIn(page, "web");
+        const screen = await chooseThree(page);
+        await expect(screen.getByRole("button", { name: /^Invite / })).toHaveCount(3);
+        await expect(screen.getByRole("checkbox")).toHaveCount(0);
+        await expect(screen.getByRole("button", { name: "Choose More Friends" })).toBeVisible();
+    });
+});
+
 test("a failed upload keeps the picks with one Try again", async ({ page }) => {
     await signIn(page, "fail");
     const screen = await openContacts(page);
@@ -248,6 +332,7 @@ test("Samsung: a new account is made in Chrome, with the invite, and Log in stay
 // Jason: every Android browser that isn't Chrome, and only those.
 const ANDROID = "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 const chromium = (name) => [{ brand: name, version: "131" }, { brand: "Chromium", version: "131" }, { brand: "Not_A Brand", version: "24" }];
+const CHROME_PHONE = { userAgent: ANDROID, brands: chromium("Google Chrome") };
 const BROWSERS = [
     ["Samsung Internet", true, { userAgent: ANDROID.replace("Chrome/", "SamsungBrowser/27.0 Chrome/") }],
     ["Firefox", true, { userAgent: "Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0" }],
@@ -256,7 +341,7 @@ const BROWSERS = [
     ["Brave by its brand", true, { userAgent: ANDROID, brands: chromium("Brave") }],
     ["Brave by its own mark", true, { userAgent: ANDROID, brave: true }],
     ["DuckDuckGo", true, { userAgent: `${ANDROID} DuckDuckGo/5`, brands: chromium("DuckDuckGo") }],
-    ["Chrome", false, { userAgent: ANDROID, brands: chromium("Google Chrome") }],
+    ["Chrome", false, CHROME_PHONE],
     ["the installed app", false, { userAgent: ANDROID.replace("Chrome/", "SamsungBrowser/27.0 Chrome/"), standalone: true }],
     ["Instagram's own browser", false, { userAgent: ANDROID.replace("; K)", "; K; wv)") + " Instagram 360.0.0.0", brands: chromium("Android WebView") }],
     ["Facebook's own browser", false, { userAgent: `${ANDROID} [FB_IAB/FB4A;FBAV/490.0.0.0;]` }],

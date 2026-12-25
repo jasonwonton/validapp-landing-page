@@ -320,7 +320,10 @@ export function createContacts(host) {
         }
     }
 
-    const screen = createContactsScreen(host, { settings, invite, isBlocked, reward, contactCard });
+    /** Messages to one person picked on the Contacts screen, with a link of their own. */
+    const text = (phone, attempt) => inviteByText(host, { phone, ...attempt });
+
+    const screen = createContactsScreen(host, { settings, invite, text, isBlocked, reward, contactCard });
 
     /** The account left (signed out or switched): nothing of it stays. */
     function reset() {

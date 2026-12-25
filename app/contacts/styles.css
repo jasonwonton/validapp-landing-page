@@ -35,6 +35,10 @@
 .contacts-list { overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 16px; }
 .contacts-bar { padding: 10px 16px max(12px, var(--safe-bottom)); border-top: 1px solid rgba(var(--surface-rgb), .5); background: var(--aqua); }
 .contacts-bar .secondary-button { width: 100%; min-height: 52px; }
+.contacts-invite-bar { max-width: 528px; display: flex; align-items: center; gap: 4px; margin: 0 auto; }
+.contacts-invite-bar .primary-button { flex: 1; min-width: 0; min-height: 52px; }
+.contacts-invite-bar .primary-button > span { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.contacts-invite-bar .contacts-quiet { flex: none; padding: 0 14px 4px 6px; }
 
 /* MARK: Rows */
 .contacts-section h3 { margin: 14px 4px 8px; font-size: 17px; font-weight: 400; }
@@ -52,6 +56,14 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 .contacts-invite { flex: none; min-width: 84px; min-height: 44px; padding: 0 12px; border: 2px solid #000; border-radius: 22px; background: var(--peach); color: var(--on-peach); font-size: 16px; cursor: pointer; }
 .contacts-invite:active { background: var(--peach-pressed); }
 .contacts-invite:disabled { opacity: var(--button-disabled-opacity); }
+/* A row to pick on Contacts: all of it is the target, with a circle at the end. */
+.contacts-row:has(> .contacts-pick) { padding: 0; }
+.contacts-row:has(> [aria-checked="true"]) { border-color: var(--peach); }
+.contacts-pick { min-height: 64px; padding: 8px 14px 8px 12px; border-radius: 16px; }
+.contacts-pick > .contacts-copy { flex: 1; }
+.contacts-mark { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 2px solid var(--outline); border-radius: 50%; color: transparent; }
+.contacts-mark .ui-icon { width: 15px; height: 15px; --weight: 14; }
+[aria-checked="true"] > .contacts-mark { border-color: var(--peach); background: var(--peach); color: var(--on-peach); }
 .contacts-invited { flex: none; padding: 0 8px; color: var(--muted); font-size: 15px; }
 
 @media (max-width: 359px) {
