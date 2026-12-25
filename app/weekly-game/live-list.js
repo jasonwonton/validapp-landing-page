@@ -1,4 +1,4 @@
-// Which challenges the website plays, and in what order. Our server's list (six7 app/config/web_challenges.py) holds
+// Which challenges the website plays, and in what order. Our server's list (six7 app/services/web_challenges.py) holds
 // only files somebody has played in a browser, so a new or changed game needs no website release. Until it answers,
 // or when it has none, the list this website came with stays.
 import { CHALLENGES } from './challenges-list.js';

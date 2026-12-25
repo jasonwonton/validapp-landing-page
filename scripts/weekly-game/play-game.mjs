@@ -13,7 +13,7 @@ const args = process.argv.slice(2), check = args.includes('--check'), wanted = a
 const { games } = await (await fetch(LIST, { redirect: 'error', signal: AbortSignal.timeout(30_000) })).json();
 const missing = wanted.filter(id => !games.some(({ game_id }) => game_id === id));
 if (!wanted.length || missing.length) { console.error(`${missing.length ? `Not published: ${missing.join(', ')}` : 'Which game?'}\nPublished: ${games.map(({ game_id }) => game_id).join(', ')}`); process.exit(2); }
-// As our server answers it (six7 app/config/web_challenges.py).
+// As our server answers it (six7 app/services/web_challenges.py).
 const entries = wanted.map(id => games.find(({ game_id }) => game_id === id)).map(({ game_id, title, tile, bundle, release, board = 1 }) => ({
     title, dare: tile?.dare || title, uses: tile?.uses ?? null, sheet: tile?.sheet_url ? { url: tile.sheet_url, columns: tile.columns, rows: tile.rows, frames: tile.frames, fps: tile.fps } : null, board,
     release: { ...release, id: bundle.sha256, game_id, title, bundle: { url: bundle.url, sha256: bundle.sha256, byte_size: bundle.byte_size } },
