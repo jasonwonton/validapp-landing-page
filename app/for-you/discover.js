@@ -378,11 +378,13 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
     // ---- a challenge's Try it --------------------------------------------------------
     const tryButton = (attribute = "") => (selection()?.for_you_mode === "watch_only" ? "" : `<button class="fy-tag-try" type="button" data-fy-try${attribute}>${DISCOVER_COPY.tryIt}</button>`);
 
-    let trying = false;
+    // One at a time on a screen, whichever card (ForYouSoundLauncher's preparingId).
+    const trying = new WeakSet();
     /** The camera (or the live game) for `challenge`, from its card or its tag's page; what couldn't open is said over `screen`. */
     async function tryIt(button, challenge, screen) {
-        if (trying) return;
-        trying = button.disabled = true;
+        if (trying.has(screen)) return;
+        trying.add(screen);
+        button.disabled = true;
         stopPreview();
         const hidden = () => screen.classList.contains("hidden");
         async function start() {
@@ -396,7 +398,8 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             return hidden() ? null : tryChallenge(forYou, example);
         }
         const problem = await start().catch((error) => userMessage(error));
-        trying = button.disabled = false;
+        trying.delete(screen);
+        button.disabled = false;
         if (problem && !hidden()) void alertSheet({ title: problem });
     }
 
