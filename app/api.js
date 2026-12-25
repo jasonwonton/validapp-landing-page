@@ -229,6 +229,8 @@ export class ValidAPI {
             // Other 403s can contain handles or moderation details. Only the
             // dedicated header identifies a read-only account.
             failure.accountReadOnly = response.status === 403 && response.headers.get("X-Valid-Account-Suspension") === "read_only";
+            // What a refusal's headers say (filters/api.js: today's tries are used).
+            failure.header = (name) => response.headers.get(name);
             failure.fromJSON = contentType.includes("application/json");
             failure.confirmedSessionInvalid = sessionInvalid;
             failure.path = path;

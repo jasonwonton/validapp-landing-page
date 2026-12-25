@@ -404,8 +404,9 @@ export function destinationAction(destination) {
         return { type: "hook", name: "openPokes" };
     case "post": case "for_you_profile": case "for_you_follow_requests":
         return { type: "hook", name: "openForYou" };
+    case "camera_filter":
+        return present(d.filter_id) ? { type: "hook", name: "openFilter" } : { type: "none" };
     default:
-        // camera_filter (no Make a Filter on the web) and unknown routes.
         return { type: "none" };
     }
 }

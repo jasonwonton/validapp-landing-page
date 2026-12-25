@@ -1176,6 +1176,11 @@ export class DemoAPI {
             ...(query.get("challenges") === "1" && { camera_filter_directory_enabled: true }),
             // ?fymadewith=<filter>: For You posts made with one (for-you/demo.js).
             ...(query.has("fymadewith") && { camera_filter_directory_enabled: true, camera_filter_made_with_enabled: true, enable_web_make_a_filter: true }),
+            // ?filters=1: Make a Filter and the filters people made (filters/demo.js).
+            ...(query.get("filters") === "1" && {
+                enable_web_make_a_filter: true, camera_filter_create_enabled: true, camera_filter_directory_enabled: true,
+                camera_filter_directory_search_enabled: true, camera_filter_made_with_enabled: true, camera_filter_yours_enabled: true,
+            }),
             // ?cameragames=0: the web's camera games switched off.
             ...(query.get("cameragames") === "0" && { web_camera_games_enabled: false }),
             enable_calls: this.demoCallsEnabled,
