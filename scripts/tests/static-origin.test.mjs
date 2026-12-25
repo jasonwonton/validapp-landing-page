@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { request } from "node:http";
 import { after, before, test } from "node:test";
 
@@ -95,6 +96,48 @@ test("Smartest School opens on both paths and serves its assets from the release
     for (const name of ["open.js", "guest.js", "game.js", "practice.js", "rank-story.js", "style.css", "brain.svg", "trophy.svg", "bolt.svg"]) {
         const asset = await fetch(origin + "/quiz/" + name);
         assert.equal(asset.status, 200, name);
+    }
+});
+
+test("Make your own game opens on both paths, with its own rules, and every file it names is there", async t => {
+    if (!process.env.VALID_DIST) return t.skip("Requires the release build");
+    for (const path of ["/make", "/make/"]) {
+        const page = await fetch(origin + path);
+        assert.equal(page.status, 200);
+        assert.equal(page.headers.get("x-frame-options"), "DENY");
+        assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+        const html = await page.text();
+        assert.match(html, /http-equiv="Content-Security-Policy" content="default-src 'none'/);
+        const [script] = html.match(/\/make\/page-[a-f0-9]{10}\.js/), [style] = html.match(/\/make\/page-[a-f0-9]{10}\.css/);
+        const code = await (await fetch(origin + script)).text(), rules = await (await fetch(origin + style)).text();
+        assert.doesNotMatch(code, /\/v1\//, "the page asks our server for nothing");
+        const named = [...new Set((html + rules).match(/\/make\/[a-z0-9-]+-[a-f0-9]{10}\.(?:webp|jpg|woff2)/g))];
+        assert.ok(named.length >= 11, "the lesson, the steps, two games, the font and the card for a shared link");
+        for (const file of named) {
+            const got = await fetch(origin + file);
+            assert.equal(got.status, 200, file);
+            assert.match(got.headers.get("content-type"), /^(image|font)\//, file);
+        }
+    }
+    const list = await fetch(origin + "/make/docs/"), docs = await list.text(), pictures = [...new Set(docs.match(/[a-z0-9-]+-[a-f0-9]{10}\.(?:mp4|webp|js|css)/g))];
+    assert.equal(list.status, 200);
+    assert.equal(list.headers.get("x-frame-options"), "DENY");
+    assert.ok(pictures.length >= 139, "a picture of everything it can do");
+    for (const file of pictures) assert.equal((await fetch(`${origin}/make/docs/${file}`, { method: "HEAD" })).status, 200, file);
+    const link = await fetch(origin + "/make/sdk.txt"), words = await link.text();
+    assert.equal(link.headers.get("content-type"), "text/plain; charset=utf-8");
+    assert.match(words, /Valid Game SDK/);
+    const sdk = await fetch(origin + new URL(words.match(/https:\/\/validapp\.lol\/make\/[a-z-]+\.mjs/)[0]).pathname);
+    assert.equal(sdk.status, 200);
+    const kit = await sdk.text();
+    assert.match(kit, /^\/\/ Valid Game SDK/);
+    // The SDK takes these eight files from here, and wants the very ones it was built with.
+    const sums = JSON.parse(kit.match(/\{\s*"vision_bundle\.mjs":[^}]+\}/)[0]);
+    assert.equal(Object.keys(sums).length, 8);
+    for (const [name, sum] of Object.entries(sums)) {
+        const file = await fetch(`${origin}/assets/weekly-game/mediapipe-0.10.32/${name}`);
+        assert.equal(file.status, 200, name);
+        assert.equal(createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest("hex"), sum, `${name} has changed: build the SDK again`);
     }
 });
 
