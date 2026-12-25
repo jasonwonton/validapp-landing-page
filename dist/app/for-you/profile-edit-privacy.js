@@ -190,7 +190,7 @@ export function createPrivacyCards(editor, identity, api) {
             && [...trimmed()].length <= words.max_chars && !hasWord(trimmed());
         function draw() {
             const list = words?.words || [];
-            body.innerHTML = `<p class="fy-setup-detail">Comments on your posts that use these words or phrases are hidden from everyone else. Only you see your list.</p>
+            body.innerHTML = `<p class="fy-setup-detail">Comments on your posts that use these words or phrases are hidden from everyone else. You can still see them, and Show or delete them, under Community flagged comments.</p>
                 ${words ? `<form class="fy-word-form">
                     <input placeholder="Add a word or phrase" aria-label="Add a word or phrase" autocorrect="off" autocapitalize="none"
                         autocomplete="off" spellcheck="false" value="${esc(draft)}" ${wordBusy || list.length >= words.limit ? "disabled" : ""}>
@@ -200,7 +200,7 @@ export function createPrivacyCards(editor, identity, api) {
                 ${noticeMarkup(wordError)}
                 ${list.length ? `<div class="fy-setup-card fy-privacy-card">${list.map((word, index) => `<div class="fy-word-row">${esc(word)}
                     <button type="button" aria-label="Remove ${esc(word)}" data-remove="${index}" ${wordBusy ? "disabled" : ""}>${ICONS.close}</button></div>`).join("")}</div>` : ""}
-                ${words ? `<p class="fy-setup-detail">Words match on their own, in any case. Up to ${words.max_chars} characters each. Commenters aren’t told.</p>` : ""}`;
+                ${words ? `<p class="fy-setup-detail">Words match on their own, in any case: “mid” hides “so mid” but not “midnight”. Up to ${words.max_chars} characters each. Nobody else sees your list, and commenters aren’t told.</p>` : ""}`;
         }
         body.oninput = event => {
             draft = event.target.value;

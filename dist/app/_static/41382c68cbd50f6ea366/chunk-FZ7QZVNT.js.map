@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "sources": ["../../race/styles.js"],
+  "mappings": "AAAA,IAAIA,EACSC,EAAmB,IAAMD,IAAW,IAAI,QAASE,GAAY,CACtE,IAAMC,EAAO,OAAO,OAAO,SAAS,cAAc,MAAM,EAAG,CAAE,IAAK,aAAc,KAAM,IAAI,IAAI,+BAAgC,YAAY,GAAG,EAAE,IAAK,CAAC,EACrJA,EAAK,OAASA,EAAK,QAAUD,EAC7B,SAAS,KAAK,OAAOC,CAAI,CAC7B,CAAC",
+  "names": ["loaded", "ensureRaceStyles", "resolve", "link"]
+}

@@ -92,10 +92,17 @@ const sendsOneByOne = (error) => (error?.status === 404 && !error.detail?.code) 
  * Photos sent together (iPhone ChatPhotoSendCoordinator): uploaded two at a
  * time, then posted in one request. Every id is the record's own, so a retry
  * of any step repeats nothing. Resolves to the sent messages, in order.
+ *
+ * With videos among them they go as one message where the server takes that
+ * (`record.together`, chat_media_groups_enabled). Elsewhere, in the order
+ * picked, photos next to each other (one `run_id`) as a block of photos and
+ * every video as its own message; `onSent` hears of each.
  */
-export async function deliverPhotoGroup(api, userId, record, { onProgress, save, signal } = {}) {
-    const { photos, chat_id: chatId } = record;
+export async function deliverPhotoGroup(api, userId, record, { onProgress, onSent, save, signal } = {}) {
+    const { photos } = record;
     const progress = photos.map((photo) => (photo.finalized_asset_id ? 1 : 0));
+    const mixed = photos.some((photo) => photo.kind === "video");
+    const sendRuns = mixed && runSender(api, userId, record, { onSent, signal });
     let next = 0, failure = null;
     const upload = async () => {
         while (next < photos.length && !failure) {
@@ -103,9 +110,9 @@ export async function deliverPhotoGroup(api, userId, record, { onProgress, save,
             if (photo.finalized_asset_id) continue;
             try {
                 signal?.throwIfAborted();
-                await uploadSmallChatMedia(api, userId, Object.assign(photo, { content_type: "image/jpeg", view_once: false }), async (patch) => {
+                await (photo.ingest ? uploadVideoClips : uploadSmallChatMedia)(api, userId, Object.assign(photo, { content_type: photo.content_type || "image/jpeg", view_once: false }), async (patch) => {
                     Object.assign(photo, patch);
-                    if (patch.finalized_asset_id) await save?.();
+                    if (patch.finalized_asset_id || patch.upload_request_id) await save?.();
                 }, {
                     signal, onProgress: (value) => {
                         progress[index] = Math.max(progress[index], value);
@@ -113,6 +120,7 @@ export async function deliverPhotoGroup(api, userId, record, { onProgress, save,
                     },
                 });
                 progress[index] = 1;
+                if (mixed && !record.together) await sendRuns();
             } catch (error) { failure ||= error; }
         }
     };
@@ -120,6 +128,19 @@ export async function deliverPhotoGroup(api, userId, record, { onProgress, save,
     await Promise.all(Array.from({ length: PHOTO_UPLOADS_AT_ONCE }, upload));
     if (failure) throw failure;
     signal?.throwIfAborted();
+    if (!mixed) return postPhotos(api, userId, record, signal);
+    if (record.together) {
+        try {
+            return (await postTogether(api, userId, record)).items || [];
+        } catch (error) {
+            if (!sendsOneByOne(error)) throw error;
+        }
+    }
+    return sendRuns();
+}
+
+async function postPhotos(api, userId, record, signal) {
+    const { photos, chat_id: chatId } = record;
     try {
         const response = await api.sendChatPhotos(userId, chatId, {
             photo_group_id: record.photo_group_id,
@@ -139,6 +160,58 @@ export async function deliverPhotoGroup(api, userId, record, { onProgress, save,
         }));
     }
     return messages;
+}
+
+// A video the server converts or cuts: it has one asset for each clip.
+async function uploadVideoClips(api, userId, video, save, options) {
+    const { segments } = await readyIngest(api, userId, video, save, { purpose: "chat", ...options });
+    await save({
+        clip_asset_ids: segments.map((segment) => segment.media_asset_id),
+        segment_request_ids: segmentRequestIds(video, segments.length, video.send_request_id),
+        finalized_asset_id: segments[0].media_asset_id,
+    });
+}
+
+// The messages one photo or video goes as: a long video is one for each clip.
+const partsOf = (item) => (item.clip_asset_ids || [item.finalized_asset_id]).map((media_asset_id, index) => ({
+    media_asset_id, client_request_id: item.segment_request_ids?.[index] || item.send_request_id,
+}));
+
+const postTogether = (api, userId, record) => api.request(`/users/${userId}/chats/${record.chat_id}/media-messages`, {
+    method: "POST",
+    body: JSON.stringify({
+        photo_group_id: record.photo_group_id, items: record.photos.map((item) => ({ parts: partsOf(item) })),
+        reply_to_message_id: record.reply_to_message_id || null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    }),
+});
+
+/**
+ * Sends the runs that are uploaded and not sent yet, up to the first that
+ * isn't ready, so none passes the one before it. One call at a time; after one
+ * fails the rest wait for the retry. Resolves to every message sent so far.
+ */
+function runSender(api, userId, record, { onSent, signal }) {
+    const { photos, chat_id: chatId } = record, messages = [];
+    let turn = Promise.resolve();
+    const sendReady = async () => {
+        for (const id of new Set(photos.map((item) => item.run_id))) {
+            const run = photos.filter((item) => item.run_id === id), sent = [];
+            if (run[0].sent) continue;
+            if (!run.every((item) => item.finalized_asset_id)) break;
+            const reply = run[0] === photos[0] ? record.reply_to_message_id || null : null;
+            signal?.throwIfAborted();
+            if (run.length > 1) sent.push(...await postPhotos(api, userId, { photos: run, chat_id: chatId, photo_group_id: id, reply_to_message_id: reply }, signal));
+            else for (const [index, part] of partsOf(run[0]).entries()) {
+                signal?.throwIfAborted();
+                sent.push(await api.sendChatMessage(userId, chatId, { ...part, view_once: false, reply_to_message_id: index ? null : reply }));
+            }
+            for (const item of run) item.sent = true;
+            messages.push(...sent);
+            await onSent?.(sent);
+        }
+        return messages;
+    };
+    return () => (turn = turn.then(sendReady));
 }
 
 // Uploads an ingest (or resumes one) and waits until its segments are ready.

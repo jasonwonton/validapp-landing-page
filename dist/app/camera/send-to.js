@@ -50,11 +50,11 @@ export function forYouAllowed(config) {
     return config?.enable_web_for_you === true && config?.for_you_enabled === true;
 }
 
-async function mountForYou(host, context, kind) {
+async function mountForYou(host, context, { kind, start = null }) {
     try {
         const module = await import("../for-you/post.js");
         if (typeof module?.mountSendSheetForYou !== "function") return null;
-        const send = await module.mountSendSheetForYou(host, context, { kind });
+        const send = await module.mountSendSheetForYou(host, context, { kind, start });
         return send && typeof send.selected === "function" && typeof send.post === "function" ? send : null;
     } catch (_) {
         return null;
@@ -157,8 +157,9 @@ let sheetSequence = 0;
  * @param {() => Map<string, string> | null} [options.inviteNumbers] memento: phone hash → number for
  *   contacts picked in this tab; only those can be offered as invites (held in memory, never stored).
  * @param {boolean} [options.isDay1] the day-one step or the Camera tab's "Start a streak".
- * @param {{ blob: Blob, kind: "photo" | "video", durationMs?: number, poster?: Blob, cameraFilterId?: string | null, cameraChallenge?: { game: string } | null, sound?: object | null } | null} [options.forYouMedia]
+ * @param {{ blob: Blob, kind: "photo" | "video", durationMs?: number, poster?: Blob, cameraFilterId?: string | null, cameraChallenge?: { game: string } | null, sound?: object | null, start?: { caption: string, challengeId: string } | null } | null} [options.forYouMedia]
  *   capture: the final file (the one chats get) for Post to For You; without it the row is not offered.
+ *   `start`: the camera was opened for a hashtag challenge, so the row starts chosen, with its caption.
  * @returns {Promise<{ story: boolean, tags: string[], chatIds: string[], chats: object[], started: object[], counts: object | null, forYou: boolean } | null>}
  */
 export function openSendTo({
@@ -806,7 +807,7 @@ export function openSendTo({
         // Post to For You, right after My Story; hidden if the module or its mount fails.
         if (!memento && forYouMedia?.blob && forYouAllowed(config)) {
             const host = $(".send-to-foryou-slot");
-            void mountForYou(host, { api, userId, config }, forYouMedia.kind).then((send) => {
+            void mountForYou(host, { api, userId, config }, forYouMedia).then((send) => {
                 if (settled) { send?.destroy?.(); return; }
                 if (!send) { host.hidden = true; host.innerHTML = ""; return; }
                 state.forYou = send;

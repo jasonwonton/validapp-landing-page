@@ -31,7 +31,7 @@ export function openViews(identity, api, editor = null) {
         toggle.disabled = more.disabled = busy;
         list.hidden = !seen.size;
         more.hidden = !cursor || !failed;
-        status.textContent = message || (busy ? "Loading…" : enabled === false ? "Your visits are hidden. Turning this on starts a new history."
+        status.textContent = message || (busy ? "Loading…" : enabled === false ? "Off: you don't see who viewed you, and your visits aren't shown to anyone."
             : enabled && !seen.size ? "No profile views in the last 7 days." : "");
         status.hidden = !status.textContent;
     }

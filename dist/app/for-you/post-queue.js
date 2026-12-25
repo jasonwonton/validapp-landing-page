@@ -422,7 +422,7 @@ async function keepWithoutSound(job, mark) {
     await drafts.save({
         id: crypto.randomUUID(), userId: job.userId, updatedAt: Date.now(), kind: "video", photos: [], video: null, cover: asBlob(item.poster) || null,
         reply: body.reply_to_comment_id || body.reply_to_post_id ? { kind: "reply", target: body.reply_to_comment_id ? "comment" : "post", comment_id: body.reply_to_comment_id, post_id: body.reply_to_post_id } : null,
-        caption: body.caption || "", audience: body.audience || null, identityId: job.identityId, commentsByProfile: body.comments_from ? { [job.identityId]: body.comments_from } : {},
+        caption: body.caption || "", challengeId: body.challenge_id || null, audience: body.audience || null, identityId: job.identityId, commentsByProfile: body.comments_from ? { [job.identityId]: body.comments_from } : {},
         project: {
             length: seconds > 60 ? 180 : 60, keepsSilent: false, texts: [], burned: body.text_overlays || [], seconds, sound: null, needsSound: true,
             clips: [{ id: crypto.randomUUID(), source, from: 0, to: seconds, trimStart: 0, trimEnd: seconds, speed: 1, muted: true, library: false }],

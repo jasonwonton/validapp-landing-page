@@ -14,6 +14,8 @@ const shared = (name) => uiIcon(name, "fy-icon");
 export const ICONS = {
     // arrow.2.squarepath, ellipsis.bubble.fill and arrowshape.turn.up.right.fill (ForYouRail.swift).
     repost: shared("repost"),
+    // camera.filters (CameraFilterDirectorySheet.swift).
+    filters: shared("filters"),
     heart: shared("heart-filled"),
     comment: shared("bubble-dots"),
     share: shared("share"),
@@ -84,12 +86,56 @@ export function captionLinks(caption, post, { tags: tagsOn = true } = {}) {
     }).join("");
 }
 
-function captionMarkup(post, options) {
-    const caption = String(post.caption || "").trim();
-    if (!caption) return "";
-    return `<div class="fy-caption" data-fy-caption>
-        <p class="fy-caption-text" data-fy-caption-text>${captionLinks(caption, post, options)}</p>
-        <button class="fy-caption-toggle" type="button" data-fy-action="caption" aria-label="${COPY.showCaption}" hidden>${COPY.more}</button>
+/**
+ * ForYouCaptionText.displayCaption: some imported descriptions hold a cut-off
+ * preview and then the same text in full. Show the full text once.
+ */
+export function displayCaption(caption) {
+    const [preview, full, ...rest] = caption.split("\n\n").map((part) => part.trim());
+    if (!full || rest.length || !preview.endsWith("...")) return caption;
+    const start = preview.slice(0, -3).trim();
+    return start && full.startsWith(start) && full.length > start.length ? full : caption;
+}
+
+/** musicCreditLine: TikTok's music on an imported post that has no sound of its own. */
+function musicCredit(post) {
+    const title = post.sound ? "" : String(post.music_credit?.title || "").trim();
+    const artist = String(post.music_credit?.artist || "").trim();
+    return title && (artist ? `${title} – ${artist}` : title);
+}
+
+/**
+ * The filter a post was made with (`made_with`: { filter_id, name }), while
+ * the server's switches are on and the app can put one on (`wearFilter`).
+ */
+export function shownMadeWith(post, config, wearFilter) {
+    const on = wearFilter && config?.camera_filter_made_with_enabled === true && config.camera_filter_directory_enabled === true && config.enable_web_make_a_filter === true;
+    return on && post.made_with?.filter_id && post.made_with.name ? post.made_with : null;
+}
+
+/** CameraFilterMadeWithTag. Its art isn't loaded here, so it keeps the icon the iPhone shows meanwhile. */
+const madeWithMarkup = (line) => `<button class="fy-made-with" type="button" data-fy-action="made-with" data-haptic="manual" aria-description="Puts this filter on in your camera"><span class="fy-made-with-art">${ICONS.filters}</span><span>${esc(line)}</span></button>`;
+
+/**
+ * ForYouPostCaption: one quiet line under the creator. A tap opens the rest:
+ * the whole caption, its music, its filter and the friends who liked it. The
+ * first of those stands in for a caption nobody wrote.
+ */
+export function captionMarkup(post, { tags = true, likes = null, madeWith = null, open = false } = {}) {
+    const caption = displayCaption(String(post.caption || "").trim());
+    const credit = musicCredit(post);
+    const filter = madeWith && `Made with ${madeWith.name}`;
+    const extras = [
+        credit && { line: `♫ ${credit}`, markup: `<p class="fy-music" aria-label="Music: ${esc(credit)}">♫ ${esc(credit)}</p>` },
+        filter && { line: filter, markup: madeWithMarkup(filter) },
+        likes && { line: likedByLine(likes.friends, likes.total), markup: friendsLikedMarkup(likes) },
+    ].filter(Boolean);
+    if (!caption && !extras.length) return "";
+    // The controller shows the button for a long caption without extras, once measured.
+    return `<div class="fy-caption${open ? " is-open" : ""}" data-fy-caption>
+        <button class="fy-caption-toggle" type="button" data-fy-action="caption" data-haptic="manual" aria-label="${open ? COPY.collapseCaption : COPY.showCaption}"${extras.length ? "" : " hidden"}></button>
+        <p class="fy-caption-text${caption ? "" : " is-stand-in"}" data-fy-caption-text>${caption ? captionLinks(caption, post, { tags }) : esc(extras[0].line)}${caption && extras.length ? '<span class="fy-caption-more"> …</span>' : ""}</p>
+        ${extras.length ? `<div class="fy-caption-extras">${extras.map(({ markup }) => markup).join("")}</div>` : ""}
     </div>`;
 }
 
@@ -139,9 +185,7 @@ function mediaMarkup(post) {
     </div>`;
 }
 
-export function friendsLikedMarkup(likes) {
-    if (!likes) return "";
-    const { friends, total } = likes;
+function friendsLikedMarkup({ friends, total }) {
     return `<button class="fy-liked-by" type="button" data-fy-action="friends-liked" data-haptic="light" aria-haspopup="dialog"
         aria-label="${esc(likedByLine(friends, total, true))}" aria-description="Shows the friends who liked it"><span class="fy-liker-faces">${friends.map(friend => avatarMarkup(friend, { size: "liker" })).join("")}</span>${ICONS.heart}<span>${esc(likedByLine(friends, total))}</span></button>`;
 }
@@ -151,7 +195,7 @@ export function friendsLikedMarkup(likes) {
  * interact. `covered`: a video reply whose minute is over (reply-access.js), so
  * the page is black and says nothing of it (ForYouReplyAccessView).
  */
-export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true, likes = null, covered = false } = {}) {
+export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, discover = true, likes = null, madeWith = null, covered = false } = {}) {
     if (covered) return `<article class="fy-page" data-fy-page="${esc(post.id)}" aria-roledescription="post" aria-label="Post"><div class="fy-media" data-fy-media data-fy-covered></div></article>`;
     const owner = post.owner || {};
     const handle = ownerLine(owner);
@@ -171,14 +215,13 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
         <div class="fy-info">
             <button class="fy-repost-retry" type="button" data-fy-action="retry-repost" hidden><span role="alert"></span> <strong>${COPY.retryRepost}</strong></button>
             ${dots}
-            ${friendsLikedMarkup(likes)}
             <div class="fy-owner-row">
                 ${opensProfile ? `<button class="fy-owner" type="button" data-fy-action="profile">${esc(handle)}</button>` : `<span class="fy-owner">${esc(handle)}</span>`}
                 ${owner.identity_kind === "alt" && owner.creator_badge ? CREATOR_MARK : ""}${owner.identity_kind === "alt" && owner.school_email_verified ? SCHOOL_MARK : ""}
                 ${tag ? `<span class="fy-relation">${esc(tag)}</span>` : ""}
             </div>
-            ${captionMarkup(post, { tags: discover })}
-            ${post.music_credit?.title ? `<p class="fy-music" aria-label="Music: ${esc(post.music_credit.title)}${post.music_credit.artist ? ` – ${esc(post.music_credit.artist)}` : ""}">${ICONS.music}${esc(post.music_credit.title)}${post.music_credit.artist ? ` – ${esc(post.music_credit.artist)}` : ""}</p>` : ""}
+            ${post.camera_challenge?.game && !watchOnlyLine ? "<div data-fy-challenge hidden></div>" : ""}
+            ${captionMarkup(post, { tags: discover, likes, madeWith })}
             ${watchOnlyLine ? `<p class="fy-watch-only">${ICONS.eye}<span>${esc(watchOnlyLine)}</span></p>` : ""}
         </div>
         <div class="fy-rail">

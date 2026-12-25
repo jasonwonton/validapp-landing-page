@@ -1,22 +1,31 @@
-import { photoPipeline } from "./media.js";
+import { isVideoFile, photoPipeline, prepareChatMedia } from "./media.js";
 import { uiIcon } from "../ui-icons-more.js";
-import { MAX_GROUP_PHOTOS } from "./photo-groups.js";
+import { MAX_GROUP_PHOTOS, mediaGroupsEnabled, videoLength } from "./photo-groups.js";
 import {
     MAX_MEDIA_AUTOMATIC_ATTEMPTS, chatTextSendIsRetryable, deliveringMediaRecords, listChatMediaOutbox,
     markChatMediaOutboxAttempt, patchChatMediaOutbox, putChatMediaOutbox, putChatTextOutbox, removeChatMediaOutbox,
 } from "./outbox.js";
 import { unsentPlace } from "./unsent.js";
 
-// Choosing several photos and sending them as one block (iPhone
+// Choosing several photos and videos and sending them together (iPhone
 // ChatComposerPhotoStrip + ChatPhotoGroupSend). Loaded only for accounts whose
 // /config sends chat_photo_groups_enabled; ./photo-groups.js draws the block.
+// `photos` are the things sent, in order; one with kind "video" is a video.
 export const PHOTO_GROUP_RECORD = "chat_photo_group";
 // Seconds without progress before a block says it is still going.
 const STALLED_MS = 10_000;
+// How long the strip says what it left out.
+const NOTICE_MS = 8_000;
+// The saved uploads' own limit (./outbox.js). A bigger block goes from memory.
+const MAX_SAVED_BYTES = 120 * 1024 * 1024;
+// A whole video of a full 15 s looks like the first clip of a longer one to
+// released apps, so it is told as just short of that (ChatVideoClipGrouping).
+const LONGEST_SEPARATE_MS = 14_899;
 
-const sizedPhoto = ({ file, thumbnail, url, ...photo }) => ({ ...photo, size: file.size, thumbnail_size: thumbnail?.size || 0 });
+const isVideo = (photo) => photo.kind === "video";
+const sizedPhoto = ({ file, thumbnail, url, clip, ...photo }) => ({ ...photo, size: file.size, thumbnail_size: thumbnail?.size || 0 });
 
-/** A block is one saved upload: all of its photos' bytes in one, sizes beside them. */
+/** A block is one saved upload: all of its photos' and videos' bytes in one, sizes beside them. */
 export function packPhotos(photos) {
     return {
         file: new Blob(photos.flatMap((photo) => [photo.file, photo.thumbnail].filter(Boolean)), { type: "application/octet-stream" }),
@@ -26,8 +35,25 @@ export function packPhotos(photos) {
 
 export function unpackPhotos(record) {
     let at = 0;
-    const take = (size) => record.file.slice(at, at += size, "image/jpeg");
-    return (record.photos || []).map((photo) => ({ ...photo, file: take(photo.size), thumbnail: photo.thumbnail_size ? take(photo.thumbnail_size) : null }));
+    const take = (size, type = "image/jpeg") => record.file.slice(at, at += size, type);
+    return (record.photos || []).map((photo) => ({ ...photo, file: take(photo.size, photo.content_type), thumbnail: photo.thumbnail_size ? take(photo.thumbnail_size) : null }));
+}
+
+// Each video, and photos next to each other, for a server that doesn't take
+// them as one message (iPhone ChatMediaSendPlan.separate).
+function withRuns(photos) {
+    let run = null;
+    return photos.map((photo, index) => {
+        if (isVideo(photo) || !index || isVideo(photos[index - 1])) run = crypto.randomUUID();
+        return { ...photo, run_id: run };
+    });
+}
+
+/** What a send is drawn as: one block, or its runs. Only what hasn't gone yet. */
+function runsOf({ record, photos }) {
+    const waiting = photos.filter((photo) => !photo.sent);
+    if (record.together || !photos.some(isVideo)) return [{ id: record.photo_group_id, photos: waiting }];
+    return [...new Set(waiting.map((photo) => photo.run_id))].map((id) => ({ id, photos: waiting.filter((photo) => photo.run_id === id) }));
 }
 
 const notice = (failed) => (failed === 1 ? "1 couldn't be added." : `${failed} couldn't be added.`);
@@ -41,45 +67,58 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
     const input = composer.querySelector("textarea");
     const button = composer.querySelector(".chat-send-button");
 
-    // ---- the photos about to go ---------------------------------------------
+    // ---- the photos and videos about to go ----------------------------------
     const slot = document.createElement("div");
     slot.className = "chat-group-strip hidden";
-    slot.innerHTML = `<ul></ul><small>Add a message or send it now</small>`;
+    slot.innerHTML = `<ul></ul><small aria-live="polite">Add a message or send it now</small>`;
     composer.prepend(slot);
-    const list = slot.querySelector("ul");
-    let strip = null;
+    const list = slot.querySelector("ul"), line = slot.querySelector("small");
+    let strip = null, noticeTimer = null;
 
-    const active = () => Boolean(strip && (strip.photos.length || strip.preparing));
+    const active = () => Boolean(strip?.photos.length);
+    const preparing = () => Boolean(strip?.photos.some((photo) => !photo.file));
+
+    function tileOf(photo) {
+        const tile = document.createElement("li"), picture = document.createElement("img");
+        picture.decoding = "async";
+        tile.innerHTML = `<span class="chat-strip-preparing" role="status" aria-label="Preparing ${photo.kind}…"></span><button type="button">${uiIcon("close")}</button>`;
+        const button = tile.querySelector("button");
+        button.addEventListener("click", () => remove(photo));
+        return {
+            tile,
+            draw(position) {
+                button.setAttribute("aria-label", `Remove ${photo.kind}, ${position}`);
+                picture.alt = position;
+                const spinner = tile.querySelector(".chat-strip-preparing");
+                if (!photo.file || !spinner) return;
+                spinner.remove();
+                if (photo.url) { picture.src = photo.url; tile.prepend(picture); }
+                if (isVideo(photo)) button.insertAdjacentHTML("beforebegin", `<span class="chat-strip-play" aria-hidden="true">${uiIcon("play")}</span>${photo.duration_ms ? `<span class="chat-strip-length" aria-hidden="true">${videoLength(photo.duration_ms)}</span>` : ""}`);
+            },
+        };
+    }
 
     function drawStrip() {
-        const shown = active();
-        slot.classList.toggle("hidden", !shown);
-        if (!shown) { list.replaceChildren(); button.disabled = false; return; }
-        const count = strip.photos.length + strip.preparing;
-        // Kept elements, so a photo becoming ready redraws only itself.
-        const tiles = strip.photos.map((photo, index) => {
-            if (!photo.tile) {
-                photo.tile = document.createElement("li");
-                photo.tile.innerHTML = `<img alt="" decoding="async"><button type="button">${uiIcon("close")}</button>`;
-                photo.tile.querySelector("img").src = photo.url;
-                photo.tile.querySelector("button").addEventListener("click", () => remove(photo));
-            }
-            photo.tile.querySelector("img").alt = `Photo ${index + 1} of ${count}`;
-            photo.tile.querySelector("button").setAttribute("aria-label", `Remove photo, Photo ${index + 1} of ${count}`);
-            return photo.tile;
-        });
-        for (let index = 0; index < strip.preparing; index++) {
-            const tile = document.createElement("li");
-            tile.className = "is-preparing";
-            tile.innerHTML = `<span role="status" aria-label="Preparing photo…"></span>`;
-            tiles.push(tile);
-        }
-        list.replaceChildren(...tiles);
-        button.disabled = strip.preparing > 0;
+        const photos = strip?.photos || [], said = strip?.notice || "";
+        slot.classList.toggle("hidden", !photos.length && !said);
+        line.textContent = said || "Add a message or send it now";
+        line.classList.toggle("is-notice", Boolean(said));
+        // Kept elements, so one becoming ready redraws only itself.
+        for (const [index, photo] of photos.entries()) (photo.view ||= tileOf(photo)).draw(`${isVideo(photo) ? "Video" : "Photo"} ${index + 1} of ${photos.length}`);
+        list.replaceChildren(...photos.map((photo) => photo.view.tile));
+        button.disabled = preparing();
+    }
+
+    // What the last pick left out, and why. It shows even when nothing else is there.
+    function say(target, text) {
+        clearTimeout(noticeTimer);
+        target.notice = text;
+        if (text) noticeTimer = setTimeout(() => { if (strip === target) { target.notice = ""; drawStrip(); } }, NOTICE_MS);
     }
 
     function clear() {
         if (!strip) return;
+        clearTimeout(noticeTimer);
         for (const photo of strip.photos) URL.revokeObjectURL(photo.url);
         strip = null;
         drawStrip();
@@ -87,43 +126,67 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
 
     function remove(photo) {
         if (!strip?.photos.includes(photo)) return;
-        const next = photo.tile.nextElementSibling || photo.tile.previousElementSibling;
+        const next = photo.view.tile.nextElementSibling || photo.view.tile.previousElementSibling;
         strip.photos = strip.photos.filter((item) => item !== photo);
         URL.revokeObjectURL(photo.url);
         drawStrip();
         (next?.querySelector("button") || input).focus({ preventScroll: true });
     }
 
-    /** One at a time, in order, so at most one photo is open at once. */
+    // As one picked alone is prepared.
+    async function prepare({ kind, source }) {
+        if (kind === "video") {
+            const made = await prepareChatMedia(source, { config: getConfig() });
+            return { file: made.file, thumbnail: made.thumbnail || null, duration_ms: made.durationMs, ingest: made.ingest, content_type: made.contentType || made.file.type };
+        }
+        const pipeline = await photoPipeline();
+        const made = await pipeline.preparePhotoFile(source, pipeline.chatPhotoProfile(getConfig()));
+        return { file: made.file, thumbnail: made.preview || null, preview_hash: made.previewHash || null };
+    }
+
+    /** One at a time, in order, so at most one photo or video is open at once. */
     async function add(files) {
         const current = room.scope();
         if (!current()) return;
         if (!strip?.current()) clear();
-        const target = strip ||= { current, photos: [], preparing: 0, work: Promise.resolve() };
-        const pictures = [...files].filter(isPicture);
-        const accepted = pictures.slice(0, Math.max(0, MAX_GROUP_PHOTOS - target.photos.length - target.preparing));
-        let failed = files.length - accepted.length;
+        const target = strip ||= { current, photos: [], notice: "", work: Promise.resolve() };
+        const picked = [...files].map((source) => ({ source, kind: isPicture(source) ? "photo" : isVideoFile(source) ? "video" : null })).filter((item) => item.kind);
+        let failed = files.length - picked.length, tooLong = "";
+        // `picked` keeps those there is no room for.
+        const waiting = picked.splice(0, Math.max(0, MAX_GROUP_PHOTOS - target.photos.length));
         const live = () => strip === target && target.current();
-        target.preparing += accepted.length;
+        say(target, "");
+        target.photos.push(...waiting);
         drawStrip();
         target.work = target.work.then(async () => {
-            for (const source of accepted) {
+            for (const photo of waiting) {
                 if (!live()) break;
-                let photo = null;
-                try {
-                    const pipeline = await photoPipeline();
-                    const made = await pipeline.preparePhotoFile(source, pipeline.chatPhotoProfile(getConfig()));
-                    photo = { file: made.file, thumbnail: made.preview || null, preview_hash: made.previewHash || null };
-                } catch { failed += 1; }
+                if (!target.photos.includes(photo)) continue;
+                let made = null, error = null;
+                try { made = await prepare(photo); } catch (reason) { error = reason; }
                 if (!live()) break;
-                target.preparing -= 1;
-                if (photo) target.photos.push({ ...photo, url: URL.createObjectURL(photo.thumbnail || photo.file) });
+                // Removed meanwhile.
+                if (!target.photos.includes(photo)) continue;
+                if (made) {
+                    Object.assign(photo, made, { source: null });
+                    if (photo.thumbnail || !isVideo(photo)) photo.url = URL.createObjectURL(photo.thumbnail || photo.file);
+                } else {
+                    failed += 1;
+                    target.photos = target.photos.filter((item) => item !== photo);
+                    // A video that is too long never takes another's place.
+                    if (error?.tooLong) {
+                        tooLong = ` ${error.message}`;
+                        const next = target.photos.length < MAX_GROUP_PHOTOS && picked.shift();
+                        if (next) { waiting.push(next); target.photos.push(next); }
+                    }
+                }
                 drawStrip();
             }
             if (strip !== target) return;
             if (!target.current()) return clear();
-            if (failed) showToast?.(notice(failed));
-            if (!active()) clear();
+            failed += picked.length;
+            if (failed) say(target, notice(failed) + tooLong);
+            drawStrip();
         });
         await target.work;
     }
@@ -144,24 +207,33 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
 
     function track(record, photos, account) {
         const send = { record, photos, account, state: "failed", stalled: false, timer: null, controller: null, base: nextPlace(record.chat_id) };
-        for (const photo of photos) photo.url ||= URL.createObjectURL(photo.thumbnail || photo.file);
+        for (const photo of photos) {
+            if (photo.thumbnail || !isVideo(photo)) photo.url ||= URL.createObjectURL(photo.thumbnail || photo.file);
+            if (isVideo(photo)) photo.clip = URL.createObjectURL(photo.file);
+        }
         sends.set(record.photo_group_id, send);
         return send;
     }
 
+    /** The send a row belongs to, by its block's id or its run's. */
+    const sendOf = (id) => sends.get(id) || [...sends.values()].find((send) => send.photos.some((photo) => photo.run_id === id));
+
     const pendingId = (requestId) => `pending:${requestId}`;
 
-    function messagesOf({ record, photos, state, stalled, base }) {
+    function messagesOf(send) {
+        const { record, photos, state, stalled, base } = send;
         const shared = {
             chat_id: record.chat_id, sender_user_id: record.user_id, sender_first_name: getUser()?.first_name, status: "active",
-            viewer_is_sender: true, created_at: new Date(record.sent_at).toISOString(), delivery_state: state,
+            viewer_is_sender: true, created_at: new Date(record.sent_at).toISOString(), delivery_state: state, sending_since: send.since,
         };
-        const messages = photos.map((photo, index) => ({
-            ...shared, id: pendingId(photo.send_request_id), client_request_id: photo.send_request_id, room_sequence: base + index / 1000,
-            kind: "photo", body: null, photo_image_url: photo.url, preview_hash: photo.preview_hash, view_once: false,
-            reply_to_message_id: index ? null : record.reply_to_message_id, send_stalled: stalled,
-            photo_group_id: record.photo_group_id, photo_index: index, photo_count: photos.length,
-        }));
+        // One alone in its run is an ordinary photo or video (photo_count 1).
+        const messages = runsOf(send).flatMap((run) => run.photos.map((photo, index) => ({
+            ...shared, id: pendingId(photo.send_request_id), client_request_id: photo.send_request_id, room_sequence: base + photos.indexOf(photo) / 1000,
+            ...(isVideo(photo) ? { kind: "video", video_url: photo.clip, video_thumbnail_url: photo.url || null, video_duration_ms: photo.duration_ms } : { kind: "photo", photo_image_url: photo.url }),
+            body: null, preview_hash: photo.preview_hash, view_once: false,
+            reply_to_message_id: photo === photos[0] ? record.reply_to_message_id : null, send_stalled: stalled,
+            photo_group_id: run.id, photo_index: index, photo_count: run.photos.length,
+        })));
         // The words typed with the photos go after them, as their own message.
         if (record.caption) messages.push({
             ...shared, id: pendingId(record.caption.client_request_id), client_request_id: record.caption.client_request_id,
@@ -196,15 +268,19 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
         for (const send of sends.values()) {
             if (send.record.chat_id !== String(chatId) || !send.account.current()) continue;
             const messages = store.messages(chatId), have = new Set(messages.map((message) => message.id));
-            const mine = messages.filter((message) => message.photo_group_id === send.record.photo_group_id);
-            const arrived = mine.some((message) => !isPending(message));
-            if (arrived && mine.some(isPending)) store.replaceMessages(chatId, messages.filter((message) => !mine.includes(message) || !isPending(message)), store.state.messagePageByChat.get(String(chatId)) || {});
+            const arrived = new Set();
+            for (const run of runsOf(send)) {
+                const alone = run.photos.length === 1 && run.photos[0].send_request_id;
+                if (messages.some((message) => !isPending(message) && (message.photo_group_id === run.id || (alone && message.client_request_id === alone)))) run.photos.forEach((photo) => arrived.add(pendingId(photo.send_request_id)));
+            }
+            if (messages.some((message) => arrived.has(message.id))) store.replaceMessages(chatId, messages.filter((message) => !arrived.has(message.id)), store.state.messagePageByChat.get(String(chatId)) || {});
             // Another page of the room is loaded now: go below it, or stay
             // where that read already put this block (withUnsent).
-            const placed = arrived ? null : mine.find((message) => message.photo_index === 0);
-            if (placed) send.base = placed.room_sequence;
+            const first = send.photos.findIndex((photo) => !photo.sent), firstId = first < 0 ? null : pendingId(send.photos[first].send_request_id);
+            const placed = arrived.has(firstId) ? null : messages.find((message) => message.id === firstId);
+            if (placed) send.base = placed.room_sequence - first / 1000;
             else if (send.base < Number(messages[0]?.room_sequence)) send.base = nextPlace(chatId);
-            const missing = messagesOf(send).filter((message) => !have.has(message.id) && !(arrived && message.kind === "photo"));
+            const missing = messagesOf(send).filter((message) => !have.has(message.id) && !arrived.has(message.id));
             if (missing.length) store.mergeMessages(chatId, missing);
         }
     }
@@ -213,20 +289,33 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
         clearTimeout(send.timer);
         sends.delete(send.record.photo_group_id);
         // A drawn picture keeps its pixels; the address only has to outlive the handover.
-        setTimeout(() => { for (const photo of send.photos) URL.revokeObjectURL(photo.url); }, 60_000);
+        setTimeout(() => { for (const photo of send.photos) { URL.revokeObjectURL(photo.url); URL.revokeObjectURL(photo.clip); } }, 60_000);
     }
 
     function progressed(send, value = null) {
         clearTimeout(send.timer);
         if (send.stalled) { send.stalled = false; show(send); }
-        if (value !== null) room.progress(send.record.photo_group_id, value);
+        if (value !== null) for (const run of runsOf(send)) room.progress(run.id, value);
         send.timer = setTimeout(() => { if (send.state === "sending") { send.stalled = true; show(send); } }, STALLED_MS);
+    }
+
+    /** Part of a send that goes in parts is there: the rest waits below it. */
+    async function partSent(send, messages) {
+        const { record } = send, chatId = record.chat_id;
+        record.together = false;
+        await patchChatMediaOutbox(record.id, { together: false, photos: send.photos.map(sizedPhoto) }).catch(() => null);
+        if (!send.account.current() || !store.messages(chatId).length) return;
+        drop(send);
+        store.mergeMessages(chatId, messages.map((message) => ({ ...message, delivery_state: "sent" })));
+        send.base = nextPlace(chatId);
+        show(send);
     }
 
     async function deliver(send) {
         const { record, account } = send, chatId = record.chat_id;
         if (send.state === "sending" || !account.current()) return false;
         send.state = "sending";
+        send.since = Date.now();
         send.controller = new AbortController();
         deliveringMediaRecords.add(record.id);
         room.sending(chatId, 1);
@@ -236,7 +325,7 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
             await send.saving;
             const { deliverPhotoGroup } = await import("../media-delivery.js");
             const sent = await deliverPhotoGroup(api, account.owner, { ...record, photos: send.photos }, {
-                signal: send.controller.signal, onProgress: (value) => progressed(send, value),
+                signal: send.controller.signal, onProgress: (value) => progressed(send, value), onSent: (messages) => partSent(send, messages),
                 save: () => patchChatMediaOutbox(record.id, { photos: send.photos.map(sizedPhoto) }).catch(() => null),
             });
             // Saved as a text of its own before the block's record goes, so a
@@ -274,32 +363,43 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
         }
     }
 
-    /** Send, with photos in the strip. One photo left goes the ordinary way. */
+    async function keepSaved({ record, photos }) {
+        const packed = packPhotos(photos);
+        return packed.file.size > MAX_SAVED_BYTES ? null : putChatMediaOutbox({ ...record, ...packed });
+    }
+
+    /** Send, with photos or videos in the strip. One left goes the ordinary way. */
     async function submit() {
         const draft = strip;
-        if (!draft || draft.preparing || !draft.photos.length) return;
+        if (!active() || preparing()) return;
         if (!draft.current()) return clear();
-        if (draft.photos.length === 1) {
+        const several = draft.photos.length > 1, mixed = draft.photos.some(isVideo);
+        if (!several && !mixed) {
             const { file, thumbnail, preview_hash } = draft.photos[0];
             clear();
             return room.sendOne({ file, thumbnail, previewHash: preview_hash }, draft.current);
         }
         const account = session(), chatId = String(store.state.activeChatId);
-        const photos = draft.photos.map(({ tile, ...photo }) => ({ ...photo, upload_request_id: crypto.randomUUID(), send_request_id: crypto.randomUUID() }));
+        const picked = draft.photos.map(({ view, source, ...photo }) => ({
+            ...photo, upload_request_id: crypto.randomUUID(), send_request_id: crypto.randomUUID(),
+            ...(several && isVideo(photo) && !photo.ingest && { duration_ms: Math.min(photo.duration_ms, LONGEST_SEPARATE_MS) }),
+        }));
+        const photos = mixed ? withRuns(picked) : picked;
         const { body, replyId } = room.takeComposer();
         const groupId = crypto.randomUUID();
         const record = {
             id: `${account.owner}:chat-photos:${groupId}`, user_id: account.owner, kind: PHOTO_GROUP_RECORD, chat_id: chatId,
             photo_group_id: groupId, reply_to_message_id: replyId, sent_at: Date.now(),
             caption: body ? { body, client_request_id: crypto.randomUUID() } : null,
+            ...(mixed && { together: several && mediaGroupsEnabled(getConfig()) }),
         };
         // The strip's pictures are already drawn: the block shows them at once.
+        clearTimeout(noticeTimer);
         strip = null;
         drawStrip();
         const send = track(record, photos, account);
-        const packed = packPhotos(photos);
         // Kept on this device for a retry. Where that is full it still goes now.
-        send.saving = putChatMediaOutbox({ ...record, ...packed })
+        send.saving = keepSaved(send)
             .then(() => (account.current() ? null : removeChatMediaOutbox(record.id))).catch(() => null);
         const delivery = deliver(send);
         room.queued(chatId);
@@ -326,14 +426,22 @@ export function createPhotoGroups({ api, store, userId, getUser, getConfig, comp
     }
 
     function retry(groupId) {
-        const send = sends.get(groupId);
+        const send = sendOf(groupId);
         return send ? deliver(send) : undefined;
     }
 
     async function discard(groupId) {
-        const send = sends.get(groupId);
+        const send = sendOf(groupId);
         if (!send || send.state === "sending") return;
-        settled.add(groupId);
+        // One of several that go separately: the others stay.
+        const others = groupId === send.record.photo_group_id ? [] : send.photos.filter((photo) => photo.run_id !== groupId);
+        if (others.some((photo) => !photo.sent)) {
+            drop(send);
+            send.photos = others;
+            show(send);
+            return void await keepSaved(send).catch(() => null);
+        }
+        settled.add(send.record.photo_group_id);
         finish(send);
         drop(send);
         room.render();

@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "sources": ["../../race/invite.js"],
+  "mappings": "wcAOA,eAAsBA,EAAY,CAAE,IAAAC,EAAK,UAAAC,EAAW,IAAAC,EAAK,MAAAC,EAAQ,KAAM,IAAAC,EAAM,EAAM,EAAG,CAClF,MAAMC,EAAW,EACjB,IAAMC,EAAOC,EAAgB,CAAE,OAAQ,IAAMP,EAAK,UAAW,IAAMA,EAAI,MAAM,IAAM,KAAM,UAAAC,CAAU,CAAC,EACpG,MAAMO,EAAW,CAAE,KAAM,CAAE,IAAAN,EAAK,MAAAC,EAAO,IAAAC,CAAI,EAAG,IAAKE,EAAM,aAAcA,EAAK,aAAa,CAAE,CAAC,CAChG",
+  "names": ["sendToChats", "api", "getConfig", "url", "first", "web", "feedStyles", "feed", "createForYouAPI", "shareSheet"]
+}

@@ -44,8 +44,6 @@ export const COPY = Object.freeze({
     ok: "OK",
     showCaption: "Show full caption",
     collapseCaption: "Collapse caption",
-    more: "more",
-    less: "less",
     watchOnlyAge: "Your account can watch For You. Liking, commenting and following aren’t available.",
     watchOnlyParent: "A parent turned off For You profiles.",
     followErrorTitle: "Couldn't follow",

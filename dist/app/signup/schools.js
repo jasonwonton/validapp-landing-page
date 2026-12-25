@@ -54,3 +54,10 @@ export function matchingSchools(query, nearby, found = []) {
     // Two schools with no distance: Infinity − Infinity is NaN, so neither moves.
     return [...rows.values()].sort((a, b) => starts(a) - starts(b) || miles(a) - miles(b) || 0);
 }
+
+/** SchoolRequestModel.looksLikeCollege: the server lists a school with such a name as a college (the same words). */
+export function looksLikeCollege(name) {
+    const says = (words) => new RegExp(`\\b(?:${words})\\b`, "i").test(name);
+    return says("university|universidad|college|institute|polytechnic|conservatory|seminary|school of (?:medicine|law|nursing|pharmacy|dentistry|business|public health|social work|theology)|medical school|law school")
+        && !says("high|middle|elementary|junior high|primary|prep|preparatory|hs|ms|k-?8|k-?12|grade school|intermediate|charter school|montessori");
+}

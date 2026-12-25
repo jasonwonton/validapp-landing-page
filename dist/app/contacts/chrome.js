@@ -29,6 +29,7 @@ export function chromeLink({ href, inviteToken = null, sharedLink = null, addLin
     if (sharedLink) {
         searchParams.set(sharedLink.kind, sharedLink.value);
         if (sharedLink.shareToken) searchParams.set("s", sharedLink.shareToken);
+        if (sharedLink.game) searchParams.set("game", sharedLink.game);
     } else if (addLink) {
         searchParams.set("add", addLink.username);
         if (addLink.origin === "qr") searchParams.set("s", "qr");

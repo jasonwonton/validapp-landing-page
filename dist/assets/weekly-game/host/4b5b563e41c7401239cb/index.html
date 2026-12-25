@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BhWubjpZzvEVI19EbWVqzms8zd1pMs0dV4k8O48eLdU='; worker-src blob:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>Game</title></head><body><script>(()=>{
+if(parent===self||self.origin!=='null')return;
+const token=location.hash.slice(1),bridge='valid-weekly-camera',send=m=>parent.postMessage({...m,bridge,token},'*');
+let game;
+addEventListener('message',({source,origin,data:m})=>{
+if(source!==parent||origin!==location.origin||m?.bridge!==bridge||m.token!==token)return;
+if(['sprites','start','frame'].includes(m.type))return game?.postMessage({type:m.type,id:m.id,payload:m.payload});
+if(m.type!=='open'||game)return;
+const url=URL.createObjectURL(new Blob(["(()=>{\nconst say=postMessage.bind(self),canvas=OffscreenCanvas,reader=FileReaderSync,drawn=[];\nfor(const name of Object.getOwnPropertyNames(self))if(/RTC|WebTransport/.test(name))delete self[name];\nclass Canvas extends canvas{\nconstructor(){super(300,150);}\ntoDataURL(){if(!this.width||!this.height)return 'data:,';const copy=new canvas(this.width,this.height);copy.getContext('2d').drawImage(this,0,0);return 'drawn:'+(drawn.push(copy)-1);}\n}\nself.window=self;self.document={createElement:()=>new Canvas()};\nconst pictures=async sheet=>{\nfor(const [key,value] of Object.entries(sheet||{})){const copy=/^drawn:\\d+$/.test(value)&&drawn[value.slice(6)];if(copy)sheet[key]=new reader().readAsDataURL(await copy.convertToBlob({type:'image/png'}));}\nreturn sheet;\n};\naddEventListener('message',async({data:m})=>{\nconst game=self.Six7Camera;\nif(m.type==='load')return say({type:'ready',loaded:typeof game?.frame==='function'});\ntry{say({type:'result',id:m.id,value:String(JSON.stringify(m.type==='sprites'?(typeof game?.sprites==='function'?await pictures({...game.sprites(m.payload)}):{}):game[m.type](m.payload)))});}catch(_){say({type:'error',id:m.id});}\n});\n})();",'\n',m.script],{type:'text/javascript'}));
+game=new Worker(url);
+// Only answers go on, never whatever else the game says.
+game.onmessage=({data:a})=>{if(a?.type==='ready'){URL.revokeObjectURL(url);send({type:'ready',loaded:a.loaded===true});}else if(a?.type==='result'||a?.type==='error')send({type:a.type,id:a.id,value:a.value});};
+game.postMessage({type:'load'});
+});
+send({type:'open'});
+})();</script></body></html>

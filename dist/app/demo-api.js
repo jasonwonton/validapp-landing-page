@@ -46,6 +46,10 @@ export class DemoAPI {
         return { release, discovery_required: false };
     }
 
+    async getWebChallenges() {
+        return { games: [] };
+    }
+
     async getWeeklyGameLeaderboard() {
         const photo = n => `/tests/fixtures/for-you/photo${n}.jpg`;
         const me = { user_id: 'demo-user', rank: 4, name: 'Jules Rivera', score: 31, picture_url: null };
@@ -59,10 +63,17 @@ export class DemoAPI {
                 { user_id: 'classmate-4', rank: 5, name: 'Eli Brooks', score: 24, picture_url: null },
             ],
             me,
+            near: [
+                { user_id: 'classmate-3', rank: 3, name: 'Ava Patel', score: 44, picture_url: photo(3) },
+                me,
+                { user_id: 'classmate-4', rank: 5, name: 'Eli Brooks', score: 24, picture_url: null },
+            ],
         };
     }
 
     async unlockWeeklyGame() { return { unlocked: true }; }
+    async startWeeklyGameRun(releaseId) { return { run_id: crypto.randomUUID(), seed: 1, version: 1, release_id: releaseId }; }
+    async finishWeeklyGameRun(_releaseId, _runId, evidence) { return { score: evidence.score ?? 0 }; }
 
     constructor() {
         assertLocalDemo();
@@ -282,7 +293,7 @@ export class DemoAPI {
             { phone_number: "2".repeat(64), name: "Diego Ramos", is_six7_user: false, user_id: null, recommendation_strength: 1, vote_count: 2, weekly_vote_count: 1, invite_suggested: false, visibility_boosts: [] },
             { phone_number: "3".repeat(64), name: "Priya Shah", is_six7_user: false, user_id: null, recommendation_strength: 0, vote_count: 0, weekly_vote_count: 0, invite_suggested: false, visibility_boosts: [] },
         ];
-        this.inviteStatus = { limit: 3, sent_today: demoParams.get("invites") === "0" ? 3 : 1, remaining: demoParams.get("invites") === "0" ? 0 : 2, next_reset_at: ago(-180), qualifying_invites: 0, aura_reward_progress: 0, aura_reward_goal: 3, aura_reward_amount: 50, aura_rewards_claimed: 0, aura_rewards_max: 1, aura_reward_max_reached: false, god_mode_invite_progress: 1, god_mode_invite_goal: 5, god_mode_invite_goal_reached: false, god_mode_invite_device_exclusions: 0 };
+        this.inviteStatus = { limit: 3, sent_today: demoParams.get("invites") === "0" ? 3 : 1, remaining: demoParams.get("invites") === "0" ? 0 : 2, next_reset_at: ago(-180), god_mode_invite_progress: 1, god_mode_invite_goal: 5, god_mode_invite_goal_reached: false, god_mode_invite_device_exclusions: 0 };
         this.askLink = {
             share_url: "https://validapp.lol/a/jules-demo",
             is_active: true,
@@ -554,6 +565,15 @@ export class DemoAPI {
             reaction_count: 2, reaction_summary: { funny: 1, love: 1 },
             reaction_stickers: { count: 1, newest: [{ sticker_id: "sticker-friend", image_url: "../assets/app/message.webp" }], mine: null },
         });
+        // ?mediagroups=1: Noah sent photos and videos as one message, the first video 25 s long (two clips).
+        if (demoParams.get("mediagroups") === "1") {
+            const rows = this.chatMessages["chat-noah"], fixtures = "/tests/fixtures/for-you";
+            const picture = (n) => ({ kind: "photo", photo_image_url: `${fixtures}/photo${n}.jpg`, photo_thumbnail_url: `${fixtures}/photo${n}.jpg` });
+            const clip = (n, video_duration_ms, more) => ({ kind: "video", video_url: `${fixtures}/clip${n}-480.mp4`, video_thumbnail_url: `${fixtures}/clip${n}-poster.jpg`, video_state: "ready", video_duration_ms, ...more });
+            const long = { photo_index: 1, clip_group_id: "noah-long", clip_count: 2 };
+            [{ ...picture(1), photo_index: 0 }, clip(1, 14_899, { ...long, clip_index: 0 }), clip(2, 10_000, { ...long, clip_index: 1 }), { ...picture(2), photo_index: 2 }, clip(3, 6_200, { photo_index: 3 }), { ...picture(3), photo_index: 4 }]
+                .forEach((part, index) => rows.push({ ...rows[0], body: null, id: `msg-mix-${index}`, room_sequence: rows.length + 1, created_at: new Date(Date.now() - 60_000 + index).toISOString(), photo_group_id: "noah-mix", photo_count: 5, ...part }));
+        }
         this.chatMediaAssets = {};
         this.dailyMediaAssets = {};
         if (new URLSearchParams(location.search).get("plancard") === "1") {
@@ -1091,6 +1111,11 @@ export class DemoAPI {
             }
             return structuredClone(data);
         }
+        const together = path.match(/^\/users\/([^/]+)\/chats\/([^/]+)\/media-messages$/);
+        if (together) {
+            if (this.config?.chat_media_groups_enabled !== true) throw Object.assign(new Error("Not found"), { status: 404, detail: "Not found" });
+            return this.sendChatMedia(together[1], together[2], JSON.parse(options.body));
+        }
         if (/^\/users\/[^/]+\/link-previews\?/.test(path)) return (await import("./chat/link-cards-demo.js")).linkPreview(path);
         if (path === "/majors" || /^\/highschools\/\d+\/kind$/.test(path)) {
             this.schoolOptions ||= (await import("./signup/demo.js")).createDemo(this);
@@ -1133,6 +1158,8 @@ export class DemoAPI {
             ...(query.has("devices") && { devices_page_enabled: true }),
             // ?photogroups=1: several photos sent together (chat/photo-groups.js).
             ...(query.get("photogroups") === "1" && { chat_photo_groups_enabled: true }),
+            // ?mediagroups=1: videos among them too.
+            ...(query.get("mediagroups") === "1" && { chat_photo_groups_enabled: true, chat_media_groups_enabled: true }),
             contacts_upload_disclosure_text: CONTACTS_COPY.note,
             nomination_aura_cost: 100,
             tbh_request_aura_cost: 100,
@@ -1174,6 +1201,14 @@ export class DemoAPI {
             daily_entry_max_audience_chats: Number(new URLSearchParams(location.search).get("mementocap")) || 250,
             // ?challenges=1: the Explore button in the chat camera.
             ...(query.get("challenges") === "1" && { camera_filter_directory_enabled: true }),
+            challenge_leaderboards_enabled: true,
+            // ?fymadewith=<filter>: For You posts made with one (for-you/demo.js).
+            ...(query.has("fymadewith") && { camera_filter_directory_enabled: true, camera_filter_made_with_enabled: true, enable_web_make_a_filter: true }),
+            // ?filters=1: Make a Filter and the filters people made (filters/demo.js).
+            ...(query.get("filters") === "1" && {
+                enable_web_make_a_filter: true, camera_filter_create_enabled: true, camera_filter_directory_enabled: true,
+                camera_filter_directory_search_enabled: true, camera_filter_made_with_enabled: true, camera_filter_yours_enabled: true,
+            }),
             // ?cameragames=0: the web's camera games switched off.
             ...(query.get("cameragames") === "0" && { web_camera_games_enabled: false }),
             enable_calls: this.demoCallsEnabled,
@@ -1377,6 +1412,20 @@ export class DemoAPI {
             items.push(structuredClone(Object.assign(message, { photo_group_id: payload.photo_group_id, photo_index: index, photo_count: payload.photos.length })));
         }
         Object.assign(this.chats.find((item) => item.id === chatId), { last_message_photo_count: items.length });
+        return { items };
+    }
+    // POST .../media-messages: photos and videos as one message, a long video as several clips.
+    async sendChatMedia(userId, chatId, payload) {
+        const items = [], media = payload.items;
+        for (const [index, { parts }] of media.entries()) for (const [clip, part] of parts.entries()) {
+            await this.sendChatMessage(userId, chatId, { ...part, view_once: false, reply_to_message_id: items.length ? null : payload.reply_to_message_id });
+            const message = this.chatMessages[chatId].find((item) => item.client_request_id === part.client_request_id);
+            items.push(structuredClone(Object.assign(message, {
+                photo_group_id: payload.photo_group_id, photo_index: index, photo_count: media.length, video_duration_ms: this.chatMediaAssets[part.media_asset_id]?.durationMs ?? null,
+                ...(parts.length > 1 && { clip_group_id: parts[0].client_request_id, clip_index: clip, clip_count: parts.length }),
+            })));
+        }
+        Object.assign(this.chats.find((item) => item.id === chatId), { last_message_photo_count: media.length, last_message_video_count: new Set(items.filter((item) => item.kind === "video").map((item) => item.photo_index)).size });
         return { items };
     }
     // Unsend, save and delete-for-me take a whole block with any of its photos.

@@ -1,0 +1,2 @@
+import{a as n}from"./chunk-MPFB7ME2.js";function _(i,e){if(!i?.id||i.chat_id!==e||i.setup_pending||!["active","ringing"].includes(i.state)||!(i.viewer_can_join==null?["accepted","invited","missed"].includes(i.viewer_invitation_state):i.viewer_can_join===!0))return 0;let t=i.max_ends_at==null?1/0:Date.parse(i.max_ends_at),r=i.state==="ringing"?Date.parse(i.ringing_expires_at):1/0;return Math.min(r,t)-n.now()}export{_ as a};
+//# sourceMappingURL=chunk-DSZTYZGU.js.map

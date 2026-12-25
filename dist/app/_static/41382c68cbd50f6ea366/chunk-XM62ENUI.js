@@ -1,0 +1,2 @@
+import{f as n}from"./chunk-O4PTJXEY.js";var c=250;async function k(f,u,r,{current:s=()=>!0,wait:l=1e3}={}){let e=[],o=null;for(let a=0;a<r.length&&s();a+=c){let h=r.slice(a,a+c);for(let i=0;;i+=1)try{let t=await f.addContacts(u,h);Array.isArray(t)&&e.push(...t);break}catch(t){if(!(i===0&&s()&&!(t?.status>=400&&t.status<500&&t.status!==408))){o=t;break}if(await new Promise(p=>setTimeout(p,l)),!s()){o=t;break}}}return{accepted:e,hashes:n(e),error:o}}export{k as a};
+//# sourceMappingURL=chunk-XM62ENUI.js.map

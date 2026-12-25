@@ -6,6 +6,7 @@
 //   the sheet        [data-contacts-action] choose | not-now | done | retry | invite-friends
 //   the screen       [data-contacts-action] back | choose | tab (data-tab) | switch | reload | more | invite-friends
 //                    invite-picked | stop-inviting
+//   Valid's text     [data-contacts-text] (an index) a name that shows its own words
 //   a friend's row   [data-add-slot] Add (friends/rows.js), [data-contacts-profile]
 //   anyone else's    [data-contacts-invite], or on the screen [data-contacts-pick] with a number to text
 
@@ -41,12 +42,11 @@ export function askMarkup({ note }) {
 }
 
 /** A browser with no contact picker: Chrome on Android, today's invite share elsewhere. */
-export function noPickerMarkup({ chromeHref = null, reward = "" }) {
+export function noPickerMarkup({ chromeHref = null }) {
     return `<div class="contacts-ask">
         <span class="contacts-ask-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span>
         <h2 id="contactsSheetTitle" tabindex="-1">${escapeHTML(COPY.askTitle)}</h2>
         <p>${escapeHTML(chromeHref ? COPY.useChrome : COPY.noPicker)}</p>
-        ${reward}
         ${chromeHref ? `${chromeButton(chromeHref)}<small>${escapeHTML(COPY.signInAgain)}</small>` : ""}
         ${action("invite-friends", chromeHref ? "secondary-button" : "primary-button", COPY.inviteFriends)}
         ${action("not-now", "text-button contacts-quiet", COPY.notNow)}
@@ -110,10 +110,20 @@ export function inviteRowMarkup({ id, name, invited = false, invites = true, lin
 /** Someone who can be texted from here: a circle to pick them. */
 export const pickRowMarkup = ({ id, name, lines = [] }) => rowMarkup({ key: id, name, lines, pick: true });
 
-/** "Invite 3"; once one of them has been to Messages, the next by name, and a way to stop. */
-export function inviteBarMarkup({ waiting, inviting, busy }) {
-    const label = `${COPY.invite} ${inviting ? waiting[0].name : waiting.length.toLocaleString()}`;
-    return `<div class="contacts-invite-bar">${inviting ? action("stop-inviting", "text-button contacts-quiet", COPY.notNow) : ""}<button class="primary-button" type="button" data-contacts-action="invite-picked"${busy ? ' aria-busy="true"' : ""}><span>${escapeHTML(label)}</span></button></div>`;
+/** "Invite 3"; once one of them has been to Messages, the next by name, and a way to stop. `notTexted`: how many of them Valid couldn't text. */
+export function inviteBarMarkup({ waiting, inviting, busy, notTexted = 0 }) {
+    const label = `${COPY.invite} ${inviting ? waiting[0].name : waiting.length.toLocaleString("en-US")}`;
+    return `${notTexted ? `<p class="contacts-not-texted" id="contactsNotTexted">${escapeHTML(COPY.notTexted(notTexted))}</p>` : ""}<div class="contacts-invite-bar">${inviting ? action("stop-inviting", "text-button contacts-quiet", COPY.notNow) : ""}<button class="primary-button" type="button" data-contacts-action="invite-picked"${notTexted ? ' aria-describedby="contactsNotTexted"' : ""}${busy ? ' aria-busy="true"' : ""}><span>${escapeHTML(label)}</span></button></div>`;
+}
+
+/**
+ * Who gets Valid's own text (valid-texts.js). When the words aren't the same
+ * for everybody, each name is a button that shows theirs. `texts` is null until
+ * they are read.
+ */
+export function whoGetsItMarkup(people, texts) {
+    if (new Set(texts).size < 2) return `<p>${escapeHTML(new Intl.ListFormat("en").format(people.map(({ name }) => name)))}</p>`;
+    return `<ul>${people.map(({ name }, index) => `<li><button type="button" data-contacts-text="${index}">${escapeHTML(name)}</button></li>`).join("")}</ul>`;
 }
 
 export function sectionMarkup(title, rows) {
@@ -145,25 +155,14 @@ export function switchMarkup({ enabled, saving, failed }) {
 }
 
 export function tabsMarkup({ tab, notOnValid, onValid }) {
-    const button = (name, label, count) => `<button type="button" role="tab" aria-selected="${tab === name}" data-contacts-action="tab" data-tab="${name}">${escapeHTML(`${label} (${count.toLocaleString()})`)}</button>`;
+    const button = (name, label, count) => `<button type="button" role="tab" aria-selected="${tab === name}" data-contacts-action="tab" data-tab="${name}">${escapeHTML(`${label} (${count.toLocaleString("en-US")})`)}</button>`;
     return `<div class="contacts-tabs" role="tablist">${button("on", "On Valid", onValid)}${button("not-on", "Not on Valid", notOnValid)}</div>`;
 }
 
 export const loadingMarkup = () => `<p class="contacts-empty"><span class="contacts-spinner" aria-hidden="true"></span>${escapeHTML(COPY.loading)}</p>`;
 
-export function emptyMarkup({ icon = "person-2-fill", title = "", detail = "", buttons = "", extra = "" }) {
-    return `<div class="contacts-empty">${uiIcon(icon)}${title ? `<strong>${escapeHTML(title)}</strong>` : ""}<p>${escapeHTML(detail)}</p>${buttons}${extra}</div>`;
+export function emptyMarkup({ icon = "person-2-fill", title = "", detail = "", buttons = "" }) {
+    return `<div class="contacts-empty">${uiIcon(icon)}${title ? `<strong>${escapeHTML(title)}</strong>` : ""}<p>${escapeHTML(detail)}</p>${buttons}</div>`;
 }
 
 export const buttonMarkup = { action, chrome: chromeButton };
-
-/** Aura for friends who join (the web's invite card). */
-export function rewardMarkup(status) {
-    if (!status) return "";
-    const goal = Math.max(1, Number(status.aura_reward_goal || 1));
-    const progress = Math.max(0, Math.min(goal, Number(status.aura_reward_progress || 0)));
-    const remaining = Math.max(0, Number(status.remaining || 0));
-    return `<div id="inviteRewardCard" class="invite-reward-card" aria-live="polite"><div><span class="eyebrow">INVITE REWARDS</span><strong>${status.aura_reward_max_reached ? "Reward complete" : `Get ${goal} friends to join · +${Number(status.aura_reward_amount || 0).toLocaleString()} aura`}</strong></div>
-        <progress class="invite-reward-progress" max="${goal}" value="${progress}" aria-label="Qualifying invites"></progress>
-        <small>${progress} / ${goal} qualifying · ${remaining} invite ${remaining === 1 ? "unlock" : "unlocks"} left today</small></div>`;
-}
