@@ -161,6 +161,7 @@ test("somebody Valid couldn't text stays picked, for Messages", async ({ page })
     await expect(sheet.getByText("Couldn't text 1 person. Tap Invite to text them yourself.")).toBeVisible();
     await expect(sheet.getByText("Invited", { exact: true })).toHaveCount(2);
     await expect(circle(sheet, THEO)).toBeChecked();
+    await expect(sheet.getByRole("button", { name: /^Invite / })).toHaveText(["Invite 1"]);
     await sheet.getByRole("button", { name: "Invite 1", exact: true }).click();
     await expect.poll(() => messages(page)).toEqual([PHONES[THEO]]);
     await expect(row(sheet, THEO)).toContainText("Invited");
@@ -184,6 +185,53 @@ test("a Send lost here is the same request from Contacts", async ({ page }) => {
     const sent = await calls(page, "send");
     expect(sent).toHaveLength(3);
     expect(sent[2]).toEqual(sent[0]);
+});
+
+for (const width of [390, 320]) test(`while somebody is picked, the button at the bottom is the only Invite, and no row moves: ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    // One name takes two lines beside its Invite, and would fit in one without it.
+    await page.addInitScript((phones) => {
+        window.__demoPickedContacts = ["Zara Novak", "Theo Winterbourne", "Mila Fontaine"].map((name, index) => ({ name: [name], tel: [phones[index]] }));
+    }, Object.values(PHONES));
+    const sheet = await fromFeed(page);
+    const boxes = () => sheet.locator(".play-invite-row, .play-invite-copy strong, .play-invite-copy small").evaluateAll((items) => items.map((item) => {
+        const { x, y, width, height } = item.getBoundingClientRect();
+        return [x, y, width, height];
+    }));
+    const invites = sheet.getByRole("button", { name: /^Invite / });
+    // The sheet has opened.
+    await sheet.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+    const before = await boxes();
+    await expect(invites).toHaveCount(3);
+    await circle(sheet, ZARA).click();
+    await expect(invites).toHaveText(["Invite 1"]);
+    expect(await boxes()).toEqual(before);
+    // Where a row's Invite was is the row now.
+    const place = await row(sheet, MILA).boundingBox();
+    await page.mouse.click(place.x + place.width - 40, place.y + place.height / 2);
+    await expect(circle(sheet, MILA)).toBeChecked();
+    await expect(invites).toHaveText(["Invite 2"]);
+    expect(await boxes()).toEqual(before);
+    expect(await messages(page)).toEqual([]);
+    await circle(sheet, ZARA).click();
+    await circle(sheet, MILA).click();
+    await expect(invites).toHaveText(["Invite", "Invite", "Invite"]);
+    expect(await boxes()).toEqual(before);
+});
+
+test("the focus on an Invite that goes away moves to its row's circle", async ({ page }) => {
+    const sheet = await fromFeed(page);
+    await inviteOne(sheet, THEO).focus();
+    // A screen reader can press a circle without moving the focus there.
+    await circle(sheet, ZARA).evaluate((node) => node.click());
+    await expect(inviteOne(sheet, THEO)).toBeHidden();
+    await expect(circle(sheet, THEO)).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(sheet.getByRole("button", { name: "Invite 2", exact: true })).toBeVisible();
+    await page.keyboard.press("Space");
+    await circle(sheet, ZARA).evaluate((node) => node.click());
+    await expect(inviteOne(sheet, THEO)).toBeVisible();
+    await expect(circle(sheet, THEO)).toBeFocused();
 });
 
 test("all of a row but its Invite picks, and the names, numbers and Invite still fit a small phone", async ({ page }) => {
@@ -260,6 +308,15 @@ test("friends chosen over the sheet can be picked at once", async ({ page }) => 
     await picker.getByRole("button", { name: "Done" }).click();
     await expect(circle(sheet, ZARA)).toBeVisible();
     await expect(sheet.getByRole("checkbox")).toHaveCount(3);
+    // Whoever this tab has no number for can't be picked, so their own Invite stays.
+    await circle(sheet, ZARA).click();
+    await expect(inviteOne(sheet, MILA)).toBeHidden();
+    await inviteOne(sheet, "Alex Demo").click();
+    await expect(row(sheet, "Alex Demo")).toContainText("Invited");
+    expect(await page.evaluate(() => window.__shares.length)).toBe(1);
+    expect(await messages(page)).toEqual([]);
+    await expect(circle(sheet, ZARA)).toBeChecked();
+    await expect(sheet.getByRole("button", { name: "Invite 1", exact: true })).toBeVisible();
 });
 
 test("God Mode's list stays one friend at a time", async ({ page }) => {

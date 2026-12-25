@@ -1,7 +1,9 @@
 // Picking several people in a list of Invite rows on another screen (app.js
-// playInviteRowMarkup). Each row keeps its own Invite, for one person at a tap;
+// playInviteRowMarkup). Each row has its own Invite, for one person at a tap;
 // whoever this tab has a number for can be picked as well, and the button for
-// everybody picked is at the bottom, as on Contacts (./several.js).
+// everybody picked is at the bottom, as on Contacts (./several.js). While
+// somebody is picked it takes the place of the rows' own (styles.css), which
+// only those who can't be picked keep.
 
 import { uiIcon } from "../ui-icons-more.js";
 import { inviteByText } from "./invite.js";
@@ -40,6 +42,9 @@ export function createPickList({ host, validTexts, root, place, signal, shown, r
             }
             if (person) pick.setAttribute("aria-checked", String(several.has(person.id)));
         }
+        // An Invite that goes away hands the focus to its row's circle.
+        const focused = document.activeElement?.closest("[data-play-invite-contact]");
+        if (root.contains(focused) && several.waiting().length) focused.parentElement.querySelector("[data-contacts-pick]")?.focus({ preventScroll: true });
         drawBar();
         several.readAhead([...people.values()]);
     }
