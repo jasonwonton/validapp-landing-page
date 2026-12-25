@@ -20,14 +20,15 @@ export function challengeTagMarkup(post, config) {
 /**
  * The game, until it closes. `send(video, onClosed)` takes a finished round to
  * the camera's review and Send to, as from the camera's own Challenges, and is
- * true once that is open; without it there is no Send.
+ * true once that is open; without it there is no Send. `forYou`: Send to opens
+ * with Post to For You chosen, this caption in it (app/chat openCaptureFlow).
  */
-async function play(opening, { api, send }) {
+async function play(opening, { api, send, forYou = null }) {
     const { createCameraWeeklyGame } = await import("../weekly-game/camera.js");
     const video = await new Promise((resolve) => {
         const game = createCameraWeeklyGame({
             api,
-            onVideo: send && (({ file, durationMs, poster }) => { resolve({ file, durationMs, poster, challenge: opening.challenge ? opening.release.game_id : null }); game.close(); }),
+            onVideo: send && (({ file, durationMs, poster }) => { resolve({ file, durationMs, poster, challenge: opening.challenge ? opening.release.game_id : null, forYou }); game.close(); }),
             onClose: () => resolve(null),
         });
         void game.open(opening);
@@ -42,14 +43,17 @@ export async function playChallenge(post, { send = null } = {}) {
     if (challenge) await play({ release: challenge.release, challenge: true }, { send });
 }
 
-/** One of the server's live games, by its id. False while it isn't offered, or this browser can't play it. */
-export async function playLiveGame(gameId, { api, config, send = null }) {
+/**
+ * One of the server's live games, by its id. False while it isn't offered, or this browser can't play it.
+ * `forYou`: a hashtag challenge's `{ caption, challengeId }`, which its video is posted with.
+ */
+export async function playLiveGame(gameId, { api, config, send = null, forYou = null }) {
     const cameraGames = config?.web_camera_games_enabled !== false;
     const [featured, { setCameraGames, weeklyGameEntry }] = await Promise.all([api.getWeeklyGame({ cameraGames }), import("../weekly-game/compat.js")]);
     setCameraGames(cameraGames);
     const release = [featured?.release, ...(featured?.games || []).map((game) => game.release)]
         .find((live) => live?.game_id === gameId && live.runtime === "camera-v1" && weeklyGameEntry(live) === "play");
     if (!release || !cameraGameSupport().supported) return false;
-    await play({ ...featured, release }, { api, send });
+    await play({ ...featured, release }, { api, send, forYou });
     return true;
 }

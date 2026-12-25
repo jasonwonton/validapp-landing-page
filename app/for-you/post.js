@@ -222,6 +222,7 @@ export function useThisSound(sound, { startSeconds = 0 } = {}) {
  * with `#tag ` already in the caption and the example video's sound. A sound
  * this person can't reuse stays behind. Resolves the line to show when it
  * can't open, else null.
+ * @param {{ caption: string, challengeId: string }} challenge
  */
 export function tryChallenge(challenge, example = null) {
     return withSounds(async (sounds) => {
@@ -232,7 +233,7 @@ export function tryChallenge(challenge, example = null) {
                 if (detail?.reusable !== false) sound = await sounds.prepare(detail, { pick: { source: "try_it" }, startSeconds: (example.sound.start_ms || 0) / 1000 });
             } catch (_) { throw Object.assign(new Error("sound"), { userMessage: SOUND_NOT_READY }); }
         }
-        return { kind: "challenge", caption: `#${String(challenge.tag).toLowerCase().replace(/^[# ]+|[# ]+$/g, "")} `, challengeId: challenge.id, sound };
+        return { kind: "challenge", ...challenge, sound };
     });
 }
 
@@ -318,12 +319,13 @@ export function connectPosting({ layer, context, ensureSelection }) {
 
 /**
  * The camera send sheet's "Post to For You" row (CaptureSendSheet.swift):
- * `const row = await mountSendSheetForYou(host, context, { kind })` draws the
- * row and its options into `host` and returns
+ * `const row = await mountSendSheetForYou(host, context, { kind, start })`
+ * draws the row and its options into `host` (already chosen with `start`, a
+ * challenge's `{ caption, challengeId }`) and returns
  * `{ selected(), ready(), setSelected(on), post({ blob, kind, durationMs, poster, cameraFilterId, cameraChallenge, sound }), destroy() }`,
  * or null when For You isn't on for this account (the caller hides the row).
  */
-export async function mountSendSheetForYou(host, context, { kind = "photo" } = {}) {
+export async function mountSendSheetForYou(host, context, { kind = "photo", start = null } = {}) {
     // The app's context, else the camera's own `{ api, userId, config }`.
     const app = typeof context?.openScreen === "function" ? context : appContext || (context?.api ? {
         getAPI: () => context.api,
@@ -341,5 +343,5 @@ export async function mountSendSheetForYou(host, context, { kind = "photo" } = {
         gate: await profileGate(),
         config: () => app.getConfig?.() || {},
         enqueue: (job) => startedFor === owner && app.getUserId() === owner && enqueuePost({ ...job, userId: owner }),
-    }, { kind });
+    }, { kind, start });
 }

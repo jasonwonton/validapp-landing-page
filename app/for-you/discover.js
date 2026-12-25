@@ -1,15 +1,17 @@
 // Discover, tag pages and sound pages, as the iPhone has them (six7 ios
 // Views/Feed/ForYou/DiscoverScreen.swift, DiscoverSearchResultsView.swift,
 // PostListScreens.swift, SoundPageScreen.swift, ForYouDiscoverParts.swift):
-// - Discover: the search field, Recent, Challenges this week, Trending at
-//   <school> / Trending on Valid, Trending sounds, Popular sounds;
+// - Discover: the search field, Recent, Challenges this week (each with Try
+//   it), Trending at <school> / Trending on Valid, Trending sounds, Popular
+//   sounds;
 // - typing: search v2 (Top, Videos, Accounts, Tags, Sounds), the support
 //   card for a self-harm search, and each tap reported (search/tap);
 // - a tag's page (Top / Recent, At <school> / Everywhere) and a sound's
 //   page (Save sound; naming your own), each a grid that opens the feed's own player.
-// Use this sound opens the recorder with it (post.js useThisSound). 
-//   So does Try it on a challenge's tag, with the tag in the caption and its
-//   top video's sound (post.js tryChallenge). Not here: Discover's own Try it.
+// Use this sound opens the recorder with it (post.js useThisSound). So does a
+// challenge's Try it, on its card and its tag's page, with the tag in the
+// caption and its top video's sound (post.js tryChallenge); a challenge that is
+// a live game opens the game (challenge-tag.js playLiveGame).
 //
 // The tag, sound, Discover and search posts are read under the feed's web
 // contract (browser-playable media, 404 for_you_web_off): see the server's
@@ -87,6 +89,8 @@ export const DISCOVER_COPY = Object.freeze({
 
 const TOP_LIMIT = 5;
 const RECENTS_MAX = 10;
+// HashtagChallenge.triedLine: "128 tried", "128 tried · 9 at <school>".
+const triedLine = (challenge, school) => `${formatShort(challenge.posts_count || 0)} tried${school && challenge.school_posts_count > 0 ? ` · ${formatShort(challenge.school_posts_count)} at ${school}` : ""}`;
 const countLine = (count, one, many) => `${formatShort(count)} ${Number(count) === 1 ? one : many}`;
 export const soundDetail = (sound) => {
     const posts = countLine(sound.posts_count || 0, "post", "posts");
@@ -371,6 +375,34 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         return { more, dispose() { generation++; grids.delete(prune); replies.stop(); }, reset() { generation += 1; Object.assign(state, { posts: [], cursor: null, loading: false, failed: false, loaded: false }); render(); } };
     }
 
+    // ---- a challenge's Try it --------------------------------------------------------
+    const tryButton = (attribute = "") => (selection()?.for_you_mode === "watch_only" ? "" : `<button class="fy-tag-try" type="button" data-fy-try${attribute}>${DISCOVER_COPY.tryIt}</button>`);
+
+    // One at a time on a screen, whichever card (ForYouSoundLauncher's preparingId).
+    const trying = new WeakSet();
+    /** The camera (or the live game) for `challenge`, from its card or its tag's page; what couldn't open is said over `screen`. */
+    async function tryIt(button, challenge, screen) {
+        if (trying.has(screen)) return;
+        trying.add(screen);
+        button.disabled = true;
+        stopPreview();
+        const hidden = () => screen.classList.contains("hidden");
+        async function start() {
+            // HashtagCaption.captionPrefill, and the challenge the post answers.
+            const forYou = { caption: `#${String(challenge.tag).toLowerCase().replace(/^[# ]+|[# ]+$/g, "")} `, challengeId: challenge.id };
+            if (challenge.game_id) return (await hooks.playLiveGame(challenge.game_id, forYou)) ? null : DISCOVER_COPY.gameUnavailable;
+            let example;
+            try { example = ((await api.tagPosts(challenge.tag, {})).posts || []).find((post) => post.kind === "video" && post.sound); }
+            catch (_) { return DISCOVER_COPY.exampleFailed; }
+            const { tryChallenge } = await import("./post.js");
+            return hidden() ? null : tryChallenge(forYou, example);
+        }
+        const problem = await start().catch((error) => userMessage(error));
+        trying.delete(screen);
+        button.disabled = false;
+        if (problem && !hidden()) void alertSheet({ title: problem });
+    }
+
     // ---- a tag's page ----------------------------------------------------------------
     async function openTag(tag) {
         stopPreview();
@@ -389,25 +421,10 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             (cursor) => api.tagPosts(tag, { sort, scope, cursor }),
             () => (scope === "school" ? DISCOVER_COPY.noPostsAt(school) : DISCOVER_COPY.noPosts));
         let challenge = null;
-        // Resolves the line to say when it couldn't open.
-        async function tryIt() {
-            if (challenge.game_id) return (await hooks.playLiveGame(challenge.game_id)) ? null : DISCOVER_COPY.gameUnavailable;
-            let example;
-            try { example = ((await api.tagPosts(challenge.tag, {})).posts || []).find((post) => post.kind === "video" && post.sound); }
-            catch (_) { return DISCOVER_COPY.exampleFailed; }
-            const { tryChallenge } = await import("./post.js");
-            return screen.classList.contains("hidden") ? null : tryChallenge(challenge, example);
-        }
         screen.addEventListener("click", (event) => {
             if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
             const button = event.target.closest("[data-fy-try]");
-            if (button) {
-                button.disabled = true;
-                return void tryIt().catch((error) => userMessage(error)).then((problem) => {
-                    button.disabled = false;
-                    if (problem && !screen.classList.contains("hidden")) void alertSheet({ title: problem });
-                });
-            }
+            if (button) return void tryIt(button, challenge, screen);
             const sortButton = event.target.closest("[data-fy-sort]");
             const scopeButton = event.target.closest("[data-fy-scope]");
             const segment = sortButton || scopeButton;
@@ -430,7 +447,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             host.innerHTML = `<span class="fy-tag-mark" aria-hidden="true">${esc(header.challenge?.emoji || "#")}</span><h2>#${esc(header.tag || tag)}</h2>
                 <p class="fy-tag-count">${esc(countLine(header.posts_count || 0, "post", "posts"))}</p>
                 ${challenge ? `<div class="fy-tag-challenge"><p>${esc(`${challenge.emoji} ${challenge.title}`)}</p>${challenge.description ? `<p>${esc(challenge.description)}</p>` : ""}</div>` : ""}
-                ${challenge && selection()?.for_you_mode !== "watch_only" ? `<button class="fy-tag-try" type="button" data-fy-try>${DISCOVER_COPY.tryIt}</button>` : ""}`;
+                ${challenge ? tryButton() : ""}`;
             if (challenge) tintChallenge(host.querySelector(".fy-tag-challenge"), challenge.color);
         }).catch((error) => {
             if (isWebOff(error)) { hooks.turnOff(); closeScreen(screen); return; }
@@ -667,9 +684,9 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             const trendingSounds = home.trending_sounds || [];
             const trendingIds = new Set(trendingSounds.map((item) => item.id));
             const popular = (home.sounds || []).filter((item) => !trendingIds.has(item.id));
-            if (challenges.length) parts.push(section(DISCOVER_COPY.challenges, `<div class="fy-challenges">${challenges.map((item) => `<button class="fy-challenge" type="button" data-fy-open-tag="${esc(item.tag)}">
-                    <span class="fy-challenge-emoji" aria-hidden="true">${esc(item.emoji)}</span><strong>${esc(item.title)}</strong><small>#${esc(item.tag)}</small>
-                    <small>${esc(countLine(item.posts_count || 0, "post", "posts"))}</small></button>`).join("")}</div>`));
+            if (challenges.length) parts.push(section(DISCOVER_COPY.challenges, `<div class="fy-challenges">${challenges.map((item, index) => `<div class="fy-challenge"><button class="fy-challenge-open" type="button" data-fy-open-tag="${esc(item.tag)}">
+                    <span class="fy-challenge-emoji" aria-hidden="true">${esc(item.emoji || "#")}</span><strong>${esc(item.title)}</strong>
+                    <small>${esc(triedLine(item, school))}</small></button>${tryButton(`="${index}"`)}</div>`).join("")}</div>`));
             const atSchool = tags.filter((item) => item.scope !== "everywhere");
             const everywhere = tags.filter((item) => item.scope === "everywhere");
             if (atSchool.length) parts.push(section(DISCOVER_COPY.trendingAt(school), `<div class="fy-discover-list">${atSchool.map((item) => tagRow(item, { week: true })).join("")}</div>`));
@@ -678,7 +695,12 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             if (popular.length) parts.push(section(DISCOVER_COPY.popularSounds, `<div class="fy-discover-list">${popular.map((item) => soundRow(item)).join("")}</div>`));
             if (!challenges.length && !tags.length && !trendingSounds.length && !popular.length) parts.push(`<div class="fy-notice fy-discover-message"><strong>${DISCOVER_COPY.nothingTitle}</strong><p>${DISCOVER_COPY.nothingDetail}</p></div>`);
             body.innerHTML = parts.join("");
-            body.querySelectorAll(".fy-challenge").forEach((card, index) => tintChallenge(card, challenges[index].color));
+            body.querySelectorAll(".fy-challenge").forEach((card, index) => {
+                tintChallenge(card, challenges[index].color);
+                // More than its two lines: smaller, then cut short (minimumScaleFactor 0.8).
+                const title = card.querySelector("strong");
+                title.classList.toggle("is-tight", title.scrollHeight > title.clientHeight + 1);
+            });
             body.querySelectorAll("[data-fy-sound-play]").forEach(paintPlay);
         }
 
@@ -954,6 +976,8 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             const play = event.target.closest("[data-fy-sound-play]");
             if (play) return void togglePreview(screen, play.dataset.fySoundPlay);
             const rankOf = (element) => [...element.parentElement.children].indexOf(element);
+            const attempt = event.target.closest("[data-fy-try]");
+            if (attempt) return void tryIt(attempt, home.challenges[attempt.dataset.fyTry], screen);
             const tagButton = event.target.closest("[data-fy-open-tag]");
             if (tagButton) { if (query) { reportTap("tag", rankOf(tagButton), tagButton.dataset.fyOpenTag); recents = rememberRecent(owner, query); } return void openTag(tagButton.dataset.fyOpenTag); }
             const soundButton = event.target.closest("[data-fy-open-sound]");
