@@ -1936,6 +1936,11 @@ test('your own school waits for its board, can ask again, and keeps names as tex
     await expect(quiz.locator('.sq-choice')).toBeVisible();
     await expect(quiz.locator('.sq-current')).toHaveText('Your Elo 1216');
     await expect(quiz.getByRole('button',{name:'Someone played your challenge'})).toBeVisible();
+    // The same answer with the rest in it needs no second question.
+    quiz=await openMember(page,mySchool({rating:{rating:1},standing:{school:fernhill,you:{hidden:true,private:false},rating:1233,
+        my_school:'open',challenge:{id:code,plays:1}}}));
+    await expect(quiz.locator('.sq-current')).toHaveText('Your Elo 1233');
+    await expect(quiz.locator('.sq-choice')).toBeVisible();
 });
 
 test('without that word home is as it was, and a second visit opens as it will stay',async({page})=>{

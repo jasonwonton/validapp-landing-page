@@ -144,15 +144,15 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         if (!root.querySelector('.sq-current')) return;
         const put = (slot, html) => { const el = root.querySelector(slot); if (el) el.innerHTML = html; };
         const say = html => { if (token === generation) put('.sq-current',line = html); };
-        const rating = async school => {
-            const data = await post({op:'rating'});
-            if (mine) learn({school,...data},token);
+        const elo = data => {
+            if (mine) learn(data,token);
             if (Number.isInteger(data.rating)) say((member ? 'Your Elo ' : 'Rating ') + data.rating);
         };
+        const rating = async school => elo({school,...await post({op:'rating'})});
         // Play never waits for these. An older server only knows the rating.
         (mine ? request('/school-quiz/standing').then(data=>{
             const {school, rank, you, challenge:sent} = data;
-            if (you && !you.hidden) campus = school;
+            if (you && !(you.private ?? you.hidden)) campus = school;
             const name = `<b>${esc(school.name)}</b>`;
             if (rank || !you?.hidden) say(rank ? `${name}<span> is #${esc(rank)} this week</span>` : `<span>Take the first spot for </span>${name}`);
             if (token === generation && sent?.plays && UUID.test(sent.id)) {
@@ -160,7 +160,7 @@ export function mount(root, {request, member = false, photo, close, profile, fri
                 put('.sq-dares',dares = btn('results',(sent.plays === 1 ? 'Someone' : sent.plays) + ' played your challenge'));
             }
             // Without a weekly rank this only tells of a challenge someone played.
-            return 'rank' in data ? learn(data,token) : rating(school).catch(()=>{});
+            return 'rank' in data ? learn(data,token) : 'rating' in data ? elo(data) : rating(school).catch(()=>{});
         }).catch(err=>err.status === 403 ? say('Join a school to play') : rating()) : rating())
             .catch(()=>{ /* Play remains available if the optional read fails. */ })
             .finally(()=>{
