@@ -241,7 +241,7 @@ test('no tries left: said before a tap, then God Mode, and nothing is sent', asy
     await open(page, '&filtertries=0&filtermatch=0');
     await expect(sheet(page).getByText('You\'ve used today\'s 3 tries.')).toBeVisible();
     await create(page);
-    await expect.poll(() => page.evaluate(() => fm.said.upgrades)).toEqual([{ message: 'You\'ve used today\'s 3 tries.', detail: 'Tries reset at midnight Pacific.' }]);
+    await expect.poll(() => page.evaluate(() => fm.said.upgrades)).toEqual([{ message: 'You\'ve used today\'s 3 tries.', detail: 'Tries reset at midnight Pacific.', freeTries: 3 }]);
     await shot(page, 'no-tries');
     await button(sheet(page), 'Use example picture').click();
     await button(sheet(page), 'Turn into a filter').click();

@@ -150,7 +150,7 @@ function createMaker(userId, api) {
         draw();
         if (!over || ended) return;
         if (over === "upgrade" && context.onUpgrade) {
-            await context.onUpgrade({ message: exhaustedText(allowance), detail: RESET_TEXT });
+            await context.onUpgrade({ message: exhaustedText(allowance), detail: RESET_TEXT, freeTries: allowance?.dailyLimit });
             void tries.refresh();
         } else await sayLimit(allowance);
     }
@@ -359,7 +359,7 @@ function makerFor(context, callbacks) {
 
 /**
  * @param {{ host: Element, api: object, camera: object, userId: string, getConfig?: () => object, toast?: Function, haptic?: Function,
- *   onUpgrade?: (said: { message: string, detail: string }) => Promise<void>|void, onShare?: (filter: object, how: { made: boolean }) => void }} context
+ *   onUpgrade?: (said: { message: string, detail: string, freeTries?: number }) => Promise<void>|void, onShare?: (filter: object, how: { made: boolean }) => void }} context
  *   onUpgrade opens God Mode's offer; onShare another share sheet than the plain one here
  * @returns {{ close(): void }}
  */

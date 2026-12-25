@@ -918,6 +918,14 @@ h3 { font-size: 1.45rem; }
 /* Memify's card has the longest words, and a narrow phone wraps one more line of card and of terms. */
 .god-mode-pitch-content:has([data-needs-memify]) { --rest: 716px; }
 @media (max-width: 374px) { .god-mode-pitch-content, .god-mode-pitch-content:has([data-needs-memify]) { --rest: 718px; } }
+/* Make a Filter's line above the cards; its second line only where Start God Mode stays in view. */
+.god-mode-context { display: grid; gap: 8px; text-align: center; }
+.god-mode-context p { margin: 0; color: var(--ink); font-size: 18px; }
+.god-mode-context p + p { color: var(--muted); font-size: 14px; }
+.god-mode-pitch-content:has(.god-mode-context) { --rest: 700px; }
+@media (max-width: 374px) { .god-mode-pitch-content:has(.god-mode-context) { --rest: 706px; } }
+.god-mode-pitch-content:has(.god-mode-context):has([data-needs-memify]) { --rest: 742px; }
+@media (max-height: 839px) { .god-mode-context p + p { display: none; } }
 .god-mode-pitch-grabber { justify-self: center; width: 60px; height: 6px; border-radius: 999px; background: rgba(0,0,0,.25); }
 :root[data-theme="dark"] .god-mode-pitch-grabber { background: rgba(255,255,255,.3); }
 :root[data-theme="dark"] dialog.modal:not(.reaction-picker-dialog)::before { background: rgba(255,255,255,.3); }

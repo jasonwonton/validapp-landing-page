@@ -3663,7 +3663,9 @@ function godModeBenefitHeading(headline = "See who likes you with") {
     return `<h2><span>${headline}</span> <span class="god-mode-pitch-brand"><img decoding="async" width="40" height="40" src="../assets/app/crown.webp" alt="">God Mode</span></h2>`;
 }
 
-function renderGodModePitch() {
+// `filters` (Make a Filter ran out of tries: what it says, and the free tries) leads with its card and
+// puts that line above; elsewhere the card is last, while Make a Filter is on for the account.
+function renderGodModePitch(filters = null) {
     const weeklyReveals = godModeRevealsPerWeek();
     // GodModeBenefit.offered: Memify's card last while the server offers it.
     const memify = Boolean(godModeMemify?.memifyOffered(api.user?.id));
@@ -3673,20 +3675,31 @@ function renderGodModePitch() {
     const content = $("#godModePitchTemplate").content.cloneNode(true);
     for (const count of content.querySelectorAll("[data-weekly-reveals]")) count.textContent = weeklyReveals;
     if (!memify) for (const node of content.querySelectorAll("[data-needs-memify]")) node.remove();
+    if (!filters && !(state.config?.enable_web_make_a_filter === true && state.config?.camera_filter_create_enabled === true)) {
+        for (const node of content.querySelectorAll("[data-needs-filters]")) node.remove();
+    } else content.querySelector("[data-free-tries]").textContent = filters?.freeTries || 3;
     for (const card of content.querySelectorAll(".god-mode-benefit-card")) card.insertAdjacentHTML("afterbegin", godModeBenefitHeading(card.dataset.headline));
+    if (filters) {
+        const said = document.createElement("div");
+        said.className = "god-mode-context";
+        said.append(...[filters.message, filters.detail].map((words) => Object.assign(document.createElement("p"), { textContent: words })));
+        const carousel = content.querySelector(".god-mode-benefit-carousel");
+        carousel.before(said);
+        carousel.prepend(carousel.querySelector("[data-needs-filters]"));
+    }
     $("#godModePitchBody").replaceChildren(content);
     renderGodModePitchActions(state.godModeBilling?.userId !== api.user?.id);
     $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });
 }
 
-function openGodModePitch() {
+function openGodModePitch(said = null) {
     if (hasActiveGodMode()) {
         renderGodModeCard();
         showToast("God Mode is already active");
         return;
     }
     state.godModePlan = "yearly";
-    renderGodModePitch();
+    renderGodModePitch(said?.message ? said : null);
     const dialog = $("#godModePitchDialog");
     if (!dialog.open) dialog.showModal();
     refreshEarnStatus(dialog);
