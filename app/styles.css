@@ -922,9 +922,9 @@ h3 { font-size: 1.45rem; }
 .god-mode-context { display: grid; gap: 8px; text-align: center; }
 .god-mode-context p { margin: 0; color: var(--ink); font-size: 18px; }
 .god-mode-context p + p { color: var(--muted); font-size: 14px; }
-.god-mode-pitch-content:has(.god-mode-context) { --rest: 700px; }
-@media (max-width: 374px) { .god-mode-pitch-content:has(.god-mode-context) { --rest: 706px; } }
-.god-mode-pitch-content:has(.god-mode-context):has([data-needs-memify]) { --rest: 742px; }
+.god-mode-pitch-content:has(.god-mode-context) { --rest: 712px; }
+@media (max-width: 374px) { .god-mode-pitch-content:has(.god-mode-context) { --rest: 718px; } }
+.god-mode-pitch-content:has(.god-mode-context):has([data-needs-memify]) { --rest: 750px; }
 @media (max-height: 839px) { .god-mode-context p + p { display: none; } }
 .god-mode-pitch-grabber { justify-self: center; width: 60px; height: 6px; border-radius: 999px; background: rgba(0,0,0,.25); }
 :root[data-theme="dark"] .god-mode-pitch-grabber { background: rgba(255,255,255,.3); }
