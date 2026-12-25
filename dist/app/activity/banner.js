@@ -1,6 +1,6 @@
 // ActivityLiveEvent.category + ActivityStore.bannerDuration. The event's
 // family groups the bell, but its kind determines the push switch.
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 
 const DURATION = 4_000;
 function category(kind) {

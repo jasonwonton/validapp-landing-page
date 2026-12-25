@@ -5,7 +5,7 @@
 // Views/Ask/AskStoryPicturePreview.swift.
 
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { COPY } from "./inbox-card-model.js";
 import { pictureActionsMarkup } from "./picture-card.js";
 import { COPY as PROMPT_COPY } from "./prompt-model.js";

@@ -2,7 +2,7 @@
 // for it after a boost, a school question or God Mode (BoostSentimentModal.swift,
 // FeedbackPromptManager.swift). Loaded on demand.
 
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { userMessage } from "../user-message.js";
 import { markRepliesSeen } from "./seen.js";
 
@@ -13,7 +13,7 @@ const HISTORY_REPLIES = 5;
 const BAD_PHOTO = "We couldn't use that photo. Please choose another one.";
 
 export const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
-const chevron = uiIcon("next");
+const chevron = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>';
 const spinner = '<span class="play-spinner" aria-hidden="true"></span>';
 
 let stylesheet = null;
@@ -79,7 +79,7 @@ export function openFeedbackSheet({ getAPI, current, feedbackId = null }) {
             <textarea id="feedbackText" maxlength="2000" aria-labelledby="feedbackIntro"></textarea>
             <div class="feedback-photo"><span>Photo (optional)</span><div data-feedback-photo></div><input id="feedbackPhoto" type="file" accept="image/*" aria-label="Add a photo" hidden></div>
             <p class="feedback-contact">Want a quicker response? DM us at <a href="https://www.instagram.com/play_valid/" target="_blank" rel="noopener">@play_valid</a> on Instagram or email <a href="mailto:support@validapp.lol">support@validapp.lol</a>.</p>
-            <a class="feedback-support" href="mailto:support@validapp.lol?subject=Valid%20Safety%20and%20Support">${uiIcon("shield-grid")}<span><strong>Safety &amp; Support</strong><small>Report a safety issue or get help with your account</small></span>${chevron}</a>
+            <a class="feedback-support" href="mailto:support@validapp.lol?subject=Valid%20Safety%20and%20Support">${uiIcon("shield-check")}<span><strong>Safety &amp; Support</strong><small>Report a safety issue or get help with your account</small></span>${chevron}</a>
             <p class="feedback-error" role="alert" hidden></p>
             <section class="feedback-history" aria-labelledby="feedbackHistoryTitle"><h3 id="feedbackHistoryTitle">Your feedback</h3><div data-feedback-list></div></section>
         </div>
@@ -106,7 +106,7 @@ export function openFeedbackSheet({ getAPI, current, feedbackId = null }) {
         photoURL = photo ? URL.createObjectURL(photo) : null;
         photoHost.innerHTML = photo
             ? `<div class="feedback-photo-attached"><img src="${photoURL}" width="72" height="72" decoding="async" alt=""><span><strong>Photo attached</strong><button type="button" data-feedback-remove-photo>Remove photo</button></span></div>`
-            : `<button class="feedback-add-photo" type="button" data-feedback-add-photo ${loadingPhoto ? "disabled" : ""}>${loadingPhoto ? `${spinner}Adding photo…` : `${uiIcon("photo-plus")}Add a photo`}</button>`;
+            : `<button class="feedback-add-photo" type="button" data-feedback-add-photo ${loadingPhoto ? "disabled" : ""}>${loadingPhoto ? `${spinner}Adding photo…` : `${uiIcon("photo")}Add a photo`}</button>`;
         render();
     }
     async function choosePhoto() {

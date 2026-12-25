@@ -1,7 +1,7 @@
 // The chat list's status line, the Memento streak label and its hourglass,
 // drawn as iOS 1.6033/1.6034 draw them (ChatInboxStatusLine,
 // ChatInboxStatusGlyph, MementoStreakLabel, MementoStreakHourglass).
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import {
     chatInboxStatusDate, chatInboxStatusLabel, compactChatTime, escapeChatHTML, inboxMessageNoun, isGroupChatSummary,
     streakAccessibilityLabel, streakAtRisk, streakBroken, streakCountdown, streakIsFinalHour, streakTimeLeft,
@@ -76,7 +76,7 @@ export function inboxStatusLineMarkup(status, chat, { now = Date.now() } = {}) {
     const label = chatInboxStatusLabel(status, { isGroup: isGroupChatSummary(chat), time });
     const timeMarkup = time ? `<time datetime="${escapeChatHTML(new Date(Date.parse(at)).toISOString())}">· ${escapeChatHTML(time)}</time>` : "";
     let inner;
-    if (status.kind === "failed") inner = `${uiIcon("alert-circle-filled", "chat-status-failed-icon")}<b>Didn't send · Tap to retry</b>`;
+    if (status.kind === "failed") inner = `<span class="chat-status-failed-icon" aria-hidden="true">!</span><b>Didn't send · Tap to retry</b>`;
     else if (status.kind === "plain") inner = `<span class="chat-status-text">${escapeChatHTML(status.text)}</span>`;
     else if (status.kind === "requested") inner = `${uiIcon("clock")}<span class="chat-status-word">Requested</span>`;
     else if (status.kind === "missedCall") inner = `<i class="chat-status-call" aria-hidden="true">${uiIcon(status.video ? "video" : "phone")}</i><b>Missed call</b>${timeMarkup}`;

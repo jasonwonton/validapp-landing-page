@@ -10,14 +10,13 @@
 // only names its sound, which every viewer's app then plays.
 
 import { createMediaKeys, setVideoSource } from "./contract.js";
-import { AUTO_TRIES, PickerLists, SoundWindow, autoCandidates, isReusable, latestStart, shuffled, soundDetail, soundLine, soundName, soundWindow, tagLine, trendingDetail, windowLength, windowTimes } from "./post-sound-model.js";
+import { AUTO_TRIES, PickerLists, autoCandidates, isReusable, latestStart, shuffled, soundDetail, soundLine, soundName, soundWindow, tagLine, trendingDetail, windowLength, windowTimes } from "./post-sound-model.js";
 import { clock } from "./post-editor-model.js";
 import { hasAudioTrack } from "./post-editor-sources.js";
 import { EDITOR_ICONS, editorStyles } from "./post-editor-style.js";
 import { POST_ICONS } from "./post-icons.js";
 import { openPostSheet } from "./post-sheets.js";
 import { esc } from "./view.js";
-import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 
 export const SOUND_COPY = Object.freeze({
@@ -216,7 +215,7 @@ export function createSounds({ api, userId, needsVideo = () => true }) {
                     return `<div class="fy-discover-row fy-snd-row">
                         <button type="button" class="fy-discover-row-main" data-fy-snd-play="${esc(item.id)}" aria-label="${on ? "Pause" : "Play"} ${esc(name)}">
                             <span class="fy-sound-art">${art ? `<img src="${esc(art)}" alt="" decoding="async">` : POST_ICONS.music}<i>${loading === item.id ? `<span class="fy-spinner is-small"></span>` : on ? EDITOR_ICONS.pause : POST_ICONS.play}</i></span>
-                            <span class="fy-discover-row-text"><strong class="${on ? "is-playing" : ""}">${esc(name)}${trend === "up" || trend === "new" ? ` <span class="fy-trend">${uiIcon("triangle-up", "fy-icon")}${trend === "new" ? "new" : ""}</span>` : ""}</strong><small>${esc(line)}</small>${item.tags?.length ? `<small class="fy-snd-tags">${esc(tagLine(item))}</small>` : ""}</span>
+                            <span class="fy-discover-row-text"><strong class="${on ? "is-playing" : ""}">${esc(name)}${trend === "up" || trend === "new" ? ` <span class="fy-trend">${trend === "new" ? "new" : "▲"}</span>` : ""}</strong><small>${esc(line)}</small>${item.tags?.length ? `<small class="fy-snd-tags">${esc(tagLine(item))}</small>` : ""}</span>
                         </button>
                         <button type="button" class="fy-snd-use" data-fy-snd-use="${esc(item.id)}" aria-label="Use ${esc(name)}" ${preparing ? "disabled" : ""}>${preparing === item.id ? `<span class="fy-spinner is-small" aria-hidden="true"></span>` : "Use"}</button></div>`;
                 };
@@ -619,10 +618,7 @@ export function createStrip(host, { part, resizable, playhead, onBegin, onChange
     slide.addEventListener("scroll", () => {
         if (applying || grip) return;
         if (!moving) { moving = true; onBegin(); }
-        const second = Math.trunc(part.start);
         part.move(slide.scrollLeft / scale());
-        // SoundTrimStrip: a tick as the start passes a second, and at a trim's limit.
-        if (Math.trunc(part.start) !== second) window.ValidPreferences?.haptic?.("selection");
         slide.setAttribute("aria-valuetext", `Starts at ${clock(part.start)}, ${clock(part.length)} long`);
         draw();
         onChange(part);
@@ -650,9 +646,8 @@ export function createStrip(host, { part, resizable, playhead, onBegin, onChange
         handle.addEventListener("pointermove", (event) => {
             if (!grip || !handle.hasPointerCapture(event.pointerId)) return;
             const seconds = (event.clientX - grip.x) / scale();
-            const before = part.start, { length } = part;
+            const before = part.start;
             if (start) { part.trimStart(grip.start + seconds); left += (part.start - before) * scale(); } else part.trimEnd(grip.end + seconds);
-            if (part.length !== length && (part.length <= SoundWindow.MINIMUM || part.length >= part.longest)) window.ValidPreferences?.haptic?.("selection");
             layout();
             onChange(part);
         });

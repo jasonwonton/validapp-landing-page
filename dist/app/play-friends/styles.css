@@ -14,8 +14,9 @@
     color: var(--on-peach);
     font-size: 13px;
     font-weight: 700;
+    line-height: 1.2;
 }
-.play-friends-tag .ui-icon { width: 15px; height: 15px; --weight: 10.5; }
+.play-friends-tag .ui-icon { width: 14px; height: 14px; }
 /* Short screens (iPhone SE): the pill's row comes out of the choice buttons,
    as styles.css already trades choice height for artwork, so Shuffle, Nominate
    and Skip stay above the tab bar. */

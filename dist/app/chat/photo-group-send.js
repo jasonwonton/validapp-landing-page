@@ -1,5 +1,5 @@
 import { photoPipeline } from "./media.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { MAX_GROUP_PHOTOS } from "./photo-groups.js";
 import {
     MAX_MEDIA_AUTOMATIC_ATTEMPTS, chatTextSendIsRetryable, deliveringMediaRecords, listChatMediaOutbox,

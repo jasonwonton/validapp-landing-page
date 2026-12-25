@@ -1,9 +1,13 @@
 // Server announcement banner, matching iOS BannerNotificationView: icon by
 // type, one-line title, two-line message, a chevron when it links somewhere,
 // ✕ only when dismissible, springing down from the top. Loaded on demand.
-import { uiIcon } from "./ui-icons-more.js";
 const DISMISSED_KEY = "valid:dismissed-banners";
-const ICONS = { info: "megaphone", warning: "warning-filled", error: "close-circle-filled", success: "checkmark-circle-filled" };
+const ICONS = {
+    info: '<path d="M12 3.5 13.8 9l5.7 1.8-5.7 1.8L12 18.2l-1.8-5.6-5.7-1.8L10.2 9 12 3.5Z"/><path d="m18.5 15.5.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7.7-2.1Z"/>',
+    warning: '<path d="M10.3 4.2a2 2 0 0 1 3.4 0l7.6 13.2a2 2 0 0 1-1.7 3H4.4a2 2 0 0 1-1.7-3l7.6-13.2Z"/><path class="banner-icon-cut" d="M12 9.5v4.5M12 17v.2"/>',
+    error: '<circle cx="12" cy="12" r="9"/><path class="banner-icon-cut" d="m9 9 6 6m0-6-6 6"/>',
+    success: '<circle cx="12" cy="12" r="9"/><path class="banner-icon-cut" d="m8 12.5 2.7 2.7L16.5 9.5"/>',
+};
 
 function dismissedIds() {
     try {
@@ -56,7 +60,7 @@ export function showBanner(banner) {
     const body = document.createElement(hasAction ? "button" : "div");
     body.className = "app-banner-body";
     if (hasAction) body.type = "button";
-    body.innerHTML = `${uiIcon(ICONS[type], "app-banner-icon")}<span class="app-banner-copy"><strong></strong><small></small><span class="visually-hidden"></span></span>${hasAction ? `<span class="app-banner-chevron" aria-hidden="true">${uiIcon("next")}</span>` : ""}`;
+    body.innerHTML = `<svg class="app-banner-icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[type]}</svg><span class="app-banner-copy"><strong></strong><small></small><span class="visually-hidden"></span></span>${hasAction ? '<span class="app-banner-chevron" aria-hidden="true">›</span>' : ""}`;
     body.querySelector("strong").textContent = String(banner.title || "");
     body.querySelector("small").textContent = String(banner.message || "");
     if (hasAction) body.querySelector(".visually-hidden").textContent = `, ${banner.action_text || "Open link"}`;
@@ -80,7 +84,7 @@ export function showBanner(banner) {
         close.type = "button";
         close.className = "app-banner-close";
         close.setAttribute("aria-label", "Dismiss");
-        close.innerHTML = uiIcon("close-circle-filled");
+        close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></svg>';
         close.addEventListener("click", dismiss);
         root.append(close);
     }

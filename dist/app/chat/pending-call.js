@@ -2,7 +2,7 @@
 // ChatPendingCallNoticePolicy, ChatPendingCallNoticeCard): the call button
 // first says who won't be called, over the message bar. Loaded at that tap.
 
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { escapeChatHTML } from "./models.js";
 
 /** The card's title for `count` people still invited, some of them named. */

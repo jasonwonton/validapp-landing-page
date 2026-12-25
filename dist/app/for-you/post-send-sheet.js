@@ -176,8 +176,8 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
         const canChange = (current.kind === "postingAs" || current.kind === "chooseProfile") && identities;
         const focused = document.activeElement?.matches?.("[data-fy-send-caption]") && root.contains(document.activeElement);
         const caret = focused ? document.activeElement.selectionEnd : null;
-        root.innerHTML = `<div class="fy-send-row${selected ? " is-on" : ""}" role="button" tabindex="0" data-haptic="selection" data-fy-send-toggle aria-label="${POST_COPY.postToForYou}" aria-pressed="${selected}">
-                <span class="fy-send-icon">${POST_ICONS.forYou}</span>
+        root.innerHTML = `<div class="fy-send-row${selected ? " is-on" : ""}" role="button" tabindex="0" data-fy-send-toggle aria-label="${POST_COPY.postToForYou}" aria-pressed="${selected}">
+                <span class="fy-send-icon">${POST_ICONS.stack}</span>
                 <span class="fy-send-words"><strong>${POST_COPY.postToForYou}</strong>
                 ${canChange ? `<button type="button" class="fy-send-change" data-fy-send-change aria-label="Change profile" ${goingPublic ? "disabled" : ""}>${esc(text)}<b> · Change</b></button>` : `<small>${esc(text)}</small>`}</span>
                 <span class="fy-send-mark">${selected ? POST_ICONS.checkOn : POST_ICONS.radioOff}</span>
@@ -296,14 +296,12 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
          * ignored: the camera's caption never reaches For You. `sound`: the
          * one the review laid under a video, credited when it is Valid's.
          */
-        async post({ blob, kind: mediaKind = kind, durationMs = null, poster = null, cameraFilterId = null, cameraChallenge = null, sound = null } = {}) {
+        async post({ blob, kind: mediaKind = kind, durationMs = null, poster = null, cameraFilterId = null, sound = null } = {}) {
             const profile = identity();
             if (!selected || goingPublic || !profile || !blob) return false;
             const picked = keepAudience(profile, audience);
             const body = { caption, audience: picked, text_overlays: [] };
             if (cameraFilterId) body.camera_filter_id = cameraFilterId;
-            // The video's Play button opens the same challenge (PostsAPI.swift camera_challenge).
-            if (cameraChallenge && mediaKind === "video") body.camera_challenge = cameraChallenge;
             if (mediaKind === "video") {
                 if (sound && !sound.fromDevice) Object.assign(body, soundFields(sound));
             } else {
@@ -318,7 +316,7 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
                 if (!direct && !(ingestAnnounced(config()) && api.ingestUsable())) return false;
                 media = [direct
                     ? { blob, contentType: "video/mp4", requestId: crypto.randomUUID(), durationMs, poster, path: "direct" }
-                    : { blob, contentType: blob.type || "video/mp4", requestId: crypto.randomUUID(), durationMs, poster, path: "ingest" }];
+                    : { blob, contentType: blob.type || "video/mp4", requestId: crypto.randomUUID(), durationMs, path: "ingest" }];
             } else {
                 // A captured photo is already the app's JPEG; a canvas redraw keeps no metadata.
                 const { renderCapturedPhoto } = await import("./post-render.js");

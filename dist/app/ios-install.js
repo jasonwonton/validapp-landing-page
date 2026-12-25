@@ -1,9 +1,8 @@
 // iPhone and iPad have no install prompt: Add to Home Screen lives in Safari's
 // Share menu, and Web Push only works in the installed app. This sheet shows the
 // steps where Android shows its install button. Loaded on demand.
-import { uiIcon } from "./ui-icons-more.js";
-const SHARE_ICON = uiIcon("upload");
-const ADD_ICON = uiIcon("add-box");
+const SHARE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M8 10.5H6.5A1.5 1.5 0 0 0 5 12v7.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V12a1.5 1.5 0 0 0-1.5-1.5H16"/></svg>';
+const ADD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>';
 const APP_ICON = '<img src="../assets/pwa/icon-192.png" alt="" width="28" height="28" decoding="async">';
 
 export function openIOSInstallSheet({ onClose } = {}) {

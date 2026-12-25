@@ -4,12 +4,11 @@
 // selection kept centred, a light haptic on change, and a horizontal swipe
 // on the preview stepping through lenses with wraparound.
 import { setRuntimeStyles } from '../runtime-style.js';
-import { uiIcon } from '../ui-icons-more.js';
 
 const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const reducedMotion = () => matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-export function createLensCarousel({ container, lenses, onSelect, selected = 'original', swipeTarget = null, onExplore = null, haptic = kind => window.ValidPreferences?.haptic?.(kind) }) {
+export function createLensCarousel({ container, lenses, onSelect, selected = 'original', swipeTarget = null, haptic = kind => window.ValidPreferences?.haptic?.(kind) }) {
     let items = [...lenses], current = selected, loadingId = null, busy = false, disabled = false;
     const root = document.createElement('div');
     root.className = 'lens-carousel';
@@ -26,10 +25,9 @@ export function createLensCarousel({ container, lenses, onSelect, selected = 'or
                 : '<span class="lens-original-mark" aria-hidden="true"></span>';
             return `<button type="button" class="lens-carousel-item" data-lens-id="${escapeHTML(lens.id)}" aria-label="${escapeHTML(lens.name)}" aria-pressed="false"><span class="lens-circle"><span class="lens-gradient"></span>${icon}<span class="lens-spinner" aria-hidden="true"></span></span><span class="lens-title">${escapeHTML(lens.name)}</span></button>`;
         }).join('');
-        if (onExplore) track.insertAdjacentHTML('afterbegin', `<button type="button" class="lens-carousel-item" data-lens-explore aria-label="Explore"><span class="lens-circle"><span class="lens-gradient lens-explore"></span>${uiIcon('grid-filled')}</span><span class="lens-title">Explore</span></button>`);
         // Gradients come from data, and the CSP forbids inline style
         // attributes, so they go through the trusted runtime stylesheet.
-        for (const button of track.querySelectorAll('[data-lens-id]')) {
+        for (const button of track.children) {
             const lens = items.find(item => item.id === button.dataset.lensId);
             setRuntimeStyles(button.querySelector('.lens-gradient'), { background: `linear-gradient(135deg, ${lens.colors[0]}, ${lens.colors[1]})` });
         }
@@ -37,7 +35,7 @@ export function createLensCarousel({ container, lenses, onSelect, selected = 'or
     }
 
     function sync(animated = true) {
-        for (const button of track.querySelectorAll('[data-lens-id]')) {
+        for (const button of track.children) {
             const isSelected = button.dataset.lensId === current;
             button.classList.toggle('is-selected', isSelected);
             button.setAttribute('aria-pressed', String(isSelected));
@@ -72,7 +70,7 @@ export function createLensCarousel({ container, lenses, onSelect, selected = 'or
 
     track.addEventListener('click', event => {
         const button = event.target.closest('.lens-carousel-item');
-        if (button?.matches('[data-lens-explore]')) { if (!disabled) onExplore(); } else if (button) select(button.dataset.lensId);
+        if (button) select(button.dataset.lensId);
     });
 
     // Swipe on the preview: at least 44 px sideways and clearly more sideways

@@ -5,7 +5,7 @@
 // where to play it instead of Play.
 import { mediaImageMarkup } from '../media-url.js';
 import { userMessage } from '../user-message.js';
-import { uiIcon } from '../ui-icons-more.js';
+import { uiIcon } from '../ui-icons.js';
 import { leaderboardMarkup } from './leaderboard.js';
 
 const APP_STORE_URL = 'https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062';

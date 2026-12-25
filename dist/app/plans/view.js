@@ -1,6 +1,6 @@
 import { joinedLine, title } from "./strip.js";
-import { albumViews, swapLabel } from "./album-swap.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { albumViews } from "./album-swap.js";
+import { uiIcon } from "../ui-icons.js";
 import { escapeChatHTML as esc, safeMediaURL } from "../chat/models.js";
 import { actions, activities, albumMedia, reviewTitle, selectionLimit, times, whenText } from "./model.js";
 
@@ -16,12 +16,12 @@ export const action = (key, label, style = "", id = "", off = false, icon = "") 
 const tip = text => text ? `<p class="pl-tip">${esc(text)}</p>` : "";
 const heading = text => `<h3>${esc(text)}</h3>`;
 const screenTitle = text => `<p class="pl-title" aria-hidden="true">${esc(text)}</p>`;
-const pinIcon = uiIcon("place");
-const calendarIcon = uiIcon("calendar");
-const linkIcon = uiIcon("link");
-const cancelIcon = uiIcon("close-circle");
-const leaveIcon = uiIcon("walk");
-const schoolIcon = uiIcon("bank");
+const pinIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.4"/></svg>';
+const calendarIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+const linkIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg>';
+const cancelIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/></svg>';
+const leaveIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9.5" cy="4" r="1.8" fill="currentColor" stroke="none"/><path d="M9.5 8.5v5.5l3 2.5 1 5M9.5 14l-1.5 4-3 3.5M5 13l1-3.5 3.5-1 3 3 2.5.5M16 7h5.5m-2.3-2.3L21.5 7l-2.3 2.3"/></svg>';
+const schoolIcon = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9 12 4l8.5 5ZM5.5 9.5v7.5M9.8 9.5v7.5M14.2 9.5v7.5M18.5 9.5v7.5M3.5 19.5h17"/></svg>';
 
 // PlanInviteCopy.names: "Maya", "Maya and Alex", "Maya, Jaden and Alex".
 export function nameList(names) {
@@ -180,7 +180,7 @@ export function chooseWhen(d) {
 const places = ["School","The park","The mall","My place","Your place"];
 const place = (d,label) => `${label ? heading(label) : ""}${chips("place",Object.fromEntries(places.map(p=>[p,p])),d.where)}
     <div class="pl-place">${pinIcon}<input name="where" maxlength="60" value="${esc(d.where)}" placeholder="Or type a place" aria-label="Where" autocomplete="off">
-    <button type="button" data-plan="clear-place" aria-label="Clear"${d.where ? "" : " hidden"}>${uiIcon("close-circle-filled")}</button></div>
+    <button type="button" data-plan="clear-place" aria-label="Clear"${d.where ? "" : " hidden"}>${uiIcon("close")}</button></div>
     <div class="pl-under">${tip("Only people in the plan see this.")}<small data-count="where"${d.where ? "" : " hidden"}>${(d.where || "").length}/60</small></div>`;
 function choices(d) {
     const month = new Date().getMonth() + 1;
@@ -204,7 +204,7 @@ export function whenStep(d) {
         + chooseWhen(d) + place(d,"Where? (optional)")
         + `<label>Add a note (optional)<input name="note" maxlength="140" value="${esc(d.note)}" placeholder="Bring a jacket" autocomplete="off"></label>
         <div class="pl-under"><span></span><small data-count="note"${d.note ? "" : " hidden"}>${(d.note || "").length}/140</small></div>`
-        + `<p class="pl-tip pl-explains">${uiIcon("sparkles")}<span>Once someone's in, you'll add your pics to one Hangout together.</span></p>`;
+        + tip("Once someone's in, you'll add your pics to one Hangout together.");
 }
 export function sentView(plan) {
     const what = plan.activity?.text || plan.activity?.label || "Hangout", time = whenText(plan.when);
@@ -219,11 +219,11 @@ function whoSees(d,api) {
     const list = friends.map(p => `<li>${face(p,api)}${esc(shortName(p))}</li>`).join("");
     const limit = selectionLimit(d), rows = d.showPing ? askable(d) : [];
     return heading("Who sees it") + `<section class="pl-card pl-sees">
-        <button type="button" class="pl-line" data-plan="audience" aria-expanded="${!!d.showAudience}">${uiIcon("group")}
+        <button type="button" class="pl-line" data-plan="audience" aria-expanded="${!!d.showAudience}">${uiIcon("person-2-fill")}
             <span class="pl-summary">Your friends${count}<small>In their Recent. No push to everyone.</small></span><span class="pl-turn">${uiIcon("next")}</span></button>`
         + (d.showAudience ? (list ? `<ul class="pl-audience">${list}</ul>` : d.cursor ? "" : tip("None of your friends can see it yet."))
             + (d.cursor ? action("more-audience","Load more") : "") : "")
-        + `<hr><button type="button" class="pl-line" data-plan="ping" aria-expanded="${!!d.showPing}">${uiIcon("bell-filled")}
+        + `<hr><button type="button" class="pl-line" data-plan="ping" aria-expanded="${!!d.showPing}">${uiIcon("bell")}
             <span class="pl-summary">Also ping${d.picked.length ? ": "+esc(invitedNames(d).join(", ")) : ""}<small>They get a notification</small></span>
             <b>${d.showPing ? "Done" : d.picked.length ? "Edit" : "Add"}</b></button>`
         + (d.showPing ? `<div class="pl-people">${tip(limitText(d))}${rows.map(p=>friendRow(d,p,api,limit)).join("") || tip("Friends you can invite show up here.")}</div>
@@ -258,7 +258,7 @@ function invitation(plan,api,viewer) {
     return `<header class="pl-organizer">${face(plan.organizer,api)}<h3>${esc(name)} wants to hang out</h3></header>
         <section class="pl-card">${fact(plan.activity?.emoji ? esc(plan.activity.emoji) : uiIcon("sparkles"),activity(plan))}
         ${fact(calendarIcon,whenText(plan.when))}${fact(pinIcon,plan.where)}
-        ${fact(uiIcon("person-2"),inviteGroup(plan,viewer))}${fact(uiIcon("chat"),plan.note && "“"+plan.note+"”")}</section>
+        ${fact(uiIcon("person-2-fill"),inviteGroup(plan,viewer))}${fact(uiIcon("chat"),plan.note && "“"+plan.note+"”")}</section>
         ${plan.copy?.chat_shared_with_later_joiners ? tip("Others who accept later join this chat too.") : ""}
         <p class="pl-yes">Tap I'm in and you'll add your pics to one Hangout together.</p>
         ${action("accept","I'm in","pl-primary")}${action("another","Another time","pl-secondary")}${action("pass","Not now","pl-quiet")}
@@ -330,7 +330,7 @@ export function detail(p,history,api,viewer) {
 export const media = albumMedia;
 export const isMember = page => page.view === "member" && ["organizer","member"].includes(page.role);
 export const canAdd = (page, config) => isMember(page) && page.chat_id && page.can_add && page.pics_left > 0 && config?.plans_memento_enabled === true;
-const status = {checking:["Checking for School","clock"], review:["Under review","eye-alert"], kept_off:["Not on School","lock-filled"], on_school:["On School","checkmark-circle-filled"], off:["Only in the Hangout","lock-filled"]};
+const status = {checking:["Checking for School","clock"], review:["Under review","eye-slash"], kept_off:["Not on School","lock-filled"], on_school:["On School","checkmark-circle-filled"], off:["Only in the Hangout","lock-filled"]};
 const duration = ms => ms > 0 ? Math.floor(ms/60000)+":"+String(Math.round(ms/1000)%60).padStart(2,"0") : "";
 function tiles(items,page,api,badges = false) {
     return `<div class="pl-album">${items.map(pic => {
@@ -359,7 +359,7 @@ export function album(page,api,config,viewer) {
         body += `<details class="pl-card pl-sharing"><summary>${schoolIcon}School sharing<span class="pl-turn">${uiIcon("next")}</span></summary>
             <button type="button" class="pl-school" data-plan="school" role="switch" aria-checked="${page.show_on_school === true}">Show my pics on School<span></span></button>
             ${tip("Your school sees them on the Hangout card once they're checked. Where stays private.")}
-            ${removes ? "<hr>"+action("remove","Take the School card down","pl-danger","",false,"trash") : ""}</details>`;
+            ${removes ? "<hr>"+action("remove","Take the School card down","pl-danger") : ""}</details>`;
     }
     body += `<div class="pl-album-head"><h3>Album</h3>${adds ? action("take","Add a pic","pl-small","",false,"camera-filled") : ""}
         ${adds && page.can_add_from_library ? `<button type="button" class="pl-round" data-plan="library" aria-label="Add from camera roll">${uiIcon("photo")}</button>` : ""}</div>`;
@@ -367,7 +367,7 @@ export function album(page,api,config,viewer) {
         body += `<input hidden type="file" name="take" capture="environment" accept="image/*">
             ${page.can_add_from_library ? `<input hidden type="file" name="library" accept="image/*${page.can_add_videos ? ",video/*" : ""}">` : ""}`;
     }
-    body += items.length ? tiles(items,page,api) : `<div class="pl-empty">${uiIcon("photo-stack")}<p>No pics yet</p></div>`;
+    body += items.length ? tiles(items,page,api) : `<div class="pl-empty">${uiIcon("photo")}<p>No pics yet</p></div>`;
     if (page.next_cursor) body += action("more-album","Load more pics","pl-quiet");
     if (member && page.chat_id) body += action("chat","Open chat","pl-quiet");
     return body;
@@ -391,6 +391,6 @@ export function photoView(page,index,api,shares) {
             ${action("next","Next","pl-key","",index === items.length - 1 && !page.next_cursor)}
         </div>
         <section class="pl-viewer" data-album-item="${esc(pic.item_id)}">${content || tip("No pics here anymore.")}</section>
-        ${views.length > 1 ? '<button type="button" class="pl-button" data-album-swap aria-label="Show alternate Memento view">' + swapLabel(false) + '</button>' : ""}
+        ${views.length > 1 ? '<button type="button" class="pl-button" data-album-swap aria-label="Show alternate Memento view">⇄ Alternate view</button>' : ""}
         ${tip(pic.caption)}${shares ? '<div class="pl-story"></div>' : ""}`;
 }

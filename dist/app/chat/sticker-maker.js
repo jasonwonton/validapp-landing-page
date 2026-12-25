@@ -265,7 +265,7 @@ export function createStickerMaker({
             points = normalized;
             setReady(true);
             setStatus("Loop ready. Save it, or draw again to refine the cut.");
-            softHaptic?.("medium");
+            softHaptic?.();
         }
         draw();
     }

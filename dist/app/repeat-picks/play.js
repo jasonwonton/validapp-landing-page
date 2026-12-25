@@ -2,7 +2,7 @@
 import { BLOCK_CHANGE_EVENT } from "../api.js";
 import { escapeChatHTML, safeMediaURL, SAY_HI_WAVE } from "../chat/models.js";
 import { mediaImageMarkup } from "../media-url.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { ensureStyles, validId } from "./shared.js";
 
 let active;

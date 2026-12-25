@@ -5,7 +5,7 @@
 // rows [data-activity-row="<entry id>"] (with data-activity-index, its place
 // in the whole list, for paging). No inline styles (the CSP allows none).
 
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { faceLetter, isForYouProfile } from "./model.js";
 import { mediaImageMarkup } from "../media-url.js";
 

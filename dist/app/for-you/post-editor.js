@@ -7,7 +7,6 @@
 // then placed with the video alone at full size. Edits change the recorder's
 // project at once; Next makes and posts what plays here.
 
-import { uiIcon } from "../ui-icons-more.js";
 import {
     MINIMUM_CLIP, SPEEDS, TEXT_MIN_SHOW, TRIMMED_NOTE, clipSeconds, clock, clockTenths, newText, speedTitle,
 } from "./post-editor-model.js";
@@ -62,7 +61,7 @@ export function createClipEditor(flow, { project, onBack, onNext, onSaveDraft, i
         return `<div class="fy-ed" data-fy-ed>
             <div class="fy-ed-top" data-fy-ed-top>
                 <div><button type="button" class="fy-ed-back" data-fy-ed-back aria-label="Back to camera">${POST_ICONS.back}</button><span data-fy-ed-length></span></div>
-                <button type="button" class="fy-ed-save" data-haptic="manual" data-fy-ed-save>${POST_ICONS.save}<span>Save draft</span></button>
+                <button type="button" class="fy-ed-save" data-fy-ed-save>${POST_ICONS.save}<span>Save draft</span></button>
                 <button type="button" class="fy-ed-done" data-fy-ed-next>Next</button>
             </div>
             <div class="fy-ed-preview"><div class="fy-ed-stage" data-fy-ed-stage>
@@ -380,14 +379,14 @@ export function createClipEditor(flow, { project, onBack, onNext, onSaveDraft, i
         if (!model.texts.length) return editText(newText());
         const picked = await actionSheet({
             title: "Text", actions: [
-                ...(model.canAddText ? [{ label: "Add text", value: { add: true }, icon: POST_ICONS.plus }] : []),
+                ...(model.canAddText ? [{ label: "Add text", value: { add: true } }] : []),
                 ...model.texts.map((text) => ({ label: [...text.text].slice(0, 35).join(""), value: { id: text.id } })),
             ],
         });
         if (!picked || !root) return;
         if (picked.add) return editText(newText());
         const text = model.texts.find((item) => item.id === picked.id);
-        const what = await actionSheet({ title: [...text.text].slice(0, 35).join(""), actions: [{ label: "Edit text", value: "edit", icon: POST_ICONS.pencil }, { label: "Set timing", value: "timing", icon: uiIcon("clock") }] });
+        const what = await actionSheet({ title: [...text.text].slice(0, 35).join(""), actions: [{ label: "Edit text", value: "edit" }, { label: "Set timing", value: "timing" }] });
         if (!root) return;
         if (what === "edit") editText(text);
         if (what === "timing") openTiming(text);

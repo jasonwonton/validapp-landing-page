@@ -17,8 +17,9 @@
 .activity-screen-header { grid-template-columns: 44px minmax(0, 1fr) 44px; }
 .activity-screen-header h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: 1.15rem;
     font-weight: 400;
+    line-height: 1.2;
     text-align: center;
 }
 
@@ -35,6 +36,7 @@
     color: var(--ink);
     font-size: 16px;
     font-weight: 400;
+    line-height: 1.2;
 }
 
 .activity-rows { margin: 0; padding: 0; list-style: none; }
@@ -118,7 +120,7 @@
     border-radius: 50%;
     box-shadow: 0 0 0 2px var(--aqua);
 }
-.activity-action-badge .ui-icon { width: 11.25px; height: 11.25px; --weight: 10.5; }
+.activity-action-badge .ui-icon { width: 11px; height: 11px; }
 .activity-action-badge.tone-pink { background: var(--heart-pink); color: var(--white); }
 .activity-action-badge.tone-teal { background: var(--dark-teal); color: var(--white); }
 .activity-action-badge.tone-accent { background: var(--peach); color: var(--on-peach); }
@@ -129,13 +131,14 @@
     display: grid;
     gap: 2px;
     font-size: 15px;
+    line-height: 1.3;
     overflow-wrap: anywhere;
 }
 .activity-joiner, .activity-what, .activity-profile-line, .activity-friend-detail { color: var(--muted); }
-.activity-time, .activity-friend-time { color: var(--text-quiet); }
+.activity-time, .activity-friend-time { color: color-mix(in srgb, var(--muted) 86%, transparent); }
 .activity-time { white-space: nowrap; }
 .activity-profile-line, .activity-friend-time { font-size: 12px; }
-.activity-profile-line, .activity-friend-detail { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.activity-profile-line, .activity-friend-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity-unread-dot {
     flex: 0 0 10px;
     height: 10px;
@@ -183,7 +186,7 @@
     text-align: start;
 }
 .activity-person .activity-face { flex: 0 0 44px; }
-.activity-person .ui-icon { width: 16.25px; height: 16.25px; margin-left: auto; color: var(--muted); }
+.activity-person .ui-icon { width: 13px; height: 13px; margin-left: auto; color: var(--muted); }
 .activity-others { margin: 16px; color: var(--muted); font-size: 14px; }
 
 .activity-row [data-activity-thumbnail] {
@@ -255,12 +258,12 @@
     font-size: 24px;
 }
 .activity-live-icon.is-pink { background: var(--soft-pink); }
-.activity-live-copy { display: grid; gap: 2px; min-width: 0; }
-.activity-live-copy strong { font-size: 16px; white-space: nowrap; overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; }
-.activity-live-copy small { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-block: .2em .05em; margin-block: -.2em -.05em; }
+.activity-live-copy { display: grid; gap: 2px; min-width: 0; line-height: 1.2; }
+.activity-live-copy strong { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.activity-live-copy small { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .activity-live-copy :empty { display: none; }
 .activity-live-close { display: grid; place-items: center; flex: 0 0 44px; height: 44px; padding: 0; margin-right: 10px; }
-.activity-live-close .ui-icon { color: var(--muted); width: 30px; height: 30px; padding: 6px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); --weight: 10.5; }
+.activity-live-close .ui-icon { color: var(--muted); width: 28px; height: 28px; padding: 6px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); }
 @media (max-width: 350px) {
     .activity-live-open { gap: 8px; padding-inline: 8px 2px; }
     .activity-live-close { margin-right: 4px; }
@@ -269,10 +272,10 @@
 
 /* NotificationRepromptSheet (./reprompt.js). */
 .notification-reprompt .notification-reprompt-content { justify-items: center; gap: 14px; padding: 10px 24px 28px; text-align: center; }
-.notification-reprompt-bell { font-size: 40px; }
-.notification-reprompt h2 { margin: 0; font-size: 22px; font-weight: 400; }
+.notification-reprompt-bell { font-size: 40px; line-height: 1.2; }
+.notification-reprompt h2 { margin: 0; font-size: 22px; font-weight: 400; line-height: 1.2; }
 .notification-reprompt-content > strong { font-size: 18px; }
-.notification-reprompt p { margin: 0; color: var(--muted); font-size: 15px; }
+.notification-reprompt p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.35; }
 .notification-reprompt .primary-button { width: 100%; }
 .notification-reprompt-later { min-height: 44px; padding: 0 20px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 15px; cursor: pointer; }
 .ui-sheet.notification-reprompt { width: 100%; max-width: 640px; margin: auto auto 0; padding: 0; border: 0; border-radius: 24px 24px 0 0; background: var(--aqua); }

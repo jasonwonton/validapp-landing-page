@@ -23,11 +23,11 @@ export class GameRecording {
             }
         } catch (_) { /* Camera recording still works when optional audio is unavailable. */ }
     }
-    start(canvas,presentation={},{recordFps=30,bitrate=3000000}={}) {
+    start(canvas,presentation={}) {
         const mimeType=recordingType(); if (!mimeType) throw new Error('Video recording is unavailable in this browser. Try the latest Chrome.');
-        this.stream=canvas.captureStream(recordFps);
+        this.stream=canvas.captureStream(30);
         for (const track of this.destination?.stream.getAudioTracks() || []) this.stream.addTrack(track);
-        this.recorder=new MediaRecorder(this.stream,{mimeType,videoBitsPerSecond:bitrate});
+        this.recorder=new MediaRecorder(this.stream,{mimeType,videoBitsPerSecond:3000000});
         this.done=new Promise((resolve,reject)=>{
             this.recorder.ondataavailable=({data})=>{ if (data.size) this.chunks.push(data); if (this.chunks.reduce((n,c)=>n+c.size,0)>40000000) { this.recorder.stop(); reject(new Error('The recording is too large. Please retry.')); } };
             this.recorder.onerror=()=>reject(new Error('The video could not be recorded. Please retry.'));

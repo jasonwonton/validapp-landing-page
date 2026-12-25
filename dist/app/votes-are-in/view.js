@@ -4,7 +4,6 @@
 // close, back, next, done, retry, share-card / share-reveal (with
 // data-method="share" | "save"), open, chat. The entry is one button,
 // [data-votes-are-in-entry]. No inline styles (the CSP allows none).
-import { uiIcon } from "../ui-icons-more.js";
 
 function escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -19,7 +18,7 @@ export function entryMarkup({ title, subtitle, expiry, share, imageURL }) {
         <span class="votes-entry-copy">
             <strong>${escapeHTML(title)}</strong>
             <span class="votes-entry-subtitle">${escapeHTML(subtitle)}</span>
-            <small>${uiIcon("clock")}${escapeHTML(expiry)}</small>
+            <small><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.5"/><path d="M8 3.5V8H5"/></svg>${escapeHTML(expiry)}</small>
             <span class="votes-entry-share">${escapeHTML(share)}</span>
         </span>
     </button>`;
@@ -43,7 +42,9 @@ export function shareTrayMarkup({ label, shareLabel, saveLabel, methods, sharing
         <span class="votes-share-tab" aria-hidden="true">${escapeHTML(label)}</span>
         ${methods.map((method) => `<button class="votes-share-option" type="button" data-votes-action="${escapeHTML(action)}" data-method="${escapeHTML(method)}" ${sharing ? "disabled" : ""} ${busyMethod === method ? 'aria-busy="true"' : ""}${extraAttributes ? ` ${extraAttributes}` : ""}>
             <span class="votes-share-icon" aria-hidden="true">
-                ${uiIcon(method === "save" ? "save-down" : "upload")}
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="${method === "save" ? "M12 3v13m-5-5 5 5 5-5M4 21h16" : "M12 15V2m-4 4 4-4 4 4M7.5 9H5v12h14V9h-2.5"}"/>
+                </svg>
             </span>
             <span>${escapeHTML(method === "save" ? saveLabel : shareLabel)}</span>
         </button>`).join("")}
@@ -69,7 +70,7 @@ function noteLine(state, place) {
 function cardPage(state) {
     const { copy } = state;
     const next = state.hasRevealPage
-        ? `<button class="votes-step ${state.sharedCard ? "primary" : ""}" type="button" data-votes-action="next">${escapeHTML(copy.seeWhoPickedYou)}${uiIcon("next")}</button>`
+        ? `<button class="votes-step ${state.sharedCard ? "primary" : ""}" type="button" data-votes-action="next">${escapeHTML(copy.seeWhoPickedYou)}</button>`
         : `<button class="votes-step ${state.sharedCard ? "primary" : ""}" type="button" data-votes-action="done">${escapeHTML(copy.done)}</button>`;
     return `<div class="votes-page votes-page-card">
         <div class="votes-card-group">
@@ -141,7 +142,7 @@ function revealPage(state) {
         ${openedEnvelope(envelope)}
         ${shareTray(state, true)}
         ${noteLine(state, "envelope")}
-        ${state.chatAvailable ? `<button class="votes-step votes-chat" type="button" data-votes-action="chat" ${state.isOpeningChat ? 'disabled aria-busy="true"' : ""}>${escapeHTML(envelope.chatLabel)}${uiIcon("next")}</button>` : ""}
+        ${state.chatAvailable ? `<button class="votes-step votes-chat" type="button" data-votes-action="chat" ${state.isOpeningChat ? 'disabled aria-busy="true"' : ""}>${escapeHTML(envelope.chatLabel)}</button>` : ""}
         <button class="votes-done" type="button" data-votes-action="done">${escapeHTML(copy.done)}</button>
     </div>`;
 }
@@ -150,8 +151,8 @@ function revealPage(state) {
 export function screenMarkup(state) {
     const { copy } = state;
     const header = state.phase === "loaded" && state.page === "reveal"
-        ? `<button class="votes-round-button" type="button" data-votes-action="back" aria-label="${escapeHTML(copy.back)}">${uiIcon("back")}</button>`
-        : `<button class="votes-round-button" type="button" data-votes-action="close" aria-label="${escapeHTML(copy.close)}">${uiIcon("close")}</button>`;
+        ? `<button class="votes-round-button" type="button" data-votes-action="back" aria-label="${escapeHTML(copy.back)}">‹</button>`
+        : `<button class="votes-round-button" type="button" data-votes-action="close" aria-label="${escapeHTML(copy.close)}">×</button>`;
     let body;
     if (state.phase === "loading") body = `<div class="votes-status" aria-busy="true"></div>`;
     else if (state.phase === "failed" || state.phase === "unavailable") {

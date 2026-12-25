@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { displayMember, escapeChatHTML as esc } from "./models.js";
 
@@ -77,7 +77,7 @@ export function showGroupFriends({ viewer, chatId, current, members, friends, sl
         slot.replaceChildren();
         if (visible) {
             slot.innerHTML = `<button type="button" data-group-add ${sending || done ? "disabled" : ""}>
-                ${sending ? '<span class="group-friends-spinner"></span>' : uiIcon(done ? "check" : "person-2-plus")}
+                ${sending ? '<span class="group-friends-spinner"></span>' : uiIcon(done ? "check" : "person-badge-plus")}
                 <span>${done ? "No one new to add here" : error ? "Couldn't send requests. Try again." : "Add everyone as friends"}</span></button>
                 <button type="button" data-group-hide aria-label="Hide Add everyone as friends">${uiIcon("close")}</button>`;
         }

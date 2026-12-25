@@ -1,5 +1,5 @@
 import { photoPipeline } from "./media.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { userMessage } from "../user-message.js";
 
 // ChatRoomPhotoPasteBanner + ChatRoomComposerPhotoPreview. Only the file
@@ -39,7 +39,7 @@ export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, s
         const item = draft = { current, isDraft: () => draft === item };
         send.disabled = true;
         slot.classList.remove("hidden");
-        slot.innerHTML = `<span>Preparing photo…</span><button type="button" aria-label="Cancel photo paste">${uiIcon("close-circle-filled")}</button>`;
+        slot.innerHTML = `<span>Preparing photo…</span><button type="button" aria-label="Cancel photo paste">${uiIcon("close")}</button>`;
         try {
             const pipeline = await photoPipeline();
             if (item !== draft || !current()) return;
@@ -61,7 +61,7 @@ export function bindPhotoPaste({ composer, scope, getConfig, preview, publish, s
         slot.classList.remove("hidden");
         slot.innerHTML = `<button type="button" class="chat-paste-preview" aria-label="Preview selected photo"><img alt=""></button>
                 <span><strong>Photo ready</strong><small>Add a message or send it now</small></span>
-                <button type="button" aria-label="Remove photo">${uiIcon("close-circle-filled")}</button>`;
+                <button type="button" aria-label="Remove photo">${uiIcon("close")}</button>`;
         slot.querySelector("img").src = item.url;
         send.disabled = false;
     }

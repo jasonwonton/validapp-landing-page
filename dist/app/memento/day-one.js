@@ -6,7 +6,7 @@
 // Server: GET /users/{id}/first-memento-friends (DAY1_MEMENTO_STEP_ENABLED)
 // and POST /onboarding-events.
 
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 
 const MAXIMUM_PICKS = 5;
 const CHIPS = ["hiii \u{1F44B}", "omg hi", "wyd rn"];
@@ -149,7 +149,7 @@ function picksCardMarkup(friends) {
 }
 
 function inviteCardMarkup() {
-    return `<div class="day1-card"><p class="day1-card-label">Not on Valid yet</p><div class="day1-pick"><span class="day1-avatar invite" aria-hidden="true">${uiIcon("person-circle-plus")}</span><span class="day1-pick-name">A friend from your contacts</span>${streakBadge()}</div><p class="day1-card-note">Valid texts them a link to your Memento. It shows for 3 days.</p></div>`;
+    return `<div class="day1-card"><p class="day1-card-label">Not on Valid yet</p><div class="day1-pick"><span class="day1-avatar invite" aria-hidden="true">${uiIcon("person-badge-plus")}</span><span class="day1-pick-name">A friend from your contacts</span>${streakBadge()}</div><p class="day1-card-note">Valid texts them a link to your Memento. It shows for 3 days.</p></div>`;
 }
 
 function showWalkthrough(friends) {

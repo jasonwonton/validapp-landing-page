@@ -6,13 +6,13 @@
 .ui-sheet.contacts-sheet { width: min(480px, calc(100% - 32px)); }
 .contacts-ask { display: grid; justify-items: center; gap: 14px; padding: 28px 20px 12px; text-align: center; }
 .contacts-ask-icon { width: 96px; height: 96px; display: grid; place-items: center; border: 2px solid var(--outline); border-radius: 50%; background: var(--mint); color: var(--dark-teal); }
-.contacts-ask-icon .ui-icon { width: 55px; height: 55px; }
-.contacts-ask h2 { font-size: 32px; }
+.contacts-ask-icon .ui-icon { width: 46px; height: 46px; fill: currentColor; stroke: none; }
+.contacts-ask h2 { font-size: 32px; line-height: 1.05; }
 .contacts-ask h2:focus, .contacts-picks h2:focus { outline: none; }
-.contacts-ask > p { margin: 0; font-size: 18px; }
+.contacts-ask > p { margin: 0; font-size: 18px; line-height: 1.3; }
 .contacts-ask > .contacts-note { width: 100%; padding: 12px 14px; border: 2px solid var(--outline); border-radius: 20px; background: var(--aqua); font-size: 15px; }
 .contacts-note a { padding: 12px 0; color: inherit; white-space: nowrap; }
-.contacts-ask > .primary-button, .contacts-ask > .secondary-button { margin-top: 4px; }
+.contacts-ask > .primary-button, .contacts-ask > .secondary-button { width: 100%; margin-top: 4px; }
 .contacts-ask > .invite-reward-card { width: 100%; text-align: left; }
 .contacts-quiet { min-height: 48px; padding: 0 20px; color: var(--muted); font-size: 17px; text-decoration: none; }
 .contacts-ask > small { margin-top: -4px; color: var(--muted); font-size: 15px; }
@@ -31,14 +31,11 @@
 @keyframes contacts-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .contacts-spinner { animation-duration: 2.4s; } }
 .contacts-failed { display: grid; gap: 12px; padding: 14px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); text-align: center; }
-.contacts-failed p { margin: 0; font-size: 16px; }
+.contacts-failed p { margin: 0; font-size: 16px; line-height: 1.3; }
+.contacts-failed .primary-button { width: 100%; min-height: 48px; }
 .contacts-list { overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 16px; }
 .contacts-bar { padding: 10px 16px max(12px, var(--safe-bottom)); border-top: 1px solid rgba(var(--surface-rgb), .5); background: var(--aqua); }
 .contacts-bar .secondary-button { width: 100%; min-height: 52px; }
-.contacts-invite-bar { max-width: 528px; display: flex; align-items: center; gap: 4px; margin: 0 auto; }
-.contacts-invite-bar .primary-button { flex: 1; min-width: 0; min-height: 52px; }
-.contacts-invite-bar .primary-button > span { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.contacts-invite-bar .contacts-quiet { flex: none; padding: 0 14px 4px 6px; }
 
 /* MARK: Rows */
 .contacts-section h3 { margin: 14px 4px 8px; font-size: 17px; font-weight: 400; }
@@ -50,21 +47,14 @@
 button.contacts-person { min-height: 48px; cursor: pointer; }
 .contacts-face { width: 48px; height: 48px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: var(--mint); color: var(--dark-teal); font-size: 18px; }
 .contacts-face img { width: 100%; height: 100%; object-fit: cover; }
-.contacts-copy { min-width: 0; display: grid; gap: 2px; }
-.contacts-copy strong { display: -webkit-box; overflow: hidden; padding-block: .2em .05em; margin-block: -.2em -.05em; font-size: 17px; font-weight: 400; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.contacts-copy small { overflow: hidden; overflow: clip visible; min-width: 0; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.contacts-invite { flex: none; min-width: 84px; min-height: 44px; padding: 0 12px; border: 2px solid #000; border-radius: 22px; background: var(--peach); color: var(--on-peach); font-size: 16px; cursor: pointer; }
+.contacts-copy { min-width: 0; display: grid; gap: 2px; line-height: 1.15; }
+.contacts-copy strong { display: -webkit-box; overflow: hidden; font-size: 17px; font-weight: 400; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.contacts-copy small { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.contacts-invite { flex: none; min-width: 84px; min-height: 44px; padding: 0 18px; border: 1px solid var(--outline); border-radius: 999px; background: var(--peach); color: var(--on-peach); font-size: 16px; cursor: pointer; }
 .contacts-invite:active { background: var(--peach-pressed); }
 .contacts-invite:disabled { opacity: var(--button-disabled-opacity); }
-/* A row to pick on Contacts: all of it is the target, with a circle at the end. */
-.contacts-row:has(> .contacts-pick) { padding: 0; }
-.contacts-row:has(> [aria-checked="true"]) { border-color: var(--peach); }
-.contacts-pick { min-height: 64px; padding: 8px 14px 8px 12px; border-radius: 16px; }
-.contacts-pick > .contacts-copy { flex: 1; }
-.contacts-mark { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 2px solid var(--outline); border-radius: 50%; color: transparent; }
-.contacts-mark .ui-icon { width: 15px; height: 15px; --weight: 14; }
-[aria-checked="true"] > .contacts-mark { border-color: var(--peach); background: var(--peach); color: var(--on-peach); }
-.contacts-invited { flex: none; padding: 0 8px; color: var(--muted); font-size: 15px; }
+.contacts-invited { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; color: var(--muted); font-size: 15px; }
+.contacts-invited .ui-icon { width: 14px; height: 14px; stroke-width: 3; }
 
 @media (max-width: 359px) {
     .contacts-picks-header { grid-template-columns: minmax(0, 1fr) auto; padding-left: 20px; }
@@ -84,8 +74,8 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 /* MARK: The Friends page's row */
 .contacts-find { width: 100%; min-height: 68px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 8px 14px 8px 12px; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .contacts-find .contacts-face { background: var(--peach); color: var(--on-peach); }
-.contacts-find .contacts-face .ui-icon { width: 25px; height: 25px; --weight: 10.5; }
-.contacts-find > .ui-icon { width: 17.5px; height: 17.5px; color: var(--muted); --weight: 10.5; }
+.contacts-find .contacts-face .ui-icon { width: 26px; height: 26px; fill: currentColor; stroke: none; }
+.contacts-find > .ui-icon { width: 14px; height: 14px; color: var(--muted); stroke-width: 3; }
 
 /* MARK: Settings > Contacts */
 .contacts-screen { display: flex; flex-direction: column; }
@@ -100,25 +90,32 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 .contacts-switch { width: 100%; min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 16px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .contacts-switch > span:first-child { display: grid; gap: 3px; }
 .contacts-switch strong { font-size: 17px; font-weight: 400; }
-.contacts-switch small { color: var(--muted); font-size: 14px; }
+.contacts-switch small { color: var(--muted); font-size: 14px; line-height: 1.3; }
 .contacts-switch .settings-switch { flex: none; }
+.contacts-switch[aria-checked="true"] .settings-switch { background: var(--peach); }
+.contacts-switch[aria-checked="true"] .settings-switch > span { transform: translateX(18px); }
 .contacts-inline-error { margin: 8px 4px 0; color: var(--danger-text); font-size: 15px; }
+.contacts-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 2px solid var(--outline); border-radius: 16px; background: var(--white); }
+.contacts-tabs button { min-width: 0; min-height: 44px; padding: 4px; border: 0; border-radius: 11px; background: none; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.1; cursor: pointer; }
+.contacts-tabs button[aria-selected="true"] { background: var(--peach); color: var(--on-peach); }
 .contacts-content { display: grid; gap: 12px; }
 .contacts-more { width: 100%; min-height: 48px; }
 .contacts-empty { display: grid; justify-items: center; gap: 12px; margin: 0; padding: 40px 12px; text-align: center; }
 p.contacts-empty { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); }
-.contacts-empty > .ui-icon { width: 50px; height: 50px; color: var(--dark-teal); --weight: 6.4; }
+.contacts-empty > .ui-icon { width: 52px; height: 52px; color: var(--dark-teal); }
 .contacts-empty strong { font-size: 22px; font-weight: 400; }
-.contacts-empty p { max-width: 340px; margin: 0; font-size: 17px; }
+.contacts-empty p { max-width: 340px; margin: 0; font-size: 17px; line-height: 1.35; }
 .contacts-empty .primary-button, .contacts-empty .invite-reward-card { width: min(100%, 340px); text-align: center; }
 .contacts-empty .primary-button { margin-top: 6px; }
 
 /* MARK: "Valid works best in Chrome" */
+/* The card takes the logo's place on a short phone, so Log in stays on screen. */
+@media (max-height: 700px) { .signup-age-step:has(> .chrome-card) > img { display: none; } }
 .chrome-card { width: min(100%, 420px); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; padding: 10px 12px 10px 16px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); color: var(--ink); text-align: start; }
 .chrome-card > div { grid-column: 1 / -1; display: grid; gap: 2px; }
 .chrome-card strong { font-size: 17px; font-weight: 400; }
 .chrome-card small { color: var(--muted); font-size: 14px; }
-.chrome-card .primary-button { min-height: 44px; display: flex; align-items: center; justify-content: center; margin: 0 3px 4px 0; padding: 4px 16px; font-size: 16px; text-decoration: none; }
+.chrome-card .primary-button { min-height: 44px; display: flex; align-items: center; justify-content: center; margin: 0; padding: 4px 16px; font-size: 16px; text-decoration: none; }
 .chrome-card .text-button { min-width: 72px; min-height: 44px; padding: 0 8px; color: var(--muted); font-size: 16px; text-decoration: none; }
 .chrome-card.is-floating { position: fixed; z-index: 29; right: 12px; bottom: calc(88px + var(--safe-bottom)); left: 12px; width: auto; max-width: 420px; margin: 0 auto; box-shadow: var(--shadow); animation: chrome-card-in .22s cubic-bezier(.2,.8,.2,1); }
 @keyframes chrome-card-in { from { opacity: 0; translate: 0 16px; } }

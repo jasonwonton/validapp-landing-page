@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { escapeChatHTML as esc } from "./models.js";
 
 // PlanRecapText. The legacy body lists everyone, including the viewer by name.
