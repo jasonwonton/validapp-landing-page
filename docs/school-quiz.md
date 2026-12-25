@@ -62,6 +62,9 @@ list. It has your game at once and is read one time more. A link you already
 played opens its scores, because only a first game counts. A player without a
 name is Someone, with the game's own picture.
 
+With `faces: true` a friend's challenge shows both photos from the start to
+the result, when the friend has a name. Otherwise your crest stands there.
+
 A challenge link in a chat is a card. With two to four `rows` it shows their
 scores where the picture was. It asks the server what to say, once,
 and once more after the quiz it opened is closed. It is one height while it

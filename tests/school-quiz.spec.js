@@ -1769,6 +1769,43 @@ test('without group scores a link says only that its maker sees yours, and a los
     await expect(quiz.locator('h1')).toHaveText('<img src=x onerror=alert(1)> still has it');
 });
 
+test('a friend’s challenge shows both faces from start to result',async({page},info)=>{
+    const question={category:'Capitals',prompt:'What’s the capital of Canada?',flags:[],options:['Toronto','Ottawa','Vancouver','Montreal']};
+    const duel={match:'duel-1',mode:'friend',school:fernhill,rival:null,question,index:2};
+    const answers=(more={})=>({scores:samDare({faces:true,entries:[player('Sam',455,{maker:true})],...more}),
+        join:{...duel,phase:'question',remaining:10000,score:231,rival_score:114},
+        // Five new questions carry no pick of the friend's.
+        answer:{...duel,phase:'reveal',remaining:500,score:347,points:116,rival_score:230,rival_points:116,selected:1,key:1,answer:'Ottawa'},
+        sync:groupDuel(459,{rival_score:455})});
+    const quiz=await openMember(page,answers(),{challenge:code,chats:[direct('sam','Sam Ortiz')]});
+    const sides=quiz.locator('.sq-scores');
+    const both=async words=>{
+        await expect(sides).toHaveText(words);
+        await expect(sides.locator('.sq-avatar img')).toHaveCount(2);
+        await expect(sides.locator('.sq-mark')).toHaveCount(0);
+    };
+    await both(/You\s*VS\s*Sam/);
+    await expect(quiz.locator('h1')).toHaveText('Beat Sam’s 455');
+    await expect(quiz.locator('.sq-seen')).toHaveText('Sam will see your score.');
+    await quiz.screenshot({path:info.outputPath('faces-start.png')});
+    await quiz.getByRole('button',{name:'Play',exact:true}).click();
+    await both(/You\s*231 – 114\s*Sam/);
+    await quiz.getByText('Ottawa').click();
+    await expect(sides).toHaveText(/\+116 pts\s*You\s*347 – 230\s*\+116 pts\s*Sam/);
+    await expect(quiz.locator('.sq-pick')).toHaveCount(0);
+    await expect(quiz.locator('h1')).toHaveText('You beat Sam!');
+    await both(/You\s*459 – 455\s*Sam/);
+    // Without that word the crest stands where it did, and a maker without a name has no face to show.
+    let plain=await openMember(page,answers({faces:undefined}),{challenge:code});
+    await expect(plain.locator('.sq-hero>.sq-avatar')).toHaveCount(1);
+    await plain.getByRole('button',{name:'Play',exact:true}).click();
+    await expect(plain.locator('.sq-scores .sq-mark')).toHaveCount(1);
+    plain=await openMember(page,answers({challenger:undefined,entries:[{score:455,tiles,me:false,maker:true}]}),{challenge:code});
+    await expect(plain.locator('h1')).toHaveText('Beat this 455');
+    await expect(plain.locator('.sq-scores')).toHaveCount(0);
+    await expect(plain.locator('.sq-emblem')).toBeVisible();
+});
+
 test('your challenge shows tiles where it has them, and rows of one height',async({page})=>{
     const entries=[{...player('Eli',576),result:'loss'},{...player('Maya',300,{tiles:null}),result:'win'},{score:200,tiles,result:'win'},{score:100,result:'win'}];
     const quiz=await openMember(page,{results:{score:459,plays:4,wins:3,entries}},{destination:'results',challenge:code});

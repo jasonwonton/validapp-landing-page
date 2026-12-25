@@ -162,6 +162,7 @@ export function mount(root, {request, member = false, photo, close, profile, fri
             const emblem = root.querySelector('.sq-emblem');
             const others = friend?.group ? friend.entries.filter(entry=>!entry.me) : [];
             if (others.length > 1 && emblem) emblem.outerHTML = `<div class="sq-faces">${others.slice(0,5).map(face).join('')}</div>`;
+            else if (friend?.faces && friend.name && emblem) emblem.outerHTML = facing(friend,'VS',[],' sq-matchup sq-start');
             else if (friend?.profile_picture_url && emblem) emblem.outerHTML = avatar(friend);
             // Not for your own link, or one you already played: only a first score is kept.
             if (!member || !known || friend.seen === false) return;
@@ -198,7 +199,7 @@ export function mount(root, {request, member = false, photo, close, profile, fri
             return {...(name && challenger),name,...rest};
         };
         if (member) try {
-            const {challenger, score, seen, hidden, mine, plays, played, group, entries = []} = await readScores();
+            const {challenger, score, seen, hidden, mine, plays, played, group, faces, entries = []} = await readScores();
             if (!Number.isInteger(score)) throw score;
             open = !hidden;
             // A rematch needs a chat to go to: the one this was opened from, or the maker's own.
@@ -206,7 +207,7 @@ export function mount(root, {request, member = false, photo, close, profile, fri
                 finding = friends.find({room,user:challenger?.user_id}).then(chat=>{ mate = chat; }).catch(()=>{});
             }
             const leader = entries.find(entry=>!entry.me);
-            return named(challenger,{target:score,seen,hidden,mine,plays,played,group,entries,
+            return named(challenger,{target:score,seen,hidden,mine,plays,played,group,faces,entries,
                 best:leader && {name:leader.name?.trim(),target:leader.score}});
         } catch { /* An older server only knows the score to beat. */ }
         const {challenger, target, seen, hidden} = await post({op:'rating',challenge});
@@ -257,10 +258,12 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         <div class="sq-total"><strong>${middle}</strong></div>${classmate(theirs || {},'Friend','',awards[1])}</div>`;
     function scores(data) {
         const intro = data.phase === 'matched' && data.matchup;
+        const award = n => data.phase === 'reveal' && Number.isInteger(n)
+            ? `<div class="sq-award">+${n} pts</div>` : '';
         // The friend plays later, so there is no score to show for them yet.
-        if (data.mode === 'friend' && !data.school && member && friends) return facing(friend,`${data.score} – ${data.rival_score}`);
-        if (data.mode === 'solo') return facing(sending?.to,data.score + ' – ?',
-            [data.phase === 'reveal' && Number.isInteger(data.points) ? `<div class="sq-award">+${data.points} pts</div>` : '']);
+        if (data.mode === 'solo') return facing(sending?.to,data.score + ' – ?',[award(data.points)]);
+        if (data.mode === 'friend' && member && friends && (friend?.faces || !data.school))
+            return facing(friend,`${data.score} – ${data.rival_score}`,[award(data.points),award(data.rival_points)]);
         const simulated = data.mode === 'bot';
         const elo = n => (data.mode === 'human' || simulated) && data.phase !== 'result' && Number.isInteger(n)
             ? `<small class="sq-elo">${n} Elo</small>` : '';
@@ -270,8 +273,6 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         const label = {friend:'Friend',practice:'Computer'}[data.mode] || 'Rival';
         const classmates = member && data.mode === 'human' && data.school?.id != null &&
             data.school.id === data.rival?.id && data.player && opponent;
-        const award = n => data.phase === 'reveal' && Number.isInteger(n)
-            ? `<div class="sq-award">+${n} pts</div>` : '';
         const left = classmates ? classmate(data.player,'You',mine,award(data.points))
             : contestant(member ? data.player : null,data.school,'You',mine,award(data.points));
         const right = classmates ? classmate(opponent,label,theirs,award(data.rival_points))
