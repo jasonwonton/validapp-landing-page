@@ -17,6 +17,16 @@ export const CAMERA_MODES = ['hand-package-v1', 'hand-package-v2', 'hand-package
 export const isSandboxed = release => ['hand-package-v2', 'hand-package-v4'].includes(release?.camera_mode);
 export const TRACKING_PROFILES = ['responsive', 'balanced', 'hands'];
 
+// The web's own off switch, /config web_camera_games_enabled (missing means on; app.js reads it).
+// Off, the web plays the two camera games it played before Challenges, in Chrome, and never
+// fetches the hand model: 67 Challenge and Scuba, which follow the body's wrists.
+const FIRST_CAMERA_GAMES = new Set(['75eeb783b361dfbf063465a6b87aac862db76831d31aeab601488d2b2e8cfa46', '07f697bf8d256739aea52c94aacc0aa6ed25bf1356321952194bfc82bd822ca2']);
+let switchedOn = true;
+export const setCameraGames = on => { switchedOn = on; };
+export const cameraGamesOn = () => switchedOn;
+const switchedOff = release => !switchedOn && (!FIRST_CAMERA_GAMES.has(release.bundle?.sha256)
+    || release.camera_mode === 'hand-package-v4' || release.rules?.camera_tracking?.profile === 'hands');
+
 const releaseShape = release => Boolean(release) && /^[a-f0-9]{64}$/.test(release.id || '') && release.renderer_version === 1;
 const webTracking = rules => {
     const tracking = rules?.camera_tracking;
@@ -34,6 +44,7 @@ const needsNamedSounds = rules => Boolean(rules?.game?.listen?.length) && rules.
 export function webPlayable(release) {
     if (!releaseShape(release)) return false;
     if (release.runtime === 'camera-v1') {
+        if (switchedOff(release)) return false;
         if (release.camera_mode === 'hand-package-v1') return release.score_validator === 'hand-motion-v1' && MIRRORED_PACKAGES.has(release.bundle?.sha256);
         // v2 and v4 scripts run in a prebuilt sandbox host, which exists only
         // for our published, mirrored packages.

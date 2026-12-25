@@ -458,14 +458,18 @@ async function refreshWeeklyGameRanks(generation, { force = false } = {}) {
     }
 }
 
+/** The web's own switch for the camera games (weekly-game/compat.js). A server that doesn't send it means on. */
+const cameraGamesOn = () => state.config?.web_camera_games_enabled !== false;
+
 async function refreshWeeklyGame({ forceRanks = false } = {}) {
     if (!api.user?.id || !api.getWeeklyGame) { resetWeeklyGameEntry(); return; }
     const generation = ++weeklyGameGeneration;
     try {
-        const result = await api.getWeeklyGame();
+        const result = await api.getWeeklyGame({ cameraGames: cameraGamesOn() });
         if (generation !== weeklyGameGeneration || !api.user?.id) return;
-        const [{ weeklyGameEntry }, { gameArtMarkup }, { whenSeen }] = await Promise.all([import('./weekly-game/compat.js'), import('./weekly-game/home.js'), import('./weekly-game/seen.js')]);
+        const [{ weeklyGameEntry, setCameraGames }, { gameArtMarkup }, { whenSeen }] = await Promise.all([import('./weekly-game/compat.js'), import('./weekly-game/home.js'), import('./weekly-game/seen.js')]);
         if (generation !== weeklyGameGeneration) return;
+        setCameraGames(cameraGamesOn());
         weeklyGameState.artMarkup = gameArtMarkup;
         weeklyGameState.featured = result || null;
         // Follow the selected weekly release. A game this web player can't run
@@ -497,8 +501,9 @@ async function openWeeklyGame({ release = null, launch = false } = {}) {
         if (api.user?.id !== userId) return;
         // Closing a game refreshes its rank on the Inbox row.
         weeklyGame ||= createWeeklyGame({ api, getProfilePhoto: () => state.profile?.profile_picture_url, onClose: () => { void refreshWeeklyGame({ forceRanks: true }); },
+            cameraGames: cameraGamesOn,
             // A finished round goes to the camera's own review, then Send to. Chats takes web videos only through the ingest.
-            sending: () => (chatsOn() || storiesOn()) && state.config?.enable_web_media_ingest === true ? (video) => void openCamera({ video }) : null });
+            sending: () => cameraGamesOn() && (chatsOn() || storiesOn()) && state.config?.enable_web_media_ingest === true ? (video) => void openCamera({ video }) : null });
         await weeklyGame.open({ release, launch });
     } catch (error) { showToast(userMessage(error, 'Could not open the weekly game.')); }
     finally { weeklyGameOpening = false; }
@@ -785,8 +790,9 @@ async function refreshConfig({ force = false } = {}) {
             const fresh = await api.getConfig();
             configRefreshedAt = Date.now();
             const before = state.config || {};
-            const previousLayout = profileRedesign();
+            const previousLayout = profileRedesign(), hadCameraGames = cameraGamesOn();
             state.config = { ...before, ...fresh };
+            if (hadCameraGames !== cameraGamesOn()) void refreshWeeklyGame();
             window.ValidCrashReports?.settings(state.config);
             graduation?.sync();
             if (previousLayout !== profileRedesign()) {

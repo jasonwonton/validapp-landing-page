@@ -78,14 +78,15 @@ test('Send hands the finished video over and closes the game', async ({ page }) 
     expect(video).toMatchObject({ count: 1, game: 'scuba', poster: 'image/jpeg' }); expect(video.bytes).toBeGreaterThan(10_000); expect(video.type).toMatch(/^video\//); expect(video.durationMs).toBeGreaterThan(10_000);
 });
 
-test('in the app, a finished game goes to the camera review and on to Send to', async ({ page }) => {
+for (const off of [false, true]) test(off ? 'with the camera games switched off, a finished game has no Send' : 'in the app, a finished game goes to the camera review and on to Send to', async ({ page }) => {
     test.setTimeout(100_000);
-    await readers(page, { cpu: 20 }); await page.goto('/app/?demo=1&signin=1&ingest=1'); await page.getByRole('button', { name: /^sign in$/i }).click();
+    await readers(page, { cpu: 20 }); await page.goto('/app/?demo=1&signin=1&ingest=1' + (off ? '&cameragames=0' : '')); await page.getByRole('button', { name: /^sign in$/i }).click();
     await page.locator('[data-weekly-game-open], [data-weekly-game-tile]').first().click({ timeout: 20_000 });
     await page.getByRole('dialog', { name: 'Game of the Week' }).getByRole('button', { name: 'Play', exact: true }).click();
     const game = page.getByRole('dialog', { name: 'Weekly game' }); await game.locator('[data-enable]').click({ timeout: 20_000 });
     await expect(game.locator('[data-start]')).toBeEnabled({ timeout: 15_000 }); await game.locator('[data-start]').click();
     await expect(game.locator('[data-result]')).toBeVisible({ timeout: 60_000 }); await page.screenshot({ path: 'artifacts/game-result.png' });
+    if (off) { await expect(game.getByRole('button', { name: 'Play again' })).toBeVisible(); await expect(game.getByRole('button', { name: 'Send', exact: true })).toBeHidden(); return; }
     await game.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.locator('.weekly-game-dialog')).toHaveCount(0);
     const review = page.locator('[data-chat-media-dialog]'); await expect(review.getByLabel('Video preview')).toBeVisible({ timeout: 15_000 }); await page.screenshot({ path: 'artifacts/game-review.png' });
