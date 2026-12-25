@@ -94,7 +94,7 @@ test('interface source has no decorative emoji; product reactions remain intact'
                 'case "story_capture": return "📸";', 'case "aura_gifted": return "🔥";', 'default: return "✨";',
             ],
             // ValidChatLink's symbol for a link without a picture.
-            'chat/link-cards.js': ['emoji: "🗳️"', 'emoji: "💌"', 'emoji: "💬"', 'emoji: "👋"'],
+            'chat/link-cards.js': ['emoji: "🗳️"', 'emoji: "💌"', 'emoji: "💬"', 'emoji: "👋"', 'emoji: "🏁"'],
             // NotificationRepromptSheet's bell, and a plan whose activity has no emoji of its own.
             'activity/reprompt.js': ['<span class="notification-reprompt-bell" aria-hidden="true">🔔</span>'],
             'chat/plan-recap-card.js': ['plan.activity.emoji || "✨"'],
