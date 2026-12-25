@@ -224,18 +224,19 @@ test("a block that arrives live is one message, and so are a reaction to it and 
     await expect(page.getByText("Message removed")).toHaveCount(1);
 });
 
-test("photos and videos in one message all show, before the web can group them", async ({ page }) => {
+test("photos and videos in one message are one block, whatever this account may send itself", async ({ page }) => {
     const server = await room(page);
-    // What chat_media_groups_enabled will send: a video among them has the block's photo_* fields too.
+    // What chat_media_groups_enabled sends: a video among them has the block's photo_* fields too.
     const mixed = received(3, 4, (index) => (index === 1 ? {
         kind: "video", photo_image_url: null, photo_thumbnail_url: null, video_url: "/tests/fixtures/for-you/clip1-480.mp4", video_thumbnail_url: "/tests/fixtures/for-you/clip1-poster.jpg",
         video_state: "ready", video_duration_ms: 4000,
     } : {}));
-    server.config = { chat_media_groups_enabled: true };
     server.messages.push(...mixed);
     await created(page, mixed.at(-1));
-    await expect(page.locator(".chat-group-block.tiles-3 .chat-group-tile")).toHaveCount(3);
-    await expect(page.locator(`[data-message-id="${mixed[1].id}"] .chat-video-play`)).toHaveCount(1);
+    const block = page.locator(`[data-list-key="photos:${id(9)}"]`);
+    await expect(block.locator(".chat-group-tile")).toHaveCount(4);
+    await expect(block.getByRole("button", { name: "Video 2 of 4" }).locator(".chat-group-length")).toHaveText("0:04");
+    await expect(page.locator(".chat-message-media.video")).toHaveCount(0);
     await expect(page.getByText("Update Valid to see this message")).toHaveCount(0);
     server.messages = server.messages.map((item) => (item.photo_group_id === id(9)
         ? message(item.room_sequence, { kind: "tombstone", status: "deleted_by_author", photo_group_id: id(9), photo_index: item.photo_index, photo_count: 4 }) : item));

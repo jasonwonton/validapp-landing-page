@@ -14,7 +14,7 @@ import { presenceLabel } from "./presence.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { ingestEnabled, ingestSegmentCount, photoPipeline, prepareChatMedia, prepareMementoImages } from "./media.js";
 import { bindPhotoPaste } from './photo-paste.js';
-import { displayRow, groupMarkup, groupOf, groupStatusMarkup, photoGroupsEnabled, reactedPhoto, reactionTarget, roomRows, rowFor, rowKey, rowSequence } from './photo-groups.js';
+import { clipsOf, displayRow, groupMarkup, groupOf, groupStatusMarkup, isGroupVideo, photoGroupsEnabled, reactedPhoto, reactionTarget, roomRows, rowFor, rowKey, rowSequence } from './photo-groups.js';
 import { createPhotoStickers } from './photo-stickers.js';
 import { bindVoiceGesture, createVoiceWaveform, voicePath, voicePlaceholder, voiceWaveMarkup, VOICE_GLYPH, VOICE_LOCKED_HINT } from './voice-interaction.js';
 import {
@@ -3136,10 +3136,10 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         queueVideoRefresh(key, refresh);
     }
 
-    async function openProcessingVideo(message) {
+    async function openProcessingVideo(message, openId = message.id) {
         const chatId = store.state.activeChatId;
         const updated = applyVideoMessage(chatId, message, await fetchVideoMessage(chatId, message));
-        if (updated && videoPlaybackState(updated) === "ready") return openPersistentChatMedia(updated.id);
+        if (updated && videoPlaybackState(updated) === "ready") return openPersistentChatMedia(openId);
         if (updated) return void showToast?.(VIDEO_UNAVAILABLE_MESSAGE);
         showToast?.(VIDEO_PROCESSING_MESSAGE);
         // A refresh that already gave up starts over now someone is waiting.
@@ -6188,12 +6188,12 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     const viewerImage = () => $("[data-chat-media-viewer] img:not(.chat-viewer-placeholder)");
 
     function syncPhotoPages() {
-        if (viewerSave?.kind === "photo") void viewerGestures?.then(gestures => gestures?.syncPages());
+        if (viewerSave?.pages) void viewerGestures?.then(gestures => gestures?.syncPages());
     }
     window.addEventListener("valid:blocked-people-updated", syncPhotoPages);
 
     function readPhotoRoom() {
-        if (viewerSave?.kind !== "photo") return null;
+        if (!viewerSave?.pages) return null;
         const { id, current } = viewerSave;
         const chatId = store.state.activeChatId;
         const chat = store.state.detail?.chat || store.state.chats.find(item => item.id === chatId);
@@ -6251,6 +6251,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const video = dialog.querySelector("video");
         const still = dialog.querySelector(".chat-viewer-placeholder");
         const target = kind === "video" ? video : image;
+        video.onended = video.onerror = null;
+        // From a block's video to the photo beside it: its sound stops with it.
+        if (kind !== "video" && video.hasAttribute("src")) { video.pause(); video.removeAttribute("src"); video.load(); }
         image.hidden = kind === "video";
         video.hidden = kind !== "video";
         image.removeAttribute("src");
@@ -6472,7 +6475,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         video.pause();
         video.controls = true;
         video.loop = false;
-        video.onended = null;
+        video.onended = video.onerror = null;
         video.removeAttribute("src");
         video.removeAttribute("poster");
         video.load();
@@ -6577,7 +6580,13 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         softHaptic?.();
         try {
             const { saveToPhone } = await import("./save-to-phone.js");
-            const saved = await saveToPhone({ api, find, refresh: () => refreshMessageMedia(find(), source.current, { again: true }) });
+            let saved = false;
+            // A block's long video is several files, one after the other.
+            for (const { id } of clipsOf(store.messages(), source.id)) {
+                const find = () => store.messages().find(item => item.id === id);
+                saved = await saveToPhone({ api, find, refresh: () => refreshMessageMedia(find(), source.current, { again: true }) });
+                if (!saved) break;
+            }
             source.copy = saved ? "saved" : null;
             if (saved) feedback("success");
         } catch (_) {
@@ -6590,10 +6599,29 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         if (viewerSave === source) syncViewerSave();
     }
 
+    // A block's long video plays its clips as one, then starts over.
+    function playClips(ids, current) {
+        const video = $("[data-chat-media-viewer] video");
+        let at = 0;
+        const clip = () => store.messages().find(item => item.id === ids[at]);
+        const play = () => {
+            const url = safeMediaURL(clip()?.video_url, api);
+            if (!url) return;
+            video.poster = safeMediaURL(clip().video_thumbnail_url, api) || "";
+            video.src = url;
+            void video.play().catch(() => null);
+        };
+        video.loop = false;
+        video.onended = () => { if (current()) { at = (at + 1) % ids.length; play(); } };
+        // Its link ran out while the clips before it played.
+        video.onerror = async () => { if (current() && clip() && await refreshMessageMedia(clip(), current)) play(); };
+    }
+
     async function openPersistentChatMedia(messageId, { retried = false, paged = false } = {}) {
         let message = store.messages().find((item) => item.id === messageId);
         const viewer = userId(), revision = api.sessionRevision, chatId = store.state.activeChatId;
-        if (message?.kind === "photo" && canSaveMessage(message) && message.sender_user_id !== viewer) {
+        const isPage = message?.kind === "photo" || isGroupVideo(message), clips = clipsOf(store.messages(), messageId);
+        if (isPage && canSaveMessage(message) && message.sender_user_id !== viewer) {
             const sender = message.sender_user_id;
             // The shared block check also returns true while the first read is pending.
             if (isBlocked(viewer, sender) && !paged && !retried) {
@@ -6610,8 +6638,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             }
         }
         if (!message || message.view_once || message.status !== "active" || !historyVisible(message)) return;
-        const videoState = videoPlaybackState(message);
-        if (videoState === "processing") return void openProcessingVideo(message);
+        const waiting = clips.find(clip => videoPlaybackState(clip) !== "ready") || message;
+        const videoState = videoPlaybackState(waiting);
+        if (videoState === "processing") return void openProcessingVideo(waiting, messageId);
         if (videoState === "unavailable") return void showToast?.(VIDEO_UNAVAILABLE_MESSAGE);
         const isStory = message.kind === "story";
         // On iOS a shared Story opens in the Story viewer at that person's run:
@@ -6627,21 +6656,22 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             && revision === api.sessionRevision && chatId === store.state.activeChatId && activation?.isCurrent();
         if (url && ["photo", "video"].includes(message.kind) && message.chat_id === chatId && canSaveMessage(message)) {
             viewedMessageId = messageId;
-            viewerSave = { id: messageId, kind, current, ready: false };
+            viewerSave = { id: messageId, kind, current, ready: false, pages: isPage };
             $("[data-viewer-save]").hidden = $("[data-viewer-phone]").hidden = true;
             $("[data-viewer-save-error]").hidden = true;
-            if (kind === "photo" && message.sender_user_id === viewer && !paged && !retried) void ensureBlocks?.();
+            if (isPage && message.sender_user_id === viewer && !paged && !retried) void ensureBlocks?.();
         }
         void showMediaViewer(url, { kind, label: isStory ? `${message.story_owner_first_name || "Student"} · Story` : `${message.sender_first_name || "Student"} · ${kind}`, overlay, poster, placeholder })
             .then(() => {
                 if (viewerSave?.current !== current) return;
                 viewerSave.ready = true;
                 syncViewerSave();
+                if (clips.length > 1) playClips(clips.map(clip => clip.id), current);
             })
             .catch(async (error) => {
                 if (url && !current()) return;
                 // A dismissed viewer must never reopen on a late signed URL.
-                if (error.mediaFailed && !retried && await refreshMessageMedia(message, current) && current()) return openPersistentChatMedia(messageId, { retried: true, paged });
+                if (error.mediaFailed && !retried && (await Promise.all(clips.map(clip => refreshMessageMedia(clip, current)))).some(Boolean) && current()) return openPersistentChatMedia(messageId, { retried: true, paged });
                 if (url && !current()) return;
                 if (paged) closeMediaViewer();
                 showToast?.(userMessage(error, "That media could not be opened."));
@@ -7121,7 +7151,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             const chatId = store.state.activeChatId, photos = groupOf(store.messages(), messageId);
             const updated = await api.unsendChatMessage(userId(), chatId, messageId);
             // The server takes the whole block with any one of its photos.
-            for (const photo of photos) if (photo.id !== messageId) store.updateMessage(chatId, { ...photo, kind: "tombstone", status: updated.status, body: null, photo_image_url: null, photo_thumbnail_url: null, preview_hash: null });
+            for (const photo of photos) if (photo.id !== messageId) store.updateMessage(chatId, { ...photo, kind: "tombstone", status: updated.status, body: null, photo_image_url: null, photo_thumbnail_url: null, preview_hash: null, video_url: null, video_thumbnail_url: null, video_state: null });
             store.updateMessage(chatId, updated);
             renderMessages(false);
         } catch (error) { showToast?.(userMessage(error, "Could not unsend that message.")); }

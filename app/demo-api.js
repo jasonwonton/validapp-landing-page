@@ -554,6 +554,15 @@ export class DemoAPI {
             reaction_count: 2, reaction_summary: { funny: 1, love: 1 },
             reaction_stickers: { count: 1, newest: [{ sticker_id: "sticker-friend", image_url: "../assets/app/message.webp" }], mine: null },
         });
+        // ?mediagroups=1: Noah sent photos and videos as one message, the first video 25 s long (two clips).
+        if (demoParams.get("mediagroups") === "1") {
+            const rows = this.chatMessages["chat-noah"], fixtures = "/tests/fixtures/for-you";
+            const picture = (n) => ({ kind: "photo", photo_image_url: `${fixtures}/photo${n}.jpg`, photo_thumbnail_url: `${fixtures}/photo${n}.jpg` });
+            const clip = (n, video_duration_ms, more) => ({ kind: "video", video_url: `${fixtures}/clip${n}-480.mp4`, video_thumbnail_url: `${fixtures}/clip${n}-poster.jpg`, video_state: "ready", video_duration_ms, ...more });
+            const long = { photo_index: 1, clip_group_id: "noah-long", clip_count: 2 };
+            [{ ...picture(1), photo_index: 0 }, clip(1, 14_899, { ...long, clip_index: 0 }), clip(2, 10_000, { ...long, clip_index: 1 }), { ...picture(2), photo_index: 2 }, clip(3, 6_200, { photo_index: 3 }), { ...picture(3), photo_index: 4 }]
+                .forEach((part, index) => rows.push({ ...rows[0], body: null, id: `msg-mix-${index}`, room_sequence: rows.length + 1, created_at: new Date(Date.now() - 60_000 + index).toISOString(), photo_group_id: "noah-mix", photo_count: 5, ...part }));
+        }
         this.chatMediaAssets = {};
         this.dailyMediaAssets = {};
         if (new URLSearchParams(location.search).get("plancard") === "1") {
@@ -1133,6 +1142,8 @@ export class DemoAPI {
             ...(query.has("devices") && { devices_page_enabled: true }),
             // ?photogroups=1: several photos sent together (chat/photo-groups.js).
             ...(query.get("photogroups") === "1" && { chat_photo_groups_enabled: true }),
+            // ?mediagroups=1: videos among them too.
+            ...(query.get("mediagroups") === "1" && { chat_photo_groups_enabled: true, chat_media_groups_enabled: true }),
             contacts_upload_disclosure_text: CONTACTS_COPY.note,
             nomination_aura_cost: 100,
             tbh_request_aura_cost: 100,
