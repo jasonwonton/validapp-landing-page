@@ -31,6 +31,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["filters/create.js", "filters people make are listed, drawn and made by the server"],
     ["filters/create-own.js", "filters people make are listed, drawn and made by the server"],
     ["filters/create-store.js", "filters people make are listed, drawn and made by the server"],
+    ["filters/model.js", "filters people make are listed, drawn and made by the server"],
     ["filters/demo.js", "localhost-only demo filters; never used in production"],
     ["weekly-game/bests.js", "the challenges row in Explore's filters comes from the server"],
     ["demo-api.js", "localhost-only demo fixtures; never used in production"],

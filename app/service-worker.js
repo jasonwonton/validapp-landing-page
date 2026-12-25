@@ -101,6 +101,7 @@ const APP_SHELL = [
     "./chat/photo-groups.js",
     "./chat/photo-group-send.js",
     "./live-camera.js",
+    "./lenses/made-filters.js",
     "./camera/stream-request.js",
     "./camera/zoom-stops.js",
     "./camera/microphone.js",
