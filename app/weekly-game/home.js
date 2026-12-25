@@ -6,7 +6,7 @@
 import { mediaImageMarkup } from '../media-url.js';
 import { userMessage } from '../user-message.js';
 import { uiIcon } from '../ui-icons-more.js';
-import { leaderboardMarkup, scoreText } from './leaderboard.js';
+import { boardMarkup, scoreText } from './leaderboard.js';
 
 const APP_STORE_URL = 'https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062';
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -87,7 +87,8 @@ export function createGameHome({ api, playable, onPlay, onClose = () => {} }) {
         const section = el('[data-home-leaderboard]');
         section.hidden = !showsLeaderboard(release);
         if (section.hidden) return;
-        el('[data-ranking-list]').innerHTML = board ? leaderboardMarkup(board, api.user?.id) : '';
+        // A camera game played here is practice, so its board doesn't invite this player onto it.
+        el('[data-ranking-list]').innerHTML = board ? boardMarkup(board, api.user?.id, { title: true, joins: !(canPlay && release.runtime === 'camera-v1') }) : '';
     }
 
     async function refresh() {

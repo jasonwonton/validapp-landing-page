@@ -46,8 +46,6 @@ function row(entry, isMe) {
     return `<li class="game-board-row${isMe ? ' me' : ''}"><span class="game-board-rank">${escape(entry.rank)}</span>${avatar(entry)}<span class="game-board-name">${escape(entry.name)}</span>${isMe ? '<em>You</em>' : ''}<strong>${escape(scoreText(entry.score_text) ?? entry.score)}</strong></li>`;
 }
 
-export const leaderboardMarkup = (board, userId, now) => boardMarkup(board, userId, { now, title: true });
-
 /** `title`: "Leaderboard" over it. `joins`: whether a round played here can put this player on it. */
 export function boardMarkup(board, userId, { now = Date.now(), title = false, joins = true } = {}) {
     const entries = (board.entries || []).slice(0, 100);
