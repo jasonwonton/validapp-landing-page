@@ -49,7 +49,7 @@ and the sheet opens after it.
 
 GET /scores reads a challenge for a member. An older server answers 404 and
 the page asks for the rating instead. Rematch shows only for a player the
-server gave a user id and who has a chat with you. Asked from a group, it goes
+server gave a user id and who has a chat with you among your 100 newest. Asked from a group, it goes
 to that group. A rematch is five questions alone (school-quiz-solo-v1): no
 opponent, no Elo. It ends with that chat picked in the sheet. Nothing is sent
 until Send.

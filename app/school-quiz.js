@@ -3,17 +3,18 @@ import { count, mount } from '../quiz/game.js';
 
 // The member's chats, for the quiz: where a rematch can go, and the sheet a score is sent from.
 function quizFriends({api, open, me, config}) {
-    let parts, reading, all = false, busy = false;
+    let parts, reading, pages = 0, all = false, busy = false;
     const seen = new Map();
     const load = () => parts ||= Promise.all([import('./for-you/share.js'),import('./for-you/api.js'),import('./for-you/post-editor-style.js')])
         .then(async([share,{createForYouAPI},{feedStyles}])=>{
             await feedStyles();
             return {...share,feed:createForYouAPI({getAPI:()=>api,getUserId:()=>api.user?.id || null,getConfig:config})};
         }).catch(err=>{ parts = null; throw err; });
+    // Two pages of the newest chats at most: the whole list is a heavy read, and a rematch is with someone recent.
     const read = async ({feed}) => {
-        const page = await feed.chats(seen.size), before = seen.size;
+        const page = await feed.chats(seen.size);
         for (const chat of page) if (chat?.id) seen.set(String(chat.id),chat);
-        all = page.length < 50 || seen.size === before || seen.size >= 500;
+        all = ++pages === 2 || page.length < 50;
     };
     return {
         me,

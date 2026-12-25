@@ -1017,6 +1017,7 @@ async function openMember(page, answers, options={}) {
         const {openQuiz}=await import('/app/school-quiz.js');
         window.calls=[];
         window.starts=[];
+        window.chatReads=[];
         const give=async key=>{
             let value=answers[key];
             if(Array.isArray(value))value=value.length>1?value.shift():value[0];
@@ -1028,7 +1029,10 @@ async function openMember(page, answers, options={}) {
         const chat=c=>({status:'active',membership_status:'accepted',accepted_count:2,name:null,member_previews:[],...c});
         openQuiz({profile(){},...options,config:()=>({enable_chats:!!options.chats,enable_web_chats:true}),
             me:()=>({profile_picture_url:'/quiz/brain.svg'}),api:{user:{id:'me'},sessionRevision:1,assetURL:url=>url,
-            getChats:async()=>({items:(options.chats || []).map(chat)}),
+            getChats:async(owner,limit,offset)=>{
+                window.chatReads.push(offset);
+                return {items:(options.chats || []).slice(offset,offset+limit).map(chat)};
+            },
             sendChatMessage:async(owner,id,{body})=>{ window.calls.push({op:'send',id,body}); return {}; },request:(path,init)=>{
             const body=init?.body && JSON.parse(init.body);
             window.calls.push(body?.op ? body : path);
@@ -1608,6 +1612,24 @@ for(const [title,options,scores,target] of [
         await expect(quiz.locator('h1')).toHaveText(`Set your score, then send it to ${target}.`);
     });
 }
+
+test('a rematch looks through the two newest pages of chats and no further',async({page})=>{
+    const many=(count,last)=>[...Array.from({length:count},(_,i)=>direct('other-'+i,'Ava Lin')),last];
+    for(const [before,named,reads] of [[30,true,[0]],[70,true,[0,50]],[120,false,[0,50]]]){
+        const quiz=await openMember(page,{scores:samDare(),join:collegeWin({mode:'friend',rival:null,rival_score:455,starting_rating:undefined})},
+            {challenge:code,chats:many(before,direct('sam','Sam Ortiz'))});
+        await expect.poll(()=>page.evaluate(()=>window.chatReads)).toEqual(reads);
+        await quiz.getByRole('button',{name:'Play',exact:true}).click();
+        await expect(quiz.locator('.sq-main')).toHaveText(named?'Rematch':'Challenge a friend');
+        expect(await page.evaluate(()=>window.chatReads)).toEqual(reads);
+    }
+    // A list of players asks for the same two pages once, however many of them there are.
+    const entries=['sam','eli','maya','noah'].map(id=>({name:id,user_id:id,score:400,result:'win'}));
+    const quiz=await openMember(page,{results:{score:459,plays:4,wins:4,entries}},{destination:'results',challenge:code,chats:many(120,direct('sam','Sam Ortiz'))});
+    await expect(quiz.locator('.sq-row')).toHaveCount(4);
+    await expect.poll(()=>page.evaluate(()=>window.chatReads)).toEqual([0,50]);
+    await expect(quiz.getByRole('button',{name:/^Rematch/})).toHaveCount(0);
+});
 
 for(const colorScheme of ['light','dark']){
     test('a rematch is five new questions, then that friend is picked in the chats '+colorScheme,async({page},info)=>{
