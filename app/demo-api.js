@@ -1100,6 +1100,11 @@ export class DemoAPI {
             }
             return structuredClone(data);
         }
+        const together = path.match(/^\/users\/([^/]+)\/chats\/([^/]+)\/media-messages$/);
+        if (together) {
+            if (this.config?.chat_media_groups_enabled !== true) throw Object.assign(new Error("Not found"), { status: 404, detail: "Not found" });
+            return this.sendChatMedia(together[1], together[2], JSON.parse(options.body));
+        }
         if (/^\/users\/[^/]+\/link-previews\?/.test(path)) return (await import("./chat/link-cards-demo.js")).linkPreview(path);
         if (path === "/majors" || /^\/highschools\/\d+\/kind$/.test(path)) {
             this.schoolOptions ||= (await import("./signup/demo.js")).createDemo(this);
@@ -1388,6 +1393,20 @@ export class DemoAPI {
             items.push(structuredClone(Object.assign(message, { photo_group_id: payload.photo_group_id, photo_index: index, photo_count: payload.photos.length })));
         }
         Object.assign(this.chats.find((item) => item.id === chatId), { last_message_photo_count: items.length });
+        return { items };
+    }
+    // POST .../media-messages: photos and videos as one message, a long video as several clips.
+    async sendChatMedia(userId, chatId, payload) {
+        const items = [], media = payload.items;
+        for (const [index, { parts }] of media.entries()) for (const [clip, part] of parts.entries()) {
+            await this.sendChatMessage(userId, chatId, { ...part, view_once: false, reply_to_message_id: items.length ? null : payload.reply_to_message_id });
+            const message = this.chatMessages[chatId].find((item) => item.client_request_id === part.client_request_id);
+            items.push(structuredClone(Object.assign(message, {
+                photo_group_id: payload.photo_group_id, photo_index: index, photo_count: media.length, video_duration_ms: this.chatMediaAssets[part.media_asset_id]?.durationMs ?? null,
+                ...(parts.length > 1 && { clip_group_id: parts[0].client_request_id, clip_index: clip, clip_count: parts.length }),
+            })));
+        }
+        Object.assign(this.chats.find((item) => item.id === chatId), { last_message_photo_count: media.length, last_message_video_count: new Set(items.filter((item) => item.kind === "video").map((item) => item.photo_index)).size });
         return { items };
     }
     // Unsend, save and delete-for-me take a whole block with any of its photos.

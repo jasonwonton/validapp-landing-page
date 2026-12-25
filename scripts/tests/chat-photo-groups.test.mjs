@@ -248,3 +248,110 @@ test("a saved block never goes out for whoever signed in after its owner", async
     await groups.resume({ ...record(), id: "a:block", kind: "chat_photo_group", user_id: "a", ...packPhotos(photos) });
     assert.deepEqual([fake.calls.uploads, fake.calls.posts, fake.calls.singles], [[], [], []]);
 });
+
+// A photo, a video under 15 s, a video the server cuts into two clips, two photos.
+const mix = (together) => ({
+    chat_id: "c", photo_group_id: "g", reply_to_message_id: "r", together,
+    photos: [["a", "photo", "1"], ["b", "video", "2"], ["c", "video", "3"], ["d", "photo", "4"], ["e", "photo", "4"]].map(([id, kind, run]) => ({
+        kind, run_id: `run-${run}`, file: new Blob([id], { type: kind === "video" ? "video/mp4" : "image/jpeg" }), thumbnail: null, upload_request_id: `u-${id}`, send_request_id: `s-${id}`,
+        ...(kind === "video" && { content_type: "video/mp4", duration_ms: id === "c" ? 25_000 : 8_000, ingest: id === "c" }),
+    })),
+});
+function mediaServer(overrides = {}) {
+    const fake = server({
+        async createMediaIngest(_user, body) { fake.calls.uploads.push(body.client_request_id); return { ingest_id: `i-${body.client_request_id}`, state: "upload_pending", upload_url: "/up" }; },
+        async finalizeMediaIngest() { return { state: "ready", segments: [{ media_asset_id: "clip-1" }, { media_asset_id: "clip-2" }] }; },
+        async request(path, options) {
+            fake.calls.blocks.push([path, options.method, JSON.parse(options.body)]);
+            return { items: fake.calls.blocks.at(-1)[2].items.flatMap((item) => item.parts).map((part) => ({ id: part.client_request_id })) };
+        },
+        ...overrides,
+    });
+    fake.calls.blocks = [];
+    return fake;
+}
+
+test("photos and videos go in one request, a long video as its clips", async () => {
+    const fake = mediaServer(), saved = mix(true);
+    const sent = await deliverPhotoGroup(fake, "me", saved);
+    assert.equal(fake.calls.blocks.length, 1);
+    const [[path, method, body]] = fake.calls.blocks;
+    assert.deepEqual([path, method], ["/users/me/chats/c/media-messages", "POST"]);
+    assert.deepEqual(Object.keys(body).sort(), ["items", "photo_group_id", "reply_to_message_id", "timezone"]);
+    assert.deepEqual([body.photo_group_id, body.reply_to_message_id], ["g", "r"]);
+    const [, second] = saved.photos[2].segment_request_ids;
+    assert.deepEqual(body.items, [
+        { parts: [{ media_asset_id: "asset-u-a", client_request_id: "s-a" }] },
+        { parts: [{ media_asset_id: "asset-u-b", client_request_id: "s-b" }] },
+        { parts: [{ media_asset_id: "clip-1", client_request_id: "s-c" }, { media_asset_id: "clip-2", client_request_id: second }] },
+        { parts: [{ media_asset_id: "asset-u-d", client_request_id: "s-d" }] },
+        { parts: [{ media_asset_id: "asset-u-e", client_request_id: "s-e" }] },
+    ]);
+    assert.equal(sent.length, 6);
+    assert.equal(fake.calls.most, 2);
+    assert.deepEqual([fake.calls.posts, fake.calls.singles], [[], []]);
+});
+
+test("a server that doesn't take them together gets each video, and the photos between, in order", async () => {
+    const refusals = [{ status: 404, detail: "Not found" }, { status: 409, detail: { code: "chat_idempotency_conflict" } }, null];
+    for (const refusal of refusals) {
+        const order = [], heard = [];
+        const fake = mediaServer({
+            async request() { order.push("block"); throw Object.assign(new Error("no"), refusal); },
+            async sendChatPhotos(_user, _chat, body) { order.push(body); return { items: body.photos.map((photo) => ({ id: photo.client_request_id })) }; },
+            async sendChatMessage(_user, _chat, body) { order.push(body); return { id: body.client_request_id }; },
+        });
+        const saved = mix(Boolean(refusal));
+        await deliverPhotoGroup(fake, "me", saved, { onSent: (messages) => heard.push(messages.length) });
+        if (refusal) assert.equal(order.shift(), "block");
+        const [, second] = saved.photos[2].segment_request_ids;
+        assert.deepEqual(order, [
+            { media_asset_id: "asset-u-a", client_request_id: "s-a", view_once: false, reply_to_message_id: "r" },
+            { media_asset_id: "asset-u-b", client_request_id: "s-b", view_once: false, reply_to_message_id: null },
+            { media_asset_id: "clip-1", client_request_id: "s-c", view_once: false, reply_to_message_id: null },
+            { media_asset_id: "clip-2", client_request_id: second, view_once: false, reply_to_message_id: null },
+            { photo_group_id: "run-4", reply_to_message_id: null, photos: ["d", "e"].map((id) => ({ media_asset_id: `asset-u-${id}`, client_request_id: `s-${id}` })) },
+        ]);
+        assert.deepEqual(heard, [1, 1, 2, 2]);
+    }
+    // Any other refusal is not a reason to send them in pieces.
+    const fake = mediaServer({ async request() { throw Object.assign(new Error("no"), { status: 403, detail: { code: "chat_restricted" } }); } });
+    await assert.rejects(deliverPhotoGroup(fake, "me", mix(true)), { status: 403 });
+    assert.deepEqual([fake.calls.posts, fake.calls.singles], [[], []]);
+});
+
+test("sent separately, a failed one holds those after it, and the retry sends only what is left", async () => {
+    let broken = true;
+    const fake = mediaServer({ async finalizeMediaIngest() { if (broken) throw Object.assign(new Error("offline"), { status: 0 }); return { state: "ready", segments: [{ media_asset_id: "clip-1" }] }; } });
+    const saved = mix(false);
+    await assert.rejects(deliverPhotoGroup(fake, "me", saved), { status: 0 });
+    assert.deepEqual(fake.calls.singles.map((body) => body.client_request_id), ["s-a", "s-b"]);
+    assert.deepEqual(fake.calls.posts, []);
+    assert.deepEqual(saved.photos.map((photo) => Boolean(photo.sent)), [true, true, false, false, false]);
+    broken = false;
+    await deliverPhotoGroup(fake, "me", saved);
+    assert.deepEqual(fake.calls.singles.map((body) => [body.client_request_id, body.reply_to_message_id]), [["s-a", "r"], ["s-b", null], ["s-c", null]]);
+    assert.deepEqual(fake.calls.posts.map((body) => body.photo_group_id), ["run-4"]);
+});
+
+test("saved bytes come back as they were, and a block saved before videos could go still goes out as photos", async () => {
+    const poster = new Blob(["poster"], { type: "image/jpeg" }), video = new Blob(["a long video"], { type: "video/webm" }), picture = new Blob(["pic"], { type: "image/jpeg" });
+    const packed = packPhotos([{ kind: "photo", file: picture, thumbnail: null }, { kind: "video", content_type: "video/webm", file: video, thumbnail: poster, url: "blob:1", clip: "blob:2" }, { kind: "photo", file: picture, thumbnail: poster }]);
+    assert.ok(packed.photos.every((photo) => !photo.url && !photo.clip && !photo.file));
+    const back = unpackPhotos(packed);
+    assert.deepEqual(await Promise.all(back.flatMap((photo) => [photo.file, photo.thumbnail]).map(async (blob) => blob && [blob.type, await blob.text()])),
+        [["image/jpeg", "pic"], null, ["video/webm", "a long video"], ["image/jpeg", "poster"], ["image/jpeg", "pic"], ["image/jpeg", "poster"]]);
+
+    // The record as the last version wrote it: no kind, no together, no run_id.
+    const old = {
+        id: "me:chat-photos:g", user_id: "me", kind: "chat_photo_group", chat_id: "c", photo_group_id: "g", reply_to_message_id: null, sent_at: 1, caption: null,
+        file: new Blob(["onepre", "two"], { type: "application/octet-stream" }),
+        photos: [{ preview_hash: "h", upload_request_id: "u-1", send_request_id: "s-1", size: 3, thumbnail_size: 3 }, { preview_hash: null, upload_request_id: "u-2", send_request_id: "s-2", size: 3, thumbnail_size: 0 }],
+    };
+    const options = [], fake = mediaServer(), create = fake.createChatMediaUpload;
+    fake.createChatMediaUpload = (user, value) => { options.push([value.contentType, value.sizeBytes, value.thumbnailSizeBytes]); return create(user, value); };
+    await deliverPhotoGroup(fake, "me", { ...old, photos: unpackPhotos(old) });
+    assert.deepEqual(options, [["image/jpeg", 3, 3], ["image/jpeg", 3, null]]);
+    assert.deepEqual(fake.calls.posts, [{ photo_group_id: "g", reply_to_message_id: null, photos: [1, 2].map((n) => ({ media_asset_id: `asset-u-${n}`, client_request_id: `s-${n}` })) }]);
+    assert.deepEqual([fake.calls.blocks, fake.calls.singles], [[], []]);
+});

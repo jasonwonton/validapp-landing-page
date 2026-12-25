@@ -12,7 +12,7 @@ import { viewOncePresentation } from './view-once.js';
 import { bindOpenedTimes, createRoomClock, openedStatusMarkup, quoteAuthor, quoteMarkup, readStatusMarkup, senderAvatarMarkup, sendingStatusMarkup, withViewOnceReceipts } from "./message-status.js";
 import { presenceLabel } from "./presence.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
-import { ingestEnabled, ingestSegmentCount, photoPipeline, prepareChatMedia, prepareMementoImages } from "./media.js";
+import { ingestEnabled, ingestSegmentCount, isVideoFile, photoPipeline, prepareChatMedia, prepareMementoImages } from "./media.js";
 import { bindPhotoPaste } from './photo-paste.js';
 import { clipsOf, displayRow, groupMarkup, groupOf, groupStatusMarkup, isGroupVideo, photoGroupsEnabled, reactedPhoto, reactionTarget, roomRows, rowFor, rowKey, rowSequence } from './photo-groups.js';
 import { createPhotoStickers } from './photo-stickers.js';
@@ -5752,9 +5752,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     async function selectChatMedia(event) {
         const files = [...event.target.files || []], file = files[0];
         if (file) memoriesPage?.close();
-        // Several photos, or more for the ones already picked, wait above the
-        // keyboard. A single one opens in the editor.
-        if (event.target.multiple && !shootFirst && (files.length > 1 || (file && photoGroups?.active()))) {
+        // Several photos and videos, or a photo for the ones already picked, wait
+        // above the keyboard. A single one opens in the editor.
+        if (event.target.multiple && !shootFirst && (files.length > 1 || (file && photoGroups?.active() && !isVideoFile(file)))) {
             const current = groupScope(), groups = await loadPhotoGroups();
             if (!current()) return;
             if (groups) {
