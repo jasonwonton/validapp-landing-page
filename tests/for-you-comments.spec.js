@@ -686,6 +686,19 @@ test("GIFs: the picker in the list's place, trending then a search; a tap sends 
     await expect(sheet.locator(".fy-c-row").first().locator("video[data-c-gif]")).toBeVisible();
 });
 
+test("GIFs: Done while the search has the keyboard closes the picker without an error", async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await openWithMedia(page, { count: 1 });
+    const sheet = sheetOf(page);
+    await sheet.getByRole("button", { name: "Add a GIF" }).click();
+    const picker = sheet.locator("[data-c-gif-picker]");
+    await picker.getByRole("searchbox", { name: "Search GIPHY" }).fill("wow");
+    await picker.locator("[data-c-gif-done]").evaluate((button) => button.click());
+    await expect(picker).toBeHidden();
+    expect(errors).toEqual([]);
+});
+
 test("a GIF refused: the iPhone's line under the composer; off for the account hides the button", async ({ page }) => {
     await openWithMedia(page, { count: 1, gifGone: true });
     const sheet = sheetOf(page);

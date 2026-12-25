@@ -1709,8 +1709,8 @@ async function showSignedIn() {
     startFirstFeedPage();
     // Their code comes down while the account's answers do, so neither holds the first Feed back.
     void preloadRoute("feed").catch(() => null);
-    const presenceCode = chatPresence ? null : import("./chat/presence.js");
-    presenceCode?.catch(() => null);
+    // Without it nobody shows as active; Chats and the tabs still come.
+    const presenceCode = chatPresence ? null : import("./chat/presence.js").catch(() => null);
     const deferredAccountState = Promise.all([
         api.getAnonymousAskAccess(api.user.id).catch(() => null),
         api.getAnonymousAskSafetyNotices(api.user.id).catch(() => []),
@@ -1747,9 +1747,9 @@ async function showSignedIn() {
         void feedView?.refreshStories?.();
         const chatsEnabled = config.enable_chats === true && config.enable_web_chats === true;
         if (chatsEnabled && !chatPresence) {
-            const { createChatPresence, bindPresenceLifecycle } = await (presenceCode || import("./chat/presence.js"));
-            chatPresence = createChatPresence({ api });
-            presenceLifecycle = bindPresenceLifecycle(chatPresence);
+            const presence = await presenceCode;
+            chatPresence = presence?.createChatPresence({ api }) || null;
+            presenceLifecycle = chatPresence && presence.bindPresenceLifecycle(chatPresence);
         }
         presenceLifecycle?.setUser(chatsEnabled ? api.user.id : null);
         // Incoming calls ring from any tab, not only after Chats has been opened.
@@ -11064,13 +11064,20 @@ function activatePanelRoute(panel, tabTap, chats) {
     });
 }
 
+let chatsRetried = false;
 function showChatsRetry() {
     const root = $("#chatsRoot");
     if (root.querySelector("[data-route-retry-card]")) return;
     const card = $("#chatsRetryTemplate").content.firstElementChild.cloneNode(true);
     card.querySelector("button").onclick = () => {
         card.remove();
-        void activatePanelRoute("chats");
+        // A second try that fails too: the browser remembers a file that
+        // failed until the page loads again.
+        const again = chatsRetried;
+        chatsRetried = true;
+        void activatePanelRoute("chats").then(() => {
+            if (again && failedPanelRoutes.has("chats") && navigator.onLine) location.reload();
+        });
     };
     root.prepend(card);
 }

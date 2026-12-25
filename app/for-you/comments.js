@@ -1237,6 +1237,8 @@ export async function openForYouComments({
         const open = model.gifs.picking && gifsOn() && !model.gifs.blocked;
         host.hidden = !open;
         if (!open) {
+            // Taking the search field away blurs it, which draws this again: blur it first.
+            if (host.contains(document.activeElement)) document.activeElement.blur();
             if (host.childElementCount) host.replaceChildren();
             return;
         }

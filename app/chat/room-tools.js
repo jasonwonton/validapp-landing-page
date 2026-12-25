@@ -77,7 +77,7 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
         cancelTap();
         const g = gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, row, actions, allowed, previous, start: performance.now() };
         // Beside a reply's short bubble is still its row, which is as wide as the quote above it.
-        if ((target !== timeline && !target.matches("[data-message-id]:has(> .chat-reply-preview)")) || g.x <= 24) return;
+        if ((target !== timeline && !(target.matches("[data-message-id]") && target.querySelector(":scope > .chat-reply-preview"))) || g.x <= 24) return;
         // Bind the blank side to the original row before incoming messages
         // shift the timeline. A hold never retargets a different person.
         const beside = [...timeline.querySelectorAll(":scope > [data-message-id]")].find(el => {
