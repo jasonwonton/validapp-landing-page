@@ -129,8 +129,8 @@
 .weekly-game-home-error button {border:0;background:none;color:var(--ink,#000);text-decoration:underline;font:inherit;cursor:pointer;}
 .weekly-game-home-leaderboard {display:grid;gap:16px;width:100%;max-width:440px;text-align:left;}
 /* GameLeaderboardView: validModalFill cards with the 3 px outline. */
-.weekly-game-home {--game-card:#fff;}
-:root[data-theme="dark"] .weekly-game-home {--game-card:#203c40;}
+.weekly-game-dialog {--game-card:#fff;}
+:root[data-theme="dark"] .weekly-game-dialog {--game-card:#203c40;}
 .weekly-game-home [data-ranking-list] {display:grid;gap:16px;min-width:0;}
 .weekly-game-home [data-ranking-list]:empty {display:none;}
 .game-board-header {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;}
@@ -154,7 +154,7 @@
 .game-board-place.open b {color:var(--muted,#335);}
 .game-board-place.open .game-board-avatar {border-style:dashed;background:none;color:var(--muted,#335);font-size:24px;}
 .game-board-place.open .game-board-pedestal {background:var(--game-card);color:color-mix(in srgb,var(--ink,#000) 40%,transparent);}
-.weekly-game-home-leaderboard ol {display:grid;gap:10px;margin:0;padding:0;list-style:none;}
+:is(.weekly-game-home-leaderboard,.challenge-board) ol {display:grid;gap:10px;margin:0;padding:0;list-style:none;}
 .game-board-row,.game-board-spot {display:flex;align-items:center;gap:12px;min-width:0;padding:7px 11px;border:3px solid var(--control-border,#000);border-radius:18px;background:var(--game-card);font-size:16px;}
 .game-board-row.me {background:var(--peach,#ffb15e);color:#000;}
 .game-board-rank {flex:0 0 34px;text-align:center;font-size:18px;font-variant-numeric:tabular-nums;}
@@ -188,3 +188,51 @@
 .weekly-game-challenge-words small {font-size:13px;}
 .weekly-game-challenge-uses {position:absolute;z-index:1;top:8px;right:8px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:rgba(0,0,0,.42);}
 .weekly-game-challenge-uses .ui-icon {width:15px;height:15px;--weight:10.5;}
+
+/* A challenge before and after a round (iOS CameraGameEnding): one card, then two buttons. */
+.weekly-game-pair {display:flex;flex-wrap:wrap;gap:12px;}
+.weekly-game-pair > * {flex:1 1 130px;}
+.weekly-game-pair:not(:has(> :not([hidden]))) {display:none;}
+.weekly-game-dialog .weekly-game-quiet {min-height:52px;padding:12px 10px;border:3px solid #000;border-radius:18px;background:var(--game-card);color:var(--ink,#000);font:18px Jua,system-ui,sans-serif;cursor:pointer;}
+[data-challenge] .weekly-game-box:is([data-look="ready"],[data-look="countdown"]),.weekly-game-card {border:3px solid #000;border-radius:24px;background:var(--game-card);color:var(--ink,#000);}
+[data-challenge] .weekly-game-box[data-look="ready"] [data-line] {font-size:20px;}
+[data-challenge] .weekly-game-box:is([data-look="ready"],[data-look="countdown"]) [data-tracking].ready {color:inherit;}
+.weekly-game-card {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;width:100%;padding:14px 16px;font:14px/1.35 Jua,system-ui,sans-serif;text-align:left;cursor:pointer;}
+.weekly-game-dialog .weekly-game-card:disabled {opacity:1;cursor:default;}
+.weekly-game-card b {font-size:20px;font-weight:400;}
+.weekly-game-card span {display:grid;transform:rotate(-90deg);}
+.weekly-game-card .ui-icon {width:20px;height:20px;}
+.weekly-game-card small {grid-column:1/-1;text-wrap:balance;font-size:inherit;color:var(--muted,#335);}
+.weekly-game-places {width:min(calc(100% - 20px),480px);max-width:none;margin:auto auto 10px;padding:28px 18px calc(18px + env(safe-area-inset-bottom));border:0;border-radius:32px;background:var(--aqua,#ccf7f4);}
+.weekly-game-places[open] {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;}
+.weekly-game-places::backdrop {background:rgba(0,0,0,.45);}
+.weekly-game-places > * {display:grid;justify-items:center;align-content:start;gap:8px;padding:0;border:0;background:none;color:var(--ink,#000);font:15px/1.2 Jua,system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer;}
+.weekly-game-places i {display:grid;place-items:center;width:min(64px,100%);height:auto;aspect-ratio:1;box-sizing:border-box;border:3px solid #000;border-radius:50%;background:var(--game-card);font-style:normal;}
+.weekly-game-places [data-send] i {background:var(--peach,#ffb15e);color:#000;}
+.weekly-game-places i.weekly-game-snapchat {background:#fffc00;}
+.weekly-game-places i > * {width:30px;height:30px;}
+.weekly-game-places i > .weekly-game-snapchat-glyph {width:80%;height:80%;}
+
+/* The leaderboard on its own screen (iOS GameBoardScreen): the list scrolls between the title and Play. */
+.challenge-board[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;}
+.challenge-board > header {display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 12px 4px;text-align:center;}
+.challenge-board > header button {display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:none;color:var(--ink,#000);cursor:pointer;}
+.challenge-board > header .ui-icon {width:22px;height:22px;}
+.challenge-board h1 {overflow:hidden;overflow:clip visible;font-size:22px;line-height:1.2;text-overflow:ellipsis;white-space:nowrap;}
+.challenge-board-list {display:flex;flex-direction:column;gap:12px;overflow-y:auto;padding:4px 22px 24px;}
+.challenge-board-list > :is(.weekly-game-home-loading,.game-board-empty,.challenge-board-error) {margin:auto;}
+.challenge-board .game-board-header {display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;}
+.challenge-board .game-board-header p {order:-1;}
+.challenge-board .game-board-reset {padding:0;border:0;background:none;color:var(--muted,#335);}
+.challenge-board .game-board-reset svg {display:none;}
+.challenge-board .game-board-podium + ol {margin-top:-12px;padding:6px;border-radius:0 0 20px 20px;background:var(--game-card);}
+.challenge-board :is(.game-board-row,.game-board-spot) {border-color:transparent;}
+/* "You", once: in place of the name. */
+.challenge-board .me .game-board-name {display:none;}
+.challenge-board .me em {padding:0;border:0;background:none;font-size:inherit;}
+.challenge-board .game-board-empty {padding:0;border:0;background:none;font-size:20px;}
+.challenge-board-error {display:grid;gap:12px;font-size:17px;text-align:center;}
+.challenge-board-error p {margin:0;}
+.challenge-board-error button {min-height:44px;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;}
+.challenge-board > footer {display:grid;gap:8px;padding:10px 22px calc(14px + env(safe-area-inset-bottom));text-align:center;}
+.challenge-board > footer p {margin:0;text-wrap:balance;font-size:14px;color:var(--muted,#335);}

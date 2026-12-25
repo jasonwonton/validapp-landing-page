@@ -63,7 +63,7 @@ test('a new game comes in our server’s order, plays to the end and keeps your 
     await expect(game(page).locator('[data-result]')).toBeVisible({ timeout: 50_000 });
     await expect(game(page).locator('[data-final-score]')).toHaveText(/^Best (9|10)$/);
     const best = await game(page).locator('[data-final-score]').textContent();
-    await game(page).getByRole('button', { name: 'Done' }).click();
+    await game(page).getByRole('button', { name: 'Close game' }).click();
     await expect(page.locator('[data-challenge="desk-sprint"] small')).toHaveText(best);
 });
 

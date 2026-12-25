@@ -29,15 +29,16 @@ function moving(grid) {
 /**
  * The sheet of challenges. `onClose` runs once it's gone and the camera is free again; `onVideo`
  * takes a finished video instead ({ file, durationMs, poster, game }), and the sheet goes with it.
+ * `boards` reads the leaderboards; without it there are none.
  */
-export function openChallenges({ onClose = () => {}, onVideo = null } = {}) {
+export function openChallenges({ onClose = () => {}, onVideo = null, boards = null } = {}) {
     if (!document.querySelector('link[data-weekly-game-css]')) { const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = cssURL; link.dataset.weeklyGameCss = ''; document.head.append(link); }
     const dialog = document.createElement('dialog'), grid = document.createElement('div');
     dialog.className = 'weekly-game-dialog weekly-game-home weekly-game-challenges'; dialog.setAttribute('aria-labelledby', 'weekly-game-challenges-title');
     dialog.innerHTML = '<div class="weekly-game-home-toolbar"><button type="button" data-close>Close</button><h1 id="weekly-game-challenges-title">Challenges</h1><span aria-hidden="true"></span></div>';
     grid.className = 'weekly-game-challenge-grid'; dialog.append(grid);
     let player = null, stop = () => {}, open = true;
-    for (const { title, dare, uses, sheet, release } of playableChallenges()) {
+    for (const { title, dare, uses, sheet, board, release } of playableChallenges()) {
         const tile = document.createElement('button'), words = document.createElement('span'), best = document.createElement('small');
         tile.type = 'button'; tile.className = 'weekly-game-challenge'; tile.dataset.challenge = release.game_id;
         if (sheet) {
@@ -53,8 +54,8 @@ export function openChallenges({ onClose = () => {}, onVideo = null } = {}) {
             if (!open) return;
             // The next tap tries again.
             if (!part) { player = null; delete dialog.dataset.covered; return; }
-            player = part.createCameraWeeklyGame({ onVideo: onVideo && (video => { close(() => onVideo(video)); }), onClose: () => { player = null; delete dialog.dataset.covered; showBests(); } });
-            await player.open({ release, challenge: true });
+            player = part.createCameraWeeklyGame({ boards, onVideo: onVideo && (video => { close(() => onVideo(video)); }), onClose: () => { player = null; delete dialog.dataset.covered; showBests(); } });
+            await player.open({ release, board, challenge: true });
         };
         grid.append(tile);
     }

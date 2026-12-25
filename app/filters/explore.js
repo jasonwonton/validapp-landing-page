@@ -199,9 +199,9 @@ function moving(tiles, still, signal) {
  * One camera at a time: `lend` lets go of the chat camera before a round,
  * `giveBack` runs once the round has gone. `onVideo` takes a finished round's
  * video ({ file, durationMs, poster, game }) after Explore has closed; the
- * camera is not given back then.
+ * camera is not given back then. `boards` reads the leaderboards; without it there are none.
  */
-export async function challengeShelf({ api, lend, giveBack, onVideo = null }) {
+export async function challengeShelf({ api, lend, giveBack, onVideo = null, boards = null }) {
     const [{ playableChallenges, loadChallenges }, { bests }, { uiIcon }] = await Promise.all([import("../weekly-game/challenges.js"), import("../weekly-game/bests.js"), import("../ui-icons-more.js")]);
     await loadChallenges(api);
     if (!document.querySelector("link[data-weekly-game-css]")) document.head.append(make("link", { rel: "stylesheet", href: new URL("../weekly-game/styles.css", import.meta.url).href, "data-weekly-game-css": true }));
@@ -227,7 +227,7 @@ export async function challengeShelf({ api, lend, giveBack, onVideo = null }) {
             best(tile);
             return tile;
         });
-        async function play({ release }) {
+        async function play({ release, board }) {
             if (player) return;
             const round = player = {};
             let taken = false;
@@ -235,11 +235,12 @@ export async function challengeShelf({ api, lend, giveBack, onVideo = null }) {
             const part = await import("../weekly-game/camera.js").catch(() => null);
             if (signal.aborted || !part) { player = null; giveBack(); return; }
             Object.assign(round, part.createCameraWeeklyGame({
+                boards,
                 onVideo: onVideo && ((video) => { taken = true; round.close(); leave(() => onVideo(video)); }),
                 onClose: () => { player = null; tiles.forEach(best); if (!taken) giveBack(); },
             }));
             signal.addEventListener("abort", () => { if (player === round) round.close(); }, { once: true });
-            await round.open({ release, challenge: true });
+            await round.open({ release, board, challenge: true });
         }
         moving(tiles, () => Boolean(player), signal);
         void import("../weekly-game/seen.js").then(({ whenSeen }) => whenSeen(tiles[0], () => found.slice(0, 8).map(({ release: one }) => one))).catch(() => {});

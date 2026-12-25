@@ -46,14 +46,17 @@ function row(entry, isMe) {
     return `<li class="game-board-row${isMe ? ' me' : ''}"><span class="game-board-rank">${escape(entry.rank)}</span>${avatar(entry)}<span class="game-board-name">${escape(entry.name)}</span>${isMe ? '<em>You</em>' : ''}<strong>${escape(scoreText(entry.score_text) ?? entry.score)}</strong></li>`;
 }
 
-export function leaderboardMarkup(board, userId, now = Date.now()) {
+export const leaderboardMarkup = (board, userId, now) => boardMarkup(board, userId, { now, title: true });
+
+/** `title`: "Leaderboard" over it. `joins`: whether a round played here can put this player on it. */
+export function boardMarkup(board, userId, { now = Date.now(), title = false, joins = true } = {}) {
     const entries = (board.entries || []).slice(0, 100);
     const me = String(userId || board.me?.user_id || '');
     const isMe = entry => Boolean(me) && String(entry?.user_id || '') === me;
     const resets = resetText(board.resets_at, now);
-    const header = `<header class="game-board-header"><h2>Leaderboard</h2>${resets ? `<span class="game-board-reset">${CLOCK}${resets}</span>` : ''}<p>Your school and contacts, this week</p></header>`;
+    const header = `<header class="game-board-header">${title ? '<h2>Leaderboard</h2>' : ''}${resets ? `<span class="game-board-reset">${CLOCK}${resets}</span>` : ''}<p>Your school and contacts, this week</p></header>`;
     if (!entries.length) {
-        return `${header}<div class="game-board-empty"><span>${TROPHY}</span><b>No scores yet this week</b><p>Play first and take the top spot.</p></div>`;
+        return `${header}<div class="game-board-empty"><span>${TROPHY}</span><b>No scores yet this week</b>${joins ? '<p>Play first and take the top spot.</p>' : ''}</div>`;
     }
     const top = entries.slice(0, 3);
     const podium = [2, 1, 3].map(rank => {
@@ -62,7 +65,7 @@ export function leaderboardMarkup(board, userId, now = Date.now()) {
     }).join('');
     let own = '';
     if (!board.me) {
-        own = `<li class="game-board-spot"><span>${PLUS}</span><div><b>Your spot</b><small>Play to get on the board</small></div></li>`;
+        if (joins) own = `<li class="game-board-spot"><span>${PLUS}</span><div><b>Your spot</b><small>Play to get on the board</small></div></li>`;
     } else if (!entries.some(entry => String(entry.user_id) === String(board.me.user_id))) {
         own = `<li class="game-board-gap" aria-hidden="true">• • •</li>${row(board.me, true)}`;
     }
