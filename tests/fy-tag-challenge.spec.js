@@ -1,16 +1,20 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 
-// A challenge's hashtag page (iPhone: HashtagHeaderCard and
-// ForYouSoundLauncher.tryChallenge): what to do, and Try it. Localhost demo:
-// #skate has no video with a sound; #piano's first one has "Valid theme".
+// A challenge's card in Discover and its hashtag page (iPhone: ChallengeCard,
+// HashtagHeaderCard and ForYouSoundLauncher.tryChallenge): what to do, and Try
+// it. Localhost demo: #skate has no video with a sound; #piano's first one has
+// "Valid theme".
 test.use({ launchOptions: async ({ launchOptions, browserName }, use) => use(browserName === "chromium" ? { ...launchOptions, args: [...(launchOptions.args || []), "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : launchOptions) });
 
 const PHOTOS = [1, 2].map((n) => path.resolve(`tests/fixtures/for-you/photo${n}.jpg`));
 const screen = (page) => page.locator(".fy-tag-screen:not(.hidden)");
 const tryIt = (page) => screen(page).getByRole("button", { name: "Try it", exact: true });
+const discover = (page) => page.locator(".fy-discover-screen:not(.hidden)");
+const card = (page, title) => discover(page).locator(".fy-challenge", { hasText: title });
+const cardTry = (page, title) => card(page, title).getByRole("button", { name: "Try it", exact: true });
 
-async function openTag(page, tag, { query = "foryou=1&foryoudiscover=on", theme = "light" } = {}) {
+async function openForYou(page, { query = "foryou=1&foryoudiscover=on", theme = "light" } = {}) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.goto(`/app/?demo=1&signin=1&recap=off&tab=feed&${query}`);
@@ -18,6 +22,16 @@ async function openTag(page, tag, { query = "foryou=1&foryoudiscover=on", theme 
     await page.waitForTimeout(300);
     await ((await dialog.count()) ? dialog : page).getByRole("button", { name: /^sign in$/i }).first().click();
     await expect(page.locator(".fy-page").first()).toBeVisible({ timeout: 20_000 });
+}
+
+async function openDiscover(page, options) {
+    await openForYou(page, options);
+    await page.evaluate(() => void window.__validForYou.openDiscover());
+    await expect(discover(page).locator(".fy-challenge")).toHaveCount(2);
+}
+
+async function openTag(page, tag, options) {
+    await openForYou(page, options);
     await page.evaluate((name) => void window.__validForYou.openTag(name), tag);
     await expect(screen(page).getByRole("heading", { name: `#${tag}` })).toBeVisible();
     await expect(screen(page).locator(".fy-tag-challenge")).toBeVisible();
@@ -95,4 +109,67 @@ test("a challenge that is one of the live games opens that game, or says it isn'
 test("watching only: the challenge, and no Try it", async ({ page }) => {
     await openTag(page, "skate", { query: "foryou=watch&foryoudiscover=on" });
     await expect(tryIt(page)).toHaveCount(0);
+});
+
+// ---- Discover's cards -------------------------------------------------------------------
+for (const theme of ["light", "dark"]) test(`Discover's challenge card: who tried it, and Try it at its foot (${theme})`, async ({ page }, info) => {
+    await openDiscover(page, { theme });
+    await expect(card(page, "Kickflip week").locator("small")).toHaveText(/^128 tried · 9 at .+/);
+    await expect(card(page, "One song").locator("small")).toHaveText("340 tried");
+    const [box, button, row, page_] = await Promise.all([card(page, "Kickflip week"), cardTry(page, "Kickflip week"), discover(page).locator(".fy-challenges"), discover(page)].map((item) => item.boundingBox()));
+    expect([box.width, box.height]).toEqual([168, 228]);
+    // Across the card, with its edge's 3 to the right and 4 below (Six7ActionButtonStyle).
+    expect([button.x - box.x, button.width, button.height]).toEqual([14, 137, 42]);
+    expect(box.y + box.height - (button.y + button.height)).toBe(18);
+    // The row scrolls edge to edge, its first card 20 in.
+    expect([row.x, row.width, box.x]).toEqual([page_.x, 390, page_.x + 20]);
+    await page.screenshot({ path: info.outputPath(`discover-try-it-${theme}.png`), animations: "disabled", scale: "css" });
+});
+
+test("long names stay inside the card, above Try it", async ({ page }, info) => {
+    await page.route("**/for-you/demo.js", async (route) => {
+        const answer = await route.fetch();
+        await route.fulfill({ response: answer, body: (await answer.text()).replace("Kickflip week", "The whole skate park learns one dance together") });
+    });
+    await openDiscover(page);
+    const words = card(page, "The whole skate park").locator(".fy-challenge-open");
+    const fits = await words.evaluate((node) => ({ over: node.scrollHeight - node.clientHeight, title: getComputedStyle(node.querySelector("strong")).fontSize }));
+    await page.screenshot({ path: info.outputPath("discover-try-it-long.png"), animations: "disabled", scale: "css" });
+    expect(fits).toEqual({ over: 0, title: "16px" });
+});
+
+test("the card's words open its tag; its Try it opens posting, and the post names the challenge", async ({ page }) => {
+    await openDiscover(page);
+    await card(page, "Kickflip week").getByRole("button", { name: /Kickflip week/ }).click();
+    await expect(screen(page).getByRole("heading", { name: "#skate" })).toBeVisible();
+    await page.goBack();
+    await expect(screen(page)).toHaveCount(0);
+    // By keyboard: the next button after the words.
+    await card(page, "Kickflip week").getByRole("button", { name: /Kickflip week/ }).focus();
+    await page.keyboard.press("Tab");
+    await expect(cardTry(page, "Kickflip week")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await photosToPostStep(page);
+    await expect(page.getByRole("button", { name: /^Caption, #skate/ })).toBeVisible();
+    expect(await postedBody(page)).toMatchObject({ challenge_id: "f1000000-0000-4000-8000-000000000001" });
+    await expect(cardTry(page, "Kickflip week")).toBeEnabled();
+});
+
+test("a card's live game opens from Discover, or says it isn't on now", async ({ page }) => {
+    await openDiscover(page, { query: "foryou=1&foryoudiscover=on&fytaggame=67-challenge" });
+    await cardTry(page, "Kickflip week").click();
+    const game = page.getByRole("dialog", { name: "Weekly game" });
+    await expect(game).toContainText("67 Challenge", { timeout: 15_000 });
+    await page.goBack();
+    await expect(game).toHaveCount(0);
+    await expect(cardTry(page, "Kickflip week")).toBeEnabled();
+    await openDiscover(page, { query: "foryou=1&foryoudiscover=on&fytaggame=not-on" });
+    await cardTry(page, "Kickflip week").click();
+    await expect(page.locator("dialog[open]").getByText("This challenge's camera game isn't available right now. Please try again later.")).toBeVisible();
+});
+
+test("watching only: Discover's cards have no Try it", async ({ page }) => {
+    await openDiscover(page, { query: "foryou=watch&foryoudiscover=on" });
+    await expect(cardTry(page, "Kickflip week")).toHaveCount(0);
+    expect((await card(page, "Kickflip week").boundingBox()).height).toBe(228);
 });

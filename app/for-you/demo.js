@@ -72,6 +72,12 @@ const NO_CAPTIONS = /[?&]fycaption=none/.test(globalThis.location?.search || "")
 const MADE_WITH = new URLSearchParams(globalThis.location?.search).get("fymadewith");
 // ?fychallenge=hand-ninja: post 6 was made in that challenge.
 const CHALLENGE = new URLSearchParams(globalThis.location?.search).get("fychallenge");
+// This week's hashtag challenges. ?fytaggame=<game_id>: #skate's is that live game.
+const CHALLENGES = {
+    skate: { id: "f1000000-0000-4000-8000-000000000001", slug: "kickflip", title: "Kickflip week", emoji: "🛹", tag: "skate", color: "#ffb15e", posts_count: 128, school_posts_count: 9,
+        description: "Land it, miss it, post it anyway.", game_id: new URLSearchParams(globalThis.location?.search).get("fytaggame") },
+    piano: { id: "f1000000-0000-4000-8000-000000000002", slug: "one-song", title: "One song", emoji: "🎹", tag: "piano", color: "#3d2f8f", description: "", posts_count: 340 },
+};
 
 function makePosts() {
     const posts = [];
@@ -357,7 +363,7 @@ export function createDemoBackend({ getUserId }) {
             if (params.get("foryoudiscover") === "fail") throw error(503, "Try again");
             if (params.get("foryoudiscover") === "empty") return { challenges: [], trending_tags: [], sounds: [], trending_sounds: [], fresh_sounds: [] };
             return {
-                challenges: [{ id: "f1000000-0000-4000-8000-000000000001", slug: "kickflip", title: "Kickflip week", emoji: "🛹", tag: "skate", color: "#ffb15e", description: "", posts_count: 128, school_posts_count: 9 }],
+                challenges: [CHALLENGES.skate, CHALLENGES.piano],
                 trending_tags: [{ tag: "skate", posts_count: 12, trend: "up", scope: "school" }, { tag: "sunset", posts_count: 1, trend: "new", scope: "school" }, { tag: "piano", posts_count: 340, trend: null, scope: "everywhere" }],
                 sounds: sounds.slice(1), trending_sounds: sounds.slice(0, 1), fresh_sounds: [],
             };
@@ -396,9 +402,7 @@ export function createDemoBackend({ getUserId }) {
         }
         if ((match = p.match(/\/hashtags\/([^/]+)$/))) {
             const tag = decodeURIComponent(match[1]);
-            return { tag, posts_count: 3, school_posts_count: 0, challenge: tag === "piano" ? { id: "f1000000-0000-4000-8000-000000000002", slug: "one-song", title: "One song", emoji: "🎹", tag, color: "#3d2f8f", description: "", posts_count: 340 }
-                : tag === "skate" ? { id: "f1000000-0000-4000-8000-000000000001", slug: "kickflip", title: "Kickflip week", emoji: "🛹", tag, color: "#ffb15e", posts_count: 128,
-                    description: "Land it, miss it, post it anyway.", game_id: new URLSearchParams(globalThis.location?.search).get("fytaggame") } : null };
+            return { tag, posts_count: 3, school_posts_count: 0, challenge: CHALLENGES[tag] || null };
         }
         if ((match = p.match(/\/sounds\/([^/]+)\/posts$/))) return { posts: visible().slice(0, 4).map((post) => structuredClone(post)), next_cursor: null };
         if ((match = p.match(/\/sounds\/([^/]+)$/))) {
