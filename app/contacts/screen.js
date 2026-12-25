@@ -7,7 +7,7 @@
 
 import { confirmSheet } from "../ui-dialogs.js";
 import { personCard } from "../chat/creation-friends.js";
-import { COPY, countsLine, friendsOnValid, rowCounts, showsSwitch } from "./model.js";
+import { byMutuals, COPY, countsLine, friendsOnValid, rowCounts, showsSwitch } from "./model.js";
 import { createPicks } from "./picks.js";
 import { ensureContactsStylesheet } from "./stylesheet.js";
 import {
@@ -17,7 +17,7 @@ import {
 
 const PAGE = 50;
 
-export function createContactsScreen(host, { settings, invite, text, readVotes, isBlocked, reward, contactCard }) {
+export function createContactsScreen(host, { settings, invite, text, readVotes, isBlocked, contactCard }) {
     let screen = null, adds = null, visit = null;
     let view = fresh();
     let changes = 0; // of the switch: a list read before one is out of date
@@ -45,7 +45,7 @@ export function createContactsScreen(host, { settings, invite, text, readVotes, 
         changed: () => { if (isOpen()) render(); },
     });
     /** Not on Valid, as rows: the server's hash of a number is the row's id. */
-    const notOnValid = () => host.invitable().map((contact) => ({ ...contact, id: rowKey(contact) }));
+    const notOnValid = () => host.invitable().sort(byMutuals).map((contact) => ({ ...contact, id: rowKey(contact) }));
     // Chrome opens the picker; another Android browser says where it works.
     const offersPicker = () => host.pickerSupported() || host.android;
 
@@ -80,7 +80,6 @@ export function createContactsScreen(host, { settings, invite, text, readVotes, 
         picks.clear();
         render();
         host.openScreen(screen);
-        void host.refreshInviteStatus(isOpen);
         void host.offerAdds({
             root: screen.querySelector("[data-contacts-content]"), noticesAfter: screen.querySelector(".contacts-page"),
             signal: own.signal, current: () => current() && visit === own && isOpen(), find: (id) => contactCard(onValid(), id),
@@ -231,8 +230,8 @@ export function createContactsScreen(host, { settings, invite, text, readVotes, 
     }
 
     function nobody() {
-        if (offersPicker()) return emptyMarkup({ detail: COPY.empty, extra: reward(), buttons: buttonMarkup.action("choose", "primary-button", COPY.choose) });
-        return emptyMarkup({ detail: COPY.noPicker, extra: reward(), buttons: buttonMarkup.action("invite-friends", "primary-button", COPY.inviteFriends) });
+        if (offersPicker()) return emptyMarkup({ detail: COPY.empty, buttons: buttonMarkup.action("choose", "primary-button", COPY.choose) });
+        return emptyMarkup({ detail: COPY.noPicker, buttons: buttonMarkup.action("invite-friends", "primary-button", COPY.inviteFriends) });
     }
 
     function more(total) {
@@ -244,7 +243,7 @@ export function createContactsScreen(host, { settings, invite, text, readVotes, 
 
     function notOnValidTab(others) {
         if (!others.length) return complete() ? emptyMarkup({ icon: "check", title: COPY.allOnValid, detail: COPY.allOnValidDetail }) : emptyMarkup({ detail: COPY.morePeople });
-        return reward() + sectionMarkup("", others.slice(0, view.limit).map((contact) => {
+        return sectionMarkup("", others.slice(0, view.limit).map((contact) => {
             const { id, name } = contact, lines = [countsLine(rowCounts(contact))], invited = view.invited.has(id);
             return !invited && picks.canText(id) ? pickRowMarkup({ id, name, lines }) : inviteRowMarkup({ id, name, invited, lines });
         })) + more(others.length);

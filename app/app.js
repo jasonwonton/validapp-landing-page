@@ -2817,7 +2817,7 @@ async function textRewardLink(phone, surface, current, visible) {
     return "";
 }
 
-// Profile, Earn, Play and Contacts share one status. Order successful reads,
+// Profile, Earn and Play share one status. Order successful reads,
 // not counts: a newer result can legitimately remove an ineligible signup.
 let inviteRead = 0, appliedInviteRead = 0;
 async function refreshInviteStatus(visible) {
@@ -2836,7 +2836,6 @@ async function refreshInviteStatus(visible) {
     }
     if ($("#godModeEarnChooserDialog").open) renderGodModeEarnChooser();
     if ($("#earnGodModeDialog").open) renderEarnGodModeProgress();
-    void contactsPromise?.then((contacts) => contacts.renderReward()).catch(() => null);
     return true;
 }
 
@@ -10552,7 +10551,7 @@ const contactsHost = {
     blockedIds: () => state.playBlockedUserIds || [], assetURL: (path) => api.assetURL(path),
     openScreen: (screen) => openDetailScreen(screen), closeScreen: (screen, options) => closeDetailScreen(screen, options),
     openProfile: (person) => openClassmateProfile(person.user_id, person),
-    createTrackedInvite, inviteStatus: () => state.inviteStatus, refreshInviteStatus,
+    createTrackedInvite, refreshInviteStatus,
     shareInvite: ({ surface, button }) => sharePlayInvite({ surface, button, available: accountScope() }),
     invited: (contact) => { if (contact.invite_suggested) recordPlayInvited(contact); },
     showToast, userMessage,

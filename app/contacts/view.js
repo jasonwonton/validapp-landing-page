@@ -41,12 +41,11 @@ export function askMarkup({ note }) {
 }
 
 /** A browser with no contact picker: Chrome on Android, today's invite share elsewhere. */
-export function noPickerMarkup({ chromeHref = null, reward = "" }) {
+export function noPickerMarkup({ chromeHref = null }) {
     return `<div class="contacts-ask">
         <span class="contacts-ask-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span>
         <h2 id="contactsSheetTitle" tabindex="-1">${escapeHTML(COPY.askTitle)}</h2>
         <p>${escapeHTML(chromeHref ? COPY.useChrome : COPY.noPicker)}</p>
-        ${reward}
         ${chromeHref ? `${chromeButton(chromeHref)}<small>${escapeHTML(COPY.signInAgain)}</small>` : ""}
         ${action("invite-friends", chromeHref ? "secondary-button" : "primary-button", COPY.inviteFriends)}
         ${action("not-now", "text-button contacts-quiet", COPY.notNow)}
@@ -151,19 +150,8 @@ export function tabsMarkup({ tab, notOnValid, onValid }) {
 
 export const loadingMarkup = () => `<p class="contacts-empty"><span class="contacts-spinner" aria-hidden="true"></span>${escapeHTML(COPY.loading)}</p>`;
 
-export function emptyMarkup({ icon = "person-2-fill", title = "", detail = "", buttons = "", extra = "" }) {
-    return `<div class="contacts-empty">${uiIcon(icon)}${title ? `<strong>${escapeHTML(title)}</strong>` : ""}<p>${escapeHTML(detail)}</p>${buttons}${extra}</div>`;
+export function emptyMarkup({ icon = "person-2-fill", title = "", detail = "", buttons = "" }) {
+    return `<div class="contacts-empty">${uiIcon(icon)}${title ? `<strong>${escapeHTML(title)}</strong>` : ""}<p>${escapeHTML(detail)}</p>${buttons}</div>`;
 }
 
 export const buttonMarkup = { action, chrome: chromeButton };
-
-/** Aura for friends who join (the web's invite card). */
-export function rewardMarkup(status) {
-    if (!status) return "";
-    const goal = Math.max(1, Number(status.aura_reward_goal || 1));
-    const progress = Math.max(0, Math.min(goal, Number(status.aura_reward_progress || 0)));
-    const remaining = Math.max(0, Number(status.remaining || 0));
-    return `<div id="inviteRewardCard" class="invite-reward-card" aria-live="polite"><div><span class="eyebrow">INVITE REWARDS</span><strong>${status.aura_reward_max_reached ? "Reward complete" : `Get ${goal} friends to join · +${Number(status.aura_reward_amount || 0).toLocaleString()} aura`}</strong></div>
-        <progress class="invite-reward-progress" max="${goal}" value="${progress}" aria-label="Qualifying invites"></progress>
-        <small>${progress} / ${goal} qualifying · ${remaining} invite ${remaining === 1 ? "unlock" : "unlocks"} left today</small></div>`;
-}
