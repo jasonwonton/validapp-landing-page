@@ -5408,9 +5408,10 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const copied = import("../media-save.js").then(({ saveFiles }) => saveFiles([file], { video: media.kind === "video" }))
             .catch((error) => { failed ||= error?.name !== "AbortError"; return false; });
         const saved = await page?.then((vault) => vault?.keep(media, isCurrent)).catch(() => false) || await copied;
-        if (!isCurrent() || (saved && page)) return;
+        if (!isCurrent() || (saved && page)) return saved;
         mark(saved);
         if (failed && !saved) status.textContent = "Couldn't save this. Try again.";
+        return saved;
     }
 
     async function saveMemento() {
@@ -5503,10 +5504,11 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             const overlay = reviewEditor?.textOverlay();
             const textOverlays = (overlay?.overlays || (overlay ? [overlay] : [])).map(({ text, x, y }) => ({ text, x, y }));
             const contentType = media.ingest ? media.contentType : file.type;
-            await saveCapture({ ...media, file, contentType, textOverlays }, `valid-${Date.now()}.${extension}`, {
+            const saved = await saveCapture({ ...media, file, contentType, textOverlays }, `valid-${Date.now()}.${extension}`, {
                 isCurrent: () => media === selectedChatMedia, status: $('.chat-media-status'),
-                mark(saved) { chatMediaSaved = saved; renderChatMediaSave(); if (saved) { feedback('success'); countFilterUse(media, ['saved']); } },
+                mark(saved) { chatMediaSaved = saved; renderChatMediaSave(); if (saved) feedback('success'); },
             });
+            if (saved) countFilterUse(media, ['saved']);
         } catch (error) {
             $(".chat-media-status").textContent = userMessage(error, "Couldn't save that.");
         }
