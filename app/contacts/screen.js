@@ -17,14 +17,14 @@ import {
 
 const PAGE = 50;
 
-export function createContactsScreen(host, { settings, invite, text, isBlocked, reward, contactCard }) {
+export function createContactsScreen(host, { settings, invite, text, readVotes, isBlocked, reward, contactCard }) {
     let screen = null, adds = null, visit = null;
     let view = fresh();
     let changes = 0; // of the switch: a list read before one is out of date
 
     function fresh() {
         // On Valid first when there is anyone there, until a tab is picked.
-        return { tab: null, limit: PAGE, loading: true, failed: false, settings: null, switchUsed: false, saving: false, switchFailed: false, invited: new Set() };
+        return { tab: null, limit: PAGE, loading: true, failed: false, settings: null, switchUsed: false, saving: false, switchFailed: false, invited: new Set(), votesReadFor: new Set() };
     }
 
     const isOpen = () => Boolean(screen && !screen.classList.contains("hidden"));
@@ -32,7 +32,7 @@ export function createContactsScreen(host, { settings, invite, text, isBlocked, 
         canText: (id) => Boolean((host.apple || host.android) && host.numberOf(id)),
         text(person, { signal, current }) {
             const own = visit, signedIn = host.scope();
-            return text(host.numberOf(person.id), { signal, current: () => signedIn() && visit === own && isOpen() && current() });
+            return text({ phone: host.numberOf(person.id), hash: person.id, signal, current: () => signedIn() && visit === own && isOpen() && current() });
         },
         invited(person) {
             view.invited.add(person.id);
@@ -157,7 +157,7 @@ export function createContactsScreen(host, { settings, invite, text, isBlocked, 
             const id = button.dataset.contactsInvite;
             const row = notOnValid().find((contact) => contact.id === id);
             const own = view;
-            return void (row && invite(button, { phone: host.numberOf(id), row, done: () => own.invited.add(id) }));
+            return void (row && invite(button, { phone: host.numberOf(id), hash: id, row, done: () => own.invited.add(id) }));
         }
         const pick = event.target.closest("[data-contacts-pick]");
         if (pick) return void picks.toggle(pick.dataset.contactsPick);
@@ -209,6 +209,14 @@ export function createContactsScreen(host, { settings, invite, text, isBlocked, 
                     : tab === "on" ? onValidTab(friends) : notOnValidTab(others));
         for (const row of screen.querySelectorAll("[data-contacts-pick]")) row.setAttribute("aria-checked", picks.has(row.dataset.contactsPick));
         adds?.fill();
+        if (tab === "not-on" && !view.loading) readVotesAhead(others);
+    }
+
+    /** Their votes go in their text, so they are read once somebody new to text is on the tab. */
+    function readVotesAhead(others) {
+        const added = others.filter(({ id }) => picks.canText(id) && !view.votesReadFor.has(id));
+        for (const { id } of added) view.votesReadFor.add(id);
+        if (added.length) void readVotes();
     }
 
     const drawn = new Map();

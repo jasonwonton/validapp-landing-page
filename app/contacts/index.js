@@ -12,6 +12,7 @@
 
 import { createFeatureRequest } from "../feature-request.js";
 import { personCard } from "../chat/creation-friends.js";
+import { readVotesWaiting } from "../play-extras/midround-invite.js";
 import { isHumanSentence } from "../user-message.js";
 import { inviteByText } from "./invite.js";
 import { COPY, addPicks, pendingRows, phoneKey, readSettings, sortPicks } from "./model.js";
@@ -35,7 +36,7 @@ const refusalOf = (error) => limitOf(error) || (error?.status === 403 && typeof 
  * @param {() => object} host.getAPI
  * @param {boolean} host.demoMode
  * @param {() => string|null} host.userId
- * @param {() => string|undefined} host.firstName the signed-in person's own, for the text to someone they invite
+ * @param {() => object|null} host.profile the signed-in person's own, for the text to someone they invite
  * @param {() => (() => boolean)} host.scope whether the same account is still signed in
  * @param {() => object} host.config
  * @param {() => boolean} host.pickerSupported
@@ -48,6 +49,8 @@ export function createContacts(host) {
     const request = createFeatureRequest({ getAPI: host.getAPI, demoMode: host.demoMode, loadDemo: () => import("./demo.js") });
     let sheet = null; // { dialog, step, controls, adds, closed }
     let picks = noPicks();
+    // How many people voted for a contact, by the hash of their number: read ahead by the Contacts screen.
+    let votes = null, votesRead = 0;
 
     function noPicks() {
         // hashes: number → the server's hash ("" for one it didn't keep). sorted: null until the server answers.
@@ -258,11 +261,12 @@ export function createContacts(host) {
         const person = [...(picks.sorted?.others || []), ...picks.people].find((item) => item.id === button.dataset.contactsInvite);
         if (!person) return;
         const mine = picks;
-        await invite(button, { phone: person.phones[0], row: person.row, done: () => mine.invited.add(person.id) });
+        const [phone] = person.phones;
+        await invite(button, { phone, hash: mine.hashes.get(phoneKey(phone)), row: person.row, done: () => mine.invited.add(person.id) });
     }
 
     /** One Invite: Messages to that person when this tab holds the number and the device has Messages, else the invite share. */
-    async function invite(button, { phone, row = null, done }) {
+    async function invite(button, { phone, hash, row = null, done }) {
         const current = host.scope();
         const name = button.getAttribute("aria-label").slice(COPY.invite.length + 1);
         const invited = () => {
@@ -278,7 +282,7 @@ export function createContacts(host) {
         }
         button.disabled = true;
         try {
-            const { opened } = await inviteByText(host, { phone, from: host.firstName(), current });
+            const { opened } = await text({ phone, hash, current });
             button.disabled = false;
             if (await opened) invited();
         } catch (error) {
@@ -321,14 +325,21 @@ export function createContacts(host) {
         }
     }
 
-    /** Messages to one person picked on the Contacts screen, with a link of their own. */
-    const text = (phone, attempt) => inviteByText(host, { phone, from: host.firstName(), ...attempt });
+    /** Messages to one person, with a link of their own. Their votes are in it when they have been read: no tap waits for that. */
+    const text = ({ hash, ...attempt }) => inviteByText(host, { ...attempt, sender: host.profile(), votes: votes?.get(hash) });
 
-    const screen = createContactsScreen(host, { settings, invite, text, isBlocked, reward, contactCard });
+    async function readVotes() {
+        const read = ++votesRead, current = host.scope();
+        const answer = await readVotesWaiting({ getAPI: host.getAPI, demoMode: host.demoMode, userId: host.userId() });
+        if (read === votesRead && current()) votes = answer;
+    }
+
+    const screen = createContactsScreen(host, { settings, invite, text, readVotes, isBlocked, reward, contactCard });
 
     /** The account left (signed out or switched): nothing of it stays. */
     function reset() {
         picks = noPicks();
+        votes = null;
         sheet?.dialog.close();
         screen.reset();
     }

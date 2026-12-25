@@ -2,15 +2,20 @@
 // (iOS InviteService). From Contacts it says who it is from first; every other
 // invite is just the link. The person sends it; nothing is ever sent from here.
 
-/** InviteService.contactMessage(from:), the words before the link. No first name: only the link goes. */
-export const contactMessage = (firstName) => {
-    const name = String(firstName ?? "").trim();
-    return name && `It's ${name}! Join me on Valid:`;
-};
+/**
+ * InviteService.contactMessage(from:votes:), the words before the link.
+ * `sender` is the signed-in person's own profile, and `votes` how many people
+ * voted for who gets it: left out unless there are some. No first name: only the link goes.
+ */
+export function contactMessage(sender, votes = 0) {
+    const [name, school] = [sender?.first_name, sender?.school_name].map((words) => String(words ?? "").trim());
+    if (!name) return "";
+    return `${name}${school && ` at ${school}`} invited you to Valid!${votes > 0 ? ` You have ${votes} ${votes === 1 ? "vote" : "votes"}.` : ""}`;
+}
 
 // Android's Messages decodes the whole address before it looks for the text, so
-// even an encoded & in a name ends the message there, without the link, and a %
-// or + is decoded twice. Their full-width twins look the same and arrive.
+// even an encoded & in a name or a school ends the message there, without the
+// link, and a % or + is decoded twice. Their full-width twins look the same and arrive.
 const forAndroid = (words) => words.replace(/[&%+]/g, (mark) => String.fromCharCode(mark.charCodeAt(0) + 0xFEE0));
 
 /** The one form iPhone and Android both read. */
@@ -44,15 +49,15 @@ export function openMessages({ demoMode }, phone, text, signal) {
  * Creates the invite and opens Messages. Answers a promise that says whether
  * Messages opened; only then is the invite recorded as sent, to that number
  * (as the iPhone does), so a friend who joins is credited. Without a number
- * the person picks who gets it in Messages. `from`, on an invite from Contacts,
- * is the signed-in person's own first name.
+ * the person picks who gets it in Messages. `sender` and `votes`, on an invite
+ * from Contacts, are contactMessage's.
  * @param {{ createTrackedInvite: Function, apple: boolean, android?: boolean, demoMode?: boolean }} host
  */
-export async function inviteByText(host, { phone, from, surface = "contact_row", godMode = false, current = () => true, signal }) {
+export async function inviteByText(host, { phone, sender, votes, surface = "contact_row", godMode = false, current = () => true, signal }) {
     const invite = await host.createTrackedInvite(host.apple ? "imessage" : "other", godMode ? { godMode, surface } : { surface });
     if (!current()) return { opened: Promise.resolve(false) };
     if (!invite?.share_url) throw new Error("Couldn't create your invite link. Please try again.");
-    const words = contactMessage(from);
+    const words = contactMessage(sender, votes);
     const text = words ? `${host.android ? forAndroid(words) : words} ${invite.share_url}` : invite.share_url;
     return {
         opened: openMessages(host, phone, text, signal).then((took) => {

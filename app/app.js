@@ -10516,7 +10516,7 @@ function contactsExplained(value) {
 }
 
 const contactsHost = {
-    getAPI: () => api, demoMode, userId: () => api?.user?.id || null, firstName: () => state.profile?.first_name, scope: accountScope, config: () => state.config,
+    getAPI: () => api, demoMode, userId: () => api?.user?.id || null, profile: () => state.profile, scope: accountScope, config: () => state.config,
     pickerSupported: contactsPickerSupported, android: isAndroidDevice(), apple: isAppleTouchDevice(),
     pick: pickContacts, explained: () => contactsExplained("1"),
     payload: (selected) => contactUploadPayload(selected, state.config?.contact_filter_rules),

@@ -86,9 +86,16 @@ test("Invite opens Messages to one person with only the link", () => {
     assert.equal(messagesLink(null, "x"), "sms:?&body=x");
 });
 
-test("an invite from Contacts says who it is from, once, before the link; without a name it is only the link", () => {
-    assert.equal(contactMessage(" Maya "), "It's Maya! Join me on Valid:");
-    for (const name of ["", "  ", null, undefined]) assert.equal(contactMessage(name), "");
+test("an invite from Contacts says who it is from, where they go, and the votes waiting", () => {
+    const maya = { first_name: " Maya ", school_name: " Lincoln High " };
+    assert.equal(contactMessage(maya, 2), "Maya at Lincoln High invited you to Valid! You have 2 votes.");
+    assert.equal(contactMessage(maya, 1), "Maya at Lincoln High invited you to Valid! You have 1 vote.");
+    // Nobody, or not known: nothing about votes.
+    for (const votes of [0, undefined, null, NaN]) assert.equal(contactMessage(maya, votes), "Maya at Lincoln High invited you to Valid!");
+    for (const school_name of ["", "  ", null, undefined]) assert.equal(contactMessage({ first_name: "Maya", school_name }, 2), "Maya invited you to Valid! You have 2 votes.");
+    // No first name: only the link goes.
+    for (const first_name of ["", "  ", null, undefined]) assert.equal(contactMessage({ first_name, school_name: "Lincoln High" }, 2), "");
+    assert.equal(contactMessage(null, 2), "");
 });
 
 /** The address as the browser hands it on (new URL is the browsers' own parser), read the two ways phones read it. */
@@ -103,25 +110,34 @@ const readers = {
     },
 };
 
-test("the whole name and a working link arrive, however the phone reads the address", async () => {
+test("the whole name, the whole school and a working link arrive, however the phone reads the address", async () => {
     const link = "https://validapp.lol/invite/tok_-1";
-    const names = [["Maya"], ["D'Arcy"], ["Zoë 🌸"], ["👩🏽‍🚀"], ["Mary Ann"], ["Mo & Jo", "Mo ＆ Jo"], ["100% Kit", "100％ Kit"], ["A+", "A＋"], ["body=#?"]];
+    const long = `${"The Really Very Long Name of a School for Science, Arts & Letters ".repeat(4)}(East Campus)`;
+    // [first name, school, and what Android shows for each when it differs]
+    const people = [
+        ["Maya", "Lincoln High"], ["D'Arcy", "St. Mary's & Trinity", "D'Arcy", "St. Mary's ＆ Trinity"], ["Zoë 🌸", "École Élan"], ["👩🏽‍🚀", "Q&A+ #1?", "👩🏽‍🚀", "Q＆A＋ #1?"],
+        ["Mo & Jo", "body=100% High", "Mo ＆ Jo", "body=100％ High"], ["Mary Ann", long, "Mary Ann", long.replaceAll("&", "＆")],
+    ];
     for (const phone of ["apple", "android"]) {
-        const text = async (from) => {
+        const text = async (invite) => {
             globalThis.window = {};
             const host = { [phone]: true, demoMode: true, createTrackedInvite: async () => ({ share_url: link, sent() {} }) };
             try {
-                await (await inviteByText(host, { phone: "4155550111", from })).opened;
+                await (await inviteByText(host, { phone: "4155550111", ...invite })).opened;
                 return window.__validOpenedMessages;
             } finally { delete globalThis.window; }
         };
-        for (const [name, onAndroid = name] of names) {
-            const [href, ...more] = await text(name);
+        for (const [first_name, school_name, ...onAndroid] of people) {
+            const [name, school] = phone === "android" && onAndroid.length ? onAndroid : [first_name, school_name];
+            const [href, ...more] = await text({ sender: { first_name, school_name }, votes: 2 });
             assert.equal(more.length, 0);
             assert.ok(href.startsWith("sms:+14155550111?&body="));
-            assert.equal(readers[phone](href), `It's ${phone === "android" ? onAndroid : name}! Join me on Valid: ${link}`);
+            assert.equal(readers[phone](href), `${name} at ${school} invited you to Valid! You have 2 votes. ${link}`);
         }
-        for (const name of ["  ", undefined]) assert.deepEqual(await text(name), [messagesLink("4155550111", link)]);
+        // Without a name, and every invite that isn't from Contacts.
+        for (const invite of [{ sender: { school_name: "Lincoln High" }, votes: 2 }, { sender: null }, {}, { godMode: true, surface: "god_mode_earn" }]) {
+            assert.deepEqual(await text(invite), [messagesLink("4155550111", link)]);
+        }
     }
 });
 
