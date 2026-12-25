@@ -1,5 +1,6 @@
 // Private production-account preview. No database credentials or provider SDKs.
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,16 @@ const MAX_BODY = 12_582_912;
 const MAX_ACTIVE = 64;
 const TTL = 86_400;
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
+// Open without the preview cookie until it ends by itself: the camera check page and exactly the files
+// it loads. An app's own browser starts with no cookies. Everything else still needs the cookie.
+const OPEN_UNTIL = Date.parse("2026-12-28T00:00:00-08:00");
+const OPEN_PAGE = "/camera-check.html";
+const OPEN_FILES = new Set([
+    "face_landmarker.task", "vision_bundle.mjs",
+    "wasm/vision_wasm_internal.js", "wasm/vision_wasm_internal.wasm",
+    // For a phone too old for the pair above.
+    "wasm/vision_wasm_nosimd_internal.js", "wasm/vision_wasm_nosimd_internal.wasm",
+].map((file) => `/assets/weekly-game/mediapipe-0.10.32/${file}`));
 const FORWARDED = new Set(["accept", "content-type", "authorization", "origin", "user-agent", "last-event-id", "x-client-version", "x-client-platform", "x-client-instance-id", "x-easter-egg-camera-modes", "x-vault-unlock"]);
 
 function equal(a, b) {
@@ -45,6 +56,26 @@ function reply(response, status, detail, headers = {}) {
     response.end(JSON.stringify({ detail }));
 }
 
+function sendOpen(request, response, rawPath, page, staticHandler) {
+    if (rawPath === OPEN_PAGE) {
+        response.writeHead(200, {
+            "content-type": "text/html; charset=utf-8", "content-length": page.length, "cache-control": "no-store",
+            "x-robots-tag": "noindex, nofollow", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
+            // The page carries the rest of its own policy. Its script is inline and its reader starts from a blob.
+            "content-security-policy": "frame-ancestors 'none'", "permissions-policy": "camera=(self), microphone=()",
+        });
+        return response.end(request.method === "HEAD" ? undefined : page);
+    }
+    const writeHead = response.writeHead.bind(response);
+    response.writeHead = (status, headers) => writeHead(status, {
+        // Kept by the phone alone, so nothing in between still has it after the end.
+        ...headers, "Cache-Control": "private, max-age=300", "X-Robots-Tag": "noindex, nofollow",
+        // A browser runs a script only if it is sent as one, and .mjs has no type in the static server.
+        ...(status < 400 && rawPath.endsWith(".mjs") ? { "Content-Type": "text/javascript; charset=utf-8" } : {}),
+    });
+    return staticHandler(request, response);
+}
+
 export async function createStagingOrigin({
     origin = "https://staging.validapp.lol",
     secret = process.env.PREVIEW_ACCESS_KEY,
@@ -52,11 +83,13 @@ export async function createStagingOrigin({
     upstreamRequest = httpsRequest,
     logAuth = event => console.info(JSON.stringify(event)),
     enableCalls = process.env.STAGING_ENABLE_CALLS !== 'false',
+    now = Date.now,
 } = {}) {
     if (!/^[a-f0-9]{64}$/.test(secret || "")) throw new Error("PREVIEW_ACCESS_KEY must be 32 random hex bytes");
     if (origin !== "https://staging.validapp.lol") throw new Error("Unapproved staging origin");
     const staticServer = await createStaticOrigin({ root });
     const staticHandler = staticServer.listeners("request")[0];
+    const page = await readFile(new URL("./staging-pages/camera-check.html", import.meta.url));
     let active = 0;
     return createServer((request, response) => {
         const rawPath = String(request.url || "/").split("?", 1)[0];
@@ -69,6 +102,9 @@ export async function createStagingOrigin({
                 location: "/app/?signin=1",
                 "set-cookie": `${COOKIE}=${expiry}.${signature(secret, expiry)}; Path=/; Max-Age=${TTL}; HttpOnly; Secure; SameSite=Lax`,
             });
+        }
+        if ((request.method === "GET" || request.method === "HEAD") && (rawPath === OPEN_PAGE || OPEN_FILES.has(rawPath)) && now() < OPEN_UNTIL) {
+            return sendOpen(request, response, rawPath, page, staticHandler);
         }
         if (!admitted(request, secret)) return reply(response, 403, "Private preview. Reopen your preview link to continue.");
         if (rawPath === '/preview/signup-enable') {

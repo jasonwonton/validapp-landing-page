@@ -1,6 +1,0 @@
-{
-  "version": 3,
-  "sources": ["../../weekly-game/web-assets.js"],
-  "mappings": "AACO,IAAMA,EAAY,CAAC,OAAO,mEAAmE,SAAS,QAAQ,KAAK,yDAAyD",
-  "names": ["WEB_PACKAGE"]
-}

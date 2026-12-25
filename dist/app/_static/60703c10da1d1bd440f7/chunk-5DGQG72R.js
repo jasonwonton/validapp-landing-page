@@ -1,2 +1,0 @@
-function e(n){return typeof n=="string"&&/^(?:pl\.[A-Za-z0-9_-]{22}|pi\.[A-Za-z0-9_-]{16,64})$/.test(n)}function o(n){let t;try{t=new URL(n)}catch{return null}if(!["http:","https:"].includes(t.protocol)||t.username||t.password||!["validapp.lol","www.validapp.lol"].includes(t.host))return null;let l=/^\/(?:hangout|h)\/([^/]+)\/?$/.exec(t.pathname)?.[1];return e(l)?l:null}export{e as a,o as b};
-//# sourceMappingURL=chunk-5DGQG72R.js.map
