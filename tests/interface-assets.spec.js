@@ -20,6 +20,8 @@ test('interface source has no decorative emoji; product reactions remain intact'
         if (path === 'signup/parent-approval/view.js') source = source.replace(/emoji\("(?:📸|📱|⏳|🎉)"\)/gu, 'emoji("")');
         // The privacy line above Choose Friends, word for word the iPhone's.
         if (path === 'index.html' || path === 'contacts/model.js') source = source.replace('🔒 Valid uploads your contacts', 'Valid uploads your contacts');
+        // SchoolRequestView.swift's note once a missing school's name is a college's.
+        if (path === 'index.html') source = source.replace('<span aria-hidden="true">🎓</span><span>We\'ll list it as a college.', '<span aria-hidden="true"></span><span>We\'ll list it as a college.');
         // Content copied from the iPhone app's models, emoji for emoji: Activity
         // row symbols (Six7Core ActivityModels.swift), request previews and the
         // follow-back warning (PeopleRequestCard.swift, PeopleRequestWarning.swift)
