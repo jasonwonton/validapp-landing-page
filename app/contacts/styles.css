@@ -1,7 +1,5 @@
 /* Contacts on the web: the Choose Friends sheet, Settings > Contacts and the Chrome card. */
 
-.contacts-sheet .invite-reward-card .eyebrow, .contacts-screen .invite-reward-card .eyebrow { color: var(--muted); }
-
 /* MARK: The sheet */
 .ui-sheet.contacts-sheet { width: min(480px, calc(100% - 32px)); }
 .contacts-ask { display: grid; justify-items: center; gap: 14px; padding: 28px 20px 12px; text-align: center; }
@@ -13,7 +11,6 @@
 .contacts-ask > .contacts-note { width: 100%; padding: 12px 14px; border: 2px solid var(--outline); border-radius: 20px; background: var(--aqua); font-size: 15px; }
 .contacts-note a { padding: 12px 0; color: inherit; white-space: nowrap; }
 .contacts-ask > .primary-button, .contacts-ask > .secondary-button { margin-top: 4px; }
-.contacts-ask > .invite-reward-card { width: 100%; text-align: left; }
 .contacts-quiet { min-height: 48px; padding: 0 20px; color: var(--muted); font-size: 17px; text-decoration: none; }
 .contacts-ask > small { margin-top: -4px; color: var(--muted); font-size: 15px; }
 .contacts-chrome-link { display: flex; align-items: center; justify-content: center; text-decoration: none; }
@@ -110,8 +107,7 @@ p.contacts-empty { display: flex; align-items: center; justify-content: center; 
 .contacts-empty > .ui-icon { width: 50px; height: 50px; color: var(--dark-teal); --weight: 6.4; }
 .contacts-empty strong { font-size: 22px; font-weight: 400; }
 .contacts-empty p { max-width: 340px; margin: 0; font-size: 17px; }
-.contacts-empty .primary-button, .contacts-empty .invite-reward-card { width: min(100%, 340px); text-align: center; }
-.contacts-empty .primary-button { margin-top: 6px; }
+.contacts-empty .primary-button { width: min(100%, 340px); margin-top: 6px; text-align: center; }
 
 /* MARK: "Valid works best in Chrome" */
 .chrome-card { width: min(100%, 420px); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; padding: 10px 12px 10px 16px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); color: var(--ink); text-align: start; }

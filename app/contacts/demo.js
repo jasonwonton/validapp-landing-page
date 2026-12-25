@@ -34,7 +34,7 @@ const hashOf = (phone) => String(phone).replace(/\D/g, "").slice(-10).replace(/\
 const clone = (value) => structuredClone(value);
 let settings = null;
 
-/** What the person chose in the picker. */
+/** What the person chose in the picker. `__demoContactCounts` gives them mutuals and votes, by name. */
 export function pick(mode) {
     // `__demoContactPickerError` ("AbortError", "SecurityError") stands in for a picker that fails.
     if (window.__demoContactPickerError) throw Object.assign(new Error("Contact picker failed"), { name: window.__demoContactPickerError });
@@ -77,7 +77,7 @@ export function install(api, mode) {
         if (mode === "limit") throw demoError(429, { code: "contacts_rate_limited", message: "Too many contacts uploaded today. Try again tomorrow." });
         if (failures-- > 0) throw demoError(503, "Unavailable");
         return contacts.map(({ phone_number: phone, name }) => {
-            const known = PEOPLE.find((item) => hashOf(item.phone) === hashOf(phone)) || person("", name);
+            const known = PEOPLE.find((item) => hashOf(item.phone) === hashOf(phone)) || person("", name, null, window.__demoContactCounts?.[name]);
             const hash = hashOf(phone);
             const saved = rows.find((item) => item.phone_number === hash);
             if (saved) saved.fromBrowser = true;

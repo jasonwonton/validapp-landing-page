@@ -20,7 +20,7 @@ import { createContactsScreen } from "./screen.js";
 import { ensureContactsStylesheet } from "./stylesheet.js";
 import { uploadContacts } from "./upload.js";
 import {
-    askMarkup, escapeHTML, friendRowMarkup, invitePillMarkup, inviteRowMarkup, noPickerMarkup, picksFrameMarkup, rewardMarkup,
+    askMarkup, escapeHTML, friendRowMarkup, invitePillMarkup, inviteRowMarkup, noPickerMarkup, picksFrameMarkup,
     sectionMarkup, statusMarkup,
 } from "./view.js";
 
@@ -59,7 +59,6 @@ export function createContacts(host) {
     }
 
     const isBlocked = (id) => host.blockedIds().includes(String(id));
-    const reward = () => rewardMarkup(host.inviteStatus());
 
     // MARK: - The sheet
 
@@ -102,8 +101,7 @@ export function createContacts(host) {
     async function showNoPicker(current) {
         const chromeHref = await host.chromeHref();
         if (!current()) return;
-        show("no-picker", () => noPickerMarkup({ chromeHref, reward: chromeHref ? "" : reward() }));
-        if (!chromeHref) void host.refreshInviteStatus(() => sheet?.step === "no-picker");
+        show("no-picker", () => noPickerMarkup({ chromeHref }));
     }
 
     function onClick(event) {
@@ -334,7 +332,7 @@ export function createContacts(host) {
         if (read === votesRead && current()) votes = answer;
     }
 
-    const screen = createContactsScreen(host, { settings, invite, text, readVotes, isBlocked, reward, contactCard });
+    const screen = createContactsScreen(host, { settings, invite, text, readVotes, isBlocked, contactCard });
 
     /** The account left (signed out or switched): nothing of it stays. */
     function reset() {
@@ -344,15 +342,7 @@ export function createContacts(host) {
         screen.reset();
     }
 
-    return {
-        open, reset, openScreen: screen.open,
-        /** app.js read the invite status again. */
-        renderReward() {
-            const markup = reward();
-            for (const card of document.querySelectorAll(":is(#contactsSheet, #contactsScreen) .invite-reward-card")) card.outerHTML = markup;
-            screen.render();
-        },
-    };
+    return { open, reset, openScreen: screen.open };
 }
 
 /** Someone on Valid from the viewer's own contacts, for Add (friends/rows.js). */

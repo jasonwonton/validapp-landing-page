@@ -152,6 +152,12 @@ export function countsLine({ mutuals = 0, votes = 0 } = {}) {
 
 export const rowCounts = (row) => ({ mutuals: count(row?.recommendation_strength), votes: count(row?.vote_count) });
 
+/** The screen's Not on Valid: most mutuals first, then votes, then by name (iOS ContactsListViewModel). */
+export function byMutuals(first, second) {
+    const a = rowCounts(first), b = rowCounts(second);
+    return b.mutuals - a.mutuals || b.votes - a.votes || String(first.name).localeCompare(String(second.name), undefined, { sensitivity: "base" });
+}
+
 /**
  * GET/PUT contact-settings, or null (an older server: no switch). Off, a
  * browser gets only the people picked in one; on, everybody on the account.
