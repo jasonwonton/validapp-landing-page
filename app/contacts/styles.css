@@ -78,6 +78,27 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
     .contacts-row .friends-pill .ui-icon { display: none; }
 }
 
+/* MARK: Valid texts the people picked */
+.contacts-send .ui-sheet-content { gap: 12px; }
+.contacts-send h2:focus { outline: none; }
+/* Two or two hundred names: the words and Send stay in view. */
+.contacts-who { max-height: min(118px, 24dvh); overflow-y: auto; overscroll-behavior: contain; font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+.contacts-who:has(button) { max-height: min(172px, 28dvh); }
+.contacts-who[data-scrolls] { padding-bottom: 20px; mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+.contacts-who p { margin: 0; }
+.contacts-who ul { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; list-style: none; }
+.contacts-who li { min-width: 0; max-width: 100%; }
+.contacts-who button { min-width: 48px; min-height: 44px; padding: 5px 14px; border: 2px solid var(--outline); border-radius: 22px; background: var(--modal-fill); color: var(--ink); font: inherit; font-size: 16px; overflow-wrap: anywhere; cursor: pointer; }
+.contacts-who button[aria-pressed="true"] { border-color: #000; background: var(--peach); color: var(--on-peach); }
+.contacts-send-line { margin: 0; color: var(--muted); font-size: 16px; }
+.contacts-send-words { display: grid; gap: 6px; }
+.contacts-text { min-height: 94px; display: grid; align-content: center; margin: 0; padding: 12px 16px; border: 2px solid var(--outline); border-radius: 18px; background: var(--modal-fill); font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+.contacts-text .contacts-spinner { justify-self: center; color: var(--muted); }
+.contacts-send .contacts-inline-error { margin: 0; text-align: center; }
+.contacts-send .contacts-inline-error:empty { display: none; }
+.contacts-send .ui-sheet-confirm[aria-busy="true"] { opacity: var(--button-disabled-opacity); cursor: progress; }
+.contacts-not-texted { max-width: 528px; margin: 0 auto 8px; color: var(--muted); font-size: 15px; text-align: center; text-wrap: balance; }
+
 /* MARK: The Friends page's row */
 .contacts-find { width: 100%; min-height: 68px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 8px 14px 8px 12px; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .contacts-find .contacts-face { background: var(--peach); color: var(--on-peach); }

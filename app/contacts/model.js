@@ -49,6 +49,14 @@ export const COPY = Object.freeze({
     cancel: "Cancel",
     switchFailed: "Couldn't save your change. Try again.",
     showMore: "Show more",
+    // Valid texts the people picked (valid-texts.js)
+    inviteMany: (count) => `Invite ${count} people?`,
+    // To one of them, when the words aren't the same for everybody.
+    willText: (name) => `Valid will text ${name ? name.trim().split(/\s+/)[0] : "them"} this:`,
+    morning: "They'll get it in the morning.",
+    send: "Send",
+    notSent: "Couldn't send. Try again.",
+    notTexted: (count) => `Couldn't text ${count === 1 ? "1 person" : `${count} people`}. Tap Invite to text them yourself.`,
     // The Chrome card
     chromeTitle: "Valid works best in Chrome",
 });

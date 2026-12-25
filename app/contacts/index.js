@@ -18,6 +18,7 @@ import { inviteByText } from "./invite.js";
 import { COPY, addPicks, pendingRows, phoneKey, readSettings, sortPicks } from "./model.js";
 import { createContactsScreen } from "./screen.js";
 import { ensureContactsStylesheet } from "./stylesheet.js";
+import { createValidTexts } from "./valid-texts.js";
 import { uploadContacts } from "./upload.js";
 import {
     askMarkup, escapeHTML, friendRowMarkup, invitePillMarkup, inviteRowMarkup, noPickerMarkup, picksFrameMarkup,
@@ -332,12 +333,14 @@ export function createContacts(host) {
         if (read === votesRead && current()) votes = answer;
     }
 
-    const screen = createContactsScreen(host, { settings, invite, text, readVotes, isBlocked, contactCard });
+    const validTexts = createValidTexts({ host, request });
+    const screen = createContactsScreen(host, { settings, invite, text, readVotes, validTexts, isBlocked, contactCard });
 
     /** The account left (signed out or switched): nothing of it stays. */
     function reset() {
         picks = noPicks();
         votes = null;
+        validTexts.reset();
         sheet?.dialog.close();
         screen.reset();
     }

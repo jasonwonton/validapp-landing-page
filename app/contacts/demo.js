@@ -9,6 +9,9 @@
 //   limit        the server's daily limit
 //   old          today's server: no switch, and it says nothing about who is on Valid
 //   nopicker | otherbrowser | samsung   browsers without a picker (app.js)
+// ?contactinvites=now | morning: Valid itself may text the people picked, now or
+// in the morning (without it the server doesn't know the question). Theo can't
+// be texted, and two people have votes, so their words are their own.
 // Demo people only, and numbers that belong to nobody (555-01xx).
 
 import { demoError } from "../feature-request.js";
@@ -87,9 +90,31 @@ export function install(api, mode) {
     };
 }
 
+const texted = new Map();
+
+/** Valid texting the people picked. `__demoContactInvites(step, body, answer)` may answer instead, for tests. */
+async function contactInvites(path, body) {
+    const arrives = new URLSearchParams(location.search).get("contactinvites");
+    if (!arrives) throw demoError(404, "Not Found");
+    const step = path.endsWith("/preview") ? "preview" : body ? "send" : "offer";
+    const phones = body?.recipient_phone_numbers || [];
+    const votesOf = (phone) => ({ "4155550123": 2, "4155550125": 1 })[phone];
+    const words = (phone) => `Jules at Westview High School invited you to Valid!${votesOf(phone) ? ` You have ${votesOf(phone)} ${votesOf(phone) === 1 ? "vote" : "votes"}.` : ""} validapp.lol/… Reply STOP to opt out`;
+    const answer = () => {
+        if (step === "offer") return { can_send: true, max_people: null, arrives };
+        if (step === "preview") return { texts: phones.map((phone) => ({ recipient_phone_number: phone, text: words(phone) })) };
+        // The same request twice sends once.
+        if (!texted.has(body.client_request_id)) texted.set(body.client_request_id, { arrives, sent_to: phones.filter((phone) => phone !== "4155550124") });
+        return texted.get(body.client_request_id);
+    };
+    (window.__demoContactInviteCalls ||= []).push({ step, ...body });
+    return clone(await (window.__demoContactInvites ? window.__demoContactInvites(step, body, answer) : answer()));
+}
+
 export function createDemo() {
     return {
         async request(path, { method = "GET", body } = {}) {
+            if (/\/contact-invites(\/preview)?$/.test(path)) return contactInvites(path, body && JSON.parse(body));
             if (!settings || !/\/contact-settings$/.test(path)) throw demoError(404, "Not Found");
             if (window.__demoContactSettingsError && method === "PUT") throw demoError(503, "Unavailable");
             return method === "PUT" ? settings.write(JSON.parse(body).web_contacts_enabled) : settings.read();
