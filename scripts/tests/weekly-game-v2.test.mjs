@@ -4,9 +4,10 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
 import {verifyPackage,validateRelease} from '../../app/weekly-game/package.js';
-import {webPlayable,weeklyGameEntry,MIRRORED_PACKAGES,CAMERA_MODES,SCRIPT_HASHES} from '../../app/weekly-game/compat.js';
+import {webPlayable,weeklyGameEntry,setCameraGames,MIRRORED_PACKAGES,CAMERA_MODES,SCRIPT_HASHES} from '../../app/weekly-game/compat.js';
 import {CAMERA_HOSTS} from '../../app/weekly-game/camera-hosts.js';
 import {CHALLENGES} from '../../app/weekly-game/challenges-list.js';
+import {DEMO_RELEASE} from '../../app/weekly-game/demo-release.js';
 import {parseOutput,parseSprite,advanceSprite} from '../../app/weekly-game/package-engine.js';
 import {CameraEvidence} from '../../app/weekly-game/scoring.js';
 import {WristContinuity} from '../../app/weekly-game/tracker.js';
@@ -23,6 +24,18 @@ test('the live Scuba Challenge (hand-package-v2) is mirrored, reviewed and playa
     assert.ok(MIRRORED_PACKAGES.has(release.bundle.sha256));
     assert.equal(webPlayable(release),true);assert.equal(weeklyGameEntry(release),'play');
     assert.deepEqual(CAMERA_MODES,['hand-package-v1','hand-package-v2','hand-package-v4']);
+});
+
+test('switched off, the web plays 67 Challenge and Scuba and points every other camera game to the iPhone app',t=>{
+    t.after(()=>setCameraGames(true));
+    const challenges=CHALLENGES.map(({release})=>release),on=challenges.filter(webPlayable).length;
+    setCameraGames(false);
+    for(const game of [DEMO_RELEASE,release])assert.equal(weeklyGameEntry(game),'play');
+    for(const game of challenges)assert.equal(weeklyGameEntry(game),'app-only',game.game_id);
+    // The hand model comes only for this profile.
+    assert.equal(weeklyGameEntry({...release,rules:{...release.rules,camera_tracking:{version:1,sample_rate_hz:30,profile:'hands'}}}),'app-only');
+    setCameraGames(true);
+    assert.ok(on>10);assert.equal(challenges.filter(webPlayable).length,on);
 });
 
 test('v2 games the web cannot run still get a friendly entry; the update notice does not',()=>{

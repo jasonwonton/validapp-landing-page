@@ -6,7 +6,7 @@ import { WristTracker, cameraPart, watching } from './tracker.js';
 import { Ear, RoundSenses } from './senses.js';
 import { cameraGameSupport } from './support.js';
 import { GameRecording } from './recording.js';
-import { uiIcon } from '../ui-icons.js';
+import { uiIcon } from '../ui-icons-more.js';
 import { shareResultFile, snapchatGlyph } from './share.js';
 import { keepBest } from './bests.js';
 import { FULL, effortFor } from './effort.js';
@@ -120,7 +120,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
             text(dialog,'[data-start]',pkg.presentation.copy?.start || 'Start');text(dialog,'[data-again]',pkg.presentation.copy?.replay || 'Play again');
             const instruction=dialog.querySelector('[data-instruction]');if(pkg.assets.instruction?.startsWith('data:image/')){for(const image of [instruction,dialog.querySelector('[data-how]')]){image.src=pkg.assets.instruction;image.hidden=false;}}
             const support=cameraGameSupport();
-            if(!support.supported){setPhase('unsupported');show(dialog,'[data-enable]',false);show(dialog,'[data-audio-label]',false);status(support.message);return;}
+            if(!support.supported){setPhase('unsupported');show(dialog,'[data-enable]',false);show(dialog,'[data-audio-label]',false);status(support.message);if(support.ios){const link=document.createElement('a');link.href='https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062';link.textContent='Open Valid in the App Store';link.className='weekly-game-ios-link';dialog.querySelector('.weekly-game-controls').prepend(link);}return;}
             asks=watching(release);
             // A game played with sound needs the microphone, so there is no choice to offer.
             show(dialog,'[data-audio-label]',!asks.sound);

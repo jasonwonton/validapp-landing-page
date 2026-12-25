@@ -101,7 +101,7 @@ test.describe("Inbox rows", () => {
         }));
         expect(Math.round(lines)).toBe(2);
         expect(cut).toBe(true);
-        expect(await page.locator("#feedList").evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
 });
 

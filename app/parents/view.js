@@ -232,9 +232,9 @@ export async function openParentView({ api, client, session, feedVoterLine, onSi
         const choice = await actionSheet({
             title: COPY.title, message: shown ? COPY.childValid(shown.first_name) : "", cancelLabel: COPY.cancel,
             actions: [
-                { value: "refresh", label: COPY.refresh },
-                ...(managesPermission(shown) ? [{ value: "manage", label: COPY.manage, icon: "block" }] : []),
-                { value: "sign-out", label: COPY.signOut, destructive: true },
+                { value: "refresh", label: COPY.refresh, icon: "refresh" },
+                ...(managesPermission(shown) ? [{ value: "manage", label: COPY.manage, icon: "block-line" }] : []),
+                { value: "sign-out", label: COPY.signOut, icon: "leave", destructive: true },
             ],
         });
         if (!alive()) return;
@@ -274,7 +274,7 @@ export async function openParentView({ api, client, session, feedVoterLine, onSi
         const pause = async () => {
             const requestDeletion = deletes.checked;
             const confirmed = await confirmSheet({
-                title: PERMISSION_COPY.confirmTitle(name), message: PERMISSION_COPY.confirmMessage(name, requestDeletion),
+                title: PERMISSION_COPY.confirmTitle(name), card: true, message: PERMISSION_COPY.confirmMessage(name, requestDeletion),
                 confirmLabel: PERMISSION_COPY.pause, destructive: true,
             });
             if (!confirmed || !alive() || !dialog.open) return;

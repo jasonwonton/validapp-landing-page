@@ -21,7 +21,7 @@
 
 import { createFeatureRequest } from "../feature-request.js";
 import { alertSheet } from "../ui-dialogs.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 import {
     COPY, FRIENDS_LIMIT, askerBadge, characterCount, clampDraft, contextPath, directory, matches, person,
@@ -46,7 +46,7 @@ function ensureStylesheet() {
 await ensureStylesheet();
 
 /** SF Symbol hand.raised.fill (AnonymousAskComposerView.swift:198), drawn for the web. */
-const HAND = '<svg class="ask-composer-hand" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8.5 3.5a1.5 1.5 0 0 1 3 0V11h.5V2.5a1.5 1.5 0 0 1 3 0V11h.5V4a1.5 1.5 0 0 1 3 0v10.2c0 4.3-3 7.3-7 7.3-2.6 0-4.4-1.2-5.8-3.4L3 13.8a1.5 1.5 0 0 1 2.5-1.6l2 2.6c.4.5 1 .2 1-.4V3.5Z"/></svg>';
+const HAND = uiIcon("hand-filled", "ask-composer-hand");
 
 const user = (userId) => `/users/${encodeURIComponent(userId)}`;
 
@@ -377,11 +377,11 @@ export function createAskClassmates({
             body = `<div class="ask-composer-center" role="status"><span class="ask-classmates-spinner large" aria-hidden="true"></span><span>${COPY.opening}</span></div>`;
         } else if (state.sent) {
             body = `<div class="ask-composer-center"><article class="ask-composer-sent" data-ask-compose-sent>
-                <span class="ask-composer-check" aria-hidden="true">${uiIcon("check")}</span>
+                <span class="ask-composer-check" aria-hidden="true">${uiIcon("checkmark-circle-filled")}</span>
                 <h2>${COPY.sent}</h2><p>${COPY.disclosure}</p>
                 <button class="primary-button" type="button" data-ask-compose-close>${COPY.done}</button></article></div>`;
         } else if (!state.context) {
-            body = `<div class="ask-composer-center ask-composer-unavailable"><span class="ask-composer-unavailable-icon" aria-hidden="true">${uiIcon("paperplane")}</span><h2>${COPY.unavailableTitle}</h2><p>${escapeHTML(state.error || COPY.unavailableDetail)}</p></div>`;
+            body = `<div class="ask-composer-center ask-composer-unavailable"><span class="ask-composer-unavailable-icon" aria-hidden="true">${uiIcon("link-plus")}</span><h2>${COPY.unavailableTitle}</h2><p>${escapeHTML(state.error || COPY.unavailableDetail)}</p></div>`;
         } else {
             const context = state.context;
             const restricted = restrictedNotice(state.access);

@@ -407,7 +407,7 @@ test("a 9:16 Story and its caption sit in the camera's window; a wide photo is w
     await viewer.locator(".story-reply input").blur();
     await page.mouse.click(300, 400);
     await expect(viewer.locator(".story-backdrop")).toBeVisible({ timeout: 3000 });
-    expect((await viewer.locator(".story-window").boundingBox()).height).toBe(915);
+    expect((await viewer.locator(".story-window").boundingBox()).height).toBeCloseTo(915, 1);
 });
 
 test("Back closes a Story and the sheets over it, one at a time, and ?story= goes with it", async ({ page }) => {

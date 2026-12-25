@@ -6,7 +6,7 @@
 // [data-signup-major-clear] and [data-signup-majors-retry]. Grade buttons keep
 // app.js's own [data-signup-grade] hook. No inline styles (the CSP allows none).
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 function escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -47,7 +47,7 @@ export function majorFrameMarkup(copy) {
         <div class="signup-school-search signup-major-search">
             <span class="signup-school-search-icon" aria-hidden="true">${uiIcon("search")}</span>
             <input id="signupMajorSearch" type="search" inputmode="search" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="${escapeHTML(copy.searchMajors)}" aria-label="${escapeHTML(copy.searchMajors)}">
-            <button class="icon-button signup-major-clear hidden" type="button" data-signup-major-clear aria-label="${escapeHTML(copy.clearSearch)}">${uiIcon("close")}</button>
+            <button class="icon-button signup-major-clear hidden" type="button" data-signup-major-clear aria-label="${escapeHTML(copy.clearSearch)}">${uiIcon("close-circle-filled")}</button>
         </div>
         <div id="signupMajorList" class="signup-major-list" role="radiogroup" aria-labelledby="signupMajorTitle"></div>
         <div class="signup-major-actions">

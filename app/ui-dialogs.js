@@ -1,5 +1,6 @@
-// In-app replacements for window.confirm() and window.prompt(), drawn as
-// iOS's ConfirmationModal: a centred card, Cancel left of the action. Native
+// In-app replacements for window.confirm() and window.prompt(), drawn as iOS
+// draws them, Cancel left of the action: ValidConfirmation's fitted sheet, or
+// with `card` ConfirmationModal's outlined card (reveal, invite, leave). Native
 // dialogs look foreign in the installed PWA, block the page, and are
 // suppressed after repeated use on iOS. These sheets use <dialog>.showModal()
 // so they sit in the top layer above any other open dialog.
@@ -7,6 +8,9 @@
 //   if (!await confirmSheet({ title: "Delete this question?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true })) return;
 //   const report = await reasonSheet({ title: "Report this Story", reasons: [{ value: "spam", label: "Spam" }], allowOther: true });
 //   if (report) await api.report(id, report.reason, report.details);
+
+import { fillIcons } from "./ui-icons.js";
+import { clearRuntimeStyles, setRuntimeStyles } from "./runtime-style.js";
 
 let sheetSequence = 0;
 const MAX_DETAILS_LENGTH = 500;
@@ -23,8 +27,39 @@ function element(tag, properties = {}, children = []) {
     return node;
 }
 
+/** The sheet's grab bar: its top strip follows a finger down, and far enough closes it. */
+export function dragToClose(dialog, close) {
+    let from = null;
+    dialog.addEventListener("pointerdown", (event) => {
+        const box = dialog.getBoundingClientRect(), down = event.clientY - box.top;
+        if (!event.isPrimary || down < 0 || down > 48 || event.clientX < box.left || event.clientX > box.right || event.target.closest("button, input, textarea, select, a")) return;
+        from = event.clientY;
+        // Held by what was pressed: a click on the dialog itself reads as one beside the sheet.
+        event.target.setPointerCapture(event.pointerId);
+    });
+    dialog.addEventListener("pointermove", (event) => {
+        if (from !== null) setRuntimeStyles(dialog, { "--sheet-drag": `${Math.max(0, event.clientY - from)}px` });
+    });
+    const end = (event) => {
+        if (from === null) return;
+        const far = event.type === "pointerup" && event.clientY - from > 60;
+        from = null;
+        clearRuntimeStyles(dialog, "--sheet-drag");
+        if (far && dialog.open) close();
+    };
+    dialog.addEventListener("pointerup", end);
+    dialog.addEventListener("pointercancel", end);
+}
+
+/** Its drawing comes with fillIcons. A mark is the red circle above a warning's title. */
+function icon(name, className = "") {
+    const holder = element("span", { className, "aria-hidden": "true" });
+    holder.innerHTML = `<svg data-icon="${name}"></svg>`;
+    return className ? holder : holder.firstChild;
+}
+
 /** The card itself, for a screen with its own field in it (for-you/sound-name.js). */
-export function presentSheet({ signal, title, message, className = "", body = [], footer = [], confirmLabel, cancelLabel, destructive, prepare, result, cancelled, secondary }) {
+export function presentSheet({ signal, title, message, className = "", body = [], footer = [], confirmLabel, cancelLabel, mark, confirmIcon, cancelIcon, destructive, card = true, prepare, result, cancelled, secondary }) {
     const id = `ui-sheet-${++sheetSequence}`;
     const previousFocus = document.activeElement;
     const heading = element("h2", { id: `${id}-title`, text: title || "Are you sure?" });
@@ -35,18 +70,20 @@ export function presentSheet({ signal, title, message, className = "", body = []
         text: confirmLabel || "OK",
     });
     const cancel = element("button", { type: "button", value: "cancel", className: "secondary-button ui-sheet-cancel", text: cancelLabel || "Cancel" });
+    for (const [button, name] of [[confirm, confirmIcon], [cancel, cancelIcon]]) if (name) button.prepend(icon(name));
     const form = element("form", { method: "dialog", className: "ui-sheet-content" }, [
         element("span", { className: "ui-sheet-grabber", "aria-hidden": "true" }),
-        heading, ...(description ? [description] : []), ...body,
+        ...(mark ? [icon(mark, "ui-sheet-mark")] : []), heading, ...(description ? [description] : []), ...body,
         // ConfirmationModal: side by side, Cancel on the left.
         element("div", { className: "ui-sheet-actions" }, [cancel, confirm]),
         ...footer,
     ]);
     const dialog = element("dialog", {
-        className: `ui-sheet ${className}`.trim(),
+        className: `ui-sheet ${card ? "" : "ui-sheet-fitted "}${className}`.trim(),
         "aria-labelledby": heading.id,
         "aria-describedby": description?.id,
     }, [form]);
+    fillIcons(form);
     if (destructive) dialog.dataset.destructive = "true";
 
     return new Promise((resolve) => {
@@ -79,6 +116,7 @@ export function presentSheet({ signal, title, message, className = "", body = []
             dialog.remove();
             if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
         }, { once: true });
+        if (!card) dragToClose(dialog, dismiss);
         prepare?.({ dialog, form, confirm });
         document.body.append(dialog);
         dialog.showModal();
@@ -92,10 +130,10 @@ export function presentSheet({ signal, title, message, className = "", body = []
  * @returns {Promise<boolean>} true only when the confirm button is chosen;
  *   Escape, Cancel, and a backdrop tap resolve false.
  */
-export function confirmSheet({ signal, title, message = "", confirmLabel = "OK", cancelLabel = "Cancel", destructive = false, className = "", manualHaptic = false } = {}) {
+export function confirmSheet({ signal, title, message = "", confirmLabel = "OK", cancelLabel = "Cancel", mark, confirmIcon, cancelIcon, destructive = false, card = false, className = "", manualHaptic = false } = {}) {
     if (signal?.aborted) return Promise.resolve(false);
-    return presentSheet({ signal, title, message, className, confirmLabel, cancelLabel, destructive, result: () => true, cancelled: false,
-        prepare: ({ confirm }) => { if (manualHaptic) confirm.dataset.haptic = "manual"; },
+    return presentSheet({ signal, title, message, className, confirmLabel, cancelLabel, mark, confirmIcon, cancelIcon, destructive, card, result: () => true, cancelled: false,
+        prepare: ({ confirm }) => { confirm.dataset.haptic = manualHaptic ? "manual" : "medium"; },
     });
 }
 
@@ -104,16 +142,16 @@ export function confirmSheet({ signal, title, message = "", confirmLabel = "OK",
  * @returns {Promise<void>} once it is dismissed.
  */
 export function alertSheet({ title, message = "", confirmLabel = "OK" } = {}) {
-    return presentSheet({ title, message, className: "ui-sheet-alert", confirmLabel, result: () => undefined, cancelled: undefined });
+    return presentSheet({ title, message, className: "ui-sheet-alert", card: false, confirmLabel, result: () => undefined, cancelled: undefined });
 }
 
 /**
  * Two real choices plus dismissal, e.g. an offer with a way past it.
  * @returns {Promise<"confirm" | "secondary" | null>} null on Escape or a backdrop tap.
  */
-export function choiceSheet({ title, message = "", finePrint = "", confirmLabel = "OK", secondaryLabel = "Cancel", className = "" } = {}) {
+export function choiceSheet({ title, message = "", finePrint = "", confirmLabel = "OK", secondaryLabel = "Cancel", confirmIcon, card = false, className = "" } = {}) {
     return presentSheet({
-        title, message, className, confirmLabel, cancelLabel: secondaryLabel, destructive: false,
+        title, message, className, confirmLabel, cancelLabel: secondaryLabel, confirmIcon, destructive: false, card,
         footer: finePrint ? [element("p", { className: "ui-sheet-fineprint", text: finePrint })] : [],
         result: () => "confirm", secondary: "secondary", cancelled: null,
     });

@@ -25,7 +25,7 @@
 
 /* The directory */
 :is(.ask-classmates-screen, .ask-composer-screen) .detail-screen-header { grid-template-columns: 72px minmax(0, 1fr) 72px; }
-:is(.ask-classmates-screen, .ask-composer-screen) .detail-screen-header > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.ask-classmates-screen, .ask-composer-screen) .detail-screen-header > strong { min-width: 0; overflow: hidden; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 :is(.ask-classmates-screen, .ask-composer-screen) .detail-back-button { min-height: 44px; min-width: 44px; }
 .ask-classmates-screen .detail-screen-header > span:last-child { min-width: 0; }
 .ask-classmates-search-bar {
@@ -35,6 +35,7 @@
     padding: 8px 16px;
     background: var(--aqua);
 }
+.ask-classmates-search > span { display: grid; }
 .ask-classmates-search {
     min-height: 44px;
     display: flex;
@@ -46,7 +47,7 @@
     background: var(--white);
     color: var(--muted);
 }
-.ask-classmates-search .ui-icon { width: 18px; height: 18px; flex: none; }
+.ask-classmates-search .ui-icon { width: 18.75px; height: 18.75px; flex: none; }
 .ask-classmates-search input {
     min-width: 0;
     flex: 1;
@@ -90,16 +91,16 @@
 }
 .ask-classmates-face .ask-classmates-avatar { width: 52px; height: 52px; font-size: 1.1rem; }
 .ask-classmates-name { min-width: 0; display: grid; align-content: center; gap: 4px; }
-.ask-classmates-name strong { overflow: hidden; font-size: 17px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.ask-classmates-name small { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.ask-classmates-name strong { overflow: hidden; overflow: clip visible; min-width: 0; font-size: 17px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.ask-classmates-name small { overflow: hidden; overflow: clip visible; min-width: 0; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .ask-classmates-ask {
     min-width: 64px;
     min-height: 44px;
     display: inline-grid;
     place-items: center;
-    padding: 0 18px;
-    border: 2px solid var(--outline);
-    border-radius: 999px;
+    padding: 0 12px;
+    border: 2px solid #000;
+    border-radius: 22px;
     background: var(--peach);
     color: var(--on-peach);
     font-size: 16px;
@@ -154,17 +155,19 @@
 .ask-preview-host[hidden] { display: none; }
 .ask-preview-card {
     display: grid;
-    gap: 4px;
-    margin: 0 0 8px;
-    padding: 4px 13px 13px;
+    gap: 12px;
+    margin: 0 -9px 8px;
+    padding: 13px;
     border: 3px solid var(--outline);
-    border-radius: 12px;
+    border-radius: 13.5px;
     background: var(--white);
 }
-.ask-preview-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* "See all" keeps its 44px to press; the row's spare height goes under the padding, so the gaps look even. */
+.ask-preview-card header { margin-block: -11px -7px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ask-preview-card header strong { color: var(--ink); font-size: 18px; font-weight: 400; }
 .ask-preview-see-all {
     min-height: 44px;
+    margin-right: -4px;
     padding: 0 4px;
     border: 0;
     background: transparent;
@@ -173,7 +176,7 @@
     cursor: pointer;
 }
 /* As iPhone's row: whoever is there, one to four, shares the full width evenly. */
-.ask-preview-people { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.ask-preview-people { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; }
 .ask-preview-person {
     min-width: 0;
     display: grid;
@@ -188,7 +191,7 @@
 .ask-preview-person:disabled { cursor: default; opacity: var(--button-disabled-opacity); }
 .ask-preview-person[aria-busy="true"] { opacity: 1; }
 .ask-preview-person .ask-preview-avatar { width: 52px; height: 52px; }
-.ask-preview-person > span:last-child { max-width: 100%; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.ask-preview-person > span:last-child { max-width: 100%; overflow: hidden; overflow: clip visible; min-width: 0; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The composer */
 .ask-composer-screen { display: flex; flex-direction: column; }
@@ -240,7 +243,7 @@
     color: var(--ask-badge-text);
     font-size: 14px;
 }
-.ask-composer-badge > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-composer-badge > span:last-child { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .ask-composer-badge-mark {
     width: 28px;
     height: 28px;
@@ -253,7 +256,7 @@
     font-size: 17px;
 }
 .ask-composer-photo .ask-composer-avatar { width: 76px; height: 76px; border: 2px solid var(--outline); font-size: 1.6rem; }
-.ask-composer-title { margin: 0; color: var(--ink); font-size: 30px; font-weight: 400; line-height: 1.15; overflow-wrap: anywhere; }
+.ask-composer-title { margin: 0; color: var(--ink); font-size: 30px; font-weight: 400; overflow-wrap: anywhere; }
 .ask-composer-handle { margin: -10px 0 0; color: var(--muted); font-size: 16px; overflow-wrap: anywhere; }
 .ask-composer-editor { width: 100%; }
 .ask-composer-editor textarea {
@@ -267,10 +270,8 @@
     background: var(--white);
     color: var(--ink);
     font-size: 18px;
-    line-height: 1.35;
     resize: none;
 }
-.ask-composer-editor textarea::placeholder { color: var(--muted); opacity: .7; }
 .ask-composer-meta { width: 100%; display: flex; justify-content: space-between; margin-top: -6px; color: var(--muted); font-size: 13px; }
 .ask-composer-note, .ask-composer-rules { margin: 0; color: var(--muted); font-size: 13px; }
 .ask-composer-rules { font-size: 12px; }
@@ -285,7 +286,7 @@
     border-radius: 18px;
     background: var(--white);
 }
-.ask-composer-hand { width: 34px; height: 34px; color: var(--streak); }
+.ask-composer-hand { width: 42.5px; height: 42.5px; color: var(--streak); }
 .ask-composer-restricted strong { color: var(--ink); font-size: 22px; font-weight: 400; }
 .ask-composer-restricted p { margin: 0; color: var(--muted); font-size: 15px; }
 .ask-composer-send-bar {
@@ -306,16 +307,7 @@
     border-radius: 24px;
     background: var(--white);
 }
-.ask-composer-check {
-    width: 68px;
-    height: 68px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: #34c759;
-    color: #fff;
-}
-.ask-composer-check .ui-icon { width: 40px; height: 40px; stroke-width: 3; }
+.ask-composer-check { display: grid; color: #34c759; }
+.ask-composer-check .ui-icon { width: 85px; height: 85px; --weight: 6.4; }
 .ask-composer-sent h2 { margin: 0; color: var(--ink); font-size: 28px; font-weight: 400; }
 .ask-composer-sent p { margin: 0; color: var(--muted); font-size: 17px; }
-.ask-composer-sent .primary-button { width: 100%; min-height: var(--button-height-medium); }

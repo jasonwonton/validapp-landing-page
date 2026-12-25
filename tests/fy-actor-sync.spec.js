@@ -228,7 +228,11 @@ test("a previous profile's heart read cannot overwrite the new actor", async ({ 
 
 const gridHeart = page => page.locator(".fy-list-screen .fy-page").first().locator("[data-fy-action=like]");
 const feedHeart = page => page.locator(".fy-layer .fy-page").first().locator("[data-fy-action=like]");
-const reopen = page => page.locator(".fy-profile-screen [data-fy-tile]").first().click();
+// Once it has slid in: a tap that comes sooner makes Playwright scroll the player to find the button.
+const reopen = async page => {
+    await page.locator(".fy-profile-screen [data-fy-tile]").first().click();
+    await page.locator(".fy-list-screen").evaluate(screen => Promise.all(screen.getAnimations().map(slide => slide.finished)));
+};
 const pressed = (heart, value) => expect(heart).toHaveAttribute("aria-pressed", String(value), { timeout: 1500 });
 
 // The grid and its player share the same card. Hold the *response* so Back
@@ -490,7 +494,8 @@ test("a failed repost retry survives a return swipe to a recycled card for the s
     await open(page, "&fysave=fail");
     await activate(repostButton(page));
     await expect(retryButton(page)).toBeVisible();
-    await scrollToFeedPost(page, 3);
+    // The last five pages stay built, and more posts arrive on the way.
+    for (const index of [2, 4, 6]) await scrollToFeedPost(page, index);
     await expect(repostButton(page)).toHaveCount(0);
     await scrollToFeedPost(page, 0);
     await expect(retryButton(page)).toBeVisible({ timeout: 1500 });

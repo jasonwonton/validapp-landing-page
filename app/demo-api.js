@@ -1174,6 +1174,8 @@ export class DemoAPI {
             daily_entry_max_audience_chats: Number(new URLSearchParams(location.search).get("mementocap")) || 250,
             // ?challenges=1: the Explore button in the chat camera.
             ...(query.get("challenges") === "1" && { camera_filter_directory_enabled: true }),
+            // ?cameragames=0: the web's camera games switched off.
+            ...(query.get("cameragames") === "0" && { web_camera_games_enabled: false }),
             enable_calls: this.demoCallsEnabled,
             enable_web_calls: this.demoCallsEnabled,
             enable_web_comments: new URLSearchParams(location.search).get("comments") !== "0",

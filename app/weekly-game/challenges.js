@@ -3,10 +3,10 @@
 import { CHALLENGES } from './challenges-list.js';
 import { webPlayable } from './compat.js';
 import { bests } from './bests.js';
-import { uiIcon } from '../ui-icons.js';
+import { uiIcon } from '../ui-icons-more.js';
 
 const cssURL = new URL('./styles.css', import.meta.url).href;
-const USES = { voice: ['mic', 'Uses your voice'], face: ['smile', 'Uses your face'], hands: ['hand', 'Uses your hands'] };
+const USES = { voice: ['mic-filled', 'Uses your voice'], face: ['smile', 'Uses your face'], hands: ['hand-filled', 'Uses your hands'] };
 
 export const playableChallenges = () => CHALLENGES.filter(({ release }) => webPlayable(release));
 

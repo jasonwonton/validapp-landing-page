@@ -1,7 +1,7 @@
 // "Find your friends" in the Friends page's empty place (friends/view.js
 // contactsSlotMarkup). The tap is app.js's [data-choose-friends].
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { ensureContactsStylesheet } from "./stylesheet.js";
 
 export const ready = ensureContactsStylesheet;

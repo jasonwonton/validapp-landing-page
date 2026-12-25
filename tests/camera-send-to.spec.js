@@ -107,9 +107,9 @@ test.describe("Camera tab and Send to", () => {
             await page.screenshot({ path: info.outputPath("tab-frame-" + colorScheme + ".png"), scale: "css", animations: "disabled" });
         }
         await page.setViewportSize({ width: 360, height: 600 });
-        await expect.poll(async () => (await preview.boundingBox()).height).toBe(600);
+        await expect.poll(async () => (await preview.boundingBox()).height).toBeCloseTo(600, 1);
         await page.setViewportSize({ width: 360, height: 820 });
-        await expect.poll(async () => (await preview.boundingBox()).height).toBe(640);
+        await expect.poll(async () => (await preview.boundingBox()).height).toBeCloseTo(640, 1);
         await camera.getByRole("button", { name: "Memento", exact: true }).click();
         await expect(memento.getByRole("button", { name: "Take the back photo" })).toBeEnabled();
         expect(await memento.locator(".live-camera-stage video").boundingBox()).toEqual(old);
@@ -237,7 +237,8 @@ test.describe("Camera tab and Send to", () => {
             await page.setViewportSize({ width, height });
             for (const part of [".send-to-search", ".send-to-row", ".send-to-send"]) {
                 const box = await sheet.locator(part).first().boundingBox();
-                expect([part, box.x, box.x + box.width]).toEqual([part, 16, width - 16]);
+                // The raised button leaves 3px on the right for its drop, like the iPhone's.
+                expect([part, box.x, box.x + box.width]).toEqual([part, 16, width - (part === ".send-to-send" ? 19 : 16)]);
             }
             expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
         }

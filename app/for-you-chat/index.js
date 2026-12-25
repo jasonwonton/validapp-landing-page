@@ -8,7 +8,7 @@ import { chatActions } from "./actions.js";
 import { newMessage } from "./new-message.js";
 import { activityGroups, activityList } from "./activity.js";
 import { openRoom } from "./room.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { badge, invalidateUnread, watchOtherAccounts } from "./unread.js";
 import { listen } from "./signals.js";
 import { updateOpeners } from "./safety.js";
@@ -209,7 +209,7 @@ function start(host, owner, profile, options, ids) {
         screen.querySelector("[data-dm-back]").onclick = back;
         if (!group && !chat && !searching && options.chooseAccount) {
             const title = screen.querySelector("strong");
-            title.innerHTML = `<button type="button" data-dm-accounts data-haptic="selection" aria-haspopup="dialog" aria-description="Switches accounts"><span>For You</span><b>@${esc(profile.username)}</b></button>`;
+            title.innerHTML = `<button type="button" data-dm-accounts data-haptic="selection" aria-haspopup="dialog" aria-description="Switches accounts"><span>For You</span><b>@${esc(profile.username)}</b>${uiIcon("chevron-down")}</button>`;
             title.firstChild.onclick = () => void options.chooseAccount(actor, back, valid);
         }
         const context = { actor, owner, screen, host, valid, read, write, block, drafts, back, show, request, base, push: Boolean(options.push), done };
@@ -246,12 +246,12 @@ function inbox(context, folder, select, find, openGroup) {
             : `<button type="button" data-new-message class="dm-find" aria-label="New message" data-haptic="selection">${ICONS.search}<span>Search For You profiles</span>${uiIcon("compose")}</button>`}
         <div data-pause></div><div data-groups></div>
         ${received ? "" : `<button type="button" class="dm-summary" hidden data-folder="requests" data-haptic="selection">
-            <i>${uiIcon("chat")}</i><span><b>Requests</b><small></small></span>${ICONS.back}
+            <i>${uiIcon("tray-down-filled")}</i><span><b>Requests</b><small></small></span>${ICONS.back}
         </button><h2>Messages</h2>`}
         <div data-list></div>
         <span class="fy-spinner fy-spinner-dark dm-loading" role="img" aria-label="Loading" data-paging hidden></span>
         <p role="status"></p><button class="fy-follow-button" data-more hidden></button>
-        ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.hand}Blocked profiles${ICONS.back}</button>`}
+        ${received ? "" : `<button type="button" data-dm-blocks aria-description="See and unblock For You profiles">${ICONS.handFilled}Blocked profiles${ICONS.back}</button>`}
     </div>`;
     const account = context.host.getAPI();
     let activity = rowActivity.get(account);
@@ -532,7 +532,7 @@ function inbox(context, folder, select, find, openGroup) {
     const path = base.replace(/chats$/, "messaging-pause");
     function renderPause(data) {
         if (!valid() || !data.paused) return;
-        pause.textContent = data.message;
+        pause.innerHTML = `<span class="dm-cant-send">${uiIcon("pause-circle-filled")}<span>${esc(data.message)}</span></span>`;
         if (!data.can_appeal) return;
         const appeal = document.createElement("button");
         appeal.textContent = "Ask for a review";

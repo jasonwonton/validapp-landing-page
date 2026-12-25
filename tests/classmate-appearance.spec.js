@@ -45,8 +45,8 @@ for (const theme of ['light', 'dark']) for (const width of [320, 393, 440]) {
             expect(await contrast(directory.locator(selector).first()), selector).toBeGreaterThanOrEqual(4.5);
         }
         const first = directory.locator('.classmate-picker-row').first();
-        await expect(first).toHaveCSS('border-top-width', '1px');
-        await expect(first).toHaveCSS('border-radius', '14px');
+        await expect(first).toHaveCSS('border-top-width', '2px');
+        await expect(first).toHaveCSS('border-radius', '20px');
         for (const row of await directory.locator('.classmate-picker-row').all()) {
             expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
         }

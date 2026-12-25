@@ -8,6 +8,7 @@
 // makes it active; a pencil edits it; Create profile while fewer than five;
 // Manage profiles.
 
+import { uiIcon } from "../ui-icons-more.js";
 import { askFriends } from "./friend-ask.js";
 import { ICONS, esc, onAvatarError } from "./view.js";
 import { onProfileDismiss } from "./profile-detail.js";
@@ -27,13 +28,12 @@ export const SWITCHER_COPY = {
     edit: (handle) => `Edit @${handle}`,
 };
 
-const svg = (body) => `<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
 const SWITCHER_ICONS = {
     // SF Symbol person.crop.circle.badge.plus
-    createProfile: svg('<circle cx="10.5" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10.5" cy="10" r="3" fill="currentColor"/><path d="M5.2 17.8c1.3-2.1 3.1-3.1 5.3-3.1s4 1 5.3 3.1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18.5" cy="5.5" r="4.6" fill="currentColor"/><path d="M18.5 3.3v4.4M16.3 5.5h4.4" stroke="var(--fy-badge-ink, #fff)" stroke-width="1.8" stroke-linecap="round"/>'),
-    pencil: svg('<path d="m4 20 1-4.2L15.6 5.2a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19 4 20Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m13.8 7 3.2 3.2" stroke="currentColor" stroke-width="2"/>'),
-    plus: svg('<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/>'),
-    sliders: svg('<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h10m4 0h4M3 12h3m4 0h11M3 19h10m4 0h4"/><circle cx="15" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="15" cy="19" r="2"/></g>'),
+    createProfile: uiIcon("person-circle-plus", "fy-icon"),
+    pencil: uiIcon("edit", "fy-icon"),
+    plus: uiIcon("plus", "fy-icon"),
+    sliders: uiIcon("sliders", "fy-icon"),
 };
 
 let stylesheet = null;
@@ -152,7 +152,7 @@ function autoProfileBanner(layer, api, enabled, identity, onDismiss) {
     card.innerHTML = `<span class="fy-auto-avatar">${ICONS.person}</span>
         <span class="fy-auto-name"><span>You’re <strong>@${esc(identity.username.slice(0, -4))}</strong></span><strong>${esc(identity.username.slice(-4))}</strong></span>
         <button type="button" aria-label="Edit" data-auto-edit>Edit</button>
-        <button type="button" data-auto-dismiss aria-label="Dismiss">×</button>`;
+        <button type="button" data-auto-dismiss aria-label="Dismiss">${uiIcon("close", "fy-icon")}</button>`;
     syncBannerImport(card);
     layer.querySelector(".fy-header").append(card);
     const active = () => enabled() && owner === api.userId() && identity.id === store.active()?.id;

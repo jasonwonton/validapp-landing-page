@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "valid-web-";
-const CACHE_NAME = `${CACHE_PREFIX}v163`;
+const CACHE_NAME = `${CACHE_PREFIX}v164`;
 // Every module the startup graph imports statically must be listed here, or the
 // installed app cannot start offline; scripts/tests/service-worker-shell.test.mjs
 // walks the import graph and enforces it. Dynamic imports that need the network
@@ -39,6 +39,7 @@ const APP_SHELL = [
     "./realtime-list.js",
     "./runtime-style.js",
     "./ui-icons.js",
+    "./ui-icons-more.js",
     "./media-url.js",
     "./ui-dialogs.js",
     "./toast.js",

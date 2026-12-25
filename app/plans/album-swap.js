@@ -1,4 +1,7 @@
 import { safeMediaURL } from "../chat/models.js";
+import { uiIcon } from "../ui-icons-more.js";
+
+export const swapLabel = (swapped) => `${uiIcon("swap")}<span>${swapped ? "Primary view" : "Alternate view"}</span>`;
 
 export function albumViews(pic,api) {
     if (pic.kind === "video") return [];
@@ -40,7 +43,7 @@ export function mountAlbumSwap({button,image,views,current,notice}) {
             image.replaceWith(candidate);
             image = candidate;
             swapped = !swapped;
-            button.textContent = swapped ? "⇄ Primary view" : "⇄ Alternate view";
+            button.innerHTML = swapLabel(swapped);
             button.setAttribute("aria-label",swapped ? "Show primary Memento view" : "Show alternate Memento view");
             finish();
         } catch { failed(); }

@@ -211,12 +211,16 @@ test.describe("a clip in memory whose post is gone", () => {
         for (let at = 1; at <= to; at++) { await feed.go(at); await feed.moving(at); await page.waitForTimeout(500); }
         return feed;
     }
-    /** A finger's swipe to the next post (1) or the one before (-1). */
+    /**
+     * A finger's swipe to the next post (1) or the one before (-1). It says itself how fast it is: a third of a
+     * screen turns the page only if it is quick, and a busy computer would make it slow.
+     */
     async function swipe(page, way) {
-        const cdp = await page.context().newCDPSession(page), touch = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: 180, y }] });
-        await touch("touchStart", 300);
-        for (let step = 1; step <= 10; step++) { await touch("touchMove", 300 - way * step * 24); await page.waitForTimeout(12); }
-        await touch("touchEnd");
+        const cdp = await page.context().newCDPSession(page), began = Date.now();
+        const touch = (type, step) => cdp.send("Input.dispatchTouchEvent", { type, timestamp: (began + step * 16) / 1000, touchPoints: type === "touchEnd" ? [] : [{ x: 180, y: 300 - way * step * 24 }] });
+        await touch("touchStart", 0);
+        for (let step = 1; step <= 10; step++) { await touch("touchMove", step); await page.waitForTimeout(12); }
+        await touch("touchEnd", 11);
         await cdp.detach();
     }
     const at = (page) => page.evaluate(() => pager.activePost()?.id);
@@ -284,7 +288,7 @@ test.describe("a clip in memory whose post is gone", () => {
         feed.close();
     });
 
-    // The ones either side wait in players of their own. Live plays them at once, whatever our API does.
+    // The ones either side wait in players of their own.
     for (const [how, slow] of [["in 1 s", 1000], ["in 3 s", 3000], ["with an error", 150], ["not at all, offline", 150]]) test(`after more than a minute on one clip, the ones beside it play at once and are not downloaded again: our API answers ${how}`, async ({ page }) => {
         const feed = await openPosts(page, { to: 5 });
         await expect.poll(async () => await hasPicture(page, "4") && await hasPicture(page, "6")).toBe(true);

@@ -4,7 +4,7 @@
 // selection kept centred, a light haptic on change, and a horizontal swipe
 // on the preview stepping through lenses with wraparound.
 import { setRuntimeStyles } from '../runtime-style.js';
-import { uiIcon } from '../ui-icons.js';
+import { uiIcon } from '../ui-icons-more.js';
 
 const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const reducedMotion = () => matchMedia?.('(prefers-reduced-motion: reduce)').matches;
