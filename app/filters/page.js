@@ -21,7 +21,7 @@ export const COPY = Object.freeze({
     unavailable: "That filter isn't available.",
     challenges: "Challenges", seeAll: "See all", filters: "Filters", filter: "Filter",
 });
-const counted = (count, one, many) => (Number(count) === 1 ? `1 ${one}` : `${(Number(count) || 0).toLocaleString()} ${many}`);
+const counted = (count, one, many) => (Number(count) === 1 ? `1 ${one}` : `${(Number(count) || 0).toLocaleString("en-US")} ${many}`);
 export const wearsLine = (wears) => counted(wears, "wear", "wears");
 export const countsLine = ({ wears, posts }) => `${wearsLine(wears)} · ${counted(posts, "post", "posts")}`;
 /** A post's reasons without self-harm: a filter isn't a person's own post (CameraFilterDirectoryReporting). */

@@ -54,7 +54,7 @@ function showFloat(amount) {
     float.className = "snap-aura-float";
     float.setAttribute("role", "status");
     float.setAttribute("aria-label", `Earned ${amount} aura`);
-    float.innerHTML = `<img src="../assets/app/aura.webp" alt="" width="688" height="856" decoding="async"><strong aria-hidden="true">+${Number(amount).toLocaleString()}</strong>`;
+    float.innerHTML = `<img src="../assets/app/aura.webp" alt="" width="688" height="856" decoding="async"><strong aria-hidden="true">+${Number(amount).toLocaleString("en-US")}</strong>`;
     document.body.append(float);
     float.addEventListener("animationend", () => float.remove(), { once: true });
     setTimeout(() => float.remove(), 3000);

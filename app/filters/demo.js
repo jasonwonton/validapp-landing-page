@@ -109,6 +109,8 @@ function demo() {
     if (typeof window !== "undefined") window.__demoFilters = state;
     return state;
 }
+/** The name a made filter gets, as on the server (camera_filter_compiler._display_name): the first three words. */
+const madeName = (prompt) => (prompt.match(/[A-Za-z0-9]+/g) || []).slice(0, 3).map((word) => word[0].toUpperCase() + word.slice(1).toLowerCase()).join(" ") || "Your picture";
 const midnight = () => { const day = new Date(); day.setHours(24, 0, 0, 0); return Math.floor(day / 1000); };
 const refusal = (message, status) => Object.assign(new Error(message), { status, name: "APIError" });
 
@@ -149,7 +151,7 @@ export function demoFiltersAPI() {
                 if (server.remaining <= 0) throw new DailyLimitReached(balance());
                 server.remaining -= 1;
                 jobId = uuid(700 + server.jobs.size);
-                server.jobs.set(jobId, { requestId: request.requestId, startedAt: Date.now(), name: request.prompt.trim().slice(0, 40) || "Your picture" });
+                server.jobs.set(jobId, { requestId: request.requestId, startedAt: Date.now(), name: madeName(request.prompt) });
                 keep();
             }
             if (server.lost) { server.lost = false; throw refusal("You're offline.", 0); }
@@ -175,7 +177,7 @@ export function demoFiltersAPI() {
             if (outcome === "picture" || outcome === "person") return { ...open, status: "failed", error: "That filter isn't available. Try different words.", refusalKind: "picture", refusalReason: outcome === "person" ? "real_person" : null };
             if (!job.id) {
                 const made = saved(server.next++, job.name, { ...drawn, schema_version: 12, asset_parts: [look({ look_regions: ["face", "eyes"] })] },
-                    { art: "demo:butterflies", renderer: 10, minutes: 0, colors: ["#FFB8D9", "#C1468C"], listed: { mine: true } });
+                    { art: "demo:butterflies", renderer: 10, minutes: 0, colors: ["#FFB8D9", "#C1468C"], listed: { mine: true, state: "listed" } }); // in Explore from the start, as on the server
                 job.id = made.filter.id;
                 server.rows.unshift(made);
             }

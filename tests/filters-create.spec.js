@@ -107,6 +107,9 @@ test('words: the idea, its detail, Ready now, the first question, the line over 
     const question = page.getByRole('dialog', { name: 'Make your filter?' });
     await expect(question.getByText('Valid designs and draws your filter from your idea.')).toBeVisible();
     await expect(question.getByText('Your live camera stays on your phone.')).toBeVisible();
+    // As tall as what it says: no gap above the button beyond the rows' own.
+    const [note, tries] = await Promise.all([question.getByText('Your live camera stays on your phone.').boundingBox(), question.getByText('Valid designs and draws your filter from your idea.').boundingBox()]);
+    expect(note.y - (tries.y + tries.height)).toBeLessThan(24);
     await shot(page, 'first-question');
     await button(question, 'Create filter').click();
 
@@ -123,11 +126,16 @@ test('words: the idea, its detail, Ready now, the first question, the line over 
 
     await button(bar(page), 'Share').click();
     const share = page.getByRole('dialog', { name: 'Share filter' }), explore = share.getByRole('switch', { name: 'Show in Explore' });
-    await expect(explore).toHaveAttribute('aria-checked', 'false');
-    await shot(page, 'share');
-    await explore.click();
+    // In Explore from the start; its maker can take it out.
     await expect(explore).toHaveAttribute('aria-checked', 'true');
     await expect(share.getByText('0 wears · 0 posts')).toBeVisible();
+    await expect(page.locator('.maker-share-name')).toHaveText('Moon Moths Open');
+    await shot(page, 'share');
+    await explore.click();
+    await expect(explore).toHaveAttribute('aria-checked', 'false');
+    await expect.poll(() => calls(page, 'unshare')).toHaveLength(1);
+    await explore.click();
+    await expect(explore).toHaveAttribute('aria-checked', 'true');
     await expect.poll(() => calls(page, 'shareToExplore')).toHaveLength(1);
     await button(share, 'Close').click();
 
@@ -541,16 +549,14 @@ test('through the chat camera\'s own way in: made, picked up, shared with its Ex
     await button(bar(page), 'Share').click();
     const share = page.getByRole('dialog', { name: 'Send to friends' });
     await expect(share).toBeVisible();
-    await expect(share.getByRole('switch', { name: 'Show in Explore' })).toBeVisible();
+    await expect(share.getByRole('switch', { name: 'Show in Explore' })).toHaveAttribute('aria-checked', 'true');
     await shot(page, 'share-with-friends');
-    await share.getByRole('switch', { name: 'Show in Explore' }).click();
-    await expect.poll(async () => (await calls(page, 'shareToExplore')).length).toBe(1);
     await page.keyboard.press('Escape');
     await expect(share).toBeHidden();
     await page.evaluate(() => { mine.captured(); });
     await expect(bar(page).getByText('Take a pic with it')).toBeHidden();
     await page.evaluate(() => { mine.held(fm.filters.worn); });
-    const menu = page.getByRole('dialog', { name: 'Neon cat ears' });
+    const menu = page.getByRole('dialog', { name: 'Neon Cat Ears' });
     // Held: Explore is a line of the menu, so its share has no switch.
     await expect(menu.getByRole('button', { name: 'Hide from Explore' })).toBeVisible();
     await button(menu, 'Share filter').click();
@@ -601,6 +607,7 @@ test('dark', async ({ page }) => {
     await expect(ready).toBeVisible();
     await shot(page, 'dark-ready-now');
     await button(ready, 'Keep making mine').click();
+    await expect(page.getByRole('dialog', { name: 'Make your filter?' })).toBeVisible();
     await shot(page, 'dark-first-question');
     await button(page.getByRole('dialog', { name: 'Make your filter?' }), 'Create filter').click();
     await expect(bar(page).getByText('Making your filter…')).toBeVisible();

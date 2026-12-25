@@ -111,7 +111,7 @@ export const pickRowMarkup = ({ id, name, lines = [] }) => rowMarkup({ key: id, 
 
 /** "Invite 3"; once one of them has been to Messages, the next by name, and a way to stop. */
 export function inviteBarMarkup({ waiting, inviting, busy }) {
-    const label = `${COPY.invite} ${inviting ? waiting[0].name : waiting.length.toLocaleString()}`;
+    const label = `${COPY.invite} ${inviting ? waiting[0].name : waiting.length.toLocaleString("en-US")}`;
     return `<div class="contacts-invite-bar">${inviting ? action("stop-inviting", "text-button contacts-quiet", COPY.notNow) : ""}<button class="primary-button" type="button" data-contacts-action="invite-picked"${busy ? ' aria-busy="true"' : ""}><span>${escapeHTML(label)}</span></button></div>`;
 }
 
@@ -144,7 +144,7 @@ export function switchMarkup({ enabled, saving, failed }) {
 }
 
 export function tabsMarkup({ tab, notOnValid, onValid }) {
-    const button = (name, label, count) => `<button type="button" role="tab" aria-selected="${tab === name}" data-contacts-action="tab" data-tab="${name}">${escapeHTML(`${label} (${count.toLocaleString()})`)}</button>`;
+    const button = (name, label, count) => `<button type="button" role="tab" aria-selected="${tab === name}" data-contacts-action="tab" data-tab="${name}">${escapeHTML(`${label} (${count.toLocaleString("en-US")})`)}</button>`;
     return `<div class="contacts-tabs" role="tablist">${button("on", "On Valid", onValid)}${button("not-on", "Not on Valid", notOnValid)}</div>`;
 }
 

@@ -209,7 +209,7 @@ export async function challengeShelf({ lend, giveBack, onVideo = null }) {
         const wanted = search?.toLowerCase();
         const found = playableChallenges().filter(({ title, dare }) => !wanted || `${dare || ""}\n${title}`.toLowerCase().includes(wanted));
         if (!found.length) return null;
-        const best = (tile) => { const score = Number(bests()[tile.dataset.challenge]) || 0, line = tile.querySelector("small"); line.textContent = score ? `Best ${score.toLocaleString()}` : ""; line.hidden = !score; };
+        const best = (tile) => { const score = Number(bests()[tile.dataset.challenge]) || 0, line = tile.querySelector("small"); line.textContent = score ? `Best ${score.toLocaleString("en-US")}` : ""; line.hidden = !score; };
         const tiles = found.map((challenge) => {
             const { title, dare, uses, sheet, release } = challenge;
             const tile = make("button", { className: "weekly-game-challenge", onclick: () => void play(challenge) });

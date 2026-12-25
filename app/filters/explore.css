@@ -144,7 +144,7 @@
 .filter-share-card > .filter-plate { flex: none; width: 72px; }
 .filter-share-card > span:last-child { display: grid; gap: 4px; min-width: 0; }
 .filter-share-card small { color: var(--muted); font-size: 14px; }
-.filter-share-card strong { overflow-wrap: anywhere; font-size: 18px; font-weight: 400; }
+.filter-share-card strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 18px; font-weight: 400; }
 .filter-share-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .filter-share-chosen { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; }
 .filter-share-chosen button { display: flex; flex: none; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--dark-teal); font-size: 16px; }

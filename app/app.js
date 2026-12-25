@@ -1968,7 +1968,7 @@ async function handleNotificationRoute() {
         } else {
             const boostType = params.get("boost_type") === "targeted" ? "targeted" : "global";
             const message = notification === "aura_gifted"
-                ? `Your aura balance is up to date: ${Number(state.profile?.aura_points || 0).toLocaleString()} aura.`
+                ? `Your aura balance is up to date: ${Number(state.profile?.aura_points || 0).toLocaleString("en-US")} aura.`
                 : notification === "target_voted"
                     ? "Your targeted boost worked. Current boost status is shown below."
                     : `Your ${boostType} boost ended. Current boost status is shown below.`;
@@ -2272,8 +2272,8 @@ async function refreshBanner({ force = false } = {}) {
 function renderProfileHeader() {
     const profile = state.profile;
     if (!profile) return;
-    $("#auraCount").textContent = Number(profile.aura_points || 0).toLocaleString();
-    $("#playStreakCount").textContent = Math.max(0, Number(profile.current_streak || 0)).toLocaleString();
+    $("#auraCount").textContent = Number(profile.aura_points || 0).toLocaleString("en-US");
+    $("#playStreakCount").textContent = Math.max(0, Number(profile.current_streak || 0)).toLocaleString("en-US");
     const multiplier = Math.max(1, Number(profile.streak_multiplier || 1));
     const multiplierElement = $("#playStreakMultiplier");
     multiplierElement.textContent = `(${multiplier.toFixed(1)}x)`;
@@ -2317,7 +2317,7 @@ function renderProfilePolls(container, questions, emptyMessage) {
         const pollKey = `${question.question_id || question.id || index}`;
         return `<button class="profile-poll-row" type="button" data-top-poll="${escapeHTML(pollKey)}" aria-label="Open poll: ${escapeHTML(question.question_text)}">
             <div class="profile-poll-art">${tiles ? `<b class="known-rank" aria-hidden="true">#${index + 1}</b>` : ""}${publicImageMarkup(question.image_url) || `<span>${tiles ? escapeHTML(Array.from(question.question_text?.trim() || "?")[0].toUpperCase()) : index + 1}</span>`}</div>
-            <div class="profile-poll-copy"><strong>${escapeHTML(question.question_text)}</strong><span>${uiIcon("heart-filled")} ${Number(question.vote_count || 0).toLocaleString()}${tiles ? "" : " votes"}</span></div>
+            <div class="profile-poll-copy"><strong>${escapeHTML(question.question_text)}</strong><span>${uiIcon("heart-filled")} ${Number(question.vote_count || 0).toLocaleString("en-US")}${tiles ? "" : " votes"}</span></div>
             <span class="profile-poll-chevron" aria-hidden="true">${uiIcon("next")}</span>
         </button>`;
     }).join("");
@@ -2489,8 +2489,8 @@ function renderProfilePanel() {
             <span class="profile-information-chevron" aria-hidden="true">${uiIcon("next")}</span>
         </button>`}
         <div class="profile-stats-grid">
-            <div class="profile-stat-card" data-profile-stat="aura"><strong><img loading="lazy" decoding="async" class="profile-aura-icon" src="../assets/app/aura.webp" alt="">${Number(profile.aura_points || 0).toLocaleString()}</strong><span>Aura</span></div>
-            <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart-filled")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>${redesigned ? "Picks" : "Votes Received"}</span></div>
+            <div class="profile-stat-card" data-profile-stat="aura"><strong><img loading="lazy" decoding="async" class="profile-aura-icon" src="../assets/app/aura.webp" alt="">${Number(profile.aura_points || 0).toLocaleString("en-US")}</strong><span>Aura</span></div>
+            <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart-filled")}</span>${Number(profile.vote_count || 0).toLocaleString("en-US")}</strong><span>${redesigned ? "Picks" : "Votes Received"}</span></div>
             ${redesigned && friendsMayShow() ? `<button type="button" class="profile-stat-card" data-profile-friends><strong>${uiIcon("person-2-fill")}<span>–</span></strong><span>Friends</span></button>` : ""}
         </div>
     </article>`;
@@ -2498,7 +2498,7 @@ function renderProfilePanel() {
     if (refocusAura) focusProfileNotification(card.querySelector("[data-profile-stat='aura']"));
     if (redesigned && friendsMayShow() && state.activePanel === "profile") {
         void friends().then((people) => card.isConnected ? people.count() : null).then((count) => {
-            if (card.isConnected && Number.isFinite(count)) card.querySelector("[data-profile-friends] strong span").textContent = count.toLocaleString();
+            if (card.isConnected && Number.isFinite(count)) card.querySelector("[data-profile-friends] strong span").textContent = count.toLocaleString("en-US");
         }).catch(() => null);
     }
     if (redesigned && forYouMayShow() && state.activePanel === "profile") {
@@ -2612,7 +2612,7 @@ function renderSchoolCard() {
     const activeClassmates = Number(state.activeClassmatesThisWeek);
     // SettingsView+Sections.communityHeader: shown from 5 active classmates.
     const activeClassmatesLabel = Number.isFinite(activeClassmates) && activeClassmates >= 5
-        ? `<small>• ${activeClassmates.toLocaleString()} classmate${activeClassmates === 1 ? "" : "s"} active this week</small>`
+        ? `<small>• ${activeClassmates.toLocaleString("en-US")} classmate${activeClassmates === 1 ? "" : "s"} active this week</small>`
         : "";
     // Locked until the account votes (then until enough classmates join): the
     // strip blurs under "Vote to unlock" / "More classmates needed".
@@ -2639,8 +2639,8 @@ function renderSchoolCard() {
         .slice(0, 20);
     const compact = profileRedesign();
     const activity = [
-        !locked && classmates.length > 1 && `${classmates.length.toLocaleString()} classmates on Valid`,
-        activeClassmatesLabel && `${activeClassmates.toLocaleString()} active this week`,
+        !locked && classmates.length > 1 && `${classmates.length.toLocaleString("en-US")} classmates on Valid`,
+        activeClassmatesLabel && `${activeClassmates.toLocaleString("en-US")} active this week`,
     ].filter(Boolean).join(" · ");
     container.innerHTML = `<article class="school-card">
         <div class="school-card-heading"><strong>School</strong>${compact ? (activity ? `<small>${activity}</small>` : "") : activeClassmatesLabel}</div>
@@ -2648,12 +2648,12 @@ function renderSchoolCard() {
         ${compact ? "" : "<p>Spotlight on classmates with the most votes this week.</p>"}
         ${ranked.length ? `<div class="school-leaderboard-wrap ${locked ? "locked" : ""}"><div class="school-leaderboard" role="list" aria-label="Classmates ranked by weekly votes" ${locked ? 'inert aria-hidden="true"' : ""}>${ranked.map((classmate, index) => {
             const isCurrentUser = String(classmate.user_id) === String(state.profile?.user_id);
-            return `<button class="school-rank-card" type="button" role="listitem" ${isCurrentUser ? `disabled aria-current="true"` : `data-school-classmate="${escapeHTML(classmate.user_id)}"`} aria-label="#${index + 1} ${escapeHTML(displayName(classmate))}, ${Number(classmate.weekly_vote_count || 0).toLocaleString()} votes this week">
+            return `<button class="school-rank-card" type="button" role="listitem" ${isCurrentUser ? `disabled aria-current="true"` : `data-school-classmate="${escapeHTML(classmate.user_id)}"`} aria-label="#${index + 1} ${escapeHTML(displayName(classmate))}, ${Number(classmate.weekly_vote_count || 0).toLocaleString("en-US")} votes this week">
                 <span class="school-rank-number">#${index + 1}</span>
                 ${avatarMarkup(classmate, "school-rank-avatar")}
                 <strong>${escapeHTML(compact ? (isCurrentUser ? "You" : classmate.first_name || displayName(classmate))
                     : isCurrentUser ? `${displayName(classmate)} (You)` : displayName(classmate))}</strong>
-                <small><span aria-hidden="true">${uiIcon("heart-filled")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString()} <em>this week</em></small>
+                <small><span aria-hidden="true">${uiIcon("heart-filled")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString("en-US")} <em>this week</em></small>
             </button>`;
         }).join("")}</div>${lockOverlay}</div>` : locked
             ? `<div class="school-leaderboard-wrap locked"><div class="school-placeholder-strip" aria-hidden="true">${"<span><i></i><b></b><em></em></span>".repeat(3)}</div>${lockOverlay}</div>`
@@ -4000,16 +4000,16 @@ function renderAuraPurchases() {
         const ariaLabel = active
             ? label
             : insufficient
-            ? `${label}. Need ${(cost - aura).toLocaleString()} more aura`
+            ? `${label}. Need ${(cost - aura).toLocaleString("en-US")} more aura`
             : label;
-        return `<button class="aura-price-button ${insufficient ? "insufficient" : ""}" type="button" data-buy-aura="${kind}" aria-label="${escapeHTML(ariaLabel)}" ${active || insufficient ? "disabled" : ""}>${active ? "Active" : `<span>${cost.toLocaleString()}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</button>`;
+        return `<button class="aura-price-button ${insufficient ? "insufficient" : ""}" type="button" data-buy-aura="${kind}" aria-label="${escapeHTML(ariaLabel)}" ${active || insufficient ? "disabled" : ""}>${active ? "Active" : `<span>${cost.toLocaleString("en-US")}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</button>`;
     };
     // SettingsView+InviteAndPurchases.perksSection's titles and subtitles.
     const boostedShort = profileRedesign() && !globalBoost && aura < globalCost;
-    container.innerHTML = `<article class="purchase-row ${boostedShort ? "boost-shortfall" : ""}"><span><strong>Get boosted</strong>${boostedShort ? `<small>You need ${(globalCost - aura).toLocaleString()} more aura</small>` : ""}<small>Guaranteed to find out what your classmates think of you \u{1F4AC}</small></span>${boostedShort ? '<button type="button" class="play-to-earn" data-school-unlock="vote">Play to earn it</button>' : purchaseButton("global", globalCost, globalBoost ? "Global boost active" : `Get boosted for ${globalCost.toLocaleString()} aura`, Boolean(globalBoost))}</article>
-        <article class="purchase-row"><span><strong>Target a classmate</strong><small>They won't know who targeted them \u{1F92B}</small></span>${purchaseButton("targeted", targetedCost, `Target a classmate for ${targetedCost.toLocaleString()} aura`)}</article>
-        ${tbhRequestsEnabled() ? `<article class="purchase-row"><span><strong>Request a TBH</strong><small>Ask a classmate for their honest take on you.</small></span>${purchaseButton("tbh", tbhCost, `Request a TBH for ${tbhCost.toLocaleString()} aura`)}</article>` : ""}
-        <article class="purchase-row"><span><strong>Submit a school question</strong><small>Anonymously create a poll that your school will answer.</small></span>${purchaseButton("question", questionCost, `Submit a school question for ${questionCost.toLocaleString()} aura`)}</article>`;
+    container.innerHTML = `<article class="purchase-row ${boostedShort ? "boost-shortfall" : ""}"><span><strong>Get boosted</strong>${boostedShort ? `<small>You need ${(globalCost - aura).toLocaleString("en-US")} more aura</small>` : ""}<small>Guaranteed to find out what your classmates think of you \u{1F4AC}</small></span>${boostedShort ? '<button type="button" class="play-to-earn" data-school-unlock="vote">Play to earn it</button>' : purchaseButton("global", globalCost, globalBoost ? "Global boost active" : `Get boosted for ${globalCost.toLocaleString("en-US")} aura`, Boolean(globalBoost))}</article>
+        <article class="purchase-row"><span><strong>Target a classmate</strong><small>They won't know who targeted them \u{1F92B}</small></span>${purchaseButton("targeted", targetedCost, `Target a classmate for ${targetedCost.toLocaleString("en-US")} aura`)}</article>
+        ${tbhRequestsEnabled() ? `<article class="purchase-row"><span><strong>Request a TBH</strong><small>Ask a classmate for their honest take on you.</small></span>${purchaseButton("tbh", tbhCost, `Request a TBH for ${tbhCost.toLocaleString("en-US")} aura`)}</article>` : ""}
+        <article class="purchase-row"><span><strong>Submit a school question</strong><small>Anonymously create a poll that your school will answer.</small></span>${purchaseButton("question", questionCost, `Submit a school question for ${questionCost.toLocaleString("en-US")} aura`)}</article>`;
 }
 
 function classmatePickerRowMarkup(classmate, { dataAttribute, trailingMarkup = "", disabled = false, extraClass = "" } = {}) {
@@ -4046,7 +4046,7 @@ function openTopPoll(pollKey, polls) {
     $("#pollSummaryBody").innerHTML = `<article class="poll-summary-card">
         ${artwork ? `<div class="profile-poll-art">${artwork}</div>` : ""}
         <h3>${escapeHTML(question.question_text)}</h3>
-        <span class="poll-summary-votes"><span aria-hidden="true">${uiIcon("heart-filled")}</span><strong>${Number(question.vote_count || 0).toLocaleString()} votes</strong></span>
+        <span class="poll-summary-votes"><span aria-hidden="true">${uiIcon("heart-filled")}</span><strong>${Number(question.vote_count || 0).toLocaleString("en-US")} votes</strong></span>
         <button class="primary-button" type="button" data-share-top-poll>Share poll</button>
     </article>`;
     $("#pollSummaryDialog").showModal();
@@ -4061,7 +4061,7 @@ function closeTopPoll() {
 async function shareTopPoll() {
     const question = state.selectedTopPoll;
     if (!question) return;
-    const text = `${question.question_text}\n${Number(question.vote_count || 0).toLocaleString()} votes on Valid`;
+    const text = `${question.question_text}\n${Number(question.vote_count || 0).toLocaleString("en-US")} votes on Valid`;
     try {
         if (navigator.share) await navigator.share({ title: "A poll on Valid", text, url: "https://validapp.lol/app/" });
         else {
@@ -4080,13 +4080,13 @@ function openAuraSpend(kind, target = null) {
         ? Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST))
         : auraCost(kind);
     const aura = Math.max(0, Number(state.profile?.aura_points || 0));
-    if (aura < cost) return showToast(`You need ${cost.toLocaleString()} aura.`);
+    if (aura < cost) return showToast(`You need ${cost.toLocaleString("en-US")} aura.`);
     const details = kind === "tbh"
         ? [`Request a TBH from ${target.first_name}?`, "They'll see that you requested it. If they answer, your name and their TBH will be public in School for classmates to see and react to. Their name stays private."]
         : kind === "global"
         ? ["Get Boosted", "Jump to the top of your classmates' polls for 5 days or until you get voted 10 times."]
         : kind === "reveal"
-            ? ["Reveal who sent this?", `Spend ${cost.toLocaleString()} aura to see who voted for you.`]
+            ? ["Reveal who sent this?", `Spend ${cost.toLocaleString("en-US")} aura to see who voted for you.`]
             : kind === "nominate"
             ? [`Nominate ${displayName(target.candidate)}?`, "They'll see they got nominated for this poll. Your name stays private."]
             : [`Target ${target.first_name}`, `Jump to the top of ${target.first_name}'s polls ${targetedBoostDuration()}.`];
@@ -4099,12 +4099,12 @@ function openAuraSpend(kind, target = null) {
     spendIcon.closest(".aura-spend-icon").classList.toggle("profile", Boolean(targetImage));
     $("#auraSpendTitle").textContent = details[0];
     $("#auraSpendMessage").textContent = details[1];
-    $("#auraSpendCost").textContent = `${cost.toLocaleString()} aura`;
-    $("#auraSpendRemaining").textContent = `${Math.max(0, aura - cost).toLocaleString()} aura`;
+    $("#auraSpendCost").textContent = `${cost.toLocaleString("en-US")} aura`;
+    $("#auraSpendRemaining").textContent = `${Math.max(0, aura - cost).toLocaleString("en-US")} aura`;
     const confirmButton = $("#confirmAuraSpend");
     confirmButton.dataset.haptic = kind === "nominate" ? "medium" : "light";
-    confirmButton.dataset.label = `Spend ${cost.toLocaleString()} aura`;
-    confirmButton.innerHTML = `<span>Spend ${cost.toLocaleString()} aura</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">`;
+    confirmButton.dataset.label = `Spend ${cost.toLocaleString("en-US")} aura`;
+    confirmButton.innerHTML = `<span>Spend ${cost.toLocaleString("en-US")} aura</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">`;
     $("#auraSpendStatus").textContent = "";
     $("#auraSpendDialog").showModal();
 }
@@ -4157,7 +4157,7 @@ async function confirmAuraSpend() {
                 : state.pendingAuraPurchase.kind === "reveal"
                 ? Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST))
                 : auraCost(state.pendingAuraPurchase.kind);
-            button.innerHTML = `<span>Spend ${cost.toLocaleString()} aura</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">`;
+            button.innerHTML = `<span>Spend ${cost.toLocaleString("en-US")} aura</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">`;
         }
     }
 }
@@ -4392,7 +4392,7 @@ function renderClassmateProfile() {
     const schoolLine = profile.school_name || null;
     // A feed row's name and photo until the profile answers: no stand-in handle or counts.
     const loading = profile.rowPreview === true;
-    const stat = (value) => redesigned ? (!loading && Number.isFinite(value) ? value.toLocaleString() : "–") : loading ? "" : Number(value || 0).toLocaleString();
+    const stat = (value) => redesigned ? (!loading && Number.isFinite(value) ? value.toLocaleString("en-US") : "–") : loading ? "" : Number(value || 0).toLocaleString("en-US");
     const streak = redesigned && Math.max(0, Number(profile.current_streak || 0));
     const token = !blocked && state.selectedClassmateAskTarget?.public_token;
     const askURL = token && "../a/" + encodeURIComponent(token);
@@ -4425,7 +4425,7 @@ function renderClassmateProfile() {
                 ${token ? `<a class="classmate-ask-button" href="${askURL}"><span class="ask-question" aria-hidden="true">?</span>
                     <strong>Ask anonymously</strong><small>A question for ${firstName}</small><span>0 aura</span><small>${firstName} won’t see your name.</small></a>` : ""}
                 ${offerTbh ? `<button type="button" data-classmate-tbh><img alt="" decoding="async" src="../assets/app/aura.webp">
-                    <strong>Request a TBH</strong><small>An honest note about you</small><span>${tbhAuraCost().toLocaleString()} aura</span><small>${firstName} sees your name</small></button>` : ""}
+                    <strong>Request a TBH</strong><small>An honest note about you</small><span>${tbhAuraCost().toLocaleString("en-US")} aura</span><small>${firstName} sees your name</small></button>` : ""}
             </div>
         </div>` : ""}`;
     if (state.selectedClassmateTopQuestionsWeekly === null) {
@@ -5952,7 +5952,7 @@ function renderSignupVoteBanner() {
     const banner = $("#signupVoteBanner");
     banner.classList.toggle("hidden", count < 1);
     banner.innerHTML = count > 0
-        ? `You've been voted for <strong>${count.toLocaleString()}</strong> ${count === 1 ? "time" : "times"} already! \u{1F389}`
+        ? `You've been voted for <strong>${count.toLocaleString("en-US")}</strong> ${count === 1 ? "time" : "times"} already! \u{1F389}`
         : "";
 }
 
@@ -7101,8 +7101,8 @@ async function revealQuestionSubmitter(button) {
     if (remaining <= 0 && Number(state.profile?.aura_points || 0) < cost) return void alertSheet({ title: "Couldn't reveal this question", message: "You need another reveal or more aura to do that." });
     if (!await confirmSheet({
         title: "Reveal who made this question?", card: true,
-        message: remaining > 0 ? freeRevealConfirmationMessage(remaining) : `Spend ${cost.toLocaleString()} aura to reveal the classmate who submitted it.`,
-        confirmLabel: remaining > 0 ? "Use 1 Reveal" : `Spend ${cost.toLocaleString()} aura`,
+        message: remaining > 0 ? freeRevealConfirmationMessage(remaining) : `Spend ${cost.toLocaleString("en-US")} aura to reveal the classmate who submitted it.`,
+        confirmLabel: remaining > 0 ? "Use 1 Reveal" : `Spend ${cost.toLocaleString("en-US")} aura`,
     })) return;
     button.disabled = true;
     try {
@@ -7341,7 +7341,7 @@ async function revealFeedSender() {
     const auraCost = Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST));
     if (remaining === 0) {
         if (Number(state.profile?.aura_points || 0) < auraCost) {
-            $("#feedDetailStatus").textContent = `You need ${auraCost.toLocaleString()} aura for another reveal.`;
+            $("#feedDetailStatus").textContent = `You need ${auraCost.toLocaleString("en-US")} aura for another reveal.`;
             return;
         }
         openAuraSpend("reveal", item);
@@ -8295,7 +8295,7 @@ function animateAuraChange(amount, sourceElement = null) {
         const flight = document.createElement("span");
         flight.className = "aura-flight";
         if (sourceElement.closest("#playCard")) flight.dataset.auraSource = "play";
-        flight.innerHTML = `<img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt=""><strong>+${Number(amount).toLocaleString()}</strong>`;
+        flight.innerHTML = `<img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt=""><strong>+${Number(amount).toLocaleString("en-US")}</strong>`;
         setRuntimeStyles(flight, {
             left: `${source.left + source.width / 2}px`,
             top: `${source.top + source.height / 2}px`,
@@ -8331,7 +8331,7 @@ function showStreakCelebration(streak, multiplier) {
     const milestone = [7, 14, 30, 50, 100].includes(Number(streak));
     $("#streakCelebrationFire").innerHTML = uiIcon("fire").repeat(milestone ? 3 : 1);
     $("#streakCelebrationFire").classList.toggle("milestone", milestone);
-    $("#streakCelebrationTitle").textContent = `${Number(streak).toLocaleString()} Day Streak!`;
+    $("#streakCelebrationTitle").textContent = `${Number(streak).toLocaleString("en-US")} Day Streak!`;
     const multiplierLabel = $("#streakCelebrationMultiplier");
     multiplierLabel.textContent = Number(multiplier) > 1 ? `${Number(multiplier).toFixed(1)}x Aura Bonus!` : "";
     multiplierLabel.classList.toggle("hidden", Number(multiplier) <= 1);
@@ -8593,7 +8593,7 @@ function renderInviteUnlock() {
     const friend = suggestedPlayFriend();
     if (friend) {
         const name = playContactFirstName(friend);
-        return `${divider}<p class="play-invite-headline">${escapeHTML(name)} has ${Math.max(0, Number(friend.vote_count || 0)).toLocaleString()} votes waiting</p>
+        return `${divider}<p class="play-invite-headline">${escapeHTML(name)} has ${Math.max(0, Number(friend.vote_count || 0)).toLocaleString("en-US")} votes waiting</p>
             ${playLockedButton({ label: `Invite ${name} to unlock`, icon: playInviteIcon(), attributes: `data-invite-suggested="${escapeHTML(playContactKey(friend))}"` })}
             <p class="play-invite-meta"><button class="play-invite-other" type="button" data-invite-unlock>Choose someone else</button><span>· ${remaining} left today</span></p>`;
     }
@@ -8673,7 +8673,7 @@ function renderLockedPlay() {
         ${playChatsEnabled() ? playLockedButton({ label: "Send a memento", icon: '<img src="../assets/app/memento-camera.webp" width="32" height="32" decoding="async" alt="">', attributes: "data-play-memento" }) : ""}
         <div class="play-submit-question">
             ${playLockedButton({ label: "Submit a school question", icon: '<img src="../assets/app/pencil-clipboard.webp" width="32" height="32" decoding="async" alt="">', attributes: "data-open-question", disabled: !canSubmit })}
-            <p class="play-invite-meta">${canSubmit ? `Create a poll for your school for ${cost.toLocaleString()} aura.` : `Costs ${cost.toLocaleString()} aura · you need ${(cost - aura).toLocaleString()} more`}</p>
+            <p class="play-invite-meta">${canSubmit ? `Create a poll for your school for ${cost.toLocaleString("en-US")} aura.` : `Costs ${cost.toLocaleString("en-US")} aura · you need ${(cost - aura).toLocaleString("en-US")} more`}</p>
         </div>
     </article>`;
     playEndCard?.mount($("#playLockArt"));
@@ -8959,7 +8959,7 @@ function renderPlayCongrats() {
             <img class="play-congrats-aura" decoding="async" src="../assets/app/aura.webp" width="150" height="150" alt="">
             ${godMode ? '<img class="play-congrats-crown" decoding="async" src="../assets/app/crown.webp" width="60" height="60" alt=""><img class="play-congrats-two-x" decoding="async" src="../assets/app/two-x.webp" width="80" height="80" alt="2x">' : ""}
         </div>
-        <p>you just earned ${Number(state.playAuraEarned).toLocaleString()} aura</p>
+        <p>you just earned ${Number(state.playAuraEarned).toLocaleString("en-US")} aura</p>
         <div class="play-congrats-actions">
             <button class="primary-button" type="button" data-finish-play>w aura</button>
             ${game ? `<button class="play-congrats-game" type="button" data-play-congrats-game>${weeklyGameArtMarkup(game.release, 32)}<span>Play ${escapeHTML(game.release.title || "Game of the Week")}</span>${uiIcon("arrow-right")}</button>` : ""}
@@ -9287,7 +9287,7 @@ function nominateClassmate(candidateId) {
     openAuraSpend("nominate", { candidate, question });
     // PlayGameView+Overlays: "This will cost N aura points." and a "Nominate" button.
     if ($("#auraSpendDialog").open && state.pendingAuraPurchase?.kind === "nominate") {
-        $("#auraSpendMessage").textContent = `This will cost ${cost.toLocaleString()} aura points.`;
+        $("#auraSpendMessage").textContent = `This will cost ${cost.toLocaleString("en-US")} aura points.`;
         const confirm = $("#confirmAuraSpend");
         confirm.dataset.label = "Nominate";
         confirm.innerHTML = "<span>Nominate</span>";
@@ -9441,7 +9441,7 @@ async function askPlayTextQuestion(question, current) {
 async function promptVoteInvite(question, { name, votes }) {
     const accepted = await confirmSheet({
         title: `Invite ${name}?`, card: true,
-        message: votes ? `They have ${votes.toLocaleString()} votes waiting on Valid.` : "Valid is more fun with more people! :)",
+        message: votes ? `They have ${votes.toLocaleString("en-US")} votes waiting on Valid.` : "Valid is more fun with more people! :)",
         confirmLabel: "Invite",
         cancelLabel: "Cancel",
     });
@@ -9579,7 +9579,7 @@ async function revealPlayQuestionSubmitter(button) {
     const left = Math.max(0, remaining - 1);
     if (!await confirmSheet(remaining > 0
         ? { title: "Reveal who made this question?", card: true, message: `This uses 1 of your weekly reveals. You will have ${left} ${left === 1 ? "reveal" : "reveals"} left.`, confirmLabel: "Use 1 Reveal" }
-        : { title: "Reveal who made this question?", card: true, message: `Spend ${cost.toLocaleString()} aura to reveal the classmate who submitted it.`, confirmLabel: `Spend ${cost.toLocaleString()} aura` })) return;
+        : { title: "Reveal who made this question?", card: true, message: `Spend ${cost.toLocaleString("en-US")} aura to reveal the classmate who submitted it.`, confirmLabel: `Spend ${cost.toLocaleString("en-US")} aura` })) return;
     button.disabled = true;
     try {
         const result = await api.revealQuestionSubmitter(api.user.id, question.id);

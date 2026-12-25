@@ -143,7 +143,7 @@ export function friendsOnValid(rows, { userId, isBlocked = () => false }) {
 }
 
 const count = (value) => Math.max(0, Math.floor(Number(value) || 0));
-const some = (value, word) => `${value.toLocaleString()} ${word}${value === 1 ? "" : "s"}`;
+const some = (value, word) => `${value.toLocaleString("en-US")} ${word}${value === 1 ? "" : "s"}`;
 
 /** ConnectionsView's row lines: "3 mutuals · 5 votes". */
 export function countsLine({ mutuals = 0, votes = 0 } = {}) {

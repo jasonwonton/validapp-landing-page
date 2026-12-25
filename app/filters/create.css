@@ -118,7 +118,8 @@ form:has(.maker-create.is-typing[open]) > header { visibility: hidden; }
 :is(.maker-create, .maker-sheet) .maker-note { font-size: 14px; }
 .maker-note .ui-icon { flex: none; width: 17.5px; height: 17.5px; }
 .maker-centered { text-align: center; }
-.ui-sheet.maker-consent > .maker-sheet-content { grid-template-rows: auto 1fr; align-items: start; gap: 8px; min-height: calc(50dvh - 8px); padding: 16px 16px calc(16px + var(--safe-bottom)); }
+/* As tall as what it says. */
+.ui-sheet.maker-consent > .maker-sheet-content { align-items: start; gap: 8px; padding: 16px 16px calc(16px + var(--safe-bottom)); }
 .maker-match-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .maker-match { display: flex; align-items: center; gap: 12px; padding: 8px; border: 2px solid var(--control-border); border-radius: 20px; background: var(--modal-fill); }
 .maker-plate { flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: var(--aqua); }
@@ -154,7 +155,7 @@ form:has(.maker-create.is-typing[open]) > header { visibility: hidden; }
 .maker-share-card > div { min-width: 0; display: grid; gap: 4px; }
 .maker-share-art { width: 72px; height: 72px; }
 .maker-share-kind { color: var(--muted); font-size: 14px; }
-.maker-share-name { font-size: 18px; overflow-wrap: anywhere; }
+.maker-share-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 18px; overflow-wrap: anywhere; }
 :is(.maker-create, .maker-sheet) .maker-share-said, .maker-explore-row .maker-explore-note { color: var(--muted); font-size: 13px; }
 .maker-explore-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .maker-explore-row > div { display: grid; justify-items: start; gap: 4px; }
