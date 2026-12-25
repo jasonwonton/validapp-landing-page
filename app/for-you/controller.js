@@ -15,7 +15,7 @@ import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
 import { followersOnlySheet, friendsLikedSheet } from "./sheets.js";
 import { reactionNotice } from "./reposts.js";
-import { captionMarkup, endPageMarkup, followBadgeMarkup } from "./view.js";
+import { captionMarkup, endPageMarkup, followBadgeMarkup, shownMadeWith } from "./view.js";
 import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { readCards } from "./api.js";
 import { photoAnswered, photoDoubted, photosFor } from "./photos.js";
@@ -77,12 +77,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let reads = new AbortController();
 
     const likers = post => friendsLiked(post, api.userId(), hooks.friendBlocked);
+    const madeWith = post => shownMadeWith(post, hooks.config?.(), hooks.wearFilter?.());
     const pager = createPager({
         root, feedCards,
         soundOn: () => sound.on,
         isShown: () => shown && !covered && !document.hidden,
         mayPlay,
-        pageOptions: post => ({ likes: likers(post), watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true, covered: isCovered(post) }),
+        pageOptions: post => ({ likes: likers(post), madeWith: madeWith(post), watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true, covered: isCovered(post) }),
         onActive: ({ post, previous }) => {
             if (!shown) return;
             void recheck([post]);
@@ -990,6 +991,13 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         }));
     }
 
+    // "Made with ...": the camera with that filter on. The post stays stopped until `wearFilter` settles.
+    async function wearFilter(post) {
+        const wear = hooks.wearFilter?.();
+        if (!wear || !shown || sheetsOpen || current?.post !== post) return;
+        await withSheet(() => underScreen(() => wear({ id: post.made_with.filter_id, name: post.made_with.name })));
+    }
+
     // Only a full screen interrupts a photo's music. Resuming on dismissal
     // of the friends sheet would re-arm the timeout on an audible track.
     async function withCover(open, active) {
@@ -1251,6 +1259,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (action === "friends-liked") return void openPerson(post);
         if (action === "comments") return void openComments(post);
         if (action === "challenge") return void openChallenge(post);
+        if (action === "made-with") return void wearFilter(post);
         if (action === "share") return void openShare(post);
         if (action === "options") return void openPostOptions(post);
         if (action === "sound" && post.sound?.id) return void openSound(post);
@@ -1362,7 +1371,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 if (!post?.liked_by_friends?.some(person => person && hooks.friendBlocked(person.user_id))) continue;
                 if (current?.post.id === id) current.friendsSheet?.close();
                 const caption = row.closest("[data-fy-caption]");
-                caption.outerHTML = captionMarkup(post, { tags: hooks.discoverOn === true, likes: likers(post), open: caption.classList.contains("is-open") });
+                caption.outerHTML = captionMarkup(post, { tags: hooks.discoverOn === true, likes: likers(post), madeWith: madeWith(post), open: caption.classList.contains("is-open") });
                 const redrawn = pager.page(id).querySelector("[data-fy-caption]");
                 if (redrawn) clampObserver.observe(redrawn);
             }

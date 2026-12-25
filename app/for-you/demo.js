@@ -67,6 +67,8 @@ const LONG_CAROUSEL = Number(new URLSearchParams(globalThis.location?.search).ge
 // ?fycaption=none: nobody wrote a caption, so a post's music or likes stand in.
 const NO_CAPTIONS = /[?&]fycaption=none/.test(globalThis.location?.search || "");
 
+// ?fymadewith=Golden Hour: posts 5 (friends liked it) and 6 (music) were made with that filter.
+const MADE_WITH = new URLSearchParams(globalThis.location?.search).get("fymadewith");
 // ?fychallenge=hand-ninja: post 6 was made in that challenge.
 const CHALLENGE = new URLSearchParams(globalThis.location?.search).get("fychallenge");
 
@@ -105,6 +107,7 @@ function makePosts() {
             liked_by_friends_count: n === 5 ? 4 : 0,
             recommendation: { impression_id: `imp-${n}`, token: `demo-token-${n}`, source: "global", stage: "proven" },
             music_credit: n === 6 ? { title: "Golden Hour", artist: "JVKE" } : null,
+            ...(MADE_WITH && (n === 5 || n === 6) ? { made_with: { filter_id: "f2000000-0000-4000-8000-000000000001", name: MADE_WITH } } : {}),
             ...(CHALLENGE && n === 6 ? { camera_challenge: { game: CHALLENGE } } : {}),
             sound: n % 3 === 1 ? { id: "e1000000-0000-4000-8000-000000000003", title: "Valid theme", source: "user", owner_username: null, start_ms: carousel ? 1000 : 0 } : null,
         });

@@ -196,6 +196,11 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-caption-extras { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; pointer-events: none; }
 .fy-caption-extras button { position: relative; pointer-events: auto; }
 .fy-caption:not(.is-open) .fy-caption-extras, .fy-caption.is-open :is(.fy-caption-more, .is-stand-in) { display: none; }
+/* CameraFilterMadeWithTag: the filter's 28 circle and its name, 44 to press. */
+.fy-made-with { display: flex; gap: 8px; align-items: center; justify-self: start; max-width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; text-align: left; text-shadow: inherit; cursor: pointer; }
+.fy-made-with-art { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 1.5px solid rgba(255,255,255,.8); border-radius: 50%; }
+.fy-made-with .fy-icon { width: 16.25px; height: 16.25px; --weight: 10.5; }
+.fy-made-with > span:last-child { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .fy-music { margin: 0; overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
 
 .fy-rail { position: absolute; right: var(--fy-right); bottom: var(--fy-bottom); display: grid; width: 48px; gap: 10px; justify-items: center; }
