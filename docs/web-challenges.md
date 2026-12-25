@@ -31,4 +31,10 @@ In the worker a game has no page. The one thing it can ask a page for is a canva
 
 `npm run games:sync` still brings every published game into the next release, as the copies to fall back on.
 
-**Tests:** `tests/challenges-from-server.spec.js`, `scripts/tests/weekly-game-v2.test.mjs`.
+**Leaderboards** (`challenge-board.js`, the iPhone's screens). Leaderboard stands beside Start, and your best after a
+round opens it. It reads `GET /easter-egg/releases/challenge-<game id>-v<board>/leaderboard?full=true`, with `board` from
+the list of games, and only while `challenge_leaderboards_enabled` is on. A round played here is never sent: our server
+can't check a score a browser reports, and refuses it. Your best stays on the device, and no words here may promise a
+place. The answer's `counts` says whether a round from the website has one: false for every game today, so nothing reads it.
+
+**Tests:** `tests/challenges-from-server.spec.js`, `tests/challenge-boards.spec.js`, `scripts/tests/weekly-game-v2.test.mjs`.

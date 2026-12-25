@@ -987,8 +987,10 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         openChallenges({
             onClose: () => { if ($('[data-chat-media-dialog]').open) void startChatCamera(); },
             onVideo: challengeVideo(),
+            boards: challengeBoards(),
         });
     }
+    const challengeBoards = () => getConfig()?.challenge_leaderboards_enabled === true ? api : null;
     // A finished round is reviewed and sent like any other video. Without the ingest only a short MP4 can be.
     const challengeVideo = () => ingestEnabled(getConfig()) ? async ({ file, durationMs, poster, game }) => {
         if (!$('[data-chat-media-dialog]').open) return;
@@ -1006,6 +1008,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             lend: () => { chatCameraToken++; chatCamera?.close(); },
             giveBack: () => { if ($('[data-chat-media-dialog]').open) void startChatCamera(); },
             onVideo: challengeVideo(),
+            boards: challengeBoards(),
         },
     })).catch((error) => { madeFilters = null; throw error; });
     const madeFilter = (action) => () => void loadMadeFilters().then(action).catch((error) => showToast?.(userMessage(error)));

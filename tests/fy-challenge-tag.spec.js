@@ -57,6 +57,7 @@ test("a finished round goes on to the camera's review, and closing that returns 
     await expect(game(page).locator("[data-start]")).toBeEnabled({ timeout: 20_000 });
     await game(page).locator("[data-start]").click();
     await expect(game(page).locator("[data-result]")).toBeVisible({ timeout: 50_000 });
+    await game(page).getByRole("button", { name: "Share", exact: true }).click();
     await game(page).getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.locator(".weekly-game-dialog")).toHaveCount(0);
     const review = page.locator("[data-chat-media-dialog]");

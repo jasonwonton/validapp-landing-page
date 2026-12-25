@@ -987,7 +987,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (!shown || sheetsOpen || current?.post !== post) return;
         await withSheet(() => underScreen(async () => {
             const { playChallenge } = await import("./challenge-tag.js");
-            await playChallenge(post, { send: hooks.sendGameVideo?.() });
+            await playChallenge(post, { api: hooks.gamesAPI?.(), config: hooks.config?.(), send: hooks.sendGameVideo?.() });
         }));
     }
 

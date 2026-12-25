@@ -288,8 +288,9 @@ export class ValidAPI {
         return this.request(`/easter-egg/releases/${encodeURIComponent(releaseId)}/results`, { ...options, method: 'POST', body: JSON.stringify({ run_id: runId, evidence }) });
     }
 
-    getWeeklyGameLeaderboard(releaseId, options = {}) {
-        return this.request(`/easter-egg/releases/${encodeURIComponent(releaseId)}/leaderboard`, options);
+    /** `full`: the whole board, not only its top and this player. */
+    getWeeklyGameLeaderboard(releaseId, { full = false, ...options } = {}) {
+        return this.request(`/easter-egg/releases/${encodeURIComponent(releaseId)}/leaderboard${full ? '?full=true' : ''}`, options);
     }
 
     getPasskeyChallenge({ quietDiagnostics = false } = {}) {

@@ -35,8 +35,8 @@ test('a hand challenge opens on its camera, plays, and keeps your best on this p
     await game.locator('[data-start]').click(); await expect(game.locator('[data-count]')).toHaveText(/[1-3]/);
     await expect(game.getByRole('button', { name: 'End round' })).toBeVisible({ timeout: 10_000 }); await expect(game.locator('[data-time]')).toHaveText(/^\d+s$/);
     await expect(game.locator('[data-result]')).toBeVisible({ timeout: 40_000 }); await expect(game.locator('[data-final-score]')).toHaveText(/^Best \d/);
-    await expect(game).not.toContainText('PRACTICE'); await expect(game.locator('.weekly-game-result-actions button')).toHaveText(['Done', 'Play again']); await released(page);
-    const best = await game.locator('[data-final-score]').textContent(); await game.getByRole('button', { name: 'Done' }).click();
+    await expect(game).not.toContainText('PRACTICE'); await expect(game.locator('[data-result] .weekly-game-pair button')).toHaveText(['Play again', 'Share']); await released(page);
+    const best = await game.locator('[data-final-score]').textContent(); await game.getByRole('button', { name: 'Close game' }).click();
     if (best !== 'Best 0') await expect(page.locator('[data-challenge="arm-sprint"] small')).toHaveText(best);
 });
 
@@ -60,7 +60,7 @@ for (const [id, wrists] of [
     await expect(game.locator('[data-start]')).toBeEnabled({ timeout: 15_000 }); await game.locator('[data-start]').click();
     await expect(game.locator('[data-result]')).toBeVisible({ timeout: 45_000 }); await expect(game.locator('[data-final-score]')).toHaveText(/^Best [1-9]/);
     await expect(game).not.toContainText('PRACTICE'); await released(page); const best = await game.locator('[data-final-score]').textContent();
-    await game.getByRole('button', { name: 'Done' }).click(); await expect(page.locator(`[data-challenge="${id}"] small`)).toHaveText(best);
+    await game.getByRole('button', { name: 'Close game' }).click(); await expect(page.locator(`[data-challenge="${id}"] small`)).toHaveText(best);
 });
 
 test('every picture in the list opens its game, ready to start', async ({ page, browserName }) => {
@@ -201,7 +201,7 @@ test('a finished challenge is sent like any other video', async ({ page, browser
     const dialog = page.locator('[data-chat-media-dialog]'); await dialog.getByRole('button', { name: 'Explore' }).click({ timeout: 20_000 });
     await page.locator('[data-challenge="arm-sprint"]').click(); const game = page.getByRole('dialog', { name: 'Weekly game' });
     await expect(game.locator('[data-start]')).toBeEnabled({ timeout: 15_000 }); await game.locator('[data-start]').click();
-    await expect(game.locator('[data-result]')).toBeVisible({ timeout: 50_000 }); await game.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(game.locator('[data-result]')).toBeVisible({ timeout: 50_000 }); await game.getByRole('button', { name: 'Share', exact: true }).click(); await game.getByRole('button', { name: 'Send', exact: true }).click();
     // The camera's own review, with nothing left over it and no camera left on.
     await expect(game).toHaveCount(0); await expect(page.getByRole('dialog', { name: 'Challenges' })).toHaveCount(0);
     await expect(dialog.getByLabel('Video preview')).toBeVisible({ timeout: 15_000 }); await expect(dialog.locator('.review-duration')).toHaveText(/^1\d\.\ds$/); await released(page);

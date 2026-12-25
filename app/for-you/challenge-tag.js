@@ -25,11 +25,11 @@ export async function challengeTagMarkup(post, config, api) {
  * true once that is open; without it there is no Send. `forYou`: Send to opens
  * with Post to For You chosen, this caption in it (app/chat openCaptureFlow).
  */
-async function play(opening, { api, send, forYou = null }) {
+async function play(opening, { api, send, forYou = null, boards = null }) {
     const { createCameraWeeklyGame } = await import("../weekly-game/camera.js");
     const video = await new Promise((resolve) => {
         const game = createCameraWeeklyGame({
-            api,
+            api, boards,
             onVideo: send && (({ file, durationMs, poster }) => { resolve({ file, durationMs, poster, challenge: opening.challenge ? opening.release.game_id : null, forYou }); game.close(); }),
             onClose: () => resolve(null),
         });
@@ -39,10 +39,10 @@ async function play(opening, { api, send, forYou = null }) {
     await new Promise((resolve) => { Promise.resolve(send(video, resolve)).then((opened) => { if (!opened) resolve(); }, () => resolve()); });
 }
 
-/** The tag's challenge over its video: played on this phone alone. */
-export async function playChallenge(post, { send = null } = {}) {
+/** The tag's challenge over its video. */
+export async function playChallenge(post, { api = null, config = null, send = null } = {}) {
     const challenge = challengeOf(post);
-    if (challenge) await play({ release: challenge.release, challenge: true }, { send });
+    if (challenge) await play({ release: challenge.release, board: challenge.board, challenge: true }, { send, boards: config?.challenge_leaderboards_enabled === true ? api : null });
 }
 
 /**

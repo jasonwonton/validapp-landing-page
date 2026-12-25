@@ -1194,6 +1194,7 @@ export class DemoAPI {
             daily_entry_max_audience_chats: Number(new URLSearchParams(location.search).get("mementocap")) || 250,
             // ?challenges=1: the Explore button in the chat camera.
             ...(query.get("challenges") === "1" && { camera_filter_directory_enabled: true }),
+            challenge_leaderboards_enabled: true,
             // ?fymadewith=<filter>: For You posts made with one (for-you/demo.js).
             ...(query.has("fymadewith") && { camera_filter_directory_enabled: true, camera_filter_made_with_enabled: true, enable_web_make_a_filter: true }),
             // ?filters=1: Make a Filter and the filters people made (filters/demo.js).
