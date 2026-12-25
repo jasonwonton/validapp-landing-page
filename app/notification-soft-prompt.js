@@ -1,7 +1,10 @@
 // The notification soft prompt, ported from iOS NotificationSoftPromptView and
 // NotificationSettingsPromptView (shown after a poll set in PlayCongratsView,
-// and during onboarding). It asks in Valid's own words before the browser's
-// one-shot permission prompt, so a "Not now" never burns that prompt.
+// and during onboarding): why, then one button, "Continue", that always goes
+// on to the browser's own question, whose Allow / Block is the choice
+// (PermissionAsk). There is no "Not now", as on iOS. Escape, Back and a tap
+// beside the sheet still close it, since a browser may never show or answer
+// its question.
 //
 //   import { askForNotifications } from "./notification-soft-prompt.js";
 //   const result = await askForNotifications({ reason: "play_congrats" });
@@ -11,17 +14,16 @@
 // configureNotificationSoftPrompt(bridge):
 //   permission() -> "default" | "denied" | "granted" | "unsupported"
 //   enable() -> Promise<{ permission, prompted, subscribed }>; called
-//     synchronously inside the Allow tap (it asks the browser first).
+//     synchronously inside the Continue tap (it asks the browser first).
 //   ensureSubscribed?(source) -> quiet re-subscribe when already granted.
 //   record?(action, source) -> fire-and-forget analytics.
 //   help({ message }) -> the steps for this phone (notification-help.js),
 //     where iOS has "Open Settings"; resolves "granted" or "denied".
 
 export const SOFT_PROMPT_COPY = Object.freeze({
-    title: "Get notified when people vote on you?",
+    title: "Get notified when people vote on you",
     message: "Find out when your classmates pick you in polls!",
-    allow: "Allow",
-    decline: "Not now",
+    continue: "Continue",
 });
 
 // iOS shouldShowSettingsPrompt: after a decline or skip, the blocked
@@ -69,7 +71,7 @@ function bellMarkup() {
     return '<img class="notification-soft-prompt-bell" src="../assets/app/notification-bell.webp" alt="" width="120" height="120" decoding="async">';
 }
 
-function presentSheet({ onAllow, onDecline }) {
+function presentSheet({ onContinue, onDismiss }) {
     const dialog = document.createElement("dialog");
     dialog.className = "ui-sheet notification-soft-prompt";
     dialog.setAttribute("aria-labelledby", "notificationSoftPromptTitle");
@@ -80,25 +82,19 @@ function presentSheet({ onAllow, onDecline }) {
             <h2 id="notificationSoftPromptTitle">${copy.title}</h2>
             ${bellMarkup()}
             <p class="notification-soft-prompt-message">${copy.message}</p>
-            <div class="notification-soft-prompt-actions">
-                <button class="notification-soft-prompt-decline" type="button" data-soft-prompt-decline>${copy.decline}</button>
-                <button class="notification-soft-prompt-allow" type="button" data-soft-prompt-allow>${copy.allow}</button>
-            </div>
+            <button class="notification-soft-prompt-continue" type="button" data-soft-prompt-continue>${copy.continue}</button>
         </div>`;
-    const allow = dialog.querySelector("[data-soft-prompt-allow]");
-    const decline = dialog.querySelector("[data-soft-prompt-decline]");
-    allow.addEventListener("click", () => onAllow(dialog));
-    decline.addEventListener("click", () => onDecline(dialog));
-    // Escape and a backdrop tap count as "Not now", like dragging the iOS sheet away.
-    dialog.addEventListener("cancel", (event) => { event.preventDefault(); onDecline(dialog); });
+    const button = dialog.querySelector("[data-soft-prompt-continue]");
+    button.addEventListener("click", () => onContinue(dialog, button));
+    dialog.addEventListener("cancel", (event) => { event.preventDefault(); onDismiss(dialog); });
     dialog.addEventListener("click", (event) => {
         if (event.target !== dialog) return;
         const box = dialog.getBoundingClientRect();
-        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) onDecline(dialog);
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) onDismiss(dialog);
     });
     document.body.append(dialog);
     dialog.showModal();
-    allow.focus({ preventScroll: true });
+    button.focus({ preventScroll: true });
     return dialog;
 }
 
@@ -106,7 +102,7 @@ function presentSheet({ onAllow, onDecline }) {
  * Ask for notifications the iOS way. Resolves once the person has answered:
  *   "granted"     notifications are on (or already were);
  *   "denied"      the browser blocks them (asked now, or blocked before);
- *   "dismissed"   "Not now", or the browser prompt was closed unanswered;
+ *   "dismissed"   the sheet or the browser prompt was closed unanswered;
  *   "unsupported" this browser has no Web Push here (nothing is shown).
  * Only one prompt shows at a time; a second call shares the first answer.
  */
@@ -129,6 +125,7 @@ export function askForNotifications({ reason = "play" } = {}) {
     }
     open = new Promise((resolve) => {
         let settled = false;
+        let asking = false;
         const finish = (dialog, result) => {
             if (settled) return;
             settled = true;
@@ -137,7 +134,7 @@ export function askForNotifications({ reason = "play" } = {}) {
             resolve(result);
         };
         presentSheet({
-            onAllow(dialog) {
+            onContinue(dialog, button) {
                 record("soft_accepted");
                 let pending;
                 try {
@@ -147,7 +144,10 @@ export function askForNotifications({ reason = "play" } = {}) {
                     finish(dialog, "dismissed");
                     return;
                 }
-                dialog.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+                // While the browser asks, the words stay and the button goes,
+                // so nothing behind its question points at its buttons.
+                asking = true;
+                button.disabled = true;
                 Promise.resolve(pending).then((result) => {
                     const answer = result?.permission;
                     if (result?.prompted && answer === "granted") record("official_accepted");
@@ -155,10 +155,11 @@ export function askForNotifications({ reason = "play" } = {}) {
                     finish(dialog, answer === "granted" ? "granted" : answer === "denied" ? "denied" : "dismissed");
                 }, () => finish(dialog, "dismissed"));
             },
-            onDecline(dialog) {
-                if (dialog.querySelector("button:disabled")) return;
-                writeDeclinedAt();
-                record("soft_declined");
+            onDismiss(dialog) {
+                if (!asking) {
+                    writeDeclinedAt();
+                    record("soft_declined");
+                }
                 finish(dialog, "dismissed");
             },
         });

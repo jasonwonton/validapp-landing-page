@@ -124,10 +124,10 @@ test("after w aura: notification soft prompt, then the invite sheet, then the lo
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await answerSet(page);
     await page.getByRole("button", { name: "w aura" }).click();
-    const prompt = page.getByRole("dialog", { name: "Get notified when people vote on you?" });
+    const prompt = page.getByRole("dialog", { name: "Get notified when people vote on you", exact: true });
     await expect(prompt).toContainText("Find out when your classmates pick you in polls!");
-    await expect(prompt.getByRole("button")).toHaveText(["Not now", "Allow"]);
-    await prompt.getByRole("button", { name: "Allow" }).click();
+    await expect(prompt.getByRole("button")).toHaveText(["Continue"]);
+    await prompt.getByRole("button", { name: "Continue" }).click();
     const invite = page.getByRole("dialog", { name: "Invite Friends" });
     await expect(invite).toContainText("Valid is more fun when there are more classmates");
     await expect(invite).toContainText("Share on Snapchat");
@@ -157,15 +157,25 @@ test("the soft prompt module resolves granted, dismissed, denied and unsupported
         out.alreadyOn = await askForNotifications({ reason: "test" });
         configureNotificationSoftPrompt(bridge("default", "granted"));
         let pending = askForNotifications({ reason: "test" });
-        await tap("[data-soft-prompt-allow]");
+        await tap("[data-soft-prompt-continue]");
         out.allowed = await pending;
         configureNotificationSoftPrompt(bridge("default", "denied"));
         pending = askForNotifications({ reason: "test" });
-        await tap("[data-soft-prompt-allow]");
+        await tap("[data-soft-prompt-continue]");
         out.browserDenied = await pending;
         pending = askForNotifications({ reason: "test" });
-        await tap("[data-soft-prompt-decline]");
-        out.notNow = await pending;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        document.querySelector(".notification-soft-prompt").dispatchEvent(new Event("cancel", { cancelable: true }));
+        out.closed = await pending;
+        out.closedAt = Number(localStorage.getItem("valid:notification-soft-prompt:declined-at")) > 0;
+        // A browser that never answers its own question can't hold the sheet open.
+        localStorage.removeItem("valid:notification-soft-prompt:declined-at");
+        configureNotificationSoftPrompt({ ...bridge("default"), enable: () => new Promise(() => {}) });
+        pending = askForNotifications({ reason: "test" });
+        await tap("[data-soft-prompt-continue]");
+        out.buttonWhileAsking = getComputedStyle(document.querySelector("[data-soft-prompt-continue]")).visibility;
+        document.querySelector(".notification-soft-prompt").dispatchEvent(new Event("cancel", { cancelable: true }));
+        out.unanswered = await pending;
         localStorage.removeItem("valid:notification-soft-prompt:declined-at");
         configureNotificationSoftPrompt(bridge("denied"));
         out.blocked = await askForNotifications({ reason: "test" });
@@ -175,7 +185,8 @@ test("the soft prompt module resolves granted, dismissed, denied and unsupported
         return out;
     });
     expect(results).toEqual({
-        unsupported: "unsupported", alreadyOn: "granted", allowed: "granted", browserDenied: "denied", notNow: "dismissed",
+        unsupported: "unsupported", alreadyOn: "granted", allowed: "granted", browserDenied: "denied", closed: "dismissed", closedAt: true,
+        buttonWhileAsking: "hidden", unanswered: "dismissed",
         helps: ["Find out when your classmates pick you in polls!"], blocked: "denied", blockedAgain: "denied", openSheets: 0,
     });
 });
@@ -380,11 +391,11 @@ async function reachLock(page) {
     }
     await page.getByRole("button", { name: "w aura" }).click();
     await declineContacts(page);
-    const later = page.locator(".notification-soft-prompt[open] button").filter({ hasText: "Not now" });
+    const later = page.locator(".notification-soft-prompt[open]");
     const done = page.locator("[data-play-invite-done]");
     const lock = page.getByRole("heading", { name: "Next Poll Set Locked" });
     await expect(later.or(done).or(lock).first()).toBeVisible();
-    if (await later.count()) await later.first().click();
+    if (await later.count()) await page.keyboard.press("Escape");
     await expect(done.or(lock).first()).toBeVisible();
     if (await done.count()) await done.click();
     await expect(lock).toBeVisible();
