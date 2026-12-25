@@ -18,6 +18,8 @@ import { GENERIC_ERROR_MESSAGE } from "../user-message.js";
 
 // ForYouPostQueue+Job.swift:121: the post couldn't be kept on the device.
 const SAVE_FAILED = "Your post couldn't be saved on this phone. Free up some space and try again.";
+// ForYouSoundLauncher.swift tryIt.
+const SOUND_NOT_READY = "This sound isn't ready to use. Try again in a moment.";
 let screenSerial = 0;
 let flow = null;
 let postAPI = null;
@@ -129,8 +131,11 @@ export async function openPostFlow(context, { entry = null } = {}) {
         userId: owner,
         api: postAPI,
         entry: replyEntry(entry),
-        /** Use this sound: ready before the camera opens. */
-        sound: entry?.kind === "sound" ? entry.sound : null,
+        /** Use this sound, or a challenge example's: ready before the camera opens. */
+        sound: entry?.kind === "sound" || entry?.kind === "challenge" ? entry.sound : null,
+        /** A challenge's Try it: its tag already in the caption, and the challenge the post answers. */
+        caption: entry?.kind === "challenge" ? entry.caption : "",
+        challengeId: entry?.kind === "challenge" ? entry.challengeId : null,
         sounds: null,
         config: () => app.getConfig?.() || {},
         /** The shutter shows only while the server converts browser recordings. */
@@ -208,7 +213,30 @@ export async function openPostFlow(context, { entry = null } = {}) {
  * camera with it. `sound` is its page's answer. Resolves the line to show
  * when it can't be used, else null.
  */
-export async function useThisSound(sound, { startSeconds = 0 } = {}) {
+export function useThisSound(sound, { startSeconds = 0 } = {}) {
+    return withSounds(async (sounds) => ({ kind: "sound", sound: await sounds.prepare(sound, { pick: { source: "sound_page" }, startSeconds }) }));
+}
+
+/**
+ * A challenge's Try it (ForYouSoundLauncher.swift tryChallenge): the camera
+ * with `#tag ` already in the caption and the example video's sound. A sound
+ * this person can't reuse stays behind. Resolves the line to show when it
+ * can't open, else null.
+ */
+export function tryChallenge(challenge, example = null) {
+    return withSounds(async (sounds) => {
+        let sound = null;
+        if (example?.sound) {
+            try {
+                const detail = await postAPI.sound(example.sound.id);
+                if (detail?.reusable !== false) sound = await sounds.prepare(detail, { pick: { source: "try_it" }, startSeconds: (example.sound.start_ms || 0) / 1000 });
+            } catch (_) { throw Object.assign(new Error("sound"), { userMessage: SOUND_NOT_READY }); }
+        }
+        return { kind: "challenge", caption: `#${String(challenge.tag).toLowerCase().replace(/^[# ]+|[# ]+$/g, "")} `, challengeId: challenge.id, sound };
+    });
+}
+
+async function withSounds(entryWith) {
     const app = appContext;
     const owner = app?.getUserId();
     if (!owner || flow) return null;
@@ -216,8 +244,7 @@ export async function useThisSound(sound, { startSeconds = 0 } = {}) {
     const { createSounds } = await import("./post-sound.js");
     const sounds = createSounds({ api: postAPI, userId: owner });
     try {
-        const ready = await sounds.prepare(sound, { pick: { source: "sound_page" }, startSeconds });
-        await openPostFlow(app, { entry: { kind: "sound", sound: ready } });
+        await openPostFlow(app, { entry: await entryWith(sounds) });
         return null;
     } catch (error) {
         return error?.userMessage || GENERIC_ERROR_MESSAGE;

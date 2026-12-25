@@ -207,6 +207,7 @@ export async function createForYou(context) {
         openFriend: context.openFriend,
         friendBlocked: id => list.blockedAccounts.has(id) || context.friendBlocked?.(id),
         sendGameVideo: () => context.sendGameVideo?.() || null,
+        playLiveGame: async (gameId) => (await import("./challenge-tag.js")).playLiveGame(gameId, { api: getAPI(), config: getConfig(), send: context.sendGameVideo?.() || null }),
         openProfileById: (options) => openProfileById(options),
         // While Discover is off, tags and sounds draw as plain text and these resolve at once.
         discoverOn: discoverOn(),

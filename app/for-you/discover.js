@@ -7,7 +7,9 @@
 //   card for a self-harm search, and each tap reported (search/tap);
 // - a tag's page (Top / Recent, At <school> / Everywhere) and a sound's
 //   page (Save sound; naming your own), each a grid that opens the feed's own player.
-// Use this sound opens the recorder with it (post.js useThisSound). Not here: Try it.
+// Use this sound opens the recorder with it (post.js useThisSound). 
+//   So does Try it on a challenge's tag, with the tag in the caption and its
+//   top video's sound (post.js tryChallenge). Not here: Discover's own Try it.
 //
 // The tag, sound, Discover and search posts are read under the feed's web
 // contract (browser-playable media, 404 for_you_web_off): see the server's
@@ -63,6 +65,10 @@ export const DISCOVER_COPY = Object.freeze({
     recentSort: "Recent",
     atSchool: (school) => `At ${school || "your school"}`,
     everywhere: "Everywhere",
+    tryIt: "Try it",
+    // ForYouSoundLauncher.swift tryChallenge, ForYouChallengeGameView.swift.
+    exampleFailed: "Couldn't load the challenge example. Try again.",
+    gameUnavailable: "This challenge's camera game isn't available right now. Please try again later.",
     soundFailed: "Couldn't load this sound",
     soundGone: "This sound isn't available",
     noSoundPosts: "No posts with this sound yet",
@@ -382,8 +388,26 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         const grid = gridController(screen.querySelector("[data-fy-tag-grid]"), `#${tag}`,
             (cursor) => api.tagPosts(tag, { sort, scope, cursor }),
             () => (scope === "school" ? DISCOVER_COPY.noPostsAt(school) : DISCOVER_COPY.noPosts));
+        let challenge = null;
+        // Resolves the line to say when it couldn't open.
+        async function tryIt() {
+            if (challenge.game_id) return (await hooks.playLiveGame(challenge.game_id)) ? null : DISCOVER_COPY.gameUnavailable;
+            let example;
+            try { example = ((await api.tagPosts(challenge.tag, {})).posts || []).find((post) => post.kind === "video" && post.sound); }
+            catch (_) { return DISCOVER_COPY.exampleFailed; }
+            const { tryChallenge } = await import("./post.js");
+            return screen.classList.contains("hidden") ? null : tryChallenge(challenge, example);
+        }
         screen.addEventListener("click", (event) => {
             if (event.target.closest("[data-fy-close]")) return closeScreen(screen);
+            const button = event.target.closest("[data-fy-try]");
+            if (button) {
+                button.disabled = true;
+                return void tryIt().catch((error) => userMessage(error)).then((problem) => {
+                    button.disabled = false;
+                    if (problem && !screen.classList.contains("hidden")) void alertSheet({ title: problem });
+                });
+            }
             const sortButton = event.target.closest("[data-fy-sort]");
             const scopeButton = event.target.closest("[data-fy-scope]");
             const segment = sortButton || scopeButton;
@@ -402,10 +426,12 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         void api.tag(tag).then((header) => {
             const host = screen.querySelector("[data-fy-tag-header]");
             if (!host || !header) return;
+            challenge = header.challenge || null;
             host.innerHTML = `<span class="fy-tag-mark" aria-hidden="true">${esc(header.challenge?.emoji || "#")}</span><h2>#${esc(header.tag || tag)}</h2>
                 <p class="fy-tag-count">${esc(countLine(header.posts_count || 0, "post", "posts"))}</p>
-                ${header.challenge ? `<p class="fy-tag-challenge">${esc(`${header.challenge.emoji} ${header.challenge.title}`)}</p>` : ""}`;
-            if (header.challenge) tintChallenge(host.querySelector(".fy-tag-challenge"), header.challenge.color);
+                ${challenge ? `<div class="fy-tag-challenge"><p>${esc(`${challenge.emoji} ${challenge.title}`)}</p>${challenge.description ? `<p>${esc(challenge.description)}</p>` : ""}</div>` : ""}
+                ${challenge && selection()?.for_you_mode !== "watch_only" ? `<button class="fy-tag-try" type="button" data-fy-try>${DISCOVER_COPY.tryIt}</button>` : ""}`;
+            if (challenge) tintChallenge(host.querySelector(".fy-tag-challenge"), challenge.color);
         }).catch((error) => {
             if (isWebOff(error)) { hooks.turnOff(); closeScreen(screen); return; }
             const host = screen.querySelector("[data-fy-tag-grid]");

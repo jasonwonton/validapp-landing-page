@@ -3,7 +3,8 @@
 // are the published list's, never the post's. Nothing while the list doesn't
 // have the game, or where this browser can't play it. The list has no words for
 // a piece swapped into a game (`camera_challenge.swap`), so the game's own show.
-// Loaded only for a post that says it was made in a challenge.
+// Loaded only for a post that says it was made in a challenge, and for Try it on a
+// hashtag's challenge that is one of the live games (ForYouChallengeGameView.swift).
 
 import { playableChallenges } from "../weekly-game/challenges.js";
 import { cameraGameSupport } from "../weekly-game/support.js";
@@ -21,17 +22,34 @@ export function challengeTagMarkup(post, config) {
  * the camera's review and Send to, as from the camera's own Challenges, and is
  * true once that is open; without it there is no Send.
  */
-export async function playChallenge(post, { send = null } = {}) {
-    const challenge = challengeOf(post);
-    if (!challenge) return;
+async function play(opening, { api, send }) {
     const { createCameraWeeklyGame } = await import("../weekly-game/camera.js");
     const video = await new Promise((resolve) => {
         const game = createCameraWeeklyGame({
-            onVideo: send && (({ file, durationMs, poster }) => { resolve({ file, durationMs, poster, challenge: challenge.release.game_id }); game.close(); }),
+            api,
+            onVideo: send && (({ file, durationMs, poster }) => { resolve({ file, durationMs, poster, challenge: opening.challenge ? opening.release.game_id : null }); game.close(); }),
             onClose: () => resolve(null),
         });
-        void game.open({ release: challenge.release, challenge: true });
+        void game.open(opening);
     });
     if (!video) return;
     await new Promise((resolve) => { Promise.resolve(send(video, resolve)).then((opened) => { if (!opened) resolve(); }, () => resolve()); });
+}
+
+/** The tag's challenge over its video: played on this phone alone. */
+export async function playChallenge(post, { send = null } = {}) {
+    const challenge = challengeOf(post);
+    if (challenge) await play({ release: challenge.release, challenge: true }, { send });
+}
+
+/** One of the server's live games, by its id. False while it isn't offered, or this browser can't play it. */
+export async function playLiveGame(gameId, { api, config, send = null }) {
+    const cameraGames = config?.web_camera_games_enabled !== false;
+    const [featured, { setCameraGames, weeklyGameEntry }] = await Promise.all([api.getWeeklyGame({ cameraGames }), import("../weekly-game/compat.js")]);
+    setCameraGames(cameraGames);
+    const release = [featured?.release, ...(featured?.games || []).map((game) => game.release)]
+        .find((live) => live?.game_id === gameId && live.runtime === "camera-v1" && weeklyGameEntry(live) === "play");
+    if (!release || !cameraGameSupport().supported) return false;
+    await play({ ...featured, release }, { api, send });
+    return true;
 }

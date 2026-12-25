@@ -69,7 +69,7 @@ function recorderType() {
 export function createRecorder(flow, { entry = null, project = null, edit = false, message: opening = null } = {}) {
     const isReply = entry?.kind === "reply";
     if (!project) {
-        project = createProject(flow.config(), { reply: isReply ? entry : null, sound: flow.sound });
+        project = createProject(flow.config(), { reply: isReply ? entry : null, sound: flow.sound, caption: flow.caption });
         flow.sound = null;
         flow.onClose(project.close);
     }
@@ -815,7 +815,7 @@ export function createRecorder(flow, { entry = null, project = null, edit = fals
             releaseMic();
             const { createPostStep } = await import("./post-step.js");
             await flow.show(createPostStep(flow, {
-                model: { video: opened, recorded: false, videoPath: way.path, caption: "", audience: null, commentsByProfile: {}, reply: isReply ? entry : null },
+                model: { video: opened, recorded: false, videoPath: way.path, caption: flow.caption, audience: null, commentsByProfile: {}, reply: isReply ? entry : null },
                 back: () => { opened.release(); return flow.show(createRecorder(flow, { entry })); },
             }));
         } catch (_) {

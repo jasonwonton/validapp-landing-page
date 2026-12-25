@@ -392,7 +392,9 @@ export function createDemoBackend({ getUserId }) {
         }
         if ((match = p.match(/\/hashtags\/([^/]+)$/))) {
             const tag = decodeURIComponent(match[1]);
-            return { tag, posts_count: 3, school_posts_count: 0, challenge: tag === "skate" ? { id: "f1", slug: "kickflip", title: "Kickflip week", emoji: "🛹", tag, color: "#ffb15e", posts_count: 128 } : null };
+            return { tag, posts_count: 3, school_posts_count: 0, challenge: tag === "piano" ? { id: "f1000000-0000-4000-8000-000000000002", slug: "one-song", title: "One song", emoji: "🎹", tag, color: "#3d2f8f", description: "", posts_count: 340 }
+                : tag === "skate" ? { id: "f1000000-0000-4000-8000-000000000001", slug: "kickflip", title: "Kickflip week", emoji: "🛹", tag, color: "#ffb15e", posts_count: 128,
+                    description: "Land it, miss it, post it anyway.", game_id: new URLSearchParams(globalThis.location?.search).get("fytaggame") } : null };
         }
         if ((match = p.match(/\/sounds\/([^/]+)\/posts$/))) return { posts: visible().slice(0, 4).map((post) => structuredClone(post)), next_cursor: null };
         if ((match = p.match(/\/sounds\/([^/]+)$/))) {

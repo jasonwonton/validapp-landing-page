@@ -747,7 +747,12 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-tag-switches { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-block: -5px; }
 .fy-tag-header h2, .fy-sound-header h2 { margin: 0; font-size: 26px; font-weight: 400; overflow-wrap: anywhere; }
 .fy-tag-count { margin: 0; color: var(--muted); font-size: 15px; }
-.fy-tag-challenge { grid-column: 1 / -1; margin: 8px 0 0; padding: 12px; border-radius: 18px; background: var(--tint, #ffb15e); color: var(--on-tint, #000); font-size: 18px; }
+.fy-tag-challenge { grid-column: 1 / -1; display: grid; gap: 6px; margin-top: 8px; padding: 12px; border-radius: 18px; background: var(--tint, #ffb15e); color: var(--on-tint, #000); font-size: 18px; overflow-wrap: anywhere; }
+.fy-tag-challenge p { margin: 0; }
+.fy-tag-challenge p + p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; opacity: .85; font-size: 14px; }
+.fy-tag-try { grid-column: 1 / -1; height: 50px; margin: 8px 3px 4px 0; padding: 0 18px; border: var(--action-edge); border-radius: 25px; background: var(--peach); color: var(--on-peach); box-shadow: var(--action-drop); font: inherit; font-size: 20px; cursor: pointer; }
+.fy-tag-try:active { box-shadow: 1px 1px 0 #000; transform: translate(2px, 3px); }
+.fy-tag-try:disabled { opacity: var(--button-disabled-opacity); }
 .fy-sound-header { display: grid; grid-template-columns: min(42%, 148px) minmax(0,1fr); align-items: start; gap: 16px 14px; }
 .fy-sound-hero {
     position: relative; width: 100%; aspect-ratio: 9/16; padding: 0; border: 1px solid #000; border-radius: 18px;
