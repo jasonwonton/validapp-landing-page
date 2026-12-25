@@ -58,6 +58,20 @@ A challenge link in a chat is a card. It asks the server what to say, once,
 and once more after the quiz it opened is closed. It is one height while it
 loads, when it fails and when the link is gone.
 
+## Tiles
+
+A result, a link and a list entry can carry `tiles`: five entries, tenths of a
+second for a right answer and null for a wrong one. quiz/tiles.js draws them
+on the result, on a chat card and in the text of a link. Anything else than
+five such entries draws the screen without them. Screen readers get the line
+under them instead.
+
+quiz/challenge-story.js draws the same tiles as a picture. Snapchat, Instagram
+and TikTok get it with the text and the link of this challenge when the
+browser can share files, and the text and link alone when it can't. It never
+holds a name, and holds a school only once an answer showed that this member
+doesn't hide it.
+
 ## Practice round
 
 quiz/practice.js runs one round in the browser from quiz/instant.json. It is
@@ -141,6 +155,7 @@ use the local crest so third-party logos cannot break PNG export.
 - You won! 🎉 / So close / You lost / Draw / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
 - #{rank} / {school} / High schools within 50 mi / Middle schools within 50 mi / High schools in your state / Middle schools in your state / Up from #{rank}. You added {n}. / You added {n}. / Your best this week is {score}. / {n} points behind {school} / Top of the board / {n} spots open. Bring a friend. / Take the first spot / Share school rank / Rating {rating} ({change})
 - You beat {name}! / {name} still has it / You beat it! / Still standing / Dead even / Challenges are for bragging. Live games count for your school. / Play one for your school / Send yours back / Rematch
+- {n} of 5 in {seconds} seconds / {n} of 5 / {seconds}s / 🟩🟩⬛🟩🟩 Beat me?
 - Set your score, then send it. / Set your score, then send it to {name}. / Beat my {score} / Trivia / Play now / See scores
 - Practice round / Live games are full. / Couldn’t connect. / Play a quick practice round. / Play / Computer / Practice doesn’t count for your school. / Try a live game / Practice again
 - Lots of players. Retrying… / Live games are full. / Try again in a minute. / Try again / Cancel

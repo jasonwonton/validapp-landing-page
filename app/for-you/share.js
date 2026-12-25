@@ -175,6 +175,8 @@ export async function shareSheet({ post = null, profile = null, challenge = null
     // A profile's link carries no token and its shares are not reported (ForYouShareSheet.shared).
     const linkFor = (token) => (challenge ? challenge.url : post ? postLink(post.id, { ...style, token }) : profileLink(profile.identityId, style));
     const line = challenge ? challenge.text : post ? shareLine(post) : `@${profile.handle} on Valid`;
+    // Drawn before a tap: a browser only opens the share sheet for a fresh one.
+    const picture = challenge?.picture?.().catch(() => null);
     const internalLink = linkFor(null);
     const title = challenge ? SHARE_COPY.challengeTitle : post ? SHARE_COPY.title : SHARE_COPY.profileTitle;
     const canSave = Boolean(post) && api.saveVideo().enabled && canSaveVideo(post, owner);
@@ -519,7 +521,11 @@ export async function shareSheet({ post = null, profile = null, challenge = null
                         report("messages", { share_token: token });
                     } else if (typeof navigator.share === "function") {
                         // The system sheet: the person picks the app there, as on the iPhone.
-                        await navigator.share({ text: line, url });
+                        // A Story app gets the score's picture too, with the same link beside it.
+                        const payload = { text: line, url };
+                        const file = ["snapchat", "instagram", "tiktok"].includes(name) && await picture;
+                        const withPicture = file && { ...payload, files: [file] };
+                        await navigator.share(withPicture && navigator.canShare?.(withPicture) ? withPicture : payload);
                         report(name === "more" ? "other_app" : name, { share_token: token });
                     } else {
                         $("[data-fy-link-failed]").hidden = false;

@@ -7,6 +7,7 @@ import { isCovered, needsAccess, onReplyAccess } from "../for-you/reply-access.j
 import { mediaImageMarkup } from "../media-url.js";
 import { uiIcon } from "../ui-icons-more.js";
 import { escapeChatHTML as esc, safeMediaURL } from "./models.js";
+import { tileRow, tilesLine, tilesOf } from "../../quiz/tiles.js";
 
 // ChatSharedLinkPreviews: one read per link, kept 4 minutes (its media links expire).
 const KEEP_MS = 4 * 60_000;
@@ -84,8 +85,8 @@ function profileFace(data) {
     };
 }
 
-// A Smartest School challenge: the game's own picture, whatever could be read.
-const quizPicture = () => `<img src="/quiz/card.svg" alt="" width="200" height="120" decoding="async" draggable="false"><span class="chat-quiz-name">Smartest School</span>`;
+// A Smartest School challenge: how the five answers went, or the game's own picture.
+const quizPicture = (tiles) => `${tiles ? tileRow(tiles) : `<img src="/quiz/card.svg" alt="" width="200" height="120" decoding="async" draggable="false">`}<span class="chat-quiz-name">Smartest School</span>`;
 
 function linkFace(kind, data, api) {
     const face = FACES[kind];
@@ -98,16 +99,17 @@ function linkFace(kind, data, api) {
     const emoji = (loaded && data.emoji) || face.emoji;
     const action = loaded && data.action || face.action || "Open in Valid";
     const copy = { eyebrow: face.eyebrow, title, detail, waiting: data === undefined };
-    const label = [face.eyebrow, title, detail].filter(Boolean).join(". ");
+    const tiles = kind === "quiz" && loaded ? tilesOf(data.tiles) : null;
+    const label = [face.eyebrow, title, detail, tiles && tilesLine(tiles)].filter(Boolean).join(". ");
     if (kind === "add") return { label, ...personFace({ ...copy, off, action, photo: image ? picture(image) : esc(loaded && data.initial || emoji) }) };
     const quiz = kind === "quiz" && !off;
     const art = off ? uiIcon("link")
-        : quiz ? quizPicture()
+        : quiz ? quizPicture(tiles)
         : style === "avatar" ? `<span class="chat-card-avatar">${image ? picture(image) : esc(data.initial || emoji)}</span>`
         : image ? picture(image) : esc(emoji);
     return {
         off, label,
-        html: `<span class="chat-card-picture ${off ? "is-off" : quiz ? "is-quiz" : style === "avatar" ? "is-avatar" : image && style === "photo" ? "is-photo" : ""}" aria-hidden="true">${art}</span>
+        html: `<span class="chat-card-picture ${off ? "is-off" : quiz ? `is-quiz${tiles ? " has-tiles" : ""}` : style === "avatar" ? "is-avatar" : image && style === "photo" ? "is-photo" : ""}" aria-hidden="true">${art}</span>
             <span class="chat-card-words">${words(copy)}</span>${pill(off ? "Not available" : action)}`,
     };
 }

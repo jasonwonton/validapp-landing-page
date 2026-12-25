@@ -1375,6 +1375,7 @@ const direct=(id,name)=>({id:'chat-'+id,display_name:name,pair_display_name:name
     member_previews:[{user_id:id,profile_picture_url:'/quiz/trophy.svg'}]});
 const bookClub={id:'chat-book',name:'Book club',display_name:'Book club',accepted_count:4,member_previews:[{user_id:'maya'},{user_id:'eli'}]};
 const collegeWin=(more={})=>liveResult({weekly:undefined,score:459,rival_score:338,school:fernhill,rival:oakmere,...more});
+const tiles=[18,24,null,31,29];
 const sheetOf=page=>page.locator('dialog.fy-share-sheet');
 const sends=async page=>(await calls(page)).filter(call=>call.op==='send').map(({id,body})=>[id,body]);
 
@@ -1439,6 +1440,87 @@ test('home sends the best game of the week, and sets a score first without one',
     await expect(quiz.getByText('Set your score')).toHaveCount(0);
     await expect(quiz.getByRole('heading',{name:/You won/})).toBeVisible();
     await expect(sheetOf(page)).toHaveCount(0);
+});
+
+test('five tiles say how each answer went, and an odd list draws none',async({page},info)=>{
+    const say=async(value,line,shown)=>{
+        const quiz=await openMember(page,{rating:{rating:1200},join:collegeWin({tiles:value,school_counted:true,school_rank:{after:7}})});
+        await quiz.getByRole('button',{name:'Play 1v1'}).click();
+        await expect(quiz.locator('.sq-outcome>p')).toHaveText(line);
+        await expect(quiz.locator('.quiz-tiles i')).toHaveText(shown);
+        return quiz;
+    };
+    const quiz=await say(tiles,'4 of 5 in 10.2 seconds',['1.8s','2.4s','','3.1s','2.9s']);
+    // Read aloud, the line is enough.
+    await expect(quiz.locator('.quiz-tiles')).toHaveAttribute('aria-hidden','true');
+    await expect(quiz.locator('.quiz-tiles .no svg')).toHaveCount(1);
+    for(const [colorScheme,width,height] of [['light',390,844],['dark',390,844],['light',375,620],['light',320,568]]){
+        await page.emulateMedia({colorScheme});
+        await page.setViewportSize({width,height});
+        await expectResultActions(quiz,true);
+        const boxes=await quiz.locator('.quiz-tiles i').evaluateAll(all=>all.map(tile=>{
+            const {width,height,top,right}=tile.getBoundingClientRect();
+            return {square:Math.abs(width-height)<1,top,right,fits:tile.scrollWidth<=tile.clientWidth};
+        }));
+        expect(boxes.every(box=>box.square && box.fits && box.top===boxes[0].top && box.right<width)).toBe(true);
+        await page.evaluate(()=>document.fonts.ready);
+        await quiz.screenshot({path:info.outputPath(`tiles-${width}-${colorScheme}.png`)});
+    }
+    await page.setViewportSize({width:320,height:568});
+    await say([100,null,null,99,null],'2 of 5 in 19.9 seconds',['10.0s','','','9.9s','']);
+    expect(await page.locator('.quiz-tiles i').evaluateAll(all=>all.every(tile=>tile.scrollWidth<=tile.clientWidth))).toBe(true);
+    await say([null,null,null,null,null],'0 of 5',['','','','','']);
+    for(const odd of [undefined,[],[18,24,null,31],[18,'<b>',null,31,29],[18,-4,null,31,29],'18243'])await say(odd,'4 of 5 correct',[]);
+    // A challenge has the tiles instead of the line about bragging.
+    const duel=collegeWin({mode:'friend',rival:null,rival_score:455,starting_rating:undefined});
+    for(const [value,count] of [[tiles,0],[undefined,1]]){
+        const dare=await openMember(page,{rating:{target:455},join:{...duel,tiles:value}},{challenge:code});
+        await dare.getByRole('button',{name:'Play',exact:true}).click();
+        await expect(dare.locator('h1')).toHaveText('You beat it!');
+        await expect(dare.getByText('Challenges are for bragging.')).toHaveCount(count);
+    }
+});
+
+test('a Story gets the tiles as a picture with this challenge’s link, and never a hidden school',async({page})=>{
+    await page.addInitScript(()=>{
+        window.sent=[];
+        window.pictures=true;
+        Object.defineProperty(navigator,'canShare',{value:({files})=>window.pictures && files.every(file=>file.size>1000)});
+        Object.defineProperty(navigator,'share',{value:async({files,...words})=>{
+            window.sent.push({...words,files:(files || []).map(file=>[file.name,file.type])});
+        }});
+        window.drawn=[];
+        const draw=CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText=function(...args){ window.drawn.push(String(args[0])); return draw.apply(this,args); };
+    });
+    const text='🟩🟩⬛🟩🟩 Beat me?', file=['smartest-school.png','image/png'];
+    const send=async(result,options,app)=>{
+        const quiz=await openMember(page,{rating:{rating:1200},standing:404,scores:samDare(options.scores),join:result,share:{challenge:code,link:sharedLink}},
+            {chats:[direct('eli','Eli Stone')],...options});
+        await page.evaluate(()=>{ window.sent=[]; window.drawn=[]; });
+        await quiz.getByRole('button',{name:options.challenge?'Play':'Play 1v1',exact:true}).click();
+        await quiz.getByRole('button',{name:'Challenge a friend'}).click();
+        await sheetOf(page).locator(`[data-fy-app=${app}]`).click();
+        await expect.poll(()=>page.evaluate(()=>window.sent.length)).toBe(1);
+        return page.evaluate(()=>({sent:window.sent[0],drawn:window.drawn}));
+    };
+    const counted=collegeWin({tiles,school_counted:true,school_rank:{after:7}});
+    for(const app of ['snapchat','instagram','tiktok']){
+        const {sent,drawn}=await send(counted,{},app);
+        expect(sent).toEqual({text,url:sharedLink,files:[file]});
+        expect(drawn).toEqual(expect.arrayContaining(['Beat my 459','1.8s','4 of 5 in 10.2 seconds','Fernhill College','validapp.lol']));
+        expect(drawn.join(' ')).not.toMatch(/Oakmere|Eli|Zoe/);
+    }
+    expect((await send(counted,{},'more')).sent).toEqual({text,url:sharedLink,files:[]});
+    // Nothing said that this school may be shown, or the answer said it may not.
+    const duel=collegeWin({mode:'friend',rival:null,rival_score:455,starting_rating:undefined,tiles});
+    expect((await send(collegeWin({tiles}),{},'snapchat')).drawn.join(' ')).not.toContain('Fernhill');
+    expect((await send(duel,{challenge:code,scores:{hidden:true}},'snapchat')).drawn.join(' ')).not.toContain('Fernhill');
+    expect((await send(duel,{challenge:code},'snapchat')).drawn).toContain('Fernhill College');
+    // Without tiles there is no picture, and a browser that can't share one still gets the link.
+    expect((await send(collegeWin(),{},'snapchat')).sent).toEqual({text:'I got 459 out of 600 in Smartest School 🧠 Beat me?',url:sharedLink,files:[]});
+    await page.addInitScript(()=>{ window.pictures=false; });
+    expect((await send(counted,{},'snapchat')).sent).toEqual({text,url:sharedLink,files:[]});
 });
 
 const samDare=(more={})=>({challenge:code,link:sharedLink,score:455,seen:true,mine:false,played:false,plays:1,entries:[],
