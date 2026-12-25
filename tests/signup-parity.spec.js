@@ -189,6 +189,15 @@ test("a college added during sign-up gets graduation years", async ({ page }) =>
     // The ZIP code was already searched, so nothing stands before adding.
     await dialog.getByRole("button", { name: "Add your school" }).click();
     const sheet = page.getByRole("dialog", { name: "Add Your School" });
+    // The name says college: no grade range, the graduation year comes next (SchoolRequestView.collegeNote).
+    const note = sheet.getByText("We'll list it as a college. Next you'll pick your graduation year.");
+    await expect(note).toBeVisible();
+    await expect(sheet.getByRole("group", { name: "Grade Range" })).toBeHidden();
+    await sheet.getByLabel("School Name").fill("College Park High School");
+    await expect(note).toBeHidden();
+    await expect(sheet.getByRole("group", { name: "Grade Range" })).toBeVisible();
+    await sheet.getByLabel("School Name").fill("Ridgeview University");
+    await expect(note).toBeVisible();
     await sheet.getByRole("button", { name: "Add School" }).click();
     await sheet.getByRole("button", { name: "Select Ridgeview University" }).click();
     await dialog.getByRole("button", { name: "Continue" }).click();

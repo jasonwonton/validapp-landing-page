@@ -285,7 +285,7 @@
                 <div class="two-field-row"><label>City<input id="addSchoolCity" autocomplete="address-level2" maxlength="100" placeholder="City"></label><label>State<input id="addSchoolState" autocomplete="address-level1" maxlength="2" placeholder="CA"></label></div>
                 <label>School's ZIP Code<input id="addSchoolZip" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="ZIP code" required></label>
                 <p class="form-hint">The ZIP where the school is, so classmates nearby can find it.</p>
-                <fieldset class="add-school-grades">
+                <fieldset id="addSchoolGrades" class="add-school-grades">
                     <legend>Grade Range</legend>
                     <p class="form-hint">What grades does this school have?</p>
                     <div class="two-field-row">
@@ -293,6 +293,7 @@
                         <label>To<select id="addSchoolMaxGrade"><option value="6">6th</option><option value="7">7th</option><option value="8">8th</option><option value="9">9th (Freshman)</option><option value="10">10th (Sophomore)</option><option value="11">11th (Junior)</option><option value="12" selected>12th (Senior)</option></select></label>
                     </div>
                 </fieldset>
+                <p id="addSchoolCollege" class="add-school-college hidden"><span aria-hidden="true">🎓</span><span>We'll list it as a college. Next you'll pick your graduation year.</span></p>
                 <p id="addSchoolStatus" class="status-message" role="status"></p>
                 <button id="addSchoolSubmit" class="primary-button" type="submit">Add School</button>
             </div>

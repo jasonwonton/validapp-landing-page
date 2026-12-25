@@ -20,7 +20,7 @@ import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock, confirmUnbl
 import { showToast } from "./toast.js";
 import { isContentRefusal, userMessage } from "./user-message.js";
 import { signedOutNotice } from "./session-recovery.js";
-import { isSchoolSearch, isZip, matchingSchools, memberCountText, schoolInitials, schoolName, schoolPlace, schoolQuery } from "./signup/schools.js";
+import { isSchoolSearch, isZip, looksLikeCollege, matchingSchools, memberCountText, schoolInitials, schoolName, schoolPlace, schoolQuery } from "./signup/schools.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices } from "./play-choices.js";
 import { ANONYMOUS_SUBMITTER_NAME, AUTHOR_ANONYMITY_HINT, feedQuestionAttribution, playQuestionAttribution } from "./question-attribution.js";
 import { cameraTabHint, createMementoDay } from "./camera/memento-day.js";
@@ -5722,11 +5722,20 @@ function openAddSchoolSheet() {
     $("#addSchoolMinGrade").value = "9";
     $("#addSchoolMaxGrade").value = "12";
     $("#addSchoolStatus").textContent = "";
+    syncAddSchoolKind();
     $("#addSchoolFields").classList.remove("hidden");
     $("#addSchoolDone").classList.add("hidden");
     state.signupAddedSchool = null;
     $("#addSchoolDialog").showModal();
     requestAnimationFrame(() => $(query && !/^\d{5}$/.test(query) ? "#addSchoolCity" : "#addSchoolName").focus({ preventScroll: true }));
+}
+
+// SchoolRequestView.swift: a name that says college has no grade range; the
+// server lists it as one, and the next step asks for the graduation year.
+function syncAddSchoolKind() {
+    const college = looksLikeCollege($("#addSchoolName").value);
+    $("#addSchoolGrades").classList.toggle("hidden", college);
+    $("#addSchoolCollege").classList.toggle("hidden", !college);
 }
 
 function syncAddSchoolGrades(changed) {
@@ -12450,6 +12459,7 @@ function bindEvents() {
         if (event.target.closest("[data-signup-add-school]")) openAddSchoolSheet();
     });
     $("#addSchoolForm").addEventListener("submit", submitAddSchool);
+    $("#addSchoolName").addEventListener("input", syncAddSchoolKind);
     $("#addSchoolMinGrade").addEventListener("change", (event) => syncAddSchoolGrades(event.currentTarget));
     $("#addSchoolMaxGrade").addEventListener("change", (event) => syncAddSchoolGrades(event.currentTarget));
     $("#addSchoolZip").addEventListener("input", (event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "").slice(0, 5); });
