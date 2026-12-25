@@ -16,7 +16,10 @@
 //   u13Expired=1         the request has expired: a photo answers 400 and /status says "expired"
 //   u13SendLimit=1       a code request answers 429 "Too many verification attempts. Try again in a little while."
 //   u13Slow=1            the photo check takes 5 s
-// Codes: 123456 confirms; any other code answers 400 "Invalid or expired code".
+//   u13Linked=1          the last step answers 400 "A parent is already linked to this account"
+// Codes: 123456 confirms; 111111 was used already (400, never 404); any other
+// code answers 400 "Invalid or expired code". A number already confirmed on
+// the approval answers { is_approved: true }, and no text is sent.
 // Any 10-digit number works except 5555550100 for a parent (400 "Use a real
 // phone number for parent access." at confirm) and one ending in 5550100 for
 // the child (409: it already has an account).
@@ -65,6 +68,9 @@ export function createDemo() {
     /** The three numbers' code routes. */
     function number(found, which, confirming, body) {
         const phone = digits(body?.phone_number);
+        const held = which === "child-phone" ? found.childPhone : which === "parent-view" ? found.parentPhone : null;
+        if (held && held === phone && found.status === "approved") return confirming ? serialize(found) : { status: "approved", is_approved: true };
+        if (which === "parent-view" && params.get("u13Linked") === "1") throw demoError(400, "A parent is already linked to this account");
         if (serialize(found).status !== NUMBER[which]) throw demoError(which === "phone" && !confirming ? 409 : 400, NOT_OPEN);
         if (which === "child-phone" && phone === found.parentPhone && !confirming) throw demoError(400, SAME_NUMBER);
         if (which === "child-phone" && found.childPhone && found.childPhone !== phone) throw demoError(400, "Use the number you confirmed.");
@@ -80,6 +86,7 @@ export function createDemo() {
             };
         }
         if (!body?.code) throw demoError(422, "Enter the code sent to your phone");
+        if (body.code === "111111") throw demoError(400, "Verification code has expired. Request a new code.");
         if (body.code !== "123456") throw demoError(400, "Invalid or expired code");
         if (which !== "child-phone" && phone === "5555550100") throw demoError(400, "Use a real phone number for parent access.");
         found[which === "child-phone" ? "childPhone" : "parentPhone"] = phone;

@@ -126,7 +126,7 @@ export function stepMarkup(state) {
     case "parentCode":
         return codeForm(state, { title: copy.codeTitle, subtitle: copy.codeSubtitle, button: copy.confirm });
     case "childPhone":
-        return phoneForm(state, { icon: "🎉", title: copy.childPhoneTitle, subtitle: copy.childPhoneSubtitle, placeholder: copy.childPhonePlaceholder, button: copy.textMeACode, autocomplete: "tel-national" });
+        return phoneForm(state, { icon: "🎉", title: copy.childPhoneTitle, subtitle: copy.childPhoneSubtitle, placeholder: copy.childPhonePlaceholder, button: copy.textMeACode, autocomplete: "tel-national", footer: state.parentAgain ? secondary(copy.parentIsHere, "approve-again", { disabled: state.busy }) : "" });
     case "childCode":
         return codeForm(state, { title: copy.childCodeTitle, subtitle: copy.childCodeSubtitle(state.phoneDisplay), button: copy.verifyCode });
     case "sameNumber":

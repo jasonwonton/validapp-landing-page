@@ -7,7 +7,7 @@ import {
 } from "../../app/signup/parent-approval/api.js";
 import {
     COPY, UNDER_THIRTEEN_AGE, errorMessage, formatPhone, isOpen, isSameNumberRefusal, isSettledRefusal, newApprovalToken,
-    noticeCards, phoneDigits, photoOutcome, previousStep, statusStepFor, stepForStatus, uploadSize,
+    noticeCards, numberRefusal, phoneDigits, photoOutcome, previousStep, statusStepFor, stepForStatus, uploadSize,
 } from "../../app/signup/parent-approval/model.js";
 import { createReceipt } from "../../app/signup/parent-approval/receipt.js";
 
@@ -65,6 +65,14 @@ test("a refused code keeps its own screen while the request is still good for it
     assert.equal(isSameNumberRefusal({ status: 400, detail: "Use your own phone number, not your parent's." }), true);
     assert.equal(isSameNumberRefusal({ status: 400, detail: "Invalid or expired code" }), false);
     assert.equal(isSameNumberRefusal({ status: 422, detail: [{ msg: "x" }] }), false);
+});
+
+test("a number no code can change goes back to its screen; only one of them needs a parent again", () => {
+    assert.equal(numberRefusal({ status: 400, detail: "Use the number you confirmed." }), "otherNumber");
+    assert.equal(numberRefusal({ status: 400, detail: "A parent is already linked to this account" }), "alreadyLinked");
+    for (const other of [{ status: 400, detail: "Verification code has expired. Request a new code." }, { status: 429, detail: "Use the number you confirmed." }, { status: 422, detail: [{ msg: "x" }] }, null]) {
+        assert.equal(numberRefusal(other), null);
+    }
 });
 
 test("a phone number is formatted while it is typed", () => {

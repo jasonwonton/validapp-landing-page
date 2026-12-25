@@ -227,6 +227,18 @@ export function isSameNumberRefusal(error) {
     return Number(error?.status) === 400 && /not your parent.s\./.test(String(error?.detail || ""));
 }
 
+/**
+ * A refusal no code on this number can change (six7 OTHER_NUMBER_CONFIRMED,
+ * PARENT_ALREADY_LINKED), or null. "otherNumber": the approval was confirmed
+ * for another number, so a parent approves again or the child uses that one.
+ */
+export function numberRefusal(error) {
+    if (Number(error?.status) !== 400) return null;
+    const detail = String(error?.detail || "");
+    if (detail === "Use the number you confirmed.") return "otherNumber";
+    return detail === "A parent is already linked to this account" ? "alreadyLinked" : null;
+}
+
 /** A refusal after which the request may have moved on: the screen re-reads its status. */
 export function isSettledRefusal(error) {
     return [400, 409].includes(Number(error?.status));

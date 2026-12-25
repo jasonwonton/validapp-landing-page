@@ -420,6 +420,76 @@ test("the parent's number again: the parent approves again, the old approval is 
     expect(requests[1].token).not.toBe(requests[0].token);
 });
 
+test("another number than the confirmed one: a parent approves again, and it is still there for the child", async ({ page }) => {
+    await fakeCamera(page);
+    const { dialog, flow } = await approve(page);
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("valid:parent-approval"))?.token);
+    const token = await saved();
+    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await titled(flow, "Your phone number");
+    await expect(flow.getByRole("button", { name: "My parent is here" })).toHaveCount(0);
+    await flow.getByLabel("Phone number").fill(PARENT);
+    await flow.getByRole("button", { name: "Text me a code" }).click();
+    await expect(flow.getByRole("alert")).toHaveText("Use the number you confirmed.");
+    await titled(flow, "Your phone number");
+    // The confirmed one still goes straight on.
+    await flow.getByLabel("Phone number").fill(CHILD);
+    await flow.getByRole("button", { name: "Text me a code" }).click();
+    await expect(dialog.getByRole("heading", { name: "Pick a Couple Friends" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(flow.getByRole("button", { name: "My parent is here" })).toHaveCount(0);
+    await flow.getByLabel("Phone number").fill(PARENT);
+    await flow.getByRole("button", { name: "Text me a code" }).click();
+    await flow.getByRole("button", { name: "My parent is here" }).click();
+    await agree(flow);
+    await sendPhoto(flow);
+    await toChildPhone(flow);
+    await expect(flow.getByLabel("Phone number")).toHaveValue("(415) 555-0188");
+    await confirmChild(flow, PARENT);
+    await expect(dialog.getByRole("heading", { name: "Pick a Couple Friends" })).toBeVisible();
+    expect(await saved()).not.toBe(token);
+});
+
+test("a number confirmed before this tab goes straight on, and a used code says so on its own screen", async ({ page }) => {
+    await fakeCamera(page);
+    const { dialog, flow } = await openUnder13(page);
+    await throughNotice(flow);
+    await sendPhoto(flow);
+    await toChildPhone(flow);
+    await flow.getByLabel("Phone number").fill(CHILD);
+    await flow.getByRole("button", { name: "Text me a code" }).click();
+    await flow.getByLabel("Verification code").fill("111111");
+    await flow.getByRole("button", { name: "Verify Code" }).click();
+    await expect(flow.getByRole("alert")).toHaveText("Verification code has expired. Request a new code.");
+    await titled(flow, "Enter the code we sent you");
+    await flow.getByLabel("Verification code").fill("123456");
+    await flow.getByRole("button", { name: "Verify Code" }).click();
+    await expect(dialog.getByRole("heading", { name: "Pick a Couple Friends" })).toBeVisible();
+    // The tab was closed: the request is still here, the number isn't.
+    await page.evaluate(() => sessionStorage.removeItem("valid:parent-approval-child"));
+    await page.reload();
+    await toChildPhone(flow);
+    await flow.getByLabel("Phone number").fill(CHILD);
+    await flow.getByRole("button", { name: "Text me a code" }).click();
+    await expect(flow).toBeHidden();
+    await expect(dialog.getByRole("heading", { name: "Pick a Couple Friends" })).toBeVisible();
+});
+
+test("the last step when a parent is linked already: the server's words, and Skip", async ({ page }) => {
+    await fakeCamera(page);
+    const { dialog, flow } = await approve(page, "&u13Linked=1");
+    await dialog.getByRole("button", { name: "Choose Friends" }).click();
+    await schoolAndGrade(dialog);
+    await nameAndPasskey(dialog);
+    await titled(flow, "Want to see their account?");
+    await flow.getByLabel("Phone number").fill(PARENT);
+    await flow.getByRole("button", { name: "Add my number" }).click();
+    await expect(flow.getByRole("alert")).toHaveText("A parent is already linked to this account");
+    await expect(flow.getByRole("button", { name: "My parent is here" })).toHaveCount(0);
+    await flow.getByRole("button", { name: "Skip" }).click();
+    await expect(dialog.getByRole("heading", { name: "Welcome to Valid!" })).toBeVisible();
+});
+
 test("a number that already has an account opens Log in, with this screen still under it", async ({ page }) => {
     await fakeCamera(page);
     const { flow } = await openUnder13(page);
@@ -640,6 +710,13 @@ async function everyScreen(page, check) {
     await flow.getByRole("button", { name: "Text me a code" }).click();
     await titled(flow, "Enter the code we sent you");
     await check("5b-your-code");
+    await flow.getByLabel("Verification code").fill("123456");
+    await flow.getByRole("button", { name: "Verify Code" }).click();
+    await page.locator("#signupDialog").getByRole("button", { name: "Back", exact: true }).click();
+    await flow.getByLabel("Phone number").fill("4155550177");
+    await flow.getByRole("button", { name: "Text me a code" }).click();
+    await expect(flow.getByRole("button", { name: "My parent is here" })).toBeEnabled();
+    await check("5d-another-number");
 
     // The last step is only there when no parent's number was confirmed: a new sign-up, with a clear photo.
     await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
@@ -868,6 +945,62 @@ test.describe("with the switch on", () => {
         const { token } = requests.find(({ path }) => path === "/parent-approvals/photo");
         expect(body.profile.parental_approval_token).toBe(token);
         expect(body.phoneNumber).toBe(CHILD);
+    });
+
+    test("both numbers confirmed already: no code is asked for, and none is said to be coming", async ({ page }) => {
+        test.skip(BUNDLED, "the bundle has no switch to turn");
+        await fakeCamera(page);
+        const already = () => [{ status: "approved", is_approved: true }];
+        const { requests, dialog, flow } = await builtOn(page, { server: {
+            "/parent-approvals/child-phone/request": already, "/parent-approvals/parent-view/request": already,
+            "/auth/passkey/signup/complete": () => [{ user: { id: "11111111-1111-4111-8111-111111111111" }, profile: {} }],
+        } });
+        const titles = () => page.evaluate(() => window.__titles);
+        await page.evaluate(() => {
+            window.__titles = [];
+            new MutationObserver(() => {
+                const title = document.querySelector("#parentApprovalDialog[open] #parentApprovalTitle")?.textContent;
+                if (title && window.__titles.at(-1) !== title) window.__titles.push(title);
+            }).observe(document.body, { subtree: true, childList: true, characterData: true });
+        });
+        await chooseUnder13(page);
+        await throughNotice(flow);
+        await sendPhoto(flow);
+        await toChildPhone(flow);
+        await flow.getByLabel("Phone number").fill(CHILD);
+        await flow.getByRole("button", { name: "Text me a code" }).click();
+        await expect(flow).toBeHidden();
+        expect(requests.filter(({ path }) => path === "/users/phone-check")).toHaveLength(1);
+        await schoolByZip(dialog);
+        await nameAndPasskey(dialog);
+        await titled(flow, "Want to see their account?");
+        await flow.getByLabel("Phone number").fill(PARENT);
+        await flow.getByRole("button", { name: "Add my number" }).click();
+        await expect(dialog.getByRole("heading", { name: "Welcome to Valid!" })).toBeVisible();
+        expect(requests.filter(({ path }) => path.endsWith("/confirm"))).toEqual([]);
+        const seen = await titles();
+        expect(seen).toContain("Your phone number");
+        expect(seen.filter((title) => /code|texts/i.test(title))).toEqual([]);
+        expect(requests.find(({ path }) => path === "/auth/passkey/signup/complete").body.phoneNumber).toBe(CHILD);
+    });
+
+    test("the account is refused though the approval reads as good: why, and a parent can approve again", async ({ page }) => {
+        test.skip(BUNDLED, "the bundle has no switch to turn");
+        await fakeCamera(page);
+        const { requests, dialog, flow } = await builtOn(page, { server: {
+            "/auth/passkey/signup/complete": () => [{ detail: "Parent approval is required for this signup" }, 400],
+        } });
+        await chooseUnder13(page);
+        await throughNotice(flow);
+        await sendPhoto(flow);
+        await toChildPhone(flow);
+        await confirmChild(flow);
+        await schoolByZip(dialog);
+        await nameAndPasskey(dialog);
+        await expect(flow.getByRole("alert")).toHaveText("Parent approval is required for this signup");
+        await flow.getByRole("button", { name: "My parent is here" }).click();
+        await titled(flow, /Your child wants/);
+        expect(requests.filter(({ path }) => path === "/parent-approvals/cancel")).toHaveLength(1);
     });
 
     for (const [name, refusal, title] of [
