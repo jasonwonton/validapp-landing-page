@@ -23,9 +23,12 @@ The live camera (`createLiveCamera`) has one `filters` object:
 
     camera.filters.wear(filter)      Promise<boolean>: true once it is on the picture; false when it can't be
     camera.filters.worn              the filter now on, or null
-    camera.filters.setMine(filters)  the person's own filters, shown in the row of lenses
     camera.filters.preview(filter)   shows an unsaved version (the editor); null puts the worn one back
     camera.filters.subscribe(fn)     called when the worn filter changes; returns a function that stops it
+
+As on the iPhone, the row of lenses starts with Make a Filter and Explore, and
+holds only the worn filter of these; a person's own filters are in Explore,
+under Yours.
 
 Each screen is one function that opens it over the camera and gives back
 `{ close() }`. `context` is the same object for all of them:
