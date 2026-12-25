@@ -36,7 +36,7 @@ async function cards(page, kind, states) {
         timeline.innerHTML = keys.map((key, index) => { const url = `https://validapp.lol/${path}/${value(index)}`; return `<article class="chat-message has-card theirs" data-state="${key}"><div class="chat-bubble"><p class="chat-card-link"><a class="chat-valid-card" href="${url}">${renderLinkCard(url)}</a></p></div></article>`; }).join("");
         const at = (text) => keys[keys.findIndex((_, index) => text.includes(value(index)))];
         createLinkCards({
-            api: { user: { id: "demo-user" }, sessionRevision: 1, request: (route) => answer(at(decodeURIComponent(route))) }, timeline,
+            api: { user: { id: "demo-user" }, sessionRevision: 1, assetURL: (path) => new URL(path, location.origin).href, request: (route) => answer(at(decodeURIComponent(route))) }, timeline,
             forYou: () => ({ linkPreview: (_, wanted) => answer(at(wanted)) }),
         });
     }, { cardsPath: modulePath("chat/link-cards.js"), linkPath: modulePath("chat/valid-link.js"), kind, states });
@@ -106,4 +106,12 @@ test("a main profile and a For You profile are one card with their own words", a
     await expect(page.locator('[data-state="bare"] .chat-card-detail')).toHaveCount(0);
     await expect(page.locator('[data-state="private"]')).toContainText("Private For You profile");
     await expect(page.locator('[data-state="gone"]')).toContainText("This profile isn't available");
+});
+
+test("a group's scores show an initial until a photo does, and when it can't", async ({ page }) => {
+    await page.route("**/faces/*", (route) => route.request().url().includes("zoe") ? route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }) : route.fulfill({ status: 404 }));
+    await cards(page, "quiz", { rows: challenge({ rows: [{ name: "Eli", score: 576, profile_picture_url: "/faces/eli.jpg" }, { name: "Zoe", score: 459, profile_picture_url: "/faces/zoe.jpg" }, { name: "Ava", score: 452 }, { score: 338 }] }), loading: "loading" });
+    const faces = page.locator(".chat-quiz-face");
+    await expect(faces).toHaveText(["E", "Z", "A", ""]);
+    await expect.poll(() => faces.evaluateAll((all) => all.map((face) => face.querySelector("img")?.getAttribute("src") ?? null).map((src) => src && src.split("/").pop()))).toEqual([null, "zoe.jpg", null, "brain.svg"]);
 });

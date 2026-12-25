@@ -1273,7 +1273,7 @@ for(const [name,userAgent,inApp] of [['an iPhone',iPhone('18_2'),true],['an iPho
         const own='Join Valid to play for your school.';
         for(const [answer,title,under] of [
             [weeklyStanding({you:{best:412,place:2,counts:true},move:{from:9,gain:90}}),
-                ...inApp?['Lincoln High is #7 this week',own]:['Your 412 puts Lincoln High at #7','Join Valid to make it count.']],
+                ...inApp?['Lincoln High is #9 this week',own]:['Your 412 puts Lincoln High at #7','Join Valid to make it count.']],
             [null,'Lincoln High',own]]){
             standing=answer;
             await page.getByRole('button',{name:'Rep my school'}).click();

@@ -686,10 +686,11 @@ export function mount(root, {request, member = false, photo, close, profile, fri
             root.querySelector('.sq-claim p').textContent = text;
         };
         request('/school-quiz/guest-standing?school='+encodeURIComponent(school.id)).then(({you, rank, move})=>{
-            // This place already has the guest's best game in it, and that one counts only once they join.
+            // Where their best game would put the school, once they join. Until then it stands at move.from.
             if (!inApp && you?.best && you.counts && rank) return say(move?.from === rank ? `Your ${you.best} helps ${school.name}` :
                 `Your ${you.best} puts ${school.name} at #${rank}`,'Join Valid to make it count.');
-            say(rank ? `${school.name} is #${rank} this week` : `Take the first spot for ${school.name}`);
+            const now = you?.counts && move ? move.from : rank;
+            say(now ? `${school.name} is #${now} this week` : `Take the first spot for ${school.name}`);
         }).catch(()=>say(school.name));
     }
     const unlock = 'Unlock Classmates to see your school’s players.';

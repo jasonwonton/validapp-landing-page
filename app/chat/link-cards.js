@@ -91,7 +91,8 @@ const quizPicture = (tiles) => `${tiles ? tileRow(tiles) : `<img src="/quiz/card
 const quizRows = (rows) => Array.isArray(rows) && rows.length > 1 && rows.length < 5 && rows.every((row) => Number.isInteger(row?.score)) ? rows : null;
 function quizRow(row, api) {
     const photo = safeMediaURL(row.profile_picture_url, api), tiles = tilesOf(row.tiles);
-    const face = !row.name ? picture("/quiz/brain.svg") : photo ? picture(photo) : esc(Array.from(row.name)[0].toUpperCase());
+    // Their initial shows until the photo does, and when it can't.
+    const face = row.name ? esc(Array.from(row.name)[0].toUpperCase()) + (photo ? picture(photo) : "") : picture("/quiz/brain.svg");
     return `<span class="chat-quiz-row"><span class="chat-quiz-face">${face}</span>${tiles ? tileRow(tiles, true) : `<span>${esc(row.name || "Someone")}</span>`}<strong>${row.score}</strong></span>`;
 }
 
