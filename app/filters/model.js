@@ -4,7 +4,9 @@
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const COLOR = /^#[0-9A-F]{6}$/i;
-const SCHEMAS = { min: 3, max: 12 }, RENDERER_MAX = 10;
+/** The iPhone's renderer and recipe versions this browser follows (render.js); DRAWS says which kinds. */
+export const RENDERER_VERSION = 11, RECIPE_SCHEMA = 13;
+const SCHEMAS = { min: 3, max: RECIPE_SCHEMA }, RENDERER_MAX = RENDERER_VERSION;
 const TEMPLATES = { face_mask: "face-template-v1", look_layer: "head-template-v2" };
 const FIT_SURFACES = new Set(["skin", "scalp", "illustrated_iris", "perking_ears", "forehead_sticker", "face_mask", "look_layer"]);
 
@@ -48,23 +50,50 @@ export function needsArt(recipe) {
 }
 
 /**
+ * The kinds of drawing this browser does, sent to the server with every call
+ * (api.js): a kind added later is then never handed to a page that has been
+ * open for a week. A kind goes in here with the code that draws it.
+ */
+export const DRAWS = Object.freeze(["parts", "face_mask", "look_layer", "mouth_open", "jaw_open", "several_faces", "stickers", "particles", "grade"]);
+
+const GRADE = [["saturation", 1], ["contrast", 1], ["brightness", 0], ["bloom_intensity", 0], ["vignette_intensity", 0], ["wash_opacity", 0]];
+const GLOW_UP = [["smooth_skin", "smoothing"], ["big_eyes", "eye_enlargement"], ["cheeks", "cheek_fullness"], ["jaw", "jaw_slim"]];
+
+/** The kinds of drawing a recipe uses, in the server's words (six7 app/services/camera_filter_draws.py: keep both the same). */
+export function kindsIn(recipe) {
+    const kinds = new Set();
+    for (const part of drawnParts(recipe)) {
+        if (part.drawn_effect) kinds.add("drawn_effect");
+        else kinds.add(["face_mask", "look_layer", "illustrated_iris"].includes(part.fit_surface) ? part.fit_surface : "parts");
+        if (["behind_person", "behind_hair"].includes(part.occlusion_mode)) kinds.add(part.occlusion_mode);
+        if (["mouth_open", "jaw_open"].includes(part.trigger)) kinds.add(part.trigger);
+    }
+    if (!recipe.asset_parts?.length && recipe.asset_status === "generated") kinds.add("parts");
+    for (const effect of recipe.semantic_effects || []) kinds.add(effect.target === "face_skin" ? "skin_tint" : "hair_or_body");
+    if (recipe.face_treatment === "glow_up") for (const [kind, key] of GLOW_UP) if (recipe.face_treatment_options?.[key]) kinds.add(kind);
+    if ((recipe.background_style || "original") !== "original") kinds.add(`background_${recipe.background_style}`);
+    if (recipe.outline_enabled) kinds.add("outline");
+    if (recipe.tracks_every_face) kinds.add("several_faces");
+    if ((recipe.renderer_kind || "generic") !== "generic") kinds.add("built_into_iphone");
+    if ((recipe.sticker_kind || "none") !== "none" && recipe.sticker_count) kinds.add("stickers");
+    if ((recipe.particle_kind || "none") !== "none" && recipe.particle_count) kinds.add("particles");
+    if (recipe.posterize_levels || GRADE.some(([key, plain]) => Math.abs((recipe[key] ?? plain) - plain) > 1e-6)) kinds.add("grade");
+    return kinds;
+}
+
+/**
  * Why this browser can't draw a filter, or null when it can. A filter is
- * never shown half drawn: one with a piece this list names isn't offered.
+ * never shown half drawn: one that uses a kind not in DRAWS isn't offered.
  * The words are for logs and tests, never for people.
  */
 export function unsupported(filter) {
     const recipe = filter?.recipe;
     if (!recipe || recipe.render_mode !== "live_recipe") return "mode";
     if (!(recipe.schema_version >= SCHEMAS.min && recipe.schema_version <= SCHEMAS.max) || filter.minimumRenderer > RENDERER_MAX) return "version";
-    if (recipe.semantic_effects?.length) return "semantic";
-    if ((recipe.background_style || "original") !== "original") return "background";
-    if (recipe.outline_enabled && recipe.outline_width > 0) return "outline";
-    if (recipe.renderer_kind && recipe.renderer_kind !== "generic") return "built-in";
+    for (const kind of kindsIn(recipe)) if (!DRAWS.includes(kind)) return kind;
     if (recipe.accessory_fit) return "accessory";
-    if (recipe.face_treatment && recipe.face_treatment !== "none") return "face-treatment";
+    if (recipe.face_treatment && !["none", "glow_up"].includes(recipe.face_treatment)) return "face-treatment";
     for (const part of drawnParts(recipe)) {
-        if ((part.occlusion_mode || "front") !== "front") return "occlusion";
-        if (part.drawn_effect) return "drawn-effect";
         if (part.fit_surface && !FIT_SURFACES.has(part.fit_surface)) return "surface";
         if (part.fit_surface in TEMPLATES && part.template && part.template !== TEMPLATES[part.fit_surface]) return "template";
     }

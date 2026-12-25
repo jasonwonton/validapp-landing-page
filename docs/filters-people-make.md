@@ -46,3 +46,11 @@ never shown half drawn.
 
 Words come from the iPhone app exactly. Nothing here sends a person's camera
 picture anywhere: only typed words, and a picture they chose, are sent.
+
+## What a browser says it can draw
+
+`X-Camera-Filter-Draws` goes with every call: the list `DRAWS` in `model.js`.
+The server leaves out filters that use any other kind, and never makes one.
+`kindsIn(recipe)` names the kinds a recipe uses, with the same words as the
+server's `camera_filter_draws.py`. Adding a kind: write its drawing, then add
+its word to `DRAWS`.

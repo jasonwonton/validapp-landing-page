@@ -1,17 +1,13 @@
 // The server calls for Make a Filter and filters people made: the iPhone's
 // CameraFiltersAPI and CameraFilterDirectory. Loaded only with a screen that
 // uses them. `api` is app/api.js's client; the demo has its own (demo.js).
-import { parseSavedFilter, wearable } from "./model.js";
+import { DRAWS, parseSavedFilter, RECIPE_SCHEMA, RENDERER_VERSION, wearable } from "./model.js";
 
-/** What this browser draws (render.js): the iPhone's renderer 10 and recipe
- * schema 12, without the kinds model.js `unsupported` names. */
-export const RENDERER_VERSION = 10;
-export const RECIPE_SCHEMA = 12;
+/** What this browser draws: the server leaves out, and never makes, anything else. */
 const CAPABILITIES = {
     "X-Camera-Renderer-Version": String(RENDERER_VERSION),
     "X-Camera-Recipe-Schema": String(RECIPE_SCHEMA),
-    // A browser leaves out kinds a version number can't say (model.js).
-    "X-Camera-Client": "web-v1",
+    "X-Camera-Filter-Draws": DRAWS.join(","),
 };
 
 /** 429 with X-Camera-Filter-Limit: today's tries are used. */
