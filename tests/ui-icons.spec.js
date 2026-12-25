@@ -23,7 +23,7 @@ const PICTURES = {
     "settings/school-email-view.js": 1, // the school email mark
     "settings/screen.js": 1, // the theme previews
     "votes-are-in/view.js": 6, // the envelope
-    "index.html": 1, // iMessage's own mark
+    "index.html": 2, // iMessage's own mark, and God Mode's picture of a face wearing a filter
 };
 // Drawn for screens still on their way: signing in from a computer, and the lens row's Explore.
 const WAITING = ["laptop"];
