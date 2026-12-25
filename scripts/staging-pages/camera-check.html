@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<!-- This page may only talk to the address it came from. Nothing is recorded or sent. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self'; form-action 'none'; img-src 'self' data:; frame-src 'none'">
+<title>Camera check</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:17px/1.4 -apple-system,system-ui,sans-serif;background:#fff;color:#111;padding:20px 20px calc(28px + env(safe-area-inset-bottom));max-width:460px;margin:auto}
+h1{font-size:28px;line-height:1.15;letter-spacing:-.02em}
+p{margin-top:8px;color:#555}
+button,a.b{display:block;width:100%;margin-top:14px;padding:16px;border:0;border-radius:16px;background:#111;color:#fff;font:600 18px/1.2 inherit;font-family:inherit;text-align:center;text-decoration:none}
+button.q,a.q{background:#eee;color:#111}
+.view{position:relative;margin-top:16px;height:34vh;min-height:200px;border-radius:20px;overflow:hidden;background:#111}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+dl{margin-top:16px;border-top:1px solid #e5e5e5}
+dl div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #e5e5e5}
+dt{color:#555}dd{text-align:right;font-weight:600;overflow-wrap:anywhere}
+small{display:block;margin-top:14px;color:#777;font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+</style>
+<h1 id="head">Does the camera work here?</h1>
+<p id="say">Nothing is recorded, and nothing leaves this phone.</p>
+<div class="view" id="view" hidden><video id="video" playsinline muted autoplay></video><canvas id="marks"></canvas></div>
+<button id="go">Turn on the camera</button>
+<div id="out" hidden>
+  <a class="b" id="open"></a>
+  <button class="q" id="copy">Copy the link</button>
+</div>
+<dl id="facts"></dl>
+<small id="ua"></small>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), READER = '/assets/weekly-game/mediapipe-0.10.32/', ua = navigator.userAgent;
+const iPhone = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = /Android/.test(ua);
+/* Which browser is this? */
+const APPS = [[/Snapchat/i, 'Snapchat'], [/Instagram/i, 'Instagram'], [/musical_ly|BytedanceWebview|ByteLocale|TikTok|trill/i, 'TikTok'], [/FB_IAB\/MESSENGER|FBAN\/Messenger/i, 'Messenger'], [/FBAN|FBAV|FB_IAB/i, 'Facebook'], [/Twitter/i, 'X'], [/Discord/i, 'Discord']];
+const inside = APPS.find(([r]) => r.test(ua))?.[1] ?? null, view = !inside && ((android && /; wv\)/.test(ua)) || (iPhone && !/Safari\//.test(ua)));
+const plain = /CriOS|Chrome\//.test(ua) && !/Edg|SamsungBrowser|OPR/.test(ua) ? 'Chrome' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /Edg/.test(ua) ? 'Edge' : /Safari\//.test(ua) ? 'Safari' : 'Unknown';
+const browser = inside ? `Inside ${inside}` : view ? 'Inside another app' : plain;
+const system = iPhone ? `iPhone, iOS ${(ua.match(/OS (\d+[_.]\d+)/)?.[1] ?? '?').replace('_', '.')}` : android ? `Android ${ua.match(/Android ([\d.]+)/)?.[1] ?? '?'}` : 'Computer';
+/* What we found, in the order it's shown */
+const facts = new Map(); const show = (k, v) => { facts.set(k, v); $('facts').innerHTML = ''; for (const [a, b] of facts) { const d = document.createElement('div'), t = document.createElement('dt'), v = document.createElement('dd'); t.textContent = a; v.textContent = b; d.append(t, v); $('facts').append(d); } };
+const say = (h, p) => { $('head').textContent = h; $('say').textContent = p; }, secs = ms => `${(ms / 1000).toFixed(1)} s`;
+show('Browser', browser); show('Phone', system); show('Camera', 'Not tried yet'); $('ua').textContent = ua;
+/* The way out */
+const outside = iPhone ? 'Safari' : 'Chrome', here = location.host + location.pathname; let left = false;
+document.addEventListener('visibilitychange', () => { if (document.hidden) left = true; });
+$('open').textContent = `Open in ${outside}`;
+$('open').href = iPhone ? `x-safari-${location.protocol}//${here}` : android ? `intent://${here}#Intent;scheme=${location.protocol.slice(0, -1)};package=com.android.chrome;end` : location.href;
+$('open').onclick = () => { left = false; setTimeout(() => show(`Open in ${outside}`, left ? 'It opened' : 'Nothing happened'), 2500); };
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(`https://${here}`); show('Copy the link', 'Copied'); } catch { const t = document.createElement('textarea'); t.value = `https://${here}`; document.body.append(t); t.select(); show('Copy the link', document.execCommand('copy') ? 'Copied the old way' : 'Blocked'); t.remove(); } };
+const wayOut = () => { $('out').hidden = false; };
+/* The face reader runs in a worker, the way our web games run it */
+const reader = async () => {
+  let face;
+  onmessage = async ({ data: d }) => {
+    if (d.base) {
+      const t0 = performance.now(); let step = 'loading the files';
+      try {
+        const get = async (f, kind) => { const r = await fetch(d.base + f); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r[kind](); };
+        const [model] = await Promise.all([get('face_landmarker.task', 'arrayBuffer'), get('wasm/vision_wasm_internal.wasm', 'arrayBuffer'), get('wasm/vision_wasm_internal.js', 'text')]); const got = performance.now();
+        step = 'starting'; const kit = await import(d.base + 'vision_bundle.mjs'), files = await kit.FilesetResolver.forVisionTasks(d.base + 'wasm');
+        face = await kit.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate: 'CPU' }, canvas: new OffscreenCanvas(1, 1), runningMode: 'VIDEO', numFaces: 1 });
+        postMessage({ ready: true, files: got - t0, start: performance.now() - got });
+      } catch (e) { postMessage({ wrong: `${step}: ${e.message}` }); }
+      return;
+    }
+    let points = null; try { points = face.detectForVideo(d.image, d.t).faceLandmarks[0]?.map(p => [p.x, p.y]) ?? null; } catch (e) { postMessage({ wrong: `reading: ${e.message}` }); } finally { d.image.close(); }
+    postMessage({ points });
+  };
+};
+function follow(video, began) {
+  let w; try { w = new Worker(URL.createObjectURL(new Blob([`(${reader})()`], { type: 'text/javascript' }))); } catch (e) { show('Face reader', `Can't start: ${e.message}`); return wayOut(); }
+  const c = $('marks'), pen = c.getContext('2d'); let looks = 0, first = 0, over = false;
+  const wrong = m => { if (over) return; over = true; w.terminate(); show('Face reader', `Failed ${m}`); say('The camera works. The face reader doesn’t.', 'Take a screenshot of this page.'); wayOut(); };
+  const look = async () => { if (over) return; if (!video.videoWidth) return setTimeout(look, 50); try { const image = await createImageBitmap(video); w.postMessage({ image, t: Math.round(performance.now()) }, [image]); } catch (e) { wrong(`taking a picture: ${e.message}`); } };
+  w.onerror = e => wrong(e.message || 'without saying why');
+  w.onmessage = ({ data: d }) => {
+    if (d.wrong) return wrong(d.wrong);
+    if (d.ready) { show('Reader files', secs(d.files)); show('Reader start', secs(d.start)); show('Ready after', secs(performance.now() - began)); say('Look at the camera.', 'Dots should follow your face.'); setTimeout(() => { if (!first) { show('Face', 'Not found yet'); wayOut(); } }, 8000); return look(); }
+    looks++; const W = c.width = video.videoWidth, H = c.height = video.videoHeight; pen.fillStyle = '#FFE14D';
+    if (d.points) { for (const [x, y] of d.points) pen.fillRect(x * W - W / 400, y * H - W / 400, W / 200, W / 200);
+      if (!first) { first = performance.now(); looks = 0; show('Face', 'Found'); say('It works.', 'Turn your head and check that the dots follow. Then take a screenshot.'); setTimeout(() => { show('Looks a second', String(Math.round(looks / 4))); say('It works here.', 'Take a screenshot of this page.'); wayOut(); }, 4000); } }
+    setTimeout(look, 0);
+  };
+  w.postMessage({ base: new URL(READER, location.href).href });
+}
+const WHY = { NotAllowedError: 'Blocked, or you said no', NotFoundError: 'No camera found', NotReadableError: 'Another app is using it', AbortError: 'It stopped by itself' };
+$('go').onclick = async () => {
+  $('go').hidden = true; const began = performance.now();
+  const no = (what, more) => { show('Camera', what); say('The camera doesn’t work here.', more); $('go').textContent = 'Try again'; $('go').className = 'q'; $('go').hidden = false; wayOut(); };
+  if (!navigator.mediaDevices?.getUserMedia) return no('Not offered by this browser', `Take a screenshot, then try Open in ${outside}.`);
+  say('Allow the camera', 'Your phone may ask once or twice.'); show('Camera', 'Waiting for an answer'); $('view').hidden = false;
+  const slow = setTimeout(() => { show('Camera', 'No answer after 12 s'); say('Still waiting for the camera.', `If you weren’t asked anything, take a screenshot, then try Open in ${outside}.`); wayOut(); }, 12000);
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); clearTimeout(slow); $('out').hidden = true;
+    const v = $('video'); v.srcObject = stream; await v.play().catch(e => show('Picture', `Didn’t play: ${e.name}`));
+    show('Camera', `Works, on after ${secs(performance.now() - began)}`); say('The camera works.', 'Getting the face reader.'); follow(v, performance.now());
+  } catch (e) { clearTimeout(slow); $('view').hidden = true; no(WHY[e.name] ?? e.name, `Take a screenshot, then try Open in ${outside}.`); }
+};
+</script>
+</html>
