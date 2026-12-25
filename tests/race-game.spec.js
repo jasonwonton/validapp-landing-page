@@ -255,6 +255,7 @@ test.describe("whose name and face show", () => {
         await race(game, 2, 29);
         await over(screen);
         await game.evaluate(() => { window.drawn.length = 0; });
+        await page.evaluate(() => { window.drawn.length = 0; });
         await screen.getByRole("button", { name: "Share on Snapchat" }).click();
         await expect.poll(async () => (await said(page)).shared.length).toBe(1);
         const [{ files, text: words }] = (await said(page)).shared;
@@ -262,7 +263,9 @@ test.describe("whose name and face show", () => {
         expect(files.map(({ type, size }) => [type, size])).toEqual([["image/png", [1080, 1920]]]);
         const drawn = (await game.evaluate(() => window.drawn)).join(" ");
         expect(drawn).toContain("seconds");
-        expect(drawn).not.toMatch(/Noah|Maya|Ava|MY SCORE/i);
+        // The badge is ours, with the player's own name, so the game leaves out its own.
+        expect(drawn).not.toMatch(/Noah|Maya|Ava|MY SCORE|validapp/i);
+        expect(new Set(await page.evaluate(() => window.drawn))).toEqual(new Set(["@jules", "validapp.lol"]));
     });
 });
 
@@ -412,6 +415,23 @@ test.describe("a file this website has no copy of", () => {
         const { asks, shared } = await said(page);
         expect(shared[0]).toMatchObject({ title: "Hall Dash", text: "", files: [{ name: "hall-dash.png" }] });
         expect(new Set(asks.map(({ path }) => path))).toEqual(new Set(["/hall-dash/live", "/hall-dash/heads"]));
+    });
+    test("a game that draws no picture gets the plain one", async ({ page }) => {
+        const script = `const tell = (message) => window.webkit.messageHandlers.six7Game.postMessage({ protocol: 1, session: window.asked || "", ...message });
+            window.Six7Game = { start: (options) => { window.asked = options.session; tell({ type: "loaded" }); window.onpointerdown = () => tell({ type: "complete", evidence: { score: 123, frames: 60 } }); } }; tell({ type: "ready" });`;
+        const plain = Buffer.from(JSON.stringify({ ...JSON.parse(file), script, style: "", assets: {} })), its = createHash("sha256").update(plain).digest("hex");
+        await page.addInitScript(() => { window.drawn = []; const write = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (words, ...rest) { window.drawn.push(words); return write.call(this, words, ...rest); }; });
+        await openApp(page, { release: { ...release("hall-dash", "", { title: "Hall Dash", score_validator: "self-reported-v1", max_score: 5000 }), bundle: { url: `https://validappcdn.com/games/hall-dash-${its}.six7game.json`, sha256: its, byte_size: plain.length } } });
+        await page.route("https://validappcdn.com/games/**", (route) => route.fulfill({ body: plain, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" } }));
+        await (await home(page)).getByRole("button", { name: "Play", exact: true }).click();
+        const { screen } = await ready(page);
+        await screen.locator(".race-stage").click();
+        await over(screen);
+        await page.evaluate(() => { window.drawn.length = 0; });
+        await screen.getByRole("button", { name: "Share score to TikTok" }).click();
+        await expect.poll(async () => (await said(page)).shared.length).toBe(1);
+        expect((await said(page)).shared[0].files.map(({ name, type, size }) => [name, type, size])).toEqual([["hall-dash.png", "image/png", [1080, 1920]]]);
+        expect(await page.evaluate(() => window.drawn)).toEqual(["Hall Dash", "MY SCORE", "123", "YOUR TURN.", "@jules", "validapp.lol"]);
     });
     const elsewhere = { bundle: { ...release().bundle, url: release().bundle.url.replace("validappcdn.com", "files.example") } };
     for (const [what, given] of [["another maker's game", release("studio-abc")], ["a file in the makers' folder", release("late-bell", "challenges/")],

@@ -32,11 +32,12 @@ const accepts = (run, release) => run?.release_id === release.id && run.version 
  * @param {object} options
  * @param {object} options.api ValidAPI
  * @param {() => string|null|undefined} options.getProfilePhoto
+ * @param {() => string|null|undefined} options.getUsername the player's own, for their picture
  * @param {() => object} options.getConfig /config
  * @param {{ id: string, room?: string }} [options.race] the race its link was for, and the chat it was in
  * @param {() => void} [options.onClose]
  */
-export function createRaceGame({ api, getProfilePhoto = () => null, getConfig = () => null, race = null, onClose = () => {} }) {
+export function createRaceGame({ api, getProfilePhoto = () => null, getUsername = () => null, getConfig = () => null, race = null, onClose = () => {} }) {
     let dialog, frame, bridge, abort, game, release, run, token, session, timer, evidence, hadHistory = false, invite, then, haptics = {}, cards = new Map(), picture, drawnFaces;
     // Each round and each frame starts from this.
     const FRESH = { loaded: false, completed: false, score: null, saving: false, racing: false, sharing: null, error: '', note: '', ending: null };
@@ -253,10 +254,12 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getConfig = 
     const drawn = () => picture ||= new Promise((resolve) => {
         const id = crypto.randomUUID(), late = setTimeout(resolve, CARD, null);
         cards.set(id, image => { clearTimeout(late); resolve(image); });
-        send('card', { id, with: { score: is.score, title: release.title } });
+        send('card', { id, with: { score: is.score, title: release.title, hostBadge: true } });
     }).then(async (image) => {
-        if (typeof image !== 'string' || image.length > MOST_CARD || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image)) throw Error('card');
-        return new File([Uint8Array.from(atob(image.split(',')[1]), char => char.charCodeAt(0))], `${release.game_id}.png`, { type: 'image/png' });
+        // false: it draws none.
+        if (image !== false && (typeof image !== 'string' || image.length > MOST_CARD || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image))) throw Error('card');
+        const { scorePicture } = await import('./poster.js');
+        return new File([await scorePicture({ image, title: release.title, score: is.score, username: getUsername() })], `${release.game_id}.png`, { type: 'image/png' });
     });
     /** The link beside it, with no words of ours: this very race, once there is a slip for it and a page behind its address. */
     async function link() {

@@ -523,7 +523,7 @@ async function openWeeklyGame({ release = null, launch = false, race = null } = 
         const { createWeeklyGame } = await import('./weekly-game/index.js');
         if (api.user?.id !== userId) return;
         // Closing a game refreshes its rank on the Inbox row.
-        weeklyGame ||= createWeeklyGame({ api, getProfilePhoto: () => state.profile?.profile_picture_url, getConfig: () => state.config, onClose: () => { void refreshWeeklyGame({ forceRanks: true }); },
+        weeklyGame ||= createWeeklyGame({ api, getProfilePhoto: () => state.profile?.profile_picture_url, getUsername: () => state.profile?.username, getConfig: () => state.config, onClose: () => { void refreshWeeklyGame({ forceRanks: true }); },
             cameraGames: cameraGamesOn,
             sending: sendGameVideo });
         await weeklyGame.open({ release, launch, race });

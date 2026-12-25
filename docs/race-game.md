@@ -22,8 +22,9 @@ screens as the iPhone app: `EasterEggWebGameView.swift`, `GameEndingBar.swift` a
   page in it runs nothing when it is opened any other way.
 - The sign-in, a room's address and its pass stay in the app. The game gets answers, never the way to them.
 - A name or photo shows only where our server sent one. Without one there is a drawn runner and no words about it.
-- The picture that leaves Valid is drawn by the game and shows nobody but the player. The race's link goes along once it has a
-  page, with no words of ours. (The iPhone sends the picture alone.)
+- The picture that leaves Valid is drawn by the game and shows nobody but the player. A game that draws none gets the plain one
+  (`app/race/poster.js`). The Valid badge with the player's own @name goes on either, as on the iPhone. The race's link goes
+  along once it has a page, with no words of ours. (The iPhone sends the picture alone.)
 - A game with a live side says so in its run (`live`). Its addresses on our server come from its id: `/<game id>/live` and
   `/<game id>/heads`. A `/race/` link names no game and is Late Bell's.
 - The game's own words are drawn as they come (`readEnding`), after a check of their length.
@@ -45,6 +46,19 @@ The same goes for a new tap game of ours (`web-v1`, with a score): it opens in t
 always the release our server selected, and only a file our own publishing script wrote:
 `https://validappcdn.com/games/<game id>-<SHA-256>.six7game.json`. A challenge from another maker has another folder
 and a `studio-` id, and never comes this way. Camera games still need `npm run games:sync` and a website release.
+
+## Before a game is picked
+
+Once the header is there, a tap game is on the web as soon as our server selects it. So play its exact file first:
+
+```bash
+npm run games:try -- <game id>-<SHA-256>.six7game.json
+```
+
+It opens the file in the locked frame in Chrome, plays one round to its end with real taps, checks the score against what our
+server takes, shares the picture and starts another round. It passes or fails in about a minute; a slow board game can take
+three. A `<game id>.release.json` beside the file gives its title, validator and highest score. A game that passes loads and
+ends; whether it is fun, fair and fits the screen still needs somebody's eyes (`test-results/tried/`).
 
 If a map's version changed, make the tests' runs again: `node --experimental-strip-types tests/fixtures/race/make.mjs <games folder>`.
 

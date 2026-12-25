@@ -30,7 +30,7 @@ window.SIX7_ASSETS=m.assets;
 const style=document.createElement('style');style.textContent=m.style;document.head.append(style);
 const script=document.createElement('script');script.onerror=failed;script.src=URL.createObjectURL(new Blob([m.script],{type:'text/javascript'}));document.body.append(script);
 }else if(m.do==='card'){
-let image=null;try{image=await window.Six7Game.shareCard(m.with);}catch{}
+let image=null;try{image=await window.Six7Game.shareCard?.(m.with)??false;}catch{}
 send({host:'card',id:m.id,image});
 }else if(['start','pause','hear'].includes(m.do))window.Six7Game[m.do](m.with);
 }catch{failed();}
