@@ -1,6 +1,7 @@
 // A filter's share sheet (iPhone CameraFilterFriendsSheet): its link to
 // friends in a chat, through the phone's own share sheet, or copied. Each
-// finished share counts once (usage.js). The words are the iPhone's.
+// finished share counts once (usage.js). A photo just taken with a filter uses
+// the same sheet (openPhotoShare); the camera sends it. The words are the iPhone's.
 //
 // Sending to friends needs `context.chatAPI`, app/api.js's client; without it
 // the sheet is the sharing options alone.
@@ -10,14 +11,17 @@ import { schoolPeople } from "../classmate-directory.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { userMessage } from "../user-message.js";
 import { action, chip, COPY as SHARED, make, openSheet, ownerOf, spinner, thumbnail } from "./page.js";
+import { storyCardSection } from "./story-card.js";
 import { createFilterUsage, SHARED as SHARED_EVENT } from "./usage.js";
 
 const COPY = Object.freeze({
-    friends: "Send to friends", options: "Share filter", sentTitle: "Sent", back: "Go back",
-    more: "More sharing options", copy: "Copy link", copied: "Link copied.", chooseApp: "Choose an app for this filter link.", open: "Open share sheet",
+    friends: "Send to friends", sentTitle: "Sent", back: "Go back",
+    more: "More sharing options", copy: "Copy link", copied: "Link copied.", open: "Open share sheet",
     search: "Search friends", recent: "Recent chats", chats: "Chats", results: "Search results", start: "Start a chat with", people: "People",
     none: "No one to send to yet.", noMatches: "No matches.", startFailed: "Couldn't start a chat. Try again.", done: "Done",
 });
+const LINK_COPY = Object.freeze({ kind: SHARED.filter, options: "Share filter", chooseApp: "Choose an app for this filter link." });
+const PHOTO_COPY = Object.freeze({ kind: "Photo", name: "Your photo", options: "Share photo", chooseApp: "Choose an app for this photo." });
 const RECENT = 6, CHAT_PAGES = 5, CHAT_PAGE = 100, PEOPLE_BATCH = 50, STARTS = 6;
 
 export const sendTitle = (names) => (names.length === 1 ? `Send to ${names[0]}` : names.length ? `Send to ${names.length} chats` : "Send");
@@ -74,29 +78,56 @@ async function readRecipients(api, userId, signal) {
     return { chats, people };
 }
 
-/** @returns {{ close(): void }} */
-export function openFilterShare(context, { filter, extra = null }) {
+/** A filter's link. @returns {{ close(): void }} */
+export const openFilterShare = (context, { filter, extra = null }) => openShare(context, { filter, extra });
+
+/**
+ * A photo just taken with `filter` on. People chosen get their chats here, as
+ * for a link; then the sheet goes and `send` has the camera send the photo to
+ * `chatIds`, as on the iPhone, where the camera closes with no "Sent" step.
+ * `people` is always empty (they are chats by then) and `story` false: a Valid
+ * Story is Post it's. `story: false` in the options leaves out the story card.
+ * `host`: the camera's review, as the camera's own part is hidden by then.
+ * @param {{ host?: Element, photo: { blob: Blob, thumbnail?: Blob | null }, filter: object, story?: boolean, send: (to: { chatIds: string[], people: [], story: false }) => void }} options
+ * @returns {{ close(): void }}
+ */
+export const openPhotoShare = (context, { host = context.host, photo, filter, story = true, send }) => openShare(context, { host, filter, photo, story, sendPhoto: send });
+
+function openShare(context, { host = context.host, filter, extra = null, photo = null, story = false, sendPhoto = null }) {
     const api = context.chatAPI || null, owner = ownerOf(context), userId = api ? String(api.user?.id || owner) : owner;
     const usage = context.usage || createFilterUsage({ api: context.api });
     const state = { view: api ? "friends" : "options", loading: true, query: "", sending: false, message: "", limit: PEOPLE_BATCH, recipients: { chats: [], people: [] }, chosen: new Map(), started: new Map(), startIds: new Map() };
     const sheet = openSheet({
-        host: context.host, className: "filter-sheet filter-share", labelledby: "filter-share-title",
+        host, className: "filter-sheet filter-share", labelledby: "filter-share-title",
         onBack: () => { if (state.sending) return true; if (state.view !== "options" || !api) return false; show(state.before || "friends"); return true; },
     });
     const { signal } = sheet, current = () => !signal.aborted && ownerOf(context) === owner;
+    const words = photo ? PHOTO_COPY : LINK_COPY;
+    const photoFile = photo && new File([photo.blob], `valid-${Date.now()}.jpg`, { type: photo.blob.type || "image/jpeg" });
+    // Where the browser has no share sheet, a link can still be copied; a photo has Save under the camera's review.
+    const system = photo ? Boolean(navigator.canShare?.({ files: [photoFile] })) : typeof navigator.share === "function";
 
     // The parts that stay while others change.
     const heading = make("h2", { id: "filter-share-title", tabindex: "-1" }), leave = make("button", { onclick: () => { if (state.view === "options" && api) show(state.before || "friends"); else void sheet.close(); } });
     const header = make("header", { className: "filter-share-header" }, [heading, leave]);
-    const card = make("div", { className: "filter-share-card" }, [thumbnail(filter, { art: true }), make("span", {}, [make("small", { text: SHARED.filter }), make("strong", { text: filter.name })])]);
+    const card = make("div", { className: "filter-share-card" }, [photo ? photoPlate() : thumbnail(filter, { art: true }), make("span", {}, [make("small", { text: words.kind }), make("strong", { text: photo ? words.name : filter.name })])]);
     const message = make("p", { className: "filter-share-message", role: "status" });
     const chosenRow = make("div", { className: "filter-share-chosen" }), results = make("div", { className: "filter-share-list" });
     const field = make("input", { type: "text", inputmode: "search", enterkeyhint: "search", placeholder: COPY.search, "aria-label": COPY.search, autocomplete: "off", autocapitalize: "none", spellcheck: "false", oninput: () => { state.query = field.value; state.limit = PEOPLE_BATCH; drawList(); } });
     const clear = make("button", { icon: "close-circle-filled", "aria-label": SHARED.clearSearch, onclick: () => { state.query = field.value = ""; drawList(); field.focus(); } });
     const send = action("", () => void submit());
-    const chips = make("div", { className: "filter-share-chips" }, [chip(COPY.more, { onclick: () => show("options") }), chip(COPY.copy, { onclick: () => void copy() })]);
+    const chips = make("div", { className: "filter-share-chips" }, [(system || !photo) && chip(COPY.more, { onclick: () => show("options") }), !photo && chip(COPY.copy, { onclick: () => void copy() })]);
+    const storyCard = photo && story && filter ? storyCardSection({
+        photo: photo.blob, filter, username: api?.user?.username, signal, onShared: shared, haptic: context.haptic,
+        own: async () => (await context.api.mine()).some(({ id }) => id === filter.id),
+    }) : null;
     const scroll = make("div", { className: "filter-scroll" });
 
+    function photoPlate() {
+        const url = URL.createObjectURL(photo.thumbnail || photo.blob);
+        signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
+        return make("span", { className: "filter-plate is-photo", "aria-hidden": "true" }, [make("img", { src: url, alt: "", decoding: "async" })]);
+    }
     function shared() { void usage.report(filter.id, [SHARED_EVENT]); }
     function say(text) { state.message = message.textContent = text; }
     function show(view) {
@@ -106,7 +137,7 @@ export function openFilterShare(context, { filter, extra = null }) {
         const options = view === "options", sent = view === "sent";
         sheet.dialog.classList.toggle("is-fitted", options || sent);
         sheet.dialog.classList.toggle("is-sent", sent);
-        heading.textContent = sent ? COPY.sentTitle : options ? COPY.options : COPY.friends;
+        heading.textContent = sent ? COPY.sentTitle : options ? words.options : COPY.friends;
         const goesBack = options && api;
         leave.innerHTML = ""; leave.append(...make("i", { icon: goesBack ? "back" : "close" }).childNodes);
         leave.setAttribute("aria-label", goesBack ? COPY.back : SHARED.close);
@@ -114,13 +145,11 @@ export function openFilterShare(context, { filter, extra = null }) {
         // `extra`: a filter just made has its Show in Explore row under Send.
         const footer = make("footer", { className: "filter-share-send" }, [message, send, extra]);
         if (options) {
-            // Where the browser has no share sheet, the link can still be copied.
-            const system = typeof navigator.share === "function";
-            scroll.replaceChildren(card, ...(system ? [make("p", { text: COPY.chooseApp }), action(COPY.open, () => void openSystem())] : []), make("button", { className: "filter-quiet", text: COPY.copy, onclick: () => void copy() }), message);
+            scroll.replaceChildren(card, ...(system ? [make("p", { text: words.chooseApp }), action(COPY.open, () => void openSystem())] : []), ...(photo ? [] : [make("button", { className: "filter-quiet", text: COPY.copy, onclick: () => void copy() })]), message);
         } else if (sent) {
             scroll.replaceChildren(card, message, make("button", { className: "filter-quiet", text: COPY.more, onclick: () => show("options") }), action(COPY.done, () => void sheet.close()));
         } else {
-            scroll.replaceChildren(card, chips, chosenRow, make("div", { className: "filter-search", icon: "search" }, [field, clear]), results);
+            scroll.replaceChildren(...(storyCard ? [storyCard] : []), card, ...(chips.children.length ? [chips] : []), chosenRow, make("div", { className: "filter-search", icon: "search" }, [field, clear]), results);
         }
         sheet.dialog.replaceChildren(header, scroll, ...(options || sent ? [] : [footer]));
         if (!options && !sent) drawList();
@@ -187,7 +216,8 @@ export function openFilterShare(context, { filter, extra = null }) {
         shared();
     }
     async function openSystem() {
-        try { await navigator.share({ url: filter.shareURL }); shared(); } catch (error) { if (error?.name !== "AbortError" && current()) say(userMessage(error)); }
+        // A photo that leaves this way isn't a share of its filter.
+        try { if (photo) await navigator.share({ files: [photoFile] }); else { await navigator.share({ url: filter.shareURL }); shared(); } } catch (error) { if (error?.name !== "AbortError" && current()) say(userMessage(error)); }
     }
 
     /** One chat for each chosen person, six at a time; ones started already are kept for another try. */
@@ -210,9 +240,16 @@ export function openFilterShare(context, { filter, extra = null }) {
         drawList();
         try {
             if (!await startChats(chosen.filter(({ person }) => person))) { if (current()) say(COPY.startFailed); return; }
+            const chatIds = chosen.map(({ id, person }) => (person ? state.started.get(id) : id));
+            if (photo) {
+                if (!current()) return;
+                await sheet.close();
+                if (ownerOf(context) === owner) void sendPhoto({ chatIds, people: [], story: false });
+                return;
+            }
             const key = `${owner}:${filter.id}`, delivery = deliveries.get(key) || createLinkDelivery();
             deliveries.set(key, delivery);
-            await delivery.deliver(chosen.map(({ id, person }) => (person ? state.started.get(id) : id)), async (chatId, requestId) => {
+            await delivery.deliver(chatIds, async (chatId, requestId) => {
                 if (ownerOf(context) !== owner) throw new Error("");
                 await api.sendChatMessage(userId, chatId, { body: filter.shareURL, client_request_id: requestId, reply_to_message_id: null });
             });

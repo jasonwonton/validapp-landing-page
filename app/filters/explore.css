@@ -174,3 +174,42 @@
 .filter-share-message { color: var(--muted); font-size: 13px; }
 .filter-share-message:empty { display: none; }
 .filter-share.is-sent .filter-share-message { color: var(--ink); font-size: 16px; }
+
+/* A photo's story card (CameraFilterStoryShareSection). */
+.filter-plate.is-photo { padding: 0; }
+.filter-plate.is-photo > img { object-fit: cover; }
+.filter-story { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; border-radius: 16px; background: color-mix(in srgb, var(--aqua) 45%, transparent); }
+.filter-story-top { display: flex; align-items: center; gap: 12px; }
+.filter-story-card { display: grid; flex: none; width: 72px; height: 128px; overflow: hidden; place-items: center; border-radius: 14px; background: var(--aqua); }
+.filter-story-card img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.filter-story-top > div { display: grid; flex: 1; gap: 4px; min-width: 0; }
+.filter-story-top strong { font-size: 18px; font-weight: 400; }
+.filter-story-line { color: var(--muted); font-size: 14px; }
+.filter-story-note { color: var(--muted); font-size: 13px; }
+.filter-story-note.is-error { color: var(--danger-text); }
+.filter-story-note:empty { display: none; }
+.filter-story-apps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+.filter-story-apps.is-waiting { opacity: .6; }
+.filter-story-apps button { display: grid; justify-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 12px; }
+.filter-story-app { position: relative; display: grid; width: 46px; height: 46px; overflow: hidden; place-items: center; border-radius: 50%; }
+.filter-story-app img { width: 100%; height: 100%; object-fit: cover; }
+.filter-story-app .ui-icon { width: 27.5px; height: 27.5px; }
+.filter-story-app.is-snapchat { background: #fffc00; }
+.filter-story-app.is-messages { background: #34c759; color: #fff; }
+.filter-story-app.is-more { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.filter-story-app > .play-spinner { position: absolute; inset: 0; box-sizing: border-box; width: 22px; height: 22px; margin: auto; border-color: rgba(255,255,255,.3); border-top-color: #fff; }
+.filter-story-app:has(> .play-spinner)::before { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.65); }
+
+/* The review after a photo taken with a made filter (CameraFilterPhotoActions): these alone, over the photo. */
+.filter-photo-actions { position: absolute; z-index: 5; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 20px 20px calc(8px + var(--safe-bottom)); border-radius: 28px 28px 0 0; background: var(--white); color: var(--ink); }
+.filter-photo-actions[hidden] { display: none; }
+.filter-photo-actions h2 { margin: 0; font-size: 24px; font-weight: 400; }
+.filter-photo-primary { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 12px; }
+.filter-photo-quiet { display: flex; justify-content: center; gap: 16px; }
+.filter-photo-quiet button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--dark-teal); font: inherit; font-size: 14px; cursor: pointer; }
+.filter-photo-quiet button:disabled { color: var(--muted); cursor: default; }
+.filter-photo-actions button:focus-visible { outline: 3px solid var(--dark-teal); outline-offset: 2px; }
+.chat-media-editor:has(> .filter-photo-actions) > :is(.chat-photo-tools, .chat-review-tools, .chat-media-review-actions, .chat-media-send-count, .view-once-hint) { display: none; }
+.chat-camera-sheet .chat-media-editor:has(> .filter-photo-actions) > .chat-media-status { top: max(12px, env(safe-area-inset-top)); bottom: auto; }
+/* Out of the way while a caption is typed, as the usual tools are (camera.css). */
+.chat-media-editor:has(.review-caption-editor) > .filter-photo-actions { visibility: hidden; }

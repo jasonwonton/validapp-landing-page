@@ -7,6 +7,7 @@ import { forgetFilterShare, keepFilterLink, openFilterLink, pendingFilterLink, s
 import { countsLine, createFilterList, drawnBox, FILTER_REPORT_REASONS, ownerOf, wearsLine, wordScale } from "../../app/filters/page.js";
 import { KINDS, searchTerm } from "../../app/filters/explore.js";
 import { createLinkDelivery, recentChats, sendTitle } from "../../app/filters/share.js";
+import { storyLine, storyMessage } from "../../app/filters/story-card.js";
 import { createFilterUsage, SHARED, uses } from "../../app/filters/usage.js";
 import { addedFilters, filterName } from "../../app/filters/yours.js";
 
@@ -219,4 +220,10 @@ test("a drawing is cut to what is drawn, with a small margin", () => {
     assert.deepEqual(drawnBox(alpha, 100, 50), { x: 38, y: 8, width: 24, height: 14 });
     assert.equal(drawnBox(() => 0, 10, 10), null);
     assert.deepEqual(drawnBox(() => 255, 10, 10), { x: 0, y: 0, width: 10, height: 10 });
+});
+
+test("a photo's story card says whose filter it is, and a message carries the link", () => {
+    assert.equal(storyLine(true), "Try my filter on Valid");
+    assert.equal(storyLine(false), "Try this filter on Valid");
+    assert.equal(storyMessage(true, "https://validapp.lol/f/abc"), "Try my filter on Valid \u2728 https://validapp.lol/f/abc");
 });
