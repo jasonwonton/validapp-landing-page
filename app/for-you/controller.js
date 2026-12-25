@@ -15,7 +15,7 @@ import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
 import { followersOnlySheet, friendsLikedSheet } from "./sheets.js";
 import { reactionNotice } from "./reposts.js";
-import { endPageMarkup, followBadgeMarkup, friendsLikedMarkup } from "./view.js";
+import { captionMarkup, endPageMarkup, followBadgeMarkup } from "./view.js";
 import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { readCards } from "./api.js";
 import { photoAnswered, photoDoubted, photosFor } from "./photos.js";
@@ -86,7 +86,11 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         onActive: ({ post, previous }) => {
             if (!shown) return;
             void recheck([post]);
-            if (previous && previous.id !== post?.id) endShowing({ pagedAway: true });
+            if (previous && previous.id !== post?.id) {
+                endShowing({ pagedAway: true });
+                // Only a post swiped away closes its caption, not one under a sheet.
+                setCaption(pager.page(previous.id), false);
+            }
             if (place?.post !== post) place = null;
             if (post && current?.post.id !== post.id) beginShowing(post);
             void askAgain(true);
@@ -1153,29 +1157,31 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (choice === "report") await withSheet(() => hooks.report(post));
     }
 
-    function toggleCaption(page, post) {
-        const caption = page.querySelector("[data-fy-caption]");
-        if (!caption) return;
-        const open = !caption.classList.contains("is-open");
-        if (open && !caption.classList.contains("is-clamped")) return;
+    /** Opens or closes a post's caption; false when nothing changed. */
+    function setCaption(page, open) {
+        const caption = page?.querySelector("[data-fy-caption]");
+        const toggle = caption?.querySelector("[data-fy-action=caption]");
+        if (!toggle || open === caption.classList.contains("is-open") || open && toggle.hidden) return false;
         caption.classList.toggle("is-open", open);
-        const toggle = caption.querySelector("[data-fy-action=caption]");
-        toggle.textContent = open ? COPY.less : COPY.more;
+        caption.querySelector("[data-fy-caption-text]").scrollTop = 0;
         toggle.setAttribute("aria-label", open ? COPY.collapseCaption : COPY.showCaption);
-        if (open && current?.post.id === post.id) current.session?.captionOpened();
+        return true;
     }
 
-    // Captions clamp at three lines; "more" shows only when one is cut off,
-    // measured once per page before it reaches the screen, never mid-swipe.
+    function toggleCaption(page, post) {
+        const open = !page.querySelector("[data-fy-caption]").classList.contains("is-open");
+        if (setCaption(page, open) && open && current?.post.id === post.id) current.session?.captionOpened();
+    }
+
+    // A caption is one line; without anything else behind it, it opens only
+    // when it is cut off, measured once per page before it reaches the screen,
+    // never mid-swipe.
     const clampObserver = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
-            clampObserver.unobserve(entry.target);
-            const text = entry.target.querySelector("[data-fy-caption-text]");
-            const clamped = Boolean(text) && text.scrollHeight > text.clientHeight + 1;
-            entry.target.classList.toggle("is-clamped", clamped);
-            const toggle = entry.target.querySelector("[data-fy-action=caption]");
-            if (toggle) toggle.hidden = !clamped;
+        for (const { isIntersecting, target } of entries) {
+            if (!isIntersecting) continue;
+            clampObserver.unobserve(target);
+            const text = target.querySelector("[data-fy-caption-text]");
+            if (text.scrollHeight > text.clientHeight + 1) target.querySelector("[data-fy-action=caption]").hidden = false;
         }
     }, { root, rootMargin: "100% 0px" });
 
@@ -1336,7 +1342,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 const post = posts.find(item => item.id === id);
                 if (!post?.liked_by_friends?.some(person => person && hooks.friendBlocked(person.user_id))) continue;
                 if (current?.post.id === id) current.friendsSheet?.close();
-                row.outerHTML = friendsLikedMarkup(likers(post));
+                const caption = row.closest("[data-fy-caption]");
+                caption.outerHTML = captionMarkup(post, { tags: hooks.discoverOn === true, likes: likers(post), open: caption.classList.contains("is-open") });
+                const redrawn = pager.page(id).querySelector("[data-fy-caption]");
+                if (redrawn) clampObserver.observe(redrawn);
             }
         },
         /** A follow changed for this profile: redraw the rail badges. */

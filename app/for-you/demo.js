@@ -64,6 +64,9 @@ const schoolMark = (id) => id === CREATORS[1].id && /[?&]fyschool=1/.test(locati
 // ?fyphotos=8: every carousel has eight photos, each with its own address.
 const LONG_CAROUSEL = Number(new URLSearchParams(globalThis.location?.search).get("fyphotos")) || 0;
 
+// ?fycaption=none: nobody wrote a caption, so a post's music or likes stand in.
+const NO_CAPTIONS = /[?&]fycaption=none/.test(globalThis.location?.search || "");
+
 function makePosts() {
     const posts = [];
     for (let n = 1; n <= 22; n += 1) {
@@ -80,7 +83,7 @@ function makePosts() {
             id: uuid(n),
             kind: carousel ? "carousel" : "video",
             audience: "everyone",
-            caption: CAPTIONS[n % CAPTIONS.length],
+            caption: NO_CAPTIONS ? "" : CAPTIONS[n % CAPTIONS.length],
             hashtags: (CAPTIONS[n % CAPTIONS.length].match(/#\w+/g) || []).map((tag) => tag.slice(1)),
             caption_mentions: CAPTIONS[n % CAPTIONS.length].includes("@maya.makes") ? [{ username: "maya.makes", identity_id: "a1000000-0000-4000-8000-000000000001" }] : [],
             created_at: new Date(Date.now() - n * 3_600_000).toISOString(),
