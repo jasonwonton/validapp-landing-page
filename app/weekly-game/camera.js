@@ -336,7 +336,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null}) {
             // The last picture stays up until the video starts.
             replay.poster=dialog.querySelector('[data-canvas]').toDataURL('image/jpeg',.7);replay.src=videoURL;
             const download=dialog.querySelector('[data-download]');download.href=videoURL;download.download=dialog.videoFile.name;
-            text(dialog,'[data-final-score]',challenge?`Best ${keepBest(release.game_id,scene.score).toLocaleString()}`:`${scene.score} ${release.rules.score_unit || 'points'}`);if(!challenge)text(dialog,'[data-replay-label]','PRACTICE');
+            text(dialog,'[data-final-score]',challenge?`Best ${keepBest(release.game_id,scene.score).toLocaleString('en-US')}`:`${scene.score} ${release.rules.score_unit || 'points'}`);if(!challenge)text(dialog,'[data-replay-label]','PRACTICE');
             show(dialog,'[data-camera]',false);show(dialog,'[data-result]',true);show(dialog,'.weekly-game-controls',false);status(challenge?'':'Practice complete. Your video is ready to share.');
             // Safari only starts a video with sound from a tap, so it begins silent there, with a way to turn it on.
             replay.muted=false;replay.play().catch(()=>{if(current!==generation)return;replay.muted=true;show(dialog,'[data-sound]',true);replay.play().catch(()=>{});});

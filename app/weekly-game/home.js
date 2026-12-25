@@ -69,7 +69,7 @@ export function createGameHome({ api, playable, onPlay, onClose = () => {} }) {
         else if (release?.score_validator === 'unranked-v1') { stats.hidden = false; stats.innerHTML = '<p class="weekly-game-home-note">Just for fun this week · No scores or leaderboard</p>'; }
         else if (board) {
             stats.hidden = false;
-            stats.innerHTML = `<div><strong>${Number(board.personal_best || 0).toLocaleString()}</strong><small>Your best</small></div><div><strong>${board.me?.rank ? `#${board.me.rank}` : '—'}</strong><small>This week</small></div>`;
+            stats.innerHTML = `<div><strong>${Number(board.personal_best || 0).toLocaleString('en-US')}</strong><small>Your best</small></div><div><strong>${board.me?.rank ? `#${board.me.rank}` : '—'}</strong><small>This week</small></div>`;
         } else stats.hidden = true;
         const play = el('[data-play]');
         play.hidden = !canPlay;

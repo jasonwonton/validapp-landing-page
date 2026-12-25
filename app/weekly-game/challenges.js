@@ -59,7 +59,7 @@ export function openChallenges({ onClose = () => {}, onVideo = null } = {}) {
     }
     function showBests() {
         const kept = bests();
-        grid.querySelectorAll('[data-challenge]').forEach(tile => { const best = Number(kept[tile.dataset.challenge]) || 0, line = tile.querySelector('small'); line.textContent = best ? `Best ${best.toLocaleString()}` : ''; line.hidden = !best; });
+        grid.querySelectorAll('[data-challenge]').forEach(tile => { const best = Number(kept[tile.dataset.challenge]) || 0, line = tile.querySelector('small'); line.textContent = best ? `Best ${best.toLocaleString('en-US')}` : ''; line.hidden = !best; });
     }
     function close(then = onClose) {
         if (!open) return;
