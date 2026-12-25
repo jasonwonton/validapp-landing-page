@@ -31,7 +31,7 @@ test("a second offline attempt can recover without leaving Chats or reloading", 
     expect(new Set(requests.map(url => url.split("#")[0])).size).toBe(1);
 });
 
-test("Try again loads the page again once a file Chats needs has failed twice", async ({ page, context }) => {
+test("Try again brings Chats back once a file it needs has failed twice, loading the page again where the browser remembers the failure", async ({ page, context }) => {
     let offline = true;
     await context.route(moduleRoute("chat/thumbhash.js"), route => offline ? route.abort("internetdisconnected") : route.continue());
     await page.goto("/app/?demo=1&signin=1&tab=chats");
@@ -43,8 +43,9 @@ test("Try again loads the page again once a file Chats needs has failed twice", 
     await expect(retry).toBeVisible();
     expect(await page.evaluate(() => window.samePage)).toBe(true);
     offline = false;
-    await Promise.all([page.waitForEvent("load"), retry.click()]);
-    expect(await page.evaluate(() => window.samePage)).toBeUndefined();
+    await retry.click();
+    // Some Chrome versions ask for the file again and Chats opens in place; the others remember the failure, so the page loads again.
+    await expect.poll(() => page.evaluate(() => !window.samePage || !document.querySelector("#chatsRoot [data-route-retry]") && !!document.querySelector("#chatsRoot .chat-row")).catch(() => false)).toBe(true);
 });
 
 test("Chats and the tabs come without the code that shows who is active", async ({ page, context }) => {

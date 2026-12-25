@@ -3,7 +3,7 @@ import { canSaveMessage } from './history.js';
 import { uiIcon } from '../ui-icons-more.js';
 import { reactionMark } from './reaction-marks.js';
 import { currentChoice } from './sticker-reactions.js';
-import { HOLD_MS, ensureLiftStyles, openLifted, pressMessage } from './message-lift.js';
+import { HOLD_MS, ensureLiftStyles, menuButton, openLifted, pressMessage } from './message-lift.js';
 
 export function messageActionsMarkup(message, { mine, olderReaders, hasLink }) {
     const id = escapeChatHTML(message.id);
@@ -69,7 +69,7 @@ export function bindMessageActions(root, { onOpen, tick } = {}) {
     root.addEventListener('pointerdown', event => {
         suppressClickUntil = 0;
         cancelHold();
-        if (!event.isPrimary || event.button !== 0 || event.target.closest('.chat-message-actions, [data-message-menu], [data-replay], audio, input, textarea, .chat-reply-preview')) return;
+        if (!event.isPrimary || event.button !== 0 || menuButton(event) || event.target.closest('.chat-message-actions, [data-replay], audio, input, textarea, .chat-reply-preview')) return;
         const bubble = event.target.closest('[data-message-bubble]');
         if (!bubble) return;
         const point = { x: event.clientX, y: event.clientY, finger: event.pointerType === 'touch' };

@@ -7772,7 +7772,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             }
             if (linkHandler?.(event, link)) return;
         }
-        const target = event.target.closest("button, a[data-open-chat], [data-view-memento]");
+        let target = event.target.closest("button, a[data-open-chat], [data-view-memento]");
+        // A finger over a message's hidden menu button tapped the message (message-lift.js).
+        if (event.pointerType === "touch" && target?.matches("[data-message-menu]")) target = null;
         if (!target) {
             if (!event.target.closest(".chat-message-actions")) closeMessageActions();
             // A failed message's own bubble retries it, not just the line under it.

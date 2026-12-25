@@ -6,7 +6,7 @@ import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { voiceBars, voicePath } from "./voice-interaction.js";
-import { HOLD_MS, hideReplyArrow, showReplyArrow } from "./message-lift.js";
+import { HOLD_MS, hideReplyArrow, menuButton, showReplyArrow } from "./message-lift.js";
 
 const VOICE_SPEEDS = [1, 1.5, 2];
 
@@ -68,11 +68,11 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
         if (gesture) { cancel(); return; }
         suppressClickUntil = 0;
         const target = event.target;
-        if (!event.isPrimary || event.button !== 0 || target.closest("input, textarea, audio, .chat-message-actions, [data-message-menu], [data-replay], .chat-reply-preview")) return;
+        if (!event.isPrimary || event.button !== 0 || menuButton(event) || target.closest("input, textarea, audio, .chat-message-actions, [data-replay], .chat-reply-preview")) return;
         const bubble = target.closest("[data-message-bubble]");
         const row = bubble?.closest("[data-message-id]");
         const actions = row && actionsFor(row);
-        const allowed = actions?.tap && (!target.closest("button, a") || target.closest(".chat-message-media.sticker"));
+        const allowed = actions?.tap && (!target.closest("button:not([data-message-menu]), a") || target.closest(".chat-message-media.sticker"));
         const previous = allowed && tap?.id === row.dataset.messageId ? tap : null;
         cancelTap();
         const g = gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, row, actions, allowed, previous, start: performance.now() };
