@@ -164,7 +164,7 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getConfig = 
     async function mount(signal) {
         stop();
         try {
-            game ||= await loadGame(release.bundle, { signal, progress: progress => set({ progress }) });
+            game ||= await loadGame(release, { signal, progress: progress => set({ progress }) });
         } catch { if (!signal.aborted) fail(COPY.download); return; }
         if (signal.aborted) return;
         token = crypto.randomUUID();

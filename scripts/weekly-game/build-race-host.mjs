@@ -13,16 +13,16 @@ for (const { sha256, byte_size } of copies) {
     if (bytes.length !== byte_size || createHash('sha256').update(bytes).digest('hex') !== sha256) throw Error(`${sha256} is not the file it was`);
 }
 
-// It answers its own parent only, and only while it is the locked frame: opened any other way this page has our
-// site's origin, and must run nothing.
+// It answers a page of this website only, and only while it is the locked frame: opened any other way this page
+// has our site's origin, and must run nothing.
 const bootstrap = `(()=>{
 if(parent===self||self.origin!=='null')return;
 const bridge='valid-race',token=location.hash.slice(1),send=m=>parent.postMessage({bridge,token,...m},'*');
 const failed=()=>send({host:'failed'});
 window.webkit={messageHandlers:{six7Game:{postMessage:m=>send({game:m})}}};
 let open=false;
-addEventListener('message',async({source,data:m})=>{
-if(source!==parent||m?.bridge!==bridge||m.token!==token)return;
+addEventListener('message',async({source,origin,data:m})=>{
+if(source!==parent||origin!==location.origin||m?.bridge!==bridge||m.token!==token)return;
 try{
 if(m.do==='open'){
 if(open)return;open=true;

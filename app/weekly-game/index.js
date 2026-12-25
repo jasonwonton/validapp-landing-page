@@ -11,7 +11,7 @@ export function createWeeklyGame(options){
         if(weeklyGameEntry(release)!=='play')return null;
         const send=options.sending?.();
         const playerOptions={...options,onVideo:send&&(video=>{home?.close();send(video);}),onClose:()=>{player=null;void home?.refresh();}};
-        if(release.game_id==='late-bell'){const {createRaceGame}=await import('../race/index.js');return createRaceGame({...playerOptions,race});}
+        if(release.runtime==='web-v1'&&release.game_id!=='rose-flight'){const {createRaceGame}=await import('../race/index.js');return createRaceGame({...playerOptions,race});}
         if(release?.runtime==='web-v1'){const {createWebGame}=await import('./web-game.js');return createWebGame(playerOptions);}
         const {createCameraWeeklyGame}=await import('./camera.js');return createCameraWeeklyGame(playerOptions);
     }
@@ -23,7 +23,7 @@ export function createWeeklyGame(options){
             const featured=chosen?{release:chosen}:await options.api.getWeeklyGame({signal:abort.signal,cameraGames});if(current!==generation)return;
             const [{weeklyGameEntry,setCameraGames},{createGameHome}]=await Promise.all([import('./compat.js'),import('./home.js')]);if(current!==generation)return;
             setCameraGames(cameraGames);
-            if(featured.release?.game_id==='late-bell'){await (await import('../race/load.js')).reach(featured.release.bundle);if(current!==generation)return;}
+            if(featured.release?.runtime==='web-v1'){await (await import('../race/load.js')).reach(featured.release);if(current!==generation)return;}
             const next=createGameHome({
                 api:options.api,
                 playable:release=>weeklyGameEntry(release)==='play',

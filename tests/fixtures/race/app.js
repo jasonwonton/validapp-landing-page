@@ -9,7 +9,7 @@ export const MAPS = JSON.parse(readFileSync(new URL("runs.json", import.meta.url
 const [{ sha256, byte_size }] = JSON.parse(readFileSync(repo("scripts/weekly-game/race-copies.json"), "utf8"));
 export const RELEASE = {
     id: "b".repeat(64), game_id: "late-bell", title: "Late Bell", runtime: "web-v1", renderer_version: 1, score_validator: "late-bell-v1",
-    max_score: 780, rules: {}, uses_profile_photo: true, bundle: { url: `https://validappcdn.com/games/made-up.six7game.json`, sha256, byte_size },
+    max_score: 780, rules: {}, uses_profile_photo: true, bundle: { url: `https://validappcdn.com/games/late-bell-${sha256}.six7game.json`, sha256, byte_size },
 };
 export const ROOM = "11111111-1111-4111-8111-111111111111", SLIP = "22222222-2222-4222-8222-222222222222", ARRIVED = "33333333-3333-4333-8333-333333333333";
 

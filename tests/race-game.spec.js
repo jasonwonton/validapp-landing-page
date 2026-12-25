@@ -352,34 +352,75 @@ test.describe("a browser that can't run it says so, and Retry or Back still work
     });
 });
 
-test.describe("a version this website has no copy of", () => {
+test.describe("a file this website has no copy of", () => {
     // The same game with a space after it: another file, with another fingerprint.
     const file = Buffer.concat([readFileSync(new URL(`../assets/weekly-game/packages/${RELEASE.bundle.sha256}.six7game.json`, import.meta.url)), Buffer.from(" ")]);
-    const sha256 = createHash("sha256").update(file).digest("hex"), url = `https://validappcdn.com/games/made-up-too.six7game.json`;
-    const release = { bundle: { url, sha256, byte_size: file.length } };
-    const open = async (page) => {
+    const sha256 = createHash("sha256").update(file).digest("hex");
+    const release = (id = RELEASE.game_id, folder = "", more = {}) => ({ game_id: id, bundle: { url: `https://validappcdn.com/games/${folder}${id}-${sha256}.six7game.json`, sha256, byte_size: file.length }, ...more });
+    /** Our file server, with or without the header that lets a page read a game. Without it a page only sees that it failed. */
+    const files = async (page, open) => {
+        const asked = [];
+        await page.route("https://validappcdn.com/games/**", (route) => {
+            asked.push(route.request().method());
+            return open ? route.fulfill({ body: file, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" } }) : route.abort();
+        });
+        return asked;
+    };
+    const home = async (page) => {
         await page.locator("[data-weekly-game-tile], [data-weekly-game-open]").first().click();
         return page.getByRole("dialog", { name: "Game of the Week" });
     };
+    const onlyInTheApp = async (screen) => {
+        await expect(screen).toContainText("This week’s game is only in the Valid iPhone app for now.");
+        await expect(screen.locator("[data-play]")).toBeHidden();
+    };
 
     test("says where to play, with no way to an empty screen", async ({ page }) => {
-        await openApp(page, { release });
-        // Without the header a page only sees that it failed.
-        await page.route(url, (route) => route.abort());
-        const home = await open(page);
-        await expect(home).toContainText("This week’s game is only in the Valid iPhone app for now.");
-        await expect(home.locator("[data-play]")).toBeHidden();
+        await openApp(page, { release: release() });
+        const asked = await files(page, false);
+        await onlyInTheApp(await home(page));
+        expect(asked).toEqual(["HEAD"]);
     });
-    test("plays without a new website, once our file server lets a page read it", async ({ page }) => {
-        const asked = [];
-        await openApp(page, { release });
-        await page.route(url, (route) => { asked.push(route.request().method()); return route.fulfill({ body: file, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" } }); });
-        await (await open(page)).getByRole("button", { name: "Play", exact: true }).click();
-        const { screen, game } = await ready(page);
-        await race(game, 1, 29);
-        await over(screen);
-        expect(asked).toEqual(["HEAD", "GET"]);
-    });
+    for (const [what, given] of [["a new version", release()], ["another tap game of ours", release("hall-dash", "", { title: "Hall Dash", score_validator: "self-reported-v1" })]])
+        test(`${what} plays without a new website, once our file server lets a page read it`, async ({ page }) => {
+            await openApp(page, { release: given });
+            const asked = await files(page, true);
+            await (await home(page)).getByRole("button", { name: "Play", exact: true }).click();
+            const { screen, game } = await ready(page);
+            await race(game, 1, 29);
+            await over(screen);
+            expect(asked).toEqual(["HEAD", "GET"]);
+        });
+    const elsewhere = { bundle: { ...release().bundle, url: release().bundle.url.replace("validappcdn.com", "files.example") } };
+    for (const [what, given] of [["another maker's game", release("studio-abc")], ["a file in the makers' folder", release("late-bell", "challenges/")],
+        ["a file under another game's name", { ...release("hall-dash"), game_id: "late-bell" }], ["a file from somewhere else", elsewhere], ["a game without a score", release("late-bell", "", { max_score: null, score_validator: "unranked-v1" })]])
+        test(`${what} can't come this way, even then`, async ({ page }) => {
+            await openApp(page, { release: given });
+            const asked = await files(page, true);
+            await onlyInTheApp(await home(page));
+            expect(asked.filter((method) => method === "GET")).toEqual([]);
+        });
+});
+
+test("only a page of this website can run anything in the locked frame", async ({ page, baseURL }) => {
+    const { HOST } = await import("../app/race/files.js"), frame = new URL(HOST, baseURL).href;
+    const embed = async (from) => {
+        await page.goto(from);
+        return page.evaluate((src) => new Promise((done) => {
+            const heard = [], inside = document.createElement("iframe");
+            inside.sandbox = "allow-scripts"; inside.src = `${src}#token`;
+            addEventListener("message", ({ data }) => {
+                heard.push(data.host || data.game);
+                if (data.host === "ready") { inside.contentWindow.postMessage({ bridge: "valid-race", token: "token", do: "open", script: "webkit.messageHandlers.six7Game.postMessage('ran')", style: "", assets: {} }, "*"); setTimeout(done, 1500, heard); }
+            });
+            document.body.append(inside); setTimeout(done, 5000, heard);
+        }), frame);
+    };
+    // The same plain file under this machine's other name is another site to the browser.
+    const here = new URL("/robots.txt", baseURL), there = new URL(here);
+    there.hostname = here.hostname === "localhost" ? "127.0.0.1" : "localhost";
+    expect(await embed(here.href)).toEqual(["ready", "ran"]);
+    expect(await embed(there.href)).toEqual(["ready"]);
 });
 
 test("a link to a race for an account without the game: This race is over", async ({ page }) => {

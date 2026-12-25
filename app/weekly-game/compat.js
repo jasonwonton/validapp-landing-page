@@ -3,7 +3,7 @@
 // byte size and SHA-256 of the download) before playing.
 import { WEB_PACKAGE } from './web-assets.js';
 import { CAMERA_HOSTS } from './camera-hosts.js';
-import { canLoad as canLoadRace } from '../race/load.js';
+import { canLoad as canLoadGame } from '../race/load.js';
 
 // Public CDN package responses lack browser CORS headers, so only packages
 // mirrored on the PWA origin (hash-verified, unmodified) can be downloaded.
@@ -53,12 +53,11 @@ export function webPlayable(release) {
             && Number.isInteger(release.max_score) && Boolean(CAMERA_HOSTS[release.bundle?.sha256]) && webTracking(release.rules) && !needsNamedSounds(release.rules) && !BROKEN_PACKAGES.has(release.bundle.sha256);
     }
     if (release.runtime === 'web-v1') {
-        // The race game runs in a locked frame of its own (race/), from a file this website can read.
-        if (release.game_id === 'late-bell') return ['late-bell-v1', 'self-reported-v1'].includes(release.score_validator) && canLoadRace(release.bundle);
-        // Update notices (update-required-v1), touch games (self-reported-v1) and
-        // unranked games all arrive as web-v1; besides the race only Rose Flight runs here.
-        return release.game_id === 'rose-flight' && release.score_validator === 'rose-flight-endless-v1'
+        if (release.game_id === 'rose-flight') return release.score_validator === 'rose-flight-endless-v1'
             && release.bundle?.sha256 === WEB_PACKAGE.sha256 && release.bundle?.byte_size === WEB_PACKAGE.byteSize;
+        // Our other tap games run as they come, in a locked frame (race/), from a file this website can read. Not an
+        // update notice, and not a game without a score: the screens here all show one.
+        return Number.isInteger(release.max_score) && !release.update_notice_release_id && release.score_validator !== 'update-required-v1' && canLoadGame(release);
     }
     return false;
 }

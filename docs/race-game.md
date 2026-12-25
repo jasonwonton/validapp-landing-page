@@ -1,4 +1,4 @@
-# The race game in the web app
+# The race game, and our other tap games, in the web app
 
 Late Bell is made in the games repository folder, not here. The web app plays its finished file in the same
 screens as the iPhone app: `EasterEggWebGameView.swift`, `GameEndingBar.swift` and `LiveGameBridge.swift`.
@@ -37,6 +37,11 @@ node scripts/weekly-game/copy-race.mjs <late-bell-….six7game.json>
 That needs a website release before the server selects the new file. A version without a copy says that the game is in
 the iPhone app. Once the header is there, `reach()` in `load.js` finds out by itself and new versions need no website
 release: the frame's page holds no game.
+
+The same goes for a new tap game of ours (`web-v1`, with a score): it opens in this screen by itself. What plays is
+always the release our server selected, and only a file our own publishing script wrote:
+`https://validappcdn.com/games/<game id>-<SHA-256>.six7game.json`. A challenge from another maker has another folder
+and a `studio-` id, and never comes this way. Camera games still need `npm run games:sync` and a website release.
 
 If a map's version changed, make the tests' runs again: `node --experimental-strip-types tests/fixtures/race/make.mjs <games folder>`.
 
