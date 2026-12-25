@@ -6,9 +6,11 @@ const ASSET = /^data:(image\/(png|jpeg|webp|gif)|audio\/(mp4|mpeg|wav|ogg)|font\
 
 const FILES = 'https://validappcdn.com/games/';
 const reached = new Set();
+/** A game's id, as our server takes it. */
+export const GAME_ID = /^[a-z0-9][a-z0-9-]{0,59}$/;
 // Only our own publishing script writes a file here, under the game's id and its fingerprint. A challenge from
 // another maker has a folder of its own and an id that says so.
-const ours = ({ game_id: id, bundle }) => /^(?!studio-)[a-z0-9][a-z0-9-]{0,59}$/.test(id || '') && bundle?.url === `${FILES}${id}-${bundle.sha256}.six7game.json`;
+const ours = ({ game_id: id, bundle }) => GAME_ID.test(id || '') && !id.startsWith('studio-') && bundle?.url === `${FILES}${id}-${bundle.sha256}.six7game.json`;
 
 /** Whether this website can play this release's file: it has a copy, or our file server lets a page read it. */
 export const canLoad = ({ bundle }) => COPIES.includes(bundle?.sha256) || reached.has(bundle?.sha256);

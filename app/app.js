@@ -499,7 +499,7 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
     } catch (_) { /* Feed remains usable if the optional game request fails. */ }
 }
 
-/** A race's link (race/link.js). `room`: the chat it was in. */
+/** A race's link (race/link.js). `room`: the chat it was in. The link names no game; it is Late Bell's. */
 async function showRace(id, room = null, stillHere = () => true) {
     const sameAccount = accountScope();
     const current = () => sameAccount() && stillHere();

@@ -50,9 +50,10 @@ export async function openApp(page, server = {}, { dark = false } = {}) {
             async sendChatMessage(owner, chat, message) { log.sent.push({ chat, body: message.body }); return sendChatMessage.call(this, owner, chat, message); },
             async request(path, options = {}) {
                 if (/\/link-previews\?/.test(path) && /\/race\//.test(decodeURIComponent(path)) && said.card) return said.card;
-                if (path !== "/late-bell/live" && path !== "/late-bell/heads") return request.call(this, path, options);
+                const [live, heads] = ["live", "heads"].map((what) => `/${game?.game_id}/${what}`);
+                if (path !== live && path !== heads) return request.call(this, path, options);
                 const body = JSON.parse(options.body); log.asks.push({ path, ...body });
-                if (path === "/late-bell/heads") return { heads: Object.fromEntries(body.heads.filter((head) => !said.heads || said.heads.includes(head)).map((head) => [head, `https://validappcdn.com/profile-pictures/${head}.jpg`])) };
+                if (path === heads) return { heads: Object.fromEntries(body.heads.filter((head) => !said.heads || said.heads.includes(head)).map((head) => [head, `https://validappcdn.com/profile-pictures/${head}.jpg`])) };
                 const { op, invite, map = 1, face } = body;
                 // With a runner you come to race: a place in a room, and the line to it.
                 if (face !== undefined) return { invite: op === "find" ? null : invite ?? ROOM, map, live: { url: "wss://live.validappcdn.com/late-bell/room", pass: "a-made-up-pass" }, ...(said.racers && { racers: said.racers }) };

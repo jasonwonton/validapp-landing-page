@@ -6,7 +6,7 @@ import { gameArtMarkup } from '../weekly-game/home.js';
 import { shareResultFile, snapchatGlyph } from '../weekly-game/share.js';
 import { createBridge, readEnding } from './bridge.js';
 import { HOST } from './files.js';
-import { loadGame } from './load.js';
+import { GAME_ID, loadGame } from './load.js';
 import { smallPhoto } from './photo.js';
 import { ensureRaceStyles } from './styles.js';
 
@@ -182,8 +182,8 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getConfig = 
         // Only a small photo is passed to a game, never an account, a name or a way to our server.
         const asked = session, destination = release.uses_profile_photo === true ? await smallPhoto(getProfilePhoto(), api) : null;
         if (!dialog || asked !== session || !frame) return;
-        if (run.live === true) bridge ||= createBridge({
-            api, tell: told => send('hear', { with: told }), racing: racing => set({ racing }),
+        if (run.live === true && GAME_ID.test(release.game_id)) bridge ||= createBridge({
+            api, game: release.game_id, tell: told => send('hear', { with: told }), racing: racing => set({ racing }),
             invite: id => void sendLink(raceLink(id)),
         }); else { bridge?.end(); bridge = null; }
         send('start', { with: {
@@ -256,28 +256,27 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getConfig = 
         send('card', { id, with: { score: is.score, title: release.title } });
     }).then(async (image) => {
         if (typeof image !== 'string' || image.length > MOST_CARD || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image)) throw Error('card');
-        return new File([Uint8Array.from(atob(image.split(',')[1]), char => char.charCodeAt(0))], 'late-slip.png', { type: 'image/png' });
+        return new File([Uint8Array.from(atob(image.split(',')[1]), char => char.charCodeAt(0))], `${release.game_id}.png`, { type: 'image/png' });
     });
-    /** The link beside it: this very race, once there is a slip for it and a page behind its address. */
+    /** The link beside it, with no words of ours: this very race, once there is a slip for it and a page behind its address. */
     async function link() {
-        const plain = 'validapp.lol';
-        if (is.ending?.does !== 'tap') return plain;
+        if (!bridge || is.ending?.does !== 'tap') return '';
         try {
             const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(LINK)]);
-            const made = await api.request('/late-bell/live', { method: 'POST', body: JSON.stringify({ op: 'open', map: evidence.run?.map }), signal });
-            if (!made?.invite || made.steps !== evidence.frames) return plain;
+            const made = await api.request(`/${release.game_id}/live`, { method: 'POST', body: JSON.stringify({ op: 'open', map: evidence.run?.map }), signal });
+            if (!made?.invite || made.steps !== evidence.frames) return '';
             const page = await fetch(`/race/${made.invite}`, { method: 'HEAD', credentials: 'omit', signal });
-            return page.ok ? raceLink(made.invite) : plain;
-        } catch { return plain; }
+            return page.ok ? raceLink(made.invite) : '';
+        } catch { return ''; }
     }
     async function share(target) {
         const asked = session;
         set({ sharing: target, error: '', note: '' });
         let note = '', error = '';
         try {
-            const [file, url] = await Promise.all([drawn(), link()]);
+            const [file, text] = await Promise.all([drawn(), link()]);
             if (asked !== session || !dialog) return;
-            note = await shareResultFile(file, { target, title: release.title, text: `I got ${is.score} on ${release.title}! Play on ${url}` });
+            note = await shareResultFile(file, { target, title: release.title, text });
         } catch { picture = null; error = COPY.card; }
         if (asked === session && dialog) set({ sharing: null, note, error });
     }

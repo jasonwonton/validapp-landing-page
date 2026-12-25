@@ -258,7 +258,7 @@ test.describe("whose name and face show", () => {
         await screen.getByRole("button", { name: "Share on Snapchat" }).click();
         await expect.poll(async () => (await said(page)).shared.length).toBe(1);
         const [{ files, text: words }] = (await said(page)).shared;
-        expect(words).toMatch(new RegExp(`^I got \\d{3} on Late Bell! Play on ${link(SLIP)}$`));
+        expect(words).toBe(link(SLIP));
         expect(files.map(({ type, size }) => [type, size])).toEqual([["image/png", [1080, 1920]]]);
         const drawn = (await game.evaluate(() => window.drawn)).join(" ");
         expect(drawn).toContain("seconds");
@@ -266,14 +266,23 @@ test.describe("whose name and face show", () => {
     });
 });
 
-test("shared without a page behind the link: only our own address goes along", async ({ page }) => {
+test("the version before this one still plays, for whoever our server gives it to", async ({ page }) => {
+    const [, { sha256, byte_size }] = JSON.parse(readFileSync(new URL("../scripts/weekly-game/race-copies.json", import.meta.url), "utf8"));
+    await openApp(page, { live: true, release: { score_validator: "self-reported-v1", bundle: { ...RELEASE.bundle, sha256, byte_size } } });
+    const { screen, game } = await play(page);
+    await race(game, 1, 29);
+    await over(screen);
+    await expect(screen.locator("[data-score]")).toHaveText(/^Score: \d+$/);
+});
+
+test("shared without a page behind the link: the picture goes alone", async ({ page }) => {
     await openApp(page, { live: true, home: FRIENDS });
     const { screen, game } = await play(page);
     await race(game, 2, 29);
     await over(screen);
     await screen.getByRole("button", { name: "Share score to TikTok" }).click();
     await expect.poll(async () => (await said(page)).shared.length).toBe(1);
-    expect((await said(page)).shared[0].text).toMatch(/^I got \d{3} on Late Bell! Play on validapp\.lol$/);
+    expect((await said(page)).shared[0]).toMatchObject({ text: "", files: [{ type: "image/png" }] });
 });
 
 test("the game's frame has no sign-in, storage, network or way out", async ({ page }) => {
@@ -391,6 +400,19 @@ test.describe("a file this website has no copy of", () => {
             await over(screen);
             expect(asked).toEqual(["HEAD", "GET"]);
         });
+    test("another live game of ours talks to our server at its own address, and shares what it drew", async ({ page }) => {
+        await openApp(page, { live: true, home: FRIENDS, release: release("hall-dash", "", { title: "Hall Dash" }) });
+        await files(page, true);
+        await (await home(page)).getByRole("button", { name: "Play", exact: true }).click();
+        const { screen, game } = await ready(page);
+        await race(game, 2, 29);
+        await over(screen);
+        await screen.getByRole("button", { name: "Share score to TikTok" }).click();
+        await expect.poll(async () => (await said(page)).shared.length).toBe(1);
+        const { asks, shared } = await said(page);
+        expect(shared[0]).toMatchObject({ title: "Hall Dash", text: "", files: [{ name: "hall-dash.png" }] });
+        expect(new Set(asks.map(({ path }) => path))).toEqual(new Set(["/hall-dash/live", "/hall-dash/heads"]));
+    });
     const elsewhere = { bundle: { ...release().bundle, url: release().bundle.url.replace("validappcdn.com", "files.example") } };
     for (const [what, given] of [["another maker's game", release("studio-abc")], ["a file in the makers' folder", release("late-bell", "challenges/")],
         ["a file under another game's name", { ...release("hall-dash"), game_id: "late-bell" }], ["a file from somewhere else", elsewhere], ["a game without a score", release("late-bell", "", { max_score: null, score_validator: "unranked-v1" })]])

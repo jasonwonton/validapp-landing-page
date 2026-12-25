@@ -22,11 +22,12 @@ export function readEnding({ text, faces, does, again }) {
 /**
  * @param {object} options
  * @param {object} options.api ValidAPI
+ * @param {string} options.game the release's game id, checked: its live addresses are `/<game>/live` and `/<game>/heads`
  * @param {(told: object) => void} options.tell to the game (`Six7Game.hear`)
  * @param {(race: string) => void} options.invite the game wants a link sent to a chat
  * @param {(on: boolean) => void} options.racing in a race with people, which nobody can pause
  */
-export function createBridge({ api, tell, invite, racing }) {
+export function createBridge({ api, game, tell, invite, racing }) {
     let offer = null, line = null, ended = false;
     const post = async (path, body) => {
         try { return { status: 200, answer: await api.request(path, { method: 'POST', body: JSON.stringify(body), timeoutMs: WAIT }) }; }
@@ -38,7 +39,7 @@ export function createBridge({ api, tell, invite, racing }) {
     async function ask(id, said) {
         const body = { op: said?.op, map: whole(said?.map), invite: uuid(said?.invite), match: uuid(said?.match), face: whole(said?.face) };
         if (!['find', 'open', 'join'].includes(body.op)) return;
-        const { status, answer } = await post('/late-bell/live', body);
+        const { status, answer } = await post(`/${game}/live`, body);
         if (ended) return;
         if (!answer || typeof answer !== 'object') { tell({ id, status: status === 200 ? 0 : status }); return; }
         const { live, ...ticket } = answer;
@@ -47,7 +48,7 @@ export function createBridge({ api, tell, invite, racing }) {
         tell({ id, status, ticket });
     }
     async function photos(id, heads) {
-        const { answer } = await post('/late-bell/heads', { heads });
+        const { answer } = await post(`/${game}/heads`, { heads });
         const found = {};
         await Promise.all(Object.entries(answer?.heads || {}).filter(([head]) => heads.includes(head)).map(async ([head, url]) => {
             const photo = await smallPhoto(url, api);

@@ -22,7 +22,10 @@ screens as the iPhone app: `EasterEggWebGameView.swift`, `GameEndingBar.swift` a
   page in it runs nothing when it is opened any other way.
 - The sign-in, a room's address and its pass stay in the app. The game gets answers, never the way to them.
 - A name or photo shows only where our server sent one. Without one there is a drawn runner and no words about it.
-- The picture that leaves Valid is drawn by the game and shows nobody but the player.
+- The picture that leaves Valid is drawn by the game and shows nobody but the player. The race's link goes along once it has a
+  page, with no words of ours. (The iPhone sends the picture alone.)
+- A game with a live side says so in its run (`live`). Its addresses on our server come from its id: `/<game id>/live` and
+  `/<game id>/heads`. A `/race/` link names no game and is Late Bell's.
 - The game's own words are drawn as they come (`readEnding`), after a check of their length.
 
 ## A new version of the game
