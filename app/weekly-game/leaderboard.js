@@ -29,7 +29,7 @@ export function shortName(name) {
     return parts.length > 1 ? `${parts[0]} ${Array.from(parts.at(-1))[0]}.` : String(name || '');
 }
 
-function avatar(entry) {
+export function avatar(entry) {
     const initial = (Array.from(String(entry.name || ''))[0] || '').toUpperCase();
     return `<span class="game-board-avatar" aria-hidden="true">${mediaImageMarkup(entry.picture_url, { initials: initial }) || `<span class="media-initials">${escape(initial)}</span>`}</span>`;
 }
@@ -70,3 +70,11 @@ export function boardMarkup(board, userId, { now = Date.now(), title = false, jo
     const rows = entries.slice(3).map(entry => row(entry, isMe(entry))).join('') + own;
     return `${header}<div class="game-board-podium">${podium}</div>${rows ? `<ol>${rows}</ol>` : ''}`;
 }
+
+/** Who is just above and below a player after a round (iOS CameraGamePlaceCard): the place, the photo, the first name and
+ *  the score. Inside a button, so it's read out by `spoken`. */
+export const nearMarkup = (entries, userId) => entries.map(entry => {
+    const isMe = String(entry.user_id) === String(userId);
+    return `<span class="weekly-game-neighbor${isMe ? ' me' : ''}"><i>${escape(entry.rank)}</i>${avatar(entry)}<span><small>${escape(isMe ? 'You' : String(entry.name || '').trim().split(/\s+/)[0])}</small><strong>${escape(scoreText(entry.score_text) ?? entry.score)}</strong></span></span>`;
+}).join('');
+export const spoken = (entry, userId) => `Rank ${entry.rank}, ${String(entry.user_id) === String(userId) ? 'You' : entry.name}, ${scoreText(entry.score_text) ?? `${entry.score} points`}`;

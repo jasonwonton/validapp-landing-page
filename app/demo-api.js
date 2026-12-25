@@ -63,10 +63,17 @@ export class DemoAPI {
                 { user_id: 'classmate-4', rank: 5, name: 'Eli Brooks', score: 24, picture_url: null },
             ],
             me,
+            near: [
+                { user_id: 'classmate-3', rank: 3, name: 'Ava Patel', score: 44, picture_url: photo(3) },
+                me,
+                { user_id: 'classmate-4', rank: 5, name: 'Eli Brooks', score: 24, picture_url: null },
+            ],
         };
     }
 
     async unlockWeeklyGame() { return { unlocked: true }; }
+    async startWeeklyGameRun(releaseId) { return { run_id: crypto.randomUUID(), seed: 1, version: 1, release_id: releaseId }; }
+    async finishWeeklyGameRun(_releaseId, _runId, evidence) { return { score: evidence.score ?? 0 }; }
 
     constructor() {
         assertLocalDemo();

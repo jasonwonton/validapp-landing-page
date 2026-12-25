@@ -48,6 +48,8 @@
 .weekly-game-dialog:is([data-phase="ready"],[data-phase="countdown"],[data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"],[data-phase="result"]) .weekly-game-header {position:absolute;left:0;right:0;z-index:3;border:0;background:none;color:#fff;}
 .weekly-game-dialog:is([data-phase="ready"],[data-phase="countdown"],[data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"],[data-phase="result"]) .weekly-game-header button {color:#fff;}
 .weekly-game-dialog:is([data-phase="ready"],[data-phase="countdown"],[data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"],[data-phase="result"]) .weekly-game-header strong {font-size:22px;font-weight:400;}
+/* Once a round starts, the title shows only where there is a bar for it above the picture: the score is drawn at the picture’s top. */
+@media (min-aspect-ratio: 12/25) {.weekly-game-dialog:is([data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"],[data-phase="result"]) .weekly-game-header strong {visibility:hidden;}}
 .weekly-game-dialog:is([data-phase="ready"],[data-phase="countdown"],[data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"]) .weekly-game-controls {display:none;}
 /* The panel says these; a screen reader still hears them. */
 .weekly-game-dialog:is([data-phase="ready"],[data-phase="countdown"],[data-phase="playing"],[data-phase="reaction"],[data-phase="finishing"],[data-phase="result"]:not([data-said])) .weekly-game-status {position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);}
@@ -197,12 +199,26 @@
 [data-challenge] .weekly-game-box:is([data-look="ready"],[data-look="countdown"]),.weekly-game-card {border:3px solid #000;border-radius:24px;background:var(--game-card);color:var(--ink,#000);}
 [data-challenge] .weekly-game-box[data-look="ready"] [data-line] {font-size:20px;}
 [data-challenge] .weekly-game-box:is([data-look="ready"],[data-look="countdown"]) [data-tracking].ready {color:inherit;}
-.weekly-game-card {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;width:100%;padding:14px 16px;font:14px/1.35 Jua,system-ui,sans-serif;text-align:left;cursor:pointer;}
-.weekly-game-dialog .weekly-game-card:disabled {opacity:1;cursor:default;}
+.weekly-game-card {display:grid;font:14px/1.35 Jua,system-ui,sans-serif;text-align:center;}
+.weekly-game-card button {border:0;background:none;color:inherit;font:inherit;cursor:pointer;}
+.weekly-game-card [data-board] {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:14px 16px;text-align:left;}
+.weekly-game-dialog .weekly-game-card [data-board]:disabled {opacity:1;cursor:default;}
+.weekly-game-card [data-board]:disabled b {grid-column:1/-1;text-align:center;}
 .weekly-game-card b {font-size:20px;font-weight:400;}
-.weekly-game-card span {display:grid;transform:rotate(-90deg);}
-.weekly-game-card .ui-icon {width:20px;height:20px;}
-.weekly-game-card small {grid-column:1/-1;text-wrap:balance;font-size:inherit;color:var(--muted,#335);}
+.weekly-game-card [data-opens] {display:grid;transform:rotate(-90deg);}
+.weekly-game-card [data-opens] .ui-icon {width:20px;height:20px;}
+.weekly-game-card > :is(small,p) {margin:0;padding:0 16px 14px;text-wrap:balance;font-size:inherit;color:var(--muted,#335);}
+.weekly-game-card > p {color:var(--danger-text,#cc211c);}
+.weekly-game-card [data-save] {min-height:44px;margin:-8px 16px 8px;font-size:17px;text-decoration:underline;}
+/* Who is just above and below the player, theirs in peach. */
+.weekly-game-near {grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;}
+.weekly-game-neighbor {display:flex;align-items:center;gap:6px;min-width:0;padding:6px 8px;border-radius:12px;--game-avatar:32px;}
+.weekly-game-neighbor i {font-style:normal;color:var(--muted,#335);}
+.weekly-game-neighbor > span:last-child {display:grid;min-width:0;line-height:1.2;}
+.weekly-game-neighbor small {overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap;}
+.weekly-game-neighbor strong {font-size:18px;font-weight:400;}
+.weekly-game-neighbor.me,.weekly-game-neighbor.me i {background:var(--peach,#ffb15e);color:#000;}
+@media (max-width:374px) {.weekly-game-neighbor {gap:4px;padding:6px 4px;--game-avatar:24px;} .weekly-game-neighbor small {font-size:12px;} .weekly-game-neighbor strong {font-size:16px;}}
 .weekly-game-places {width:min(calc(100% - 20px),480px);max-width:none;margin:auto auto 10px;padding:28px 18px calc(18px + env(safe-area-inset-bottom));border:0;border-radius:32px;background:var(--aqua,#ccf7f4);}
 .weekly-game-places[open] {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;}
 .weekly-game-places::backdrop {background:rgba(0,0,0,.45);}

@@ -157,10 +157,10 @@ function syncForYou() {
     });
 }
 // Queued watch events, an unfinished For You profile (handle and bio), what was searched and
-// tagged, the contacts invited, and a filter still being made: the account's own, so none stays
+// tagged, the contacts invited, a filter still being made and a challenge's score still to send: the account's own, so none stays
 // after a sign-out.
 const LEAVES_WITH_ACCOUNT = ["valid:forYou.outbox.", "valid:forYou.pendingProfile:", "valid:forYou.postIngestCaps.",
-    "valid:forYou.recentSearches.", "valid:forYou.recentTags.", "valid:play:suggested-invites:", "valid:filters.making."];
+    "valid:forYou.recentSearches.", "valid:forYou.recentTags.", "valid:play:suggested-invites:", "valid:filters.making.", "valid:challenge-scores."];
 function forgetForYouOutboxes() {
     try {
         for (const key of Object.keys(localStorage)) if (LEAVES_WITH_ACCOUNT.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);

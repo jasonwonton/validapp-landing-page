@@ -11,7 +11,9 @@ import { shareResultFile, snapchatGlyph } from './share.js';
 import { keepBest } from './bests.js';
 import { FULL, effortFor } from './effort.js';
 import { Readout, wantsReadout } from './readout.js';
-import { openChallengeBoard, PRACTICE } from './challenge-board.js';
+import { openChallengeBoard } from './challenge-board.js';
+import { createBoardRound, placeAtSchool, neighbors } from './score-outbox.js';
+import { nearMarkup, spoken } from './leaderboard.js';
 
 const cssURL=new URL('./styles.css',import.meta.url).href;
 const text=(root,selector,value)=>{ root.querySelector(selector).textContent=String(value ?? ''); };
@@ -21,12 +23,12 @@ const color=(v,fallback)=>/^#[a-fA-F0-9]{6}$/.test(v||'')?v:fallback;
 const WIDTH=720,HEIGHT=1280;
 const clamp=(v,lo,hi,fallback)=>Number.isFinite(v)?Math.min(hi,Math.max(lo,v)):fallback;
 
-/** Under a challenge's video, as iOS CameraGameEnding: your best, which opens the leaderboard, then Play again and Share. */
-const challengeEnding=`<div class="weekly-game-panel"><button type="button" class="weekly-game-card" data-board disabled><b data-final-score></b><span hidden>${uiIcon('chevron-down')}</span><small hidden>${PRACTICE}</small><small data-readout hidden></small></button><div class="weekly-game-pair"><button type="button" class="weekly-game-quiet" data-again>Play again</button><button type="button" class="weekly-game-primary" data-places>Share</button></div></div>
+/** Under a challenge's video, as iOS CameraGameEnding: your place, which opens the leaderboard, then Play again and Share. */
+const challengeEnding=`<div class="weekly-game-panel"><div class="weekly-game-card" aria-live="polite"><button type="button" data-board disabled><b data-final-score></b><i data-opens hidden>${uiIcon('chevron-down')}</i><span class="weekly-game-near" data-near hidden></span></button><small data-readout hidden></small><p data-save-error hidden></p><button type="button" data-save hidden>Retry saving score</button></div><div class="weekly-game-pair"><button type="button" class="weekly-game-quiet" data-again>Play again</button><button type="button" class="weekly-game-primary" data-places>Share</button></div></div>
 <dialog class="weekly-game-places" aria-label="Share"><button type="button" data-send hidden><i>${uiIcon('send')}</i>Send</button><button type="button" data-share-snapchat><i class="weekly-game-snapchat">${snapchatGlyph()}</i>Snapchat</button><a data-download download><i>${uiIcon('download')}</i>Save video</a><button type="button" data-share><i>${uiIcon('share')}</i>More</button></dialog>`;
 
 /** `onVideo` takes a finished challenge video to where it can be sent; without it there is no Send.
- *  `boards`: what reads a challenge's leaderboard. Without it there is none. */
+ *  `boards`: our server, for a challenge's leaderboard. Without it there is none, and a score stays on this device. */
 export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null,boards=null}) {
     let dialog,release,challenge=false,pkg,abort,generation=0,stream,tracker,recording,raf,wakeLock,videoURL,phase='closed',engine,evidence,scene;
     let countStart=0,playStart=0,lastPair=null,lastPairTime=-Infinity,lastHandsTime=-Infinity,lastHands=[],pointTime=-Infinity,finishing=false,hadHistory=false,overlays=[];
@@ -34,6 +36,8 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null,boards=n
     let sandbox=null;
     // The leaderboard over this challenge, while it's open.
     let board=null,boardNumber=1;
+    // A challenge's rounds on our server, its leaderboard as last read, and what the card after a round says.
+    let ranked=null,lastBoard=null,ending=null;
     // What this game watches and listens to, and this round's face and sound (v4).
     let asks=null,senses=null,ear=null,facing='user',readout=null,effort=FULL,drawnAt=-Infinity,screenMs=0,loopedAt=0;
     const game=()=>sandbox?sandbox.state:scene;
@@ -60,7 +64,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null,boards=n
     };
     function close(fromHistory=false, reloading=false) {
         if (!dialog) return;
-        generation++; abort?.abort(); board?.close(); board=null; setPhase('closed'); stopCapture(); revoke(); sandbox?.close(); sandbox=null;
+        generation++; abort?.abort(); board?.close(); board=ranked=lastBoard=ending=null; setPhase('closed'); stopCapture(); revoke(); sandbox?.close(); sandbox=null;
         const old=dialog;dialog=null;old.close();old.remove();
         document.removeEventListener('visibilitychange',visibility); window.removeEventListener('pagehide',pagehide); window.removeEventListener('popstate',popstate);
         if (!fromHistory && hadHistory && history.state?.weeklyGame) history.go(history.state.weeklyGameBoard?-2:-1);
@@ -73,9 +77,10 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null,boards=n
         const again=phase==='result';let leaving=false;
         const leave=()=>{if(!leaving){leaving=true;history.back();}};
         dialog.querySelector('[data-replay]').pause();history.pushState({...history.state,weeklyGameBoard:true},'');
-        board=openChallengeBoard({api:boards,game:release.game_id,title:release.title,board:boardNumber,parent:dialog,leave,play:()=>{if(leaving)return;leave();if(again)playAgain();}});
+        board=openChallengeBoard({round:serverRound(),user:boards.user?.id,title:release.title,shown:lastBoard,onRead:answer=>{lastBoard=answer;drawEnding();},parent:dialog,leave,play:()=>{if(leaving)return;leave();if(again)playAgain();}});
     }
-    const playAgain=()=>{revoke();show(dialog,'[data-sound]',false);show(dialog,'[data-result]',false);show(dialog,'[data-intro]',true);enableCamera();};
+    const serverRound=()=>ranked??=createBoardRound({api:boards,board:`challenge-${release.game_id}-v${boardNumber}`});
+    const playAgain=()=>{ending=null;revoke();show(dialog,'[data-sound]',false);show(dialog,'[data-result]',false);show(dialog,'[data-intro]',true);enableCamera();};
     const pagehide=()=>close(true);
     function visibility() {
         if (document.hidden && ['preparing','ready','countdown','playing','reaction','finishing'].includes(phase)) interrupt('Round interrupted when you left the game. Tap Try again to start a fresh round.');
@@ -94,7 +99,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null,boards=n
         dialog=document.createElement('dialog');dialog.className='weekly-game-dialog';dialog.setAttribute('aria-label','Weekly game');
         // The iOS camera game: Close returns to the game home, where the leaderboard lives.
         dialog.innerHTML=`<header class="weekly-game-header"><button type="button" data-close aria-label="Close game">${uiIcon('close')}</button><strong data-header-title>Weekly game</strong><button type="button" class="weekly-game-flip" data-flip aria-label="Flip camera" hidden>${uiIcon('flip')}</button></header>
-        <div class="weekly-game-content"><section data-intro class="weekly-game-intro"><span data-eyebrow class="weekly-game-eyebrow">THIS WEEK’S CHALLENGE</span><h1 data-title>Loading game…</h1><img data-instruction hidden alt="How to play the hand challenge" decoding="async" width="220" height="220"><p data-instructions></p><p data-practice class="weekly-game-practice">${PRACTICE}</p></section>
+        <div class="weekly-game-content"><section data-intro class="weekly-game-intro"><span data-eyebrow class="weekly-game-eyebrow">THIS WEEK’S CHALLENGE</span><h1 data-title>Loading game…</h1><img data-instruction hidden alt="How to play the hand challenge" decoding="async" width="220" height="220"><p data-instructions></p><p data-practice class="weekly-game-practice">Practice on web · leaderboard scores stay on iOS for now</p></section>
         <div data-camera class="weekly-game-camera" hidden><video data-source class="weekly-game-source" muted playsinline></video><canvas data-canvas width="720" height="1280" aria-label="Live camera with game score"></canvas><i class="weekly-game-hand" data-hand hidden></i><i class="weekly-game-hand" data-hand hidden></i>
             <div class="weekly-game-panel"><div class="weekly-game-box" data-box><img data-how hidden alt="" decoding="async" width="180" height="180"><strong data-count hidden></strong><p data-line></p><span data-time></span><span data-recording class="weekly-game-recording" hidden>Recording</span><p data-tracking role="status">Looking for hands…</p><p data-notice class="weekly-game-notice" hidden></p></div><div class="weekly-game-pair"><button type="button" class="weekly-game-quiet" data-board hidden>Leaderboard</button><button type="button" class="weekly-game-primary" data-start disabled>Start</button></div><button type="button" class="weekly-game-primary" data-end hidden>End round</button></div></div>
         <section data-result class="weekly-game-result" hidden><video data-replay loop playsinline aria-label="Your challenge video"></video><button type="button" class="weekly-game-sound" data-sound aria-label="Turn sound on" hidden>${uiIcon('speaker')}</button>${challenge?challengeEnding:`<div class="weekly-game-panel"><div class="weekly-game-box"><span class="weekly-game-replay-label" data-replay-label>Video replay</span><h2 data-final-score></h2><small data-readout hidden></small></div><button type="button" class="weekly-game-primary" data-send hidden>Send</button><div class="weekly-game-share-row"><button type="button" class="weekly-game-snapchat" data-share-snapchat>${snapchatGlyph()}<span>Share on Snapchat</span></button></div><div class="weekly-game-share-row secondary"><a class="weekly-game-save" data-download download>Save video</a><button type="button" class="weekly-game-more" data-share>More…</button></div><div class="weekly-game-result-actions"><button type="button" data-leaderboard>Leaderboard</button><button type="button" data-again>Play again</button></div></div>`}</section>
@@ -112,11 +117,11 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null,boards=n
         dialog.querySelector('[data-share]').onclick=()=>shareVideo('more');
         dialog.querySelector('[data-share-snapchat]').onclick=()=>shareVideo('snapchat');
         dialog.querySelectorAll('[data-board]').forEach(button=>{button.onclick=openBoard;});
+        if(challenge)dialog.querySelector('[data-save]').onclick=()=>void ending?.save();
         if(challenge){
             const places=dialog.querySelector('.weekly-game-places');dialog.querySelector('[data-places]').onclick=()=>places.showModal();
             // A tap on a place, or beside them, closes it.
             places.onclick=()=>places.close();
-            const card=dialog.querySelector('.weekly-game-card');card.disabled=!boards;card.querySelectorAll('span,small:not([data-readout])').forEach(part=>{part.hidden=!boards;});
         } else dialog.querySelector('[data-leaderboard]').onclick=()=>close();
         dialog.querySelector('[data-end]').onclick=()=>interrupt('Round ended early.');
         dialog.querySelector('[data-flip]').onclick=flipCamera;
@@ -246,6 +251,7 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null,boards=n
         const seed=crypto.getRandomValues(new Uint32Array(1))[0];
         if(sandbox){engine=null;scene=null;void sandbox.start(seed);}
         else {engine=createCameraGame();scene=engine.start({protocol:1,seed,rules:release.rules});}
+        if(challenge && boards)void serverRound().start();
         evidence=new CameraEvidence(release.rules.duration_seconds);countStart=performance.now();setPhase('countdown');pointTime=-Infinity;
         status(pkg.presentation.copy?.countdown || 'Step back. Get ready!');show(dialog,'[data-flip]',false);
         recording.audio?.resume().catch(()=>{});
@@ -362,11 +368,36 @@ export function createCameraWeeklyGame({api,onClose=()=>{},onVideo=null,boards=n
             // The last picture stays up until the video starts.
             replay.poster=dialog.querySelector('[data-canvas]').toDataURL('image/jpeg',.7);replay.src=videoURL;
             const download=dialog.querySelector('[data-download]');download.href=videoURL;download.download=dialog.videoFile.name;
-            text(dialog,'[data-final-score]',challenge?`Best ${keepBest(release.game_id,scene.score).toLocaleString('en-US')}`:`${scene.score} ${release.rules.score_unit || 'points'}`);if(!challenge)text(dialog,'[data-replay-label]','PRACTICE');
+            if(challenge)endRound(current,scene.score);else text(dialog,'[data-final-score]',`${scene.score} ${release.rules.score_unit || 'points'}`);if(!challenge)text(dialog,'[data-replay-label]','PRACTICE');
             show(dialog,'[data-camera]',false);show(dialog,'[data-result]',true);show(dialog,'.weekly-game-controls',false);status(challenge?'':'Practice complete. Your video is ready to share.');
             // Safari only starts a video with sound from a tap, so it begins silent there, with a way to turn it on.
             replay.muted=false;replay.play().catch(()=>{if(current!==generation)return;replay.muted=true;show(dialog,'[data-sound]',true);replay.play().catch(()=>{});});
         } catch(error) {if(current===generation)interrupt(error.message);}
+    }
+    /** The card after a challenge's round, as iOS placeCard: the score being saved, then your place at school this week with
+     *  who is around you, or your best alone. */
+    function endRound(current,score) {
+        const best=`Best ${keepBest(release.game_id,score).toLocaleString('en-US')}`;
+        // 67 is counted again from where the hands were. The other games report their score, so their hands stay here.
+        const sent=release.score_validator==='hand-motion-v1'?evidence.payload:{frames:release.rules.duration_seconds*60,samples:[],score};
+        const mine=ending={best,saving:false,saved:!boards,error:'',async save() {
+            if(mine.saving || mine.saved)return;
+            mine.saving=true;mine.error='';lastBoard=null;drawEnding();
+            try {const answer=await serverRound().save(sent);if(mine===ending)lastBoard=answer;mine.saved=true;}
+            catch(error) {mine.error=error?.kind?error.message:'Couldn’t save your score. Check your connection and retry.';}
+            mine.saving=false;if(mine===ending && current===generation)drawEnding();
+        }};
+        drawEnding();void mine.save();
+    }
+    function drawEnding() {
+        if(!ending || !dialog || phase!=='result')return;
+        const {best,saving,saved,error}=ending,user=boards?.user?.id,rank=saved?placeAtSchool(lastBoard,user):null,around=rank?neighbors(lastBoard,user):[];
+        const title=saving?'Saving score…':!saved?'Score not saved yet':rank?`#${rank} at your school this week`:best,card=dialog.querySelector('.weekly-game-card [data-board]');
+        text(card,'[data-final-score]',title);card.disabled=!boards || !saved;show(card,'[data-opens]',!card.disabled);
+        card.querySelector('[data-near]').innerHTML=nearMarkup(around,user);show(card,'[data-near]',around.length>0);
+        if(around.length)card.setAttribute('aria-label',[title,...around.map(entry=>spoken(entry,user))].join('. '));else card.removeAttribute('aria-label');
+        text(dialog,'[data-save-error]',error);show(dialog,'[data-save-error]',Boolean(error));show(dialog,'[data-save]',!saved && !saving);
+        dialog.querySelector('[data-again]').disabled=saving;
     }
     async function shareVideo(target) {
         const file=dialog?.videoFile;if(!file)return;
