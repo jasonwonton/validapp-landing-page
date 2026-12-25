@@ -1,12 +1,5 @@
 [
   {
-    "game": "dont-laugh",
-    "sha256": "f59870705165af1a57461c14e3c01885992641213f29448e06a90308d4db0475",
-    "byte_size": 19997,
-    "camera_mode": "hand-package-v4",
-    "script_sha256": "f811ae4114cfee5d105907b39bd8b54eb48aeeebb85addd5c73c2ac267b9e03e"
-  },
-  {
     "game": "loud-duck",
     "sha256": "7878f73b20d35afab21deeb57f4718433efb3cfb2961d0b9b2882e3d0ffcf50e",
     "byte_size": 20508,
@@ -180,5 +173,110 @@
     "byte_size": 376167,
     "camera_mode": "hand-package-v2",
     "script_sha256": "e0e96e257e87ca986d8eeb00dc66284454d4c63e3ef4bbbd61556fe98397addd"
+  },
+  {
+    "game": "loud-duck",
+    "sha256": "32eca9e3d72ee562e0f8a1794f6b48c1d840618dd9cc559c3146c2a4557516b6",
+    "byte_size": 22703,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "bab12c608e93276bf8603036c6fdbb71f573a6a425f5ca5e455fe82bdb2fd4ec"
+  },
+  {
+    "game": "zoo-tryouts",
+    "sha256": "aec4ed2b88aa956449d3e999fc2a5e5e5cbe7ec83406ca42907aff2acdd13bf6",
+    "byte_size": 24972,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "ec1e5d7ac81868204e473981c9256ecd87eee15a895f261a34ab2ace4a3c6aaa"
+  },
+  {
+    "game": "long-giraffe",
+    "sha256": "7d07a03b69b0bc9be7e5787948601016a0de3afca9ba1f16db5915ec30207b50",
+    "byte_size": 23303,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "ed7942e07cc1789fcd7d9635d1f8f56ab60b4bd64da6637eae37a047c28492d1"
+  },
+  {
+    "game": "sleeping-bear",
+    "sha256": "78734eed156b884a0497bdf2162bedd9099caae35c50b819c1fa84e35720c88e",
+    "byte_size": 21702,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "ded7fe63df935c3ef2ce1cdb361385f85774bfa9bac9bcfd9c99c7df42a45002"
+  },
+  {
+    "game": "voice-elevator",
+    "sha256": "2147787e8e6c3a5917e91881c2652a7c5508d4735b9d421a178761c4f4a690a4",
+    "byte_size": 25490,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "94cfa638d0baa18191ef2c438e91fa960ffb1bd796dfb2f0a2849234abd3281e"
+  },
+  {
+    "game": "clap-back",
+    "sha256": "7a6a0a97e25a87bce411daa51c5474499e70b75abd4b9cbef856e05430950452",
+    "byte_size": 21121,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "f63da596009bbd618a45a41cf55965a2ecfa4b8c99827d71a36baac57294efcf"
+  },
+  {
+    "game": "blow-it-out",
+    "sha256": "7cebaf14c718de0633b9db1d656f7a440245aaf283edca4583451559e272bcf4",
+    "byte_size": 21394,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "5c42b3f58a4dbc9019c6dcae8989217891a324b3f057d3a9119dd17ebb48a696"
+  },
+  {
+    "game": "frog-lunch",
+    "sha256": "dbec9a6b10e4d3e2997fc2d282a4bba77e0c4c3fc95f77c7b5b77991dd100641",
+    "byte_size": 22741,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "f04d3766d201075bebbc91f002a50670123b0229bc5081161f7f30d96ea114eb"
+  },
+  {
+    "game": "berry-catch",
+    "sha256": "e532f5ee5f99049b527a567cbab64bfde8846fd1822e19abb7dfff24321dbf8c",
+    "byte_size": 380109,
+    "camera_mode": "hand-package-v2",
+    "script_sha256": "d6d3e571b797d2f565cca1db3c00e8a4675410f7bb5f942dfd6abae5f0d40791"
+  },
+  {
+    "game": "owl-stare",
+    "sha256": "39e0817f2d8f44869c8d2a5dbb41f23dc19aafc82130d3251e30a4eb7049756f",
+    "byte_size": 21702,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "f35c71fbf563b0d9a09a993edd1d5da6ab868d99d6de291346d6b1e5428ee67c"
+  },
+  {
+    "game": "brow-day",
+    "sha256": "f59cb5c8833459e88c5238f56e13c4bbd82f0c601973295712528eae07cbfae4",
+    "byte_size": 20694,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "849e5cb581a862d0e0b80661098fe088d1cbd7c654cdbcc85effb5b392a73d5c"
+  },
+  {
+    "game": "head-ball",
+    "sha256": "7b2c34b1f6e3d943bfb24c49edc6e9e027c855ec7565be31d2cb6bb0e14de0e4",
+    "byte_size": 21399,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "b9e54d09b45ca88bff42da35aa782acf761ec6270eb63f65d341a89d01216b21"
+  },
+  {
+    "game": "copy-face",
+    "sha256": "4ecb48f651485264ce34dd02f9d728fb58dd8e5be01c8df3198bd0a6461957ac",
+    "byte_size": 21841,
+    "camera_mode": "hand-package-v4",
+    "script_sha256": "f3fb47d3c770cfdd8cc73f28a67b5521026fa076c5cd9373ddd7a1bbd2f07202"
+  },
+  {
+    "game": "hoop-shot",
+    "sha256": "229dcc87d14db804c29a16a0ec41c6cc2b727805fd5c433ec46d615cffdf9447",
+    "byte_size": 377592,
+    "camera_mode": "hand-package-v2",
+    "script_sha256": "a68d3db7b90a31aa9da1f2472068f542227733ae9ef913c1cbcc974164025da5"
+  },
+  {
+    "game": "arm-sprint",
+    "sha256": "33e5ce3b6ee9cf98506a125dc17abfb9bd06e5f4e9176be28fb7928e3f31cfa7",
+    "byte_size": 379635,
+    "camera_mode": "hand-package-v2",
+    "script_sha256": "37aa2f12e426ba7ed6f0c5a2b9c4447be133028b11447666153087029d567313"
   }
 ]

@@ -31,7 +31,7 @@ test('switched off, the web plays 67 Challenge and Scuba and points every other 
     const challenges=CHALLENGES.map(({release})=>release),on=challenges.filter(webPlayable).length;
     setCameraGames(false);
     for(const game of [DEMO_RELEASE,release])assert.equal(weeklyGameEntry(game),'play');
-    for(const game of challenges)assert.equal(weeklyGameEntry(game),'app-only',game.game_id);
+    for(const game of challenges)assert.equal(weeklyGameEntry(game),['67-challenge','scuba'].includes(game.game_id)?'play':'app-only',game.game_id);
     // The hand model comes only for this profile.
     assert.equal(weeklyGameEntry({...release,rules:{...release.rules,camera_tracking:{version:1,sample_rate_hz:30,profile:'hands'}}}),'app-only');
     setCameraGames(true);
@@ -137,7 +137,9 @@ test('every published camera game is here byte for byte, with a page that runs o
 });
 
 test('the Challenges list offers every challenge the web can play, in our order',()=>{
-    assert.equal(CHALLENGES.length,17);
+    assert.equal(CHALLENGES.length,18);assert.deepEqual(CHALLENGES.slice(0,3).map(({release})=>release.game_id),['67-challenge','scuba','hand-ninja']);
+    // Deleted 12-24: not in the list, and none of its files here.
+    assert.ok(![...CHALLENGES.map(({release})=>release.game_id),...published.map(p=>p.game)].includes('dont-laugh'));
     const missing=CHALLENGES.filter(({release})=>!webPlayable(release)).map(({release})=>release.game_id);
     assert.deepEqual(missing,['zoo-tryouts'],'waits until the web can name a sound');
     for(const {dare,uses,sheet,release} of CHALLENGES){

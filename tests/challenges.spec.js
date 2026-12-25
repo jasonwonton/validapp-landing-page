@@ -53,6 +53,43 @@ test('a hand challenge opens on its camera, plays, and keeps your best on this p
     if (best !== 'Best 0') await expect(page.locator('[data-challenge="arm-sprint"] small')).toHaveText(best);
 });
 
+for (const [id, wrists] of [
+    ['67-challenge', time => { const d = .15 * Math.cos(Math.PI * time / 1000); return [.25, .5 + d, .75, .5 - d]; }],
+    ['scuba', time => [.4, .62, .72 + .1 * Math.sin(2 * Math.PI * 2.5 * time / 1000), .6]],
+]) test(`${id} opens from its picture, plays to the end, and keeps your best`, async ({ page, browserName }) => {
+    test.setTimeout(70_000); test.skip(browserName !== 'chromium', 'Synthetic browser camera is Chromium-only.');
+    await player(page);
+    // These two watch the body's wrists.
+    await page.evaluate(source => {
+        const wrists = (0, eval)(source), post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (data) {
+            if (data.type !== 'frame') return post.call(this, data);
+            data.image.close(); setTimeout(() => { if (!this.closed) this.onmessage?.({ data: { type: 'sample', timestamp: data.timestamp, pair: wrists(data.timestamp), hands: [] } }); }, 4);
+        };
+    }, `(${wrists})`);
+    const { release } = CHALLENGES.find(c => c.release.game_id === id), game = page.getByRole('dialog', { name: 'Weekly game' });
+    await page.locator(`[data-challenge="${id}"]`).click();
+    await expect(game.locator('[data-line]')).toHaveText(release.rules.instructions, { timeout: 15_000 }); await expect(game.locator('[data-tracking]')).toHaveText('Hands in view');
+    await expect(game.locator('[data-start]')).toBeEnabled({ timeout: 15_000 }); await game.locator('[data-start]').click();
+    await expect(game.locator('[data-result]')).toBeVisible({ timeout: 45_000 }); await expect(game.locator('[data-final-score]')).toHaveText(/^Best [1-9]/);
+    await expect(game).not.toContainText('PRACTICE'); await released(page); const best = await game.locator('[data-final-score]').textContent();
+    await game.getByRole('button', { name: 'Done' }).click(); await expect(page.locator(`[data-challenge="${id}"] small`)).toHaveText(best);
+});
+
+test('every picture in the list opens its game, ready to start', async ({ page, browserName }) => {
+    test.setTimeout(150_000); test.skip(browserName !== 'chromium', 'Synthetic browser camera is Chromium-only.');
+    await player(page);
+    await page.evaluate(() => { const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (data) { const say = this.onmessage; if (data.type === 'frame') this.onmessage = event => say?.({ data: { ...event.data, pair: [.4, .5, .6, .5] } }); const answer = post.call(this, data); return answer; }; });
+    const list = page.getByRole('dialog', { name: 'Challenges' }), ids = await list.locator('[data-challenge]').evaluateAll(all => all.map(tile => tile.dataset.challenge));
+    expect(ids).toEqual(CHALLENGES.map(c => c.release.game_id).filter(id => id !== 'zoo-tryouts'));
+    for (const id of ids) await test.step(id, async () => {
+        await list.locator(`[data-challenge="${id}"]`).click(); const game = page.getByRole('dialog', { name: 'Weekly game' });
+        await expect(game.locator('[data-start]'), id).toBeEnabled({ timeout: 15_000 });
+        await game.getByRole('button', { name: 'Close game' }).click(); await expect(game).toHaveCount(0); await expect(list).toBeVisible();
+    });
+    await released(page);
+});
+
 test('a sound challenge downloads no camera reader, asks for raw sound, and can be stopped early', async ({ page, browserName }) => {
     test.setTimeout(40_000); test.skip(browserName !== 'chromium', 'Synthetic browser camera is Chromium-only.');
     await player(page); await page.locator('[data-challenge="loud-duck"]').click();
