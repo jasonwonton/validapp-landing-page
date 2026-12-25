@@ -107,14 +107,14 @@ async function contactInvites(path, body) {
         if (!texted.has(body.client_request_id)) texted.set(body.client_request_id, { arrives, sent_to: phones.filter((phone) => phone !== "4155550124") });
         return texted.get(body.client_request_id);
     };
-    (window.__demoContactInviteCalls ||= []).push({ step, ...body });
+    (window.__demoContactInviteCalls ||= []).push({ step, ...body, ...(path.includes("?") && { screen: path.split("?screen=")[1] }) });
     return clone(await (window.__demoContactInvites ? window.__demoContactInvites(step, body, answer) : answer()));
 }
 
 export function createDemo() {
     return {
         async request(path, { method = "GET", body } = {}) {
-            if (/\/contact-invites(\/preview)?$/.test(path)) return contactInvites(path, body && JSON.parse(body));
+            if (/\/contact-invites(\/preview|\?screen=\w+)?$/.test(path)) return contactInvites(path, body && JSON.parse(body));
             if (!settings || !/\/contact-settings$/.test(path)) throw demoError(404, "Not Found");
             if (window.__demoContactSettingsError && method === "PUT") throw demoError(503, "Unavailable");
             return method === "PUT" ? settings.write(JSON.parse(body).web_contacts_enabled) : settings.read();

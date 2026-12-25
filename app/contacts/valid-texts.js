@@ -32,11 +32,12 @@ const lost = (error) => !error?.status || error.status === 408 || error.status >
  * @param {object} options
  * @param {object} options.host app.js's side (contactsHost)
  * @param {(path: string, options?: object) => Promise<any>} options.request
+ * @param {Map<string, { ids: string[], body: object }>} options.unsure the Sends that may have arrived, by who they were
+ *   for: asked again, each is the same request, word for word. One map for every screen.
+ * @param {string} [options.screen] a screen the server answers for, and counts, by itself
  */
-export function createValidTexts({ host, request, wait = host.demoMode ? 0 : 1000 }) {
+export function createValidTexts({ host, request, unsure, screen, wait = host.demoMode ? 0 : 1000 }) {
     let offer = null, reads = 0;
-    // A Send that may have arrived, by who it was for ({ ids, body }): asked again, it is the same request, word for word.
-    const unsure = new Map();
     const keyOf = (ids) => [...ids].sort().join();
 
     const path = (end = "") => `/users/${encodeURIComponent(host.userId())}/contact-invites${end}`;
@@ -45,7 +46,7 @@ export function createValidTexts({ host, request, wait = host.demoMode ? 0 : 100
     /** Ahead of any tap, so none waits for it. */
     async function read() {
         const own = ++reads, current = host.scope();
-        const answer = await request(path()).then(readOffer, () => null);
+        const answer = await request(path(screen && `?screen=${screen}`)).then(readOffer, () => null);
         if (own === reads && current()) offer = answer;
         return answer;
     }
@@ -115,7 +116,7 @@ export function createValidTexts({ host, request, wait = host.demoMode ? 0 : 100
             const ready = before ? ids.map((id) => before.body.texts[before.ids.indexOf(id)]) : readTexts(answer, phones);
             if (!ready || !now) return finish("messages");
             texts = ready;
-            body = before?.body || { recipient_phone_numbers: phones, client_request_id: crypto.randomUUID(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", texts };
+            body = before?.body || { recipient_phone_numbers: phones, client_request_id: crypto.randomUUID(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", texts, ...(screen && { screen }) };
             morning = now.morning;
             draw();
         }
@@ -196,6 +197,6 @@ export function createValidTexts({ host, request, wait = host.demoMode ? 0 : 100
 
     return {
         read, ask, covers,
-        reset() { offer = null; reads += 1; unsure.clear(); },
+        reset() { offer = null; reads += 1; },
     };
 }

@@ -99,6 +99,17 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
 .contacts-send .ui-sheet-confirm[aria-busy="true"] { opacity: var(--button-disabled-opacity); cursor: progress; }
 .contacts-not-texted { max-width: 528px; margin: 0 auto 8px; color: var(--muted); font-size: 15px; text-align: center; text-wrap: balance; }
 
+/* MARK: Picking in another list (pick-list.js): a circle before the name, and all of the row but its Invite is the target. */
+.play-invite-row:has(> .contacts-list-pick) { position: relative; }
+.play-invite-row:has(> [aria-checked="true"]) { border-color: var(--peach); }
+.contacts-list-pick { width: 28px; min-height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.contacts-list-pick::after { content: ""; position: absolute; inset: 0; }
+.contacts-list-pick ~ .play-invite-row-button { z-index: 1; }
+.contacts-list-pick ~ .play-invite-copy small { row-gap: 2px; }
+.play-invite-sheet > .contacts-bar { background: var(--white); }
+@media (max-width: 359px) { .contacts-list-pick + .play-invite-avatar { display: none; } }
+.earn-god-mode-dialog > .contacts-bar { position: sticky; z-index: 2; bottom: 0; }
+
 /* MARK: The Friends page's row */
 .contacts-find { width: 100%; min-height: 68px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 8px 14px 8px 12px; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .contacts-find .contacts-face { background: var(--peach); color: var(--on-peach); }
