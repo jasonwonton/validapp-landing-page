@@ -52,6 +52,10 @@ export function isWebOff(error) {
         || (code === "post_unavailable" && error?.detail?.reason === "for_you_parent_off");
 }
 
+/** One post read by itself is gone, or no longer this viewer's to see. */
+export const isGone = (error) => error?.status === 404 && !isWebOff(error)
+    && (error.detail?.code || error.detail?.detail?.code) === "post_unavailable";
+
 /** A like or public repost named a profile that is no longer the selected one (409); nothing was written. */
 export function profileChanged(error) {
     return error?.status === 409 && (error.detail?.code || error.detail?.detail?.code) === "for_you_profile_changed";
