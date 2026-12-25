@@ -5273,12 +5273,15 @@ function showAuthBrowserHelp(error, signup) {
 // Where a phone makes a new account: Android in Chrome, an iPhone in the app
 // (Jason, 12-24). Null: here. Log in stays, and a sign-up under way goes on.
 function signupElsewhere() {
+    // The app needs iOS 18.2: an older iPhone has only the web. (An iPad can say it is a Mac, with no version.)
+    // The quiz's Join Valid follows the same rule (quiz/game.js).
+    if (isAppleTouchDevice()) {
+        const [, major, minor] = navigator.userAgent.match(/ OS (\d+)_(\d+)/) || [];
+        return Number(major) * 100 + Number(minor) < 1802 ? null : "app";
+    }
     // A Smartest School score played as a guest is held by this tab alone: leaving would lose it.
     try { if (sessionStorage.getItem("valid:quiz-claim")) return null; } catch (_) { /* Nothing held. */ }
-    if (!isAppleTouchDevice()) return otherAndroidBrowser() ? "chrome" : null;
-    // The app needs iOS 18.2: an older iPhone has only the web. (An iPad can say it is a Mac, with no version.)
-    const [, major, minor] = navigator.userAgent.match(/ OS (\d+)_(\d+)/) || [];
-    return Number(major) * 100 + Number(minor) < 1802 ? null : "app";
+    return otherAndroidBrowser() ? "chrome" : null;
 }
 
 function renderSignupElsewhere() {

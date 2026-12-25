@@ -515,10 +515,17 @@ test("an iPhone too old for the app signs up here", async ({ page }) => {
     await page.goto("/app/?demo=1&signup=1");
     await signsUpHere(page);
 });
-for (const [name, browser] of [["Samsung Internet", BROWSERS[0][2]], ["an iPhone", IPHONE("18_6")]]) {
+const heldScore = { "valid:quiz-claim": JSON.stringify({ key: "a".repeat(64) }) };
+for (const [name, browser] of [["Samsung Internet", BROWSERS[0][2]], ["an iPhone too old for the app", IPHONE("18_1")]]) {
     test(`a Smartest School score waiting in this tab is not left behind: ${name}`, async ({ page }) => {
-        await actAs(page, browser, { "valid:quiz-claim": JSON.stringify({ key: "a".repeat(64) }) });
+        await actAs(page, browser, heldScore);
         await page.goto("/app/?demo=1&signup=1&quiz=rankings");
         await signsUpHere(page);
     });
 }
+test("a Smartest School score does not keep an iPhone from the app", async ({ page }) => {
+    await actAs(page, IPHONE("18_6"), heldScore);
+    await page.goto("/app/?demo=1&signup=1&quiz=rankings");
+    await expect(elsewhere(page).getByRole("link", { name: "Download on the App Store" })).toHaveAttribute("href", APP_STORE);
+    await expect(page.locator("#signupAgeWheel")).toBeHidden();
+});
