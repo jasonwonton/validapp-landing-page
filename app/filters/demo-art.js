@@ -13,6 +13,21 @@ export function demoArt(name) {
     paint(canvas.getContext("2d"), canvas.width);
     return canvas;
 }
+const addresses = new Map();
+/** A picture address for a "demo:<name>" one, `size` wide, for an <img>; null for a name that isn't here. */
+export function demoArtURL(address, size = 256) {
+    const key = `${address}@${size}`;
+    if (!addresses.has(key)) {
+        const art = demoArt(String(address).replace(/^demo:/, ""));
+        if (!art) return Promise.resolve(null);
+        const small = document.createElement("canvas");
+        small.width = size; small.height = Math.max(1, Math.round(size * art.height / art.width));
+        const ctx = small.getContext("2d");
+        ctx.imageSmoothingQuality = "high"; ctx.drawImage(art, 0, 0, small.width, small.height);
+        addresses.set(key, new Promise((resolve) => { small.toBlob((blob) => resolve(blob && URL.createObjectURL(blob)), "image/png"); }));
+    }
+    return addresses.get(key);
+}
 const scaled = (points, side) => points.map((p) => ({ x: p.x * side, y: p.y * side }));
 function shape(ctx, points, closed = true) { ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); if (closed) ctx.closePath(); }
 function glow(ctx, x, y, radius, color, alpha) {
@@ -70,13 +85,13 @@ function catFace(ctx, side) {
 }
 
 function horns(ctx) {
+    const horn = new Path2D("M70 420C90 300 130 200 226 84C238 230 224 340 176 436Q120 460 70 420Z");
     for (const flip of [1, -1]) {
-        ctx.save(); ctx.translate(256, 0); ctx.scale(flip, 1);
-        ctx.beginPath(); ctx.moveTo(70, 420); ctx.bezierCurveTo(90, 300, 130, 200, 226, 84); ctx.bezierCurveTo(238, 230, 224, 340, 176, 436); ctx.quadraticCurveTo(120, 460, 70, 420); ctx.closePath();
-        ctx.save(); ctx.clip(); ctx.fillStyle = "#E8274B"; ctx.fillRect(0, 0, 256, 512);
+        ctx.save(); ctx.translate(256, -30); ctx.scale(flip * .86, .74);
+        ctx.save(); ctx.clip(horn); ctx.fillStyle = "#E8274B"; ctx.fillRect(0, 0, 256, 512);
         ctx.fillStyle = "#FFF"; for (let y = 60; y < 480; y += 92) { ctx.save(); ctx.translate(0, y); ctx.rotate(-.42); ctx.fillRect(-60, 0, 380, 40); ctx.restore(); }
         ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.beginPath(); ctx.ellipse(130, 300, 14, 120, .35, 0, 7); ctx.fill(); ctx.restore();
-        ctx.lineWidth = 9; ctx.strokeStyle = "#7E0E26"; ctx.stroke(); ctx.restore();
+        ctx.lineWidth = 9; ctx.strokeStyle = "#7E0E26"; ctx.stroke(horn); ctx.restore();
     }
     // Lips blown wide: a ring, so the open mouth shows.
     ctx.lineWidth = 58; ctx.strokeStyle = "#FF3D6E"; ctx.beginPath(); ctx.ellipse(768, 256, 138, 118, 0, 0, 7); ctx.stroke();

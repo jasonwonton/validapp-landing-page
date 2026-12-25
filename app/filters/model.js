@@ -54,7 +54,7 @@ export function needsArt(recipe) {
  * (api.js): a kind added later is then never handed to a page that has been
  * open for a week. A kind goes in here with the code that draws it.
  */
-export const DRAWS = Object.freeze(["parts", "face_mask", "look_layer", "mouth_open", "jaw_open", "several_faces", "stickers", "particles", "grade"]);
+export const DRAWS = Object.freeze(["parts", "face_mask", "look_layer", "mouth_open", "jaw_open", "several_faces", "stickers", "particles", "grade", "skin_tint", "smooth_skin", "big_eyes", "cheeks"]);
 
 const GRADE = [["saturation", 1], ["contrast", 1], ["brightness", 0], ["bloom_intensity", 0], ["vignette_intensity", 0], ["wash_opacity", 0]];
 const GLOW_UP = [["smooth_skin", "smoothing"], ["big_eyes", "eye_enlargement"], ["cheeks", "cheek_fullness"], ["jaw", "jaw_slim"]];
@@ -91,6 +91,8 @@ export function unsupported(filter) {
     if (!recipe || recipe.render_mode !== "live_recipe") return "mode";
     if (!(recipe.schema_version >= SCHEMAS.min && recipe.schema_version <= SCHEMAS.max) || filter.minimumRenderer > RENDERER_MAX) return "version";
     for (const kind of kindsIn(recipe)) if (!DRAWS.includes(kind)) return kind;
+    const tints = recipe.semantic_effects || [];
+    if (tints.length > 1 || tints.some((effect) => effect.operation !== "tint")) return "semantic-effect";
     if (recipe.accessory_fit) return "accessory";
     if (recipe.face_treatment && !["none", "glow_up"].includes(recipe.face_treatment)) return "face-treatment";
     for (const part of drawnParts(recipe)) {

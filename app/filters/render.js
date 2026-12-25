@@ -5,10 +5,12 @@
 import { centerCrop } from "../camera/photo-pipeline.js";
 import { coverMapping, screenFace } from "../lenses/face-geometry.js";
 import { clamp, eyeFrame, smooth } from "./face-mesh.js";
+import { loadArt } from "./art.js";
 import { createFacePaint } from "./face-paint.js";
 import { createPicture } from "./gl-picture.js";
 import { HeadWarp, isWorn, layerArt, toLinear, wornLayer } from "./head-warp.js";
 import { MadeFace, look } from "./made-face.js";
+import { needsArt } from "./model.js";
 import { drawPart, drawWhole, trustedEyes } from "./parts.js";
 import { drawSymbols, particles, stickers } from "./symbols.js";
 
@@ -44,6 +46,10 @@ export function plan(recipe) {
         picture: Boolean(graded || tint || options || layer || wall || behind.length),
         /** Needs to know where the person is. */
         person: Boolean(wall || behind.length),
+        /** Needs to know where the face is: colours and drifting particles don't. */
+        face: Boolean(tint || options || layer || recipe.sticker_count > 0 && recipe.sticker_kind !== "none" || flat.some((part) => !["screen", "body"].includes(part.anchor)) || !parts.length && recipe.asset_status === "generated"),
+        /** Evens the skin itself, so the camera's own smoothing stays off (CameraSkinPassPolicy); not when it was asked to smooth. */
+        treatsFace: Boolean(options && !(options.smoothing > 0)),
     };
 }
 
@@ -53,6 +59,13 @@ export function cheekTravel(fullness, face, eyes, axis, mouthOpen, fitted) {
     if (!fitted) return travel;
     const offset = Math.abs((eyes.x - face.x - face.width / 2) * axis.x + (eyes.y - face.y - face.height / 2) * axis.y);
     return travel * clamp(1 - 2 * offset / max(1, face.width), .58, 1) * (1 - .42 * clamp(mouthOpen, 0, 1));
+}
+
+/** A saved filter ready to draw, its drawing read; null when it can't be drawn here. */
+export async function createMadeFilter(filter, { signal } = {}) {
+    const art = needsArt(filter.recipe) ? await loadArt(filter.artURL, { signal }) : null;
+    if (signal?.aborted || needsArt(filter.recipe) && !art) return null;
+    return createRecipeRenderer({ recipe: filter.recipe, art });
 }
 
 /** Null where this browser can't draw the filter (no WebGL). `art`: its drawing, an ImageBitmap or a canvas. */
@@ -162,7 +175,8 @@ export function createRecipeRenderer({ recipe, art = null, person = null } = {})
         /** For tests and the slow-phone check: waits for the picture to be drawn. */
         finish() { picture?.finish(); },
         get failed() { return wants.picture && !picture; },
-        reset() { made.reset(); mouths = []; },
+        /** A slow phone: leaves out what costs most, when there is something to leave out. */
+        lighten() { return false; },
         /**
          * Draws the filter on `ctx`, which is over the video (`preview`) or
          * holds a frame of it. `main` and `others` are the tracker's faces;
