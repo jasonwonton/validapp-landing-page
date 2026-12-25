@@ -4,11 +4,10 @@
 // card on the video. A reply to a comment has the comment on the video. A tap
 // opens the original; on a comment, "See comment" first. Loaded only for a reply.
 
-import { uiIcon } from "../ui-icons-more.js";
 import { setRuntimeStyles } from "../runtime-style.js";
 import { avatarMarkup, esc } from "./view.js";
 
-const ARROW = uiIcon("reply", "fy-icon");
+const ARROW = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.5 4.5v4C17.2 9 20.5 13.2 21 19.5c-2.2-3.3-5.3-4.8-10.5-4.8v4.3L3 11.8l7.5-7.3Z" fill="currentColor"/></svg>';
 const BUBBLE_MS = 4000;
 
 /** What the page draws, or null. A comment's own switch is the server's: it stops sending the comment. */

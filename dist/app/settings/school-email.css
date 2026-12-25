@@ -21,7 +21,7 @@
 .school-email-hint { display: inline-flex; align-items: center; gap: 4px; padding-left: 10px; border-radius: 999px; background: var(--school-email-pill); color: var(--dark-teal); font-size: 13px; }
 .school-email-slot .school-email-hint button { position: relative; width: 28px; height: 28px; justify-content: center; padding: 0; color: var(--muted); }
 .school-email-hint button::after { content: ""; position: absolute; inset: -8px; }
-.school-email-hint .ui-icon { width: 12.5px; height: 12.5px; --weight: 10.5; }
+.school-email-hint .ui-icon { width: 12px; height: 12px; stroke-width: 3; }
 .school-email-slot .school-email-badge { position: relative; gap: 6px; margin: 7px 0; padding: 5px 10px; border-radius: 999px; background: var(--school-email-pill); color: var(--dark-teal); font-size: 15px; }
 .school-email-badge::after { content: ""; position: absolute; inset: -8px 0; }
 
@@ -37,9 +37,9 @@
 .modal.school-email-sheet form, .school-email-page { display: grid; gap: 14px; padding: 4px 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
 .school-email-sheet :is(h2, h3, p) { margin: 0; font-weight: 400; overflow-wrap: anywhere; }
 .school-email-sheet :is(h2, p):focus { outline: none; }
-.school-email-sheet h2 { font-size: 26px; }
+.school-email-sheet h2 { font-size: 26px; line-height: 1.15; }
 .school-email-sheet h2 + p { margin-top: -8px; }
-.school-email-sheet p { color: var(--muted); font-size: 16px; }
+.school-email-sheet p { color: var(--muted); font-size: 16px; line-height: 1.35; }
 .school-email-sheet .form-hint { font-size: 13px; }
 .modal.school-email-sheet form input { min-height: 52px; padding: 12px 14px; border-radius: 14px; font-size: 18px; }
 .school-email-sheet [data-spam-hint] { font-size: 14px; }

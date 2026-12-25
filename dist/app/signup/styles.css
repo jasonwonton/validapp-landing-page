@@ -1,23 +1,14 @@
 .signup-grade-step > .signup-grade-other-kind {
     justify-self: center;
     min-height: 44px;
-    color: var(--link);
-    font-size: 16px;
-    text-decoration: none;
+    color: var(--dark-teal);
+    font-size: 1rem;
 }
-
-/* GradeSelectionView: plain peach tiles; the picked one is taller. */
-.signup-grade-step > h2 { font-size: 28px; }
-.signup-grade-step > .form-hint { color: var(--ink); font-size: 18px; }
-.signup-grade-step .signup-grade-option { border: 0; border-radius: 16px; }
-.signup-grade-step .signup-grade-option strong { font-size: 16px; }
-.signup-grade-step .signup-grade-option small { font-size: 12px; opacity: .8; }
-.signup-grade-step > .primary-button { width: calc(100% - 52px); }
 
 .signup-grade-step:has(.is-year, > #signupGradeState:not(.hidden)) > h2,
 .signup-major-header h2 {
     margin: 0;
-    font-size: 28px;
+    font-size: clamp(1.8rem, 8vw, 2.2rem);
     text-wrap: balance;
 }
 
@@ -70,9 +61,10 @@
 
 /* The year list scrolls at small sizes, so the picked year grows in height only. */
 .signup-grade-option.is-year.selected { transform: none; }
-.signup-grade-step .signup-grade-option.is-year strong { font-size: 20px; }
+.signup-grade-option.is-year strong { font-size: 1.25rem; }
 /* On peach in both themes (the grade labels were light-on-peach in dark). */
 .signup-grade-step .signup-grade-option small { color: var(--on-peach); }
+.signup-grade-option.is-year small { font-size: .75rem; }
 
 .signup-grade-step.is-major {
     grid-template-rows: minmax(0, 1fr);
@@ -121,7 +113,7 @@
     color: var(--muted);
 }
 
-.signup-major-clear .ui-icon { width: 21.25px; height: 21.25px; --weight: 6.4; }
+.signup-major-clear .ui-icon { width: 18px; height: 18px; }
 
 .signup-major-list {
     min-height: 0;
@@ -153,7 +145,7 @@
     border-color: var(--on-peach);
 }
 
-.signup-major-check .ui-icon { display: block; width: 27.5px; height: 27.5px; --weight: 8.8; }
+.signup-major-check .ui-icon { display: block; width: 22px; height: 22px; }
 .signup-major-option:focus-visible, .signup-grade-option.is-year:focus-visible { outline-offset: -3px; }
 
 .signup-major-empty {
@@ -166,6 +158,7 @@
 }
 
 .signup-major-actions { display: grid; gap: 4px; }
+.signup-major-actions .primary-button { margin: 0; }
 .signup-major-skip { min-height: 44px; color: var(--ink); }
 
 .keyboard-open .signup-major-logo { display: none; }
@@ -180,7 +173,7 @@
     font-size: 1.25rem;
 }
 .keyboard-open .signup-major-hint { font-size: .82rem; }
-.keyboard-open .signup-major-actions .primary-button { min-height: 50px; }
+.keyboard-open .signup-major-actions .primary-button { min-height: var(--button-height-small); }
 
 @media (max-height: 600px) {
     /* Share the top row with Back so all eight years fit on a short phone. */

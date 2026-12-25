@@ -259,11 +259,11 @@ export class ValidAPI {
         }
     }
 
-    getWeeklyGame({ cameraGames = true, ...options } = {}) {
+    getWeeklyGame(options = {}) {
         return this.request('/easter-egg/featured', {
             // Keep in sync with CAMERA_MODES in weekly-game/compat.js.
             ...options, headers: {
-                'X-Easter-Egg-Camera-Modes': `hand-package-v1,hand-package-v2${cameraGames ? ',hand-package-v4' : ''}`,
+                'X-Easter-Egg-Camera-Modes': 'hand-package-v1,hand-package-v2',
                 'X-Easter-Egg-Features': 'games-row-10-v1',
             },
         });
@@ -538,8 +538,7 @@ export class ValidAPI {
         return this.request(`/users/${userId}/poll-participation`, { method: "PUT", body: JSON.stringify({ in_polls: inPolls }) });
     }
 
-    // Privacy: Texts (GET answers {available, pick_texts, texts_to_me} and, for Play's question, ask_pick_texts and
-    // pick_text_example; PUT sends only the choices given, and from the question its source and copy).
+    // Privacy: Texts (GET answers {available, pick_texts, texts_to_me}; PUT sends only the choices given).
     getTextSettings(userId) {
         return this.request(`/users/${userId}/text-settings`);
     }

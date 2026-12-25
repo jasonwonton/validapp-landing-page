@@ -63,8 +63,7 @@ export async function exportVideo({ model, sources, sound = null, canvas, host, 
     }
 
     const heard = Boolean(sound) || clips.some((clip) => !clip.muted && sources.get(clip.source)?.hasAudio !== false);
-    // Each picture as it is drawn. Asked for 30 a second, a browser drops those a hair early and shows the one before.
-    const stream = canvas.captureStream();
+    const stream = canvas.captureStream(30);
     let audio = null;
     let output = null;
     let wake = null;
@@ -98,31 +97,14 @@ export async function exportVideo({ model, sources, sound = null, canvas, host, 
             const draw = (seconds) => {
                 const picture = player.picture();
                 if (picture.readyState < 2) return;
-                drawn = performance.now();
                 const box = fitted(picture.videoWidth, picture.videoHeight, size);
                 if (box.x > 0.5 || box.y > 0.5) { context.fillStyle = "#000"; context.fillRect(0, 0, size.width, size.height); }
                 context.drawImage(picture, box.x, box.y, box.width, box.height);
                 drawTexts(seconds);
             };
-            // A clip's frame goes on the canvas as it shows: waiting for the next tick put the picture behind the sound.
-            // About 30 a second (a 60 fps clip gives every other one), with room for frames that come unevenly.
-            const eachFrame = (video) => {
-                let room = 2;
-                let last = 0;
-                const shown = (_now, { mediaTime }) => {
-                    if (video === player.picture() && recorder.state === "recording" && player.time < total) {
-                        room = Math.min(2, room + Math.abs(mediaTime - last) * 33);
-                        last = mediaTime;
-                        if (room >= 1) { room -= 1; draw(player.time); }
-                    }
-                    video.requestVideoFrameCallback(shown);
-                };
-                video.requestVideoFrameCallback(shown);
-            };
             player = createClipPlayer({
                 host, sources,
                 connect: (element) => {
-                    if (element.requestVideoFrameCallback) eachFrame(element);
                     if (!audio) { element.muted = true; return { gain: { value: 0 } }; }
                     const volume = audio.createGain();
                     audio.createMediaElementSource(element).connect(volume).connect(output);
@@ -136,8 +118,11 @@ export async function exportVideo({ model, sources, sound = null, canvas, host, 
                 },
                 onTime: (seconds) => {
                     alive();
+                    const now = performance.now();
+                    if (now - drawn < FRAME_MS - 4 && seconds < total) return;
+                    drawn = now;
                     // At the very end the last frame is already there; a finished element may have none.
-                    if (seconds < total && performance.now() - drawn >= (player.picture().requestVideoFrameCallback ? 2 * FRAME_MS : FRAME_MS - 4)) draw(seconds);
+                    if (seconds < total) draw(seconds);
                     onProgress(Math.min(1, seconds / total));
                 },
                 onEnd: resolve,

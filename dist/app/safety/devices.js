@@ -7,14 +7,13 @@ import {
     ALL_OTHERS, DEVICES_COPY as COPY, codeMessage, confirmMessage, confirmTitle, createDevices, lastUsed, resendLabel,
 } from "./devices-model.js";
 import { PRIVACY_COPY } from "./privacy-model.js";
-import { escapeHTML } from "./privacy-shared.js";
-import { ROW_ICONS } from "./privacy-view.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { escapeHTML, svg } from "./privacy-shared.js";
+import { ROW_ICONS, TIER_ICONS } from "./privacy-view.js";
 
 const KIND_ICONS = {
-    phone: uiIcon("mobile", "privacy-glyph"),
-    web: uiIcon("globe-line", "privacy-glyph"),
-    older: uiIcon("clock-back", "privacy-glyph"),
+    phone: svg('<rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 5.5h3"/>'),
+    web: TIER_ICONS.everyone,
+    older: svg('<path d="M3.5 12.5A8.5 8.5 0 1 0 5.6 6.6L3.5 9"/><path d="M3.5 4.5V9H8"/><path d="M12 7.5V12l3 2"/>'),
 };
 const SPINNER = '<span class="feed-load-more-spinner" aria-hidden="true"></span>';
 

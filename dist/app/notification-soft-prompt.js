@@ -14,20 +14,32 @@
 //     synchronously inside the Allow tap (it asks the browser first).
 //   ensureSubscribed?(source) -> quiet re-subscribe when already granted.
 //   record?(action, source) -> fire-and-forget analytics.
-//   help({ message }) -> the steps for this phone (notification-help.js),
-//     where iOS has "Open Settings"; resolves "granted" or "denied".
+//
+// The web has no Settings deep link, so a blocked browser gets the iOS
+// "Open Settings" prompt's copy with the browser's own steps instead.
 
 export const SOFT_PROMPT_COPY = Object.freeze({
     title: "Get notified when people vote on you?",
     message: "Find out when your classmates pick you in polls!",
     allow: "Allow",
     decline: "Not now",
+    settingsTitle: "Get notified when someone votes on you?",
+    settingsMessage: "You previously turned off notifications. Enable them in your browser settings to find out when classmates pick you!",
+    settingsDone: "Got it",
+    settingsSkip: "Maybe later",
 });
 
 // iOS shouldShowSettingsPrompt: after a decline or skip, the blocked
 // variant waits a day before asking again.
 export const SETTINGS_PROMPT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const DECLINED_KEY = "valid:notification-soft-prompt:declined-at";
+
+const BROWSER_STEPS = [
+    ["Chrome on Android", "Tap the lock icon next to the address, then <strong>Permissions</strong> → <strong>Notifications</strong> → <strong>Allow</strong>."],
+    ["Installed Valid app", "Long-press the Valid icon, tap <strong>App info</strong> → <strong>Notifications</strong>, and turn them on."],
+    ["iPhone Home Screen app", "Open <strong>Settings</strong> → <strong>Notifications</strong> → <strong>Valid</strong>, and turn on <strong>Allow Notifications</strong>."],
+    ["On a computer", "Click the icon left of the address bar, then set <strong>Notifications</strong> to <strong>Allow</strong>."],
+];
 
 let bridge = null;
 let open = null;
@@ -69,13 +81,25 @@ function bellMarkup() {
     return '<img class="notification-soft-prompt-bell" src="../assets/app/notification-bell.webp" alt="" width="120" height="120" decoding="async">';
 }
 
-function presentSheet({ onAllow, onDecline }) {
+function presentSheet({ blocked, onAllow, onDecline }) {
     const dialog = document.createElement("dialog");
-    dialog.className = "ui-sheet notification-soft-prompt";
+    dialog.className = `ui-sheet notification-soft-prompt${blocked ? " blocked" : ""}`;
     dialog.setAttribute("aria-labelledby", "notificationSoftPromptTitle");
-    dialog.dataset.testid = "notificationSoftPrompt";
+    dialog.dataset.testid = blocked ? "notificationSoftPrompt.settings" : "notificationSoftPrompt";
     const copy = SOFT_PROMPT_COPY;
-    dialog.innerHTML = `<div class="ui-sheet-content notification-soft-prompt-content">
+    dialog.innerHTML = blocked
+        ? `<div class="ui-sheet-content notification-soft-prompt-content">
+            <span class="ui-sheet-grabber" aria-hidden="true"></span>
+            <h2 id="notificationSoftPromptTitle">${copy.settingsTitle}</h2>
+            ${bellMarkup()}
+            <p class="notification-soft-prompt-message">${copy.settingsMessage}</p>
+            <ol class="notification-soft-prompt-steps">${BROWSER_STEPS.map(([label, text]) => `<li><strong>${label}</strong><span>${text}</span></li>`).join("")}</ol>
+            <div class="notification-soft-prompt-stack">
+                <button class="primary-button" type="button" data-soft-prompt-allow>${copy.settingsDone}</button>
+                <button class="notification-soft-prompt-later" type="button" data-soft-prompt-decline>${copy.settingsSkip}</button>
+            </div>
+        </div>`
+        : `<div class="ui-sheet-content notification-soft-prompt-content">
             <span class="ui-sheet-grabber" aria-hidden="true"></span>
             <h2 id="notificationSoftPromptTitle">${copy.title}</h2>
             ${bellMarkup()}
@@ -119,14 +143,8 @@ export function askForNotifications({ reason = "play" } = {}) {
         try { void bridge?.ensureSubscribed?.(reason)?.catch?.(() => null); } catch (_) { /* Quiet by design. */ }
         return Promise.resolve("granted");
     }
-    if (current === "denied") {
-        if (!settingsPromptDue()) return Promise.resolve("denied");
-        writeDeclinedAt();
-        open = Promise.resolve(bridge.help?.({ message: SOFT_PROMPT_COPY.message }))
-            .then((answer) => (answer === "granted" ? "granted" : "denied"), () => "denied")
-            .finally(() => { open = null; });
-        return open;
-    }
+    if (current === "denied" && !settingsPromptDue()) return Promise.resolve("denied");
+    const blocked = current === "denied";
     open = new Promise((resolve) => {
         let settled = false;
         const finish = (dialog, result) => {
@@ -137,7 +155,13 @@ export function askForNotifications({ reason = "play" } = {}) {
             resolve(result);
         };
         presentSheet({
+            blocked,
             onAllow(dialog) {
+                if (blocked) {
+                    writeDeclinedAt();
+                    finish(dialog, "denied");
+                    return;
+                }
                 record("soft_accepted");
                 let pending;
                 try {
@@ -158,11 +182,11 @@ export function askForNotifications({ reason = "play" } = {}) {
             onDecline(dialog) {
                 if (dialog.querySelector("button:disabled")) return;
                 writeDeclinedAt();
-                record("soft_declined");
-                finish(dialog, "dismissed");
+                if (!blocked) record("soft_declined");
+                finish(dialog, blocked ? "denied" : "dismissed");
             },
         });
-        record("soft_shown");
+        if (!blocked) record("soft_shown");
     }).finally(() => { open = null; });
     return open;
 }

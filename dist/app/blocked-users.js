@@ -1,4 +1,3 @@
-import { uiIcon } from "./ui-icons-more.js";
 import { setMediaImageSource } from './media-url.js';
 import { confirmUnblock } from './safety/person-safety.js';
 
@@ -10,7 +9,7 @@ export function openBlockedUsers({ api, userId, backLabel = 'Back to profile', h
     const dialog = document.createElement('dialog');
     dialog.className = 'blocked-users-dialog';
     dialog.setAttribute('aria-label', 'Blocked');
-    dialog.innerHTML = `<header><button type="button" data-close aria-label="${backLabel}">${uiIcon("back")}</button><h2>Blocked</h2></header><div class="blocked-users-list"></div><div class="blocked-users-empty" hidden>${uiIcon("person-2-circle")}<strong>No one blocked</strong><p>People you block show up here.</p></div><p role="status" class="inline-status">Loading blocked users…</p><button type="button" class="secondary-button" data-retry hidden>Try again</button>`;
+    dialog.innerHTML = `<header><button type="button" data-close aria-label="${backLabel}">‹</button><h2>Blocked</h2></header><div class="blocked-users-list"></div><div class="blocked-users-empty" hidden><strong>No one blocked</strong><p>People you block show up here.</p></div><p role="status" class="inline-status">Loading blocked users…</p><button type="button" class="secondary-button" data-retry hidden>Try again</button>`;
     document.body.append(dialog); dialog.showModal();
     const list = dialog.querySelector('.blocked-users-list'), empty = dialog.querySelector('.blocked-users-empty'), status = dialog.querySelector('[role="status"]'), retry = dialog.querySelector('[data-retry]');
     const current = () => dialog.open && dialog.isConnected && api.user?.id === userId;
@@ -57,7 +56,6 @@ export function openBlockedUsers({ api, userId, backLabel = 'Back to profile', h
                 try {
                     await api.unblockUser(userId, profile.user_id);
                     if (!current()) return;
-                    window.ValidPreferences?.haptic?.('success');
                     profiles = profiles.filter(p => p.user_id !== profile.user_id);
                     pending = false; render(); action.textContent = '';
                 } catch (_) { if (current()) { pending = false; render(); action.textContent = 'Couldn’t unblock this person. Please try again.'; } }

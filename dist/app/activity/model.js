@@ -181,18 +181,20 @@ export function faces(item) {
     return { kind: "one", actor: actors[0], badge: actionBadge(item?.kind) };
 }
 
-/** The small mark on a single face, as an `app/ui-icons.js` name and a tone (ActivityActionBadge). */
+/**
+ * The small mark on a single face, as an `app/ui-icons.js` name and a tone.
+ * iOS also marks reposts (arrow.2.squarepath) and mentions (at); the web has
+ * no such icons yet, so those faces go without (see the activity report).
+ */
 export function actionBadge(kind) {
     switch (kind) {
-    case "profile_post_liked": case "post_liked_by_profile": case "post_liked": return { icon: "heart-filled", tone: "pink" };
+    case "profile_post_liked": case "post_liked_by_profile": case "post_liked": return { icon: "heart", tone: "pink" };
     case "profile_post_commented": case "profile_comment_replied": case "post_commented": case "post_comment_replied":
-    case "poll_commented": case "tbh_commented": return { icon: "bubble-filled", tone: "teal" };
-    case "profile_followed": case "profile_follow_approved": return { icon: "person-plus-filled", tone: "accent" };
+    case "poll_commented": case "tbh_commented": return { icon: "chat", tone: "teal" };
+    case "profile_followed": case "profile_follow_approved": return { icon: "person-badge-plus", tone: "accent" };
     case "profile_follow_requested": return { icon: "lock-filled", tone: "accent" };
-    case "profile_post_reposted": return { icon: "repost", tone: "teal" };
     case "profile_comment_video_replied": case "profile_post_video_replied": return { icon: "video", tone: "teal" };
-    case "profile_mentioned": return { icon: "at", tone: "accent" };
-    case "profile_posted": return { icon: "bell-filled", tone: "accent" };
+    case "profile_posted": return { icon: "bell", tone: "accent" };
     default: return null;
     }
 }

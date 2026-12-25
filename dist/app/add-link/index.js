@@ -14,7 +14,6 @@
 // My code, the QR code and Scan are hidden on the iPhone (the owner's call,
 // 2026-10-16: AddLinkShareButton.swift), so the web has none of them either.
 
-import { uiIcon } from "../ui-icons-more.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { showToast } from "../toast.js";
 import { userMessage } from "../user-message.js";
@@ -39,8 +38,13 @@ function ensureStylesheet() {
 }
 
 // SF Symbols look-alikes: link, person.crop.circle.badge.xmark, wifi.exclamationmark, square.and.arrow.up.
-const ICONS = { link: "link", unavailable: "person-circle-x", failed: "wifi-alert", share: "upload" };
-const icon = (name, className = "add-link-icon") => uiIcon(ICONS[name], className);
+const ICONS = {
+    link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/>',
+    unavailable: '<circle cx="11" cy="11" r="8.5"/><circle cx="11" cy="9" r="3"/><path d="M5.4 17.2c1.3-2 3.2-3 5.6-3 1.1 0 2.1.2 3 .6"/><path d="m17.5 17.5 4 4m0-4-4 4"/>',
+    failed: '<path d="M2.5 9a14 14 0 0 1 14.5-3"/><path d="M5.8 12.5a9 9 0 0 1 8.6-2.4"/><path d="M9.2 16a4 4 0 0 1 4-1"/><circle cx="12" cy="19.5" r="1" fill="currentColor" stroke="none"/><path d="M20 8v7"/><circle cx="20" cy="19" r="1" fill="currentColor" stroke="none"/>',
+    share: '<path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"/><path d="M8 10.5H6a1.5 1.5 0 0 0-1.5 1.5v7.5A1.5 1.5 0 0 0 6 21h12a1.5 1.5 0 0 0 1.5-1.5V12a1.5 1.5 0 0 0-1.5-1.5h-2"/>',
+};
+const icon = (name, className = "add-link-icon") => `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

@@ -8,27 +8,28 @@
 // by an action, so no Find friends step: the action goes through at once.
 // The web never calls `for-you-profiles/auto`.
 
-import { uiIcon } from "../ui-icons-more.js";
 import {
     MAX_PROFILES, SETUP_COPY as C, STARTS_PRIVATE, checkDraft, createJournal, createTitle, creationFailure,
     errorCode, mainPhotoPath, newRequestId, normalizedHandle, refusalMessage, setupPhase,
 } from "./setup-model.js";
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+const svg = (body) => `<svg class="fy-setup-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
+
 // SF Symbols the iPhone screen uses, drawn for the web.
 export const SETUP_ICONS = {
-    people: uiIcon("person-2-fill", "fy-setup-icon"),
-    play: uiIcon("play-box", "fy-setup-icon"),
-    globe: uiIcon("globe-line", "fy-setup-icon"),
-    personPlus: uiIcon("person-plus-filled", "fy-setup-icon"),
-    stack: uiIcon("stack", "fy-setup-icon"),
-    check: uiIcon("checkmark-circle", "fy-setup-icon"),
-    photo: uiIcon("photo", "fy-setup-icon"),
-    noPhoto: uiIcon("person-circle-x", "fy-setup-icon"),
-    problem: uiIcon("alert-circle-filled", "fy-setup-icon"),
-    note: uiIcon("info-circle-filled", "fy-setup-icon"),
-    lock: uiIcon("lock-filled", "fy-setup-icon"),
-    person: uiIcon("person-filled", "fy-setup-icon"),
+    people: svg('<circle cx="8.5" cy="8" r="3.4" fill="currentColor"/><circle cx="16.5" cy="9" r="2.8" fill="currentColor"/><path d="M2.5 19c.6-3.6 3-5.6 6-5.6s5.4 2 6 5.6Zm12.7 0c-.3-2-1.1-3.6-2.3-4.7.9-.5 2-.8 3.1-.8 2.6 0 4.6 1.8 5.2 5.5Z" fill="currentColor"/>'),
+    play: svg('<rect x="2.5" y="4.5" width="19" height="15" rx="3.5" fill="currentColor"/><path d="M10 9v6l5-3Z" fill="var(--white)"/>'),
+    globe: svg('<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3Z" fill="none" stroke="currentColor" stroke-width="2"/>'),
+    personPlus: svg('<circle cx="9.5" cy="8" r="3.6" fill="currentColor"/><path d="M3 19.5c.6-3.8 3.1-6 6.5-6s5.9 2.2 6.5 6Z" fill="currentColor"/><path d="M18.5 7v6M15.5 10h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
+    stack: svg('<rect x="7" y="7" width="13" height="13" rx="2.5" fill="currentColor"/><path d="M4 16V6.5A2.5 2.5 0 0 1 6.5 4H16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>'),
+    check: svg('<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="m8 12.3 2.7 2.7L16.2 9.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
+    photo: svg('<rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.8" fill="currentColor"/><path d="m4.5 17.5 5-4.5 3.5 3 2.5-2 4 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'),
+    noPhoto: svg('<circle cx="10.5" cy="10.5" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10.5" cy="8.5" r="2.6" fill="currentColor"/><path d="M5.6 16.2c1.2-1.8 2.9-2.7 4.9-2.7s3.7.9 4.9 2.7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16.5 16.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
+    problem: svg('<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 7v6" stroke="var(--white)" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.4" fill="var(--white)"/>'),
+    note: svg('<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 11v6" stroke="var(--white)" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="7.4" r="1.4" fill="var(--white)"/>'),
+    lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="2.2" fill="none"/>'),
+    person: svg('<circle cx="12" cy="9" r="4.2" fill="currentColor"/><path d="M4.5 20.5c.9-4 3.7-6.3 7.5-6.3s6.6 2.3 7.5 6.3Z" fill="currentColor"/>'),
 };
 
 let stylesheet = null;

@@ -1,5 +1,5 @@
 import { mediaImageMarkup } from "../media-url.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { escapeChatHTML, isGroupChatSummary, safeMediaURL, SAY_HI_WAVE } from "./models.js";
 
 const WEEK = 7 * 24 * 60 * 60_000;
@@ -97,6 +97,7 @@ export function createSayHi({ api, userId, getConfig, isBlocked, active, render,
         model.attempts.set(id, attempt);
         attempt.source = source;
         attempt.status = "sending";
+        feedback?.("light");
         changed();
         const eligible = () => allowed(model, id);
         try {

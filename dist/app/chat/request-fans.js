@@ -6,7 +6,7 @@ import { reconcileKeyedElements } from "../keyed-list.js";
 import { requestRowMarkup, escapeHTML } from "../friends/view.js";
 import { COPY as FRIENDS_COPY, sameId } from "../friends/model.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { newFollowersLine } from "./models.js";
 
 export const FANS_COPY = Object.freeze({

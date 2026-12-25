@@ -5,7 +5,6 @@
 // has no connection with the sender, and "…" (Report, Block). The Friends page
 // draws them at its top (rows, act); with Friends off they have this screen of
 // their own. Loaded when either opens; it needs the network.
-import { uiIcon } from "../ui-icons-more.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
 import { createFlows } from "../friends/flows.js";
 import { requestRowMarkup, faceMarkup, escapeHTML, icon } from "../friends/view.js";
@@ -21,7 +20,7 @@ const ASKED_AGAIN_MS = 30_000;
 const sameId = (a, b) => a != null && b != null && String(a).toLowerCase() === String(b).toLowerCase();
 
 // SF Symbol tray, for the empty card.
-const TRAY = uiIcon("tray");
+const TRAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6Z"/></svg>';
 
 /**
  * @param {object} options
@@ -123,7 +122,7 @@ export function createChatRequests({
         </article>`;
     }
 
-    const moreIcon = () => uiIcon("more");
+    const moreIcon = () => '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 
     // ChatRequestRow, the one request row everywhere.
     function rowMarkup(entry) {

@@ -1,6 +1,6 @@
 // Only an open people picker needs the whole school. Contacts remain useful
 // when the school can't load, but neither list can bypass a failed block read.
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { schoolPeople } from "../classmate-directory.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { chatPersonSubtitle, mergeChatPeople } from "./people.js";
@@ -33,14 +33,14 @@ function renderPeople({ list, query, members, groups, api, partners, conversatio
         const selected = creation.selected.includes(person.id);
         const image = safeMediaURL(person.avatar, api);
         const blocked = creation.blocked.has(person.id);
-        const button = `<button type="button" class="chat-person-row ${selected ? 'selected' : ''}" data-pick-person="${escapeChatHTML(person.id)}" aria-pressed="${selected}"><span class="chat-avatar">${image ? mediaImageMarkup(image, { initials: person.name.slice(0, 1) }) : `<span>${escapeChatHTML(person.name.slice(0, 1))}</span>`}</span><span class="chat-person-copy"><strong>${escapeChatHTML(person.name)}</strong>${blocked ? `<small class="blocked">${uiIcon("hand-filled")}You blocked them</small>` : `<small>${escapeChatHTML(chatPersonSubtitle(person, partners.has(person.id)))}</small>`}</span><span class="chat-person-check" aria-hidden="true">${uiIcon(selected ? 'checkmark-circle-filled' : 'circle-outline')}</span></button>`;
+        const button = `<button type="button" class="chat-person-row ${selected ? 'selected' : ''}" data-pick-person="${escapeChatHTML(person.id)}" aria-pressed="${selected}"><span class="chat-avatar">${image ? mediaImageMarkup(image, { initials: person.name.slice(0, 1) }) : `<span>${escapeChatHTML(person.name.slice(0, 1))}</span>`}</span><span class="chat-person-copy"><strong>${escapeChatHTML(person.name)}</strong>${blocked ? `<small class="blocked">You blocked them</small>` : `<small>${escapeChatHTML(chatPersonSubtitle(person, partners.has(person.id)))}</small>`}</span><span class="chat-person-check" aria-hidden="true">${selected ? uiIcon('check') : ''}</span></button>`;
         const action = creation.mode === "direct" && creation.friendActions?.markup(person);
         return action ? `<div class="chat-person-with-action">${button}${action}</div>` : button;
     }
 
     function groupRow(chat) {
         const selected = creation.groups.includes(chat.id);
-        return `<button type="button" class="chat-person-row ${selected ? 'selected' : ''}" data-pick-group="${escapeChatHTML(chat.id)}" aria-pressed="${selected}"><span class="chat-avatar">${conversationAvatarMarkup(chat)}</span><span class="chat-person-copy"><span class="chat-row-title"><strong>${escapeChatHTML(chat.display_name)}</strong>${streakLabelMarkup(chat)}</span><small>${Number(chat.accepted_count || 0) + Number(chat.pending_count || 0)} people</small></span><span class="chat-person-check" aria-hidden="true">${uiIcon(selected ? 'checkmark-circle-filled' : 'circle-outline')}</span></button>`;
+        return `<button type="button" class="chat-person-row ${selected ? 'selected' : ''}" data-pick-group="${escapeChatHTML(chat.id)}" aria-pressed="${selected}"><span class="chat-avatar">${conversationAvatarMarkup(chat)}</span><span class="chat-person-copy"><span class="chat-row-title"><strong>${escapeChatHTML(chat.display_name)}</strong>${streakLabelMarkup(chat)}</span><small>${Number(chat.accepted_count || 0) + Number(chat.pending_count || 0)} people</small></span><span class="chat-person-check" aria-hidden="true">${selected ? uiIcon('check') : ''}</span></button>`;
     }
 
     const newGroup = creation.mode === 'direct' && !query ? `<button type="button" class="chat-new-group-row" data-new-group><span class="chat-new-group-icon" aria-hidden="true">${uiIcon('group')}</span><span><strong>New Group</strong><small>Name it and add 2 or more people</small></span>${uiIcon('next')}</button>` : '';

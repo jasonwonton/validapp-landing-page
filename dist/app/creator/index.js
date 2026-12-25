@@ -4,7 +4,6 @@
 // (six7 app/api/creator_program.py: POST/GET /users/{id}/creator-submissions),
 // so the Valid account comes from the session and is never typed.
 // Loaded on demand; its stylesheet with it.
-import { uiIcon } from "../ui-icons-more.js";
 
 const LIBRARY_URL = "https://drive.google.com/drive/folders/1hKS7mpdqjbTuxLGs4SoMdtq8faGVRhSU?usp=drive_link";
 
@@ -26,7 +25,7 @@ const FACE_IDEAS = [
 ];
 
 // SF Symbol arrow.up.forward (the library and submission links).
-const ARROW_UP_FORWARD = uiIcon("arrow-up-right", "creator-arrow");
+const ARROW_UP_FORWARD = `<svg class="creator-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>`;
 
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -150,7 +149,7 @@ export function createCreatorProgram({ getAPI, getUserId, serverMessage }) {
 
     function submittedMarkup() {
         return `<div class="creator-offer">
-            <span class="creator-check" aria-hidden="true">${uiIcon("checkmark-circle-filled")}</span>
+            <span class="creator-check" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11"/><path d="m7 12.5 3.2 3.2L17 9"/></svg></span>
             <h2>Got it</h2>
             <p class="creator-pitch small">We'll check your views and reply within 48 hours. Hit 10k and your week of God Mode turns on by itself — nothing else to do.</p>
             <button class="primary-button" type="button" data-creator-see-submissions>See my submissions</button>
@@ -176,7 +175,7 @@ export function createCreatorProgram({ getAPI, getUserId, serverMessage }) {
         const canGoBack = view.path.length > 0 && !shown.noBack;
         dialog.innerHTML = `<div class="creator-shell">
             <header class="creator-header">
-                ${canGoBack ? `<button class="creator-header-button" type="button" data-creator-back aria-label="Back">${uiIcon("back")} Back</button>` : `<span></span>`}
+                ${canGoBack ? `<button class="creator-header-button" type="button" data-creator-back aria-label="Back">‹ Back</button>` : `<span></span>`}
                 <h1 id="creatorProgramTitle">${escapeHTML(shown.title)}</h1>
                 <button class="creator-header-button" type="button" data-creator-done>Done</button>
             </header>

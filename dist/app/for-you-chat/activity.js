@@ -4,7 +4,7 @@ import { changeFollow } from "../activity/follow.js";
 import { createPeople } from "../activity/people.js";
 import { activityRowMarkup } from "../activity/view.js";
 import { createLiveRefresh } from "../activity/model.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { ICONS, esc } from "../for-you/view.js";
 import { showToast } from "../toast.js";
 import { badge } from "./unread.js";
@@ -13,7 +13,7 @@ import { badge } from "./unread.js";
 // activity, so verify the recipient and kind before previewing or reading.
 const groups = {
     follows: {
-        title: "New followers", empty: "New followers show up here", icon: uiIcon("person-plus-filled"),
+        title: "New followers", empty: "New followers show up here", icon: uiIcon("person-badge-plus"),
         kinds: ["profile_followed", "profile_follow_requested", "profile_follow_approved"],
     },
     likes: {
@@ -21,7 +21,7 @@ const groups = {
         kinds: ["profile_post_liked"],
     },
     comments: {
-        title: "Comments", empty: "Comments and mentions show up here", icon: uiIcon("bubble-filled"),
+        title: "Comments", empty: "Comments and mentions show up here", icon: ICONS.comment,
         kinds: ["profile_post_commented", "profile_comment_replied", "profile_mentioned",
             "profile_comment_video_replied", "profile_post_video_replied"],
     },

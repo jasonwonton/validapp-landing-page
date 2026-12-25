@@ -1,7 +1,7 @@
 // What the Memento camera says at the top while a chat can still take
 // today's (MementoCameraPrompt, MementoCameraPromptHeader): who posted, the
 // chats still waiting, the streak it keeps, or how many classmates posted.
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 
 const MAX_NAME = 12, MAX_PAIR = 20, MAX_FACES = 3, MIN_CLASSMATES = 5;
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0];
@@ -59,7 +59,7 @@ export function mementoPromptMarkup({ headline, detail, streak, posters, classma
         return `<i>${escape(name.charAt(0).toUpperCase() || "?")}${url ? `<img src="${escape(url)}" alt="" decoding="async">` : ""}</i>`;
     }).join("");
     // Two or more faces: the names are the hook and need the room.
-    return `${faces ? `<span class="memento-prompt-faces" aria-hidden="true"><b>${uiIcon("lock-filled")}</b>${faces}</span>` : ""}
+    return `${faces ? `<span class="memento-prompt-faces" aria-hidden="true"><b>${uiIcon("lock")}</b>${faces}</span>` : ""}
         ${classmates ? '<span class="memento-prompt-cards" aria-hidden="true"><b></b><b></b><b></b></span>' : ""}
         ${streak && posters.length < 2 ? `<span class="memento-prompt-streak" aria-hidden="true">${uiIcon("fire")}${streak}</span>` : ""}
         <span class="memento-prompt-words"><strong>${escape(headline)}</strong><small>${escape(detail)}</small></span>`;
