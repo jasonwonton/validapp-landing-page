@@ -91,10 +91,10 @@ test("the feed pages in, plays with sound as on the iPhone, and every call carri
     await expect(page.locator(".fy-layer [data-fy-mode=for-you]")).toHaveAttribute("aria-pressed", "true");
     await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => !video.paused && !video.muted)).toBe(true);
     await expect(page.locator(".fy-sound-hint:visible")).toHaveCount(0);
-    // At most three video elements, however far the viewer goes.
+    // At most four video elements (POOL_SIZE in player.js), however far the viewer goes.
     await swipeTo(page, 3);
     await expect.poll(async () => (await debug(page)).posts.length).toBe(12);
-    expect(await page.locator("video").count()).toBeLessThanOrEqual(3);
+    expect(await page.locator("video").count()).toBeLessThanOrEqual(4);
     const { requests } = await debug(page);
     const pages = requests.filter((request) => request.path.includes("/for-you?"));
     expect(pages[0].path).toContain("ring=for_you");

@@ -468,8 +468,9 @@ test.describe("on a 320-wide phone", () => {
     test("Poke stays in the row beside Ask and beside the friend button", async ({ page }) => {
         await signIn(page);
         await openProfile(page, "Maya Chen");
-        const ask = await profile(page).locator("[data-poke-row] .classmate-ask-button").boundingBox();
-        const round = await profile(page).locator("[data-poke-round] button").boundingBox();
+        // Both in the same frame: the row settles by a few pixels as the whole profile arrives.
+        await expect(profile(page).locator("[data-poke-round] button")).toBeVisible();
+        const [ask, round] = await profile(page).evaluate((page) => ["[data-poke-row] .classmate-ask-button", "[data-poke-round] button"].map((one) => page.querySelector(one).getBoundingClientRect().toJSON()));
         expect(round.x).toBeGreaterThan(ask.x + ask.width);
         expect(Math.abs((round.y + round.height / 2) - (ask.y + ask.height / 2))).toBeLessThan(4);
         expect(await profile(page).locator(".classmate-ask-button").evaluate((link) => link.scrollWidth <= link.clientWidth)).toBe(true);
