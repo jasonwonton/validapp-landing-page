@@ -608,6 +608,7 @@ const state = {
     profileInvites: { contacts: null, ranked: [], invited: new Set() },
     playPool: [],
     playChoiceHistory: [],
+    playRoundAt: 0,
     // Whom this account blocked: Play's pool and, until the server hides
     // them itself, the feed's rows (hidesBlockedFeedRow).
     playBlockedUserIds: [],
@@ -9066,8 +9067,21 @@ async function resumeFirstPlay(roster, current) {
     await loadPlay(roster);
 }
 
+// PlayRoundStore: a question day starts at 8 AM, and a round left half
+// finished is taken up again only on its own day, within 6 hours.
+const playDay = (at) => new Date(at - 8 * 3_600_000).toDateString();
+function dropOldPlayRound() {
+    if (!state.questions.length || state.playComplete || state.playTransition) return;
+    const now = Date.now(), at = state.playRoundAt;
+    if (now - at <= 6 * 3_600_000 && playDay(now) === playDay(at)) return;
+    state.questions = [];
+    state.questionIndex = 0;
+    state.skipsUsedInSet = 0;
+}
+
 async function loadPlay(roster) {
     if (pollsOff(api.user?.id)) return renderPollsOff();
+    dropOldPlayRound();
     if (state.questions.length || state.playLocked) return renderPlay();
     // One request chain at a time: a timer, an invite and a return to the
     // page can all ask for the next set at once.
@@ -9131,6 +9145,7 @@ async function loadPlaySet(roster) {
         const questionBatch = await api.getPlayQuestions(api.user.id);
         if (!current()) return;
         state.questions = (questionBatch.questions || []).filter((question) => !waiting.has(String(question.id)));
+        state.playRoundAt = Date.now();
         state.playChoiceHistory = [];
         $("#playStatus").textContent = "";
         renderPlay();
