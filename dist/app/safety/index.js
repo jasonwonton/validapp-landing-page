@@ -94,7 +94,7 @@ export async function pickCommentReportReason({ replyCount = 0 } = {}) {
     return actionSheet({
         title: COMMENT_REPORT_COPY.title,
         message: COMMENT_REPORT_COPY.message(replyCount),
-        actions: COMMENT_REPORT_REASONS.map(({ value, label }) => ({ value, label, icon: "flag-line" })),
+        actions: COMMENT_REPORT_REASONS.map(({ value, label }) => ({ value, label, icon: "flag" })),
     });
 }
 

@@ -1,11 +1,10 @@
 // The phone-number warning's sheet (ChatPhoneNumberWarningSheet), loaded only
 // when the server asks (409 `phone_number_warning`). Its rules, words and the
 // recipients' notice line live in models.js, which the shell precaches.
-import { uiIcon } from "../ui-icons-more.js";
 import { closePhoneNumberWarning, PHONE_WARNING_MESSAGE, PHONE_WARNING_TITLE } from "./models.js";
 
 // SF Symbol phone.badge.waveform, drawn small.
-const WARNING_ICON = uiIcon("phone-ringing");
+const WARNING_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5.5 3 3 5-2.5 2.5c1.6 2.8 3.7 4.9 6.5 6.5L15 14.5l5 3-1 3.5C10.5 21.5 2.5 13.5 2 5Z"/><path d="M15 4.5v5M18 2.5v9M21 5v4"/></svg>';
 
 /**
  * ChatPhoneNumberWarningSheet: Edit (prominent) above Send anyway (plain).

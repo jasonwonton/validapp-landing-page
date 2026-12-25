@@ -2,7 +2,8 @@
 // the way to turn them on. Ported from iOS: NotificationRepromptRule
 // (Six7Core ActivityInbox), ActivityStore.evaluateForegroundSurfaces and
 // NotificationRepromptSheet (TargetBackSheet.swift). A blocked browser has no
-// Settings link: it gets "How to turn on" (../notification-help.js).
+// Settings link: it gets the "How to turn on" steps Chats already shows.
+import { openNotificationHelpSheet } from "../chat/notification-nudge.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 export const REPROMPT_INTERVAL_MS = 7 * DAY;
@@ -13,7 +14,7 @@ const DECLINED_KEY = "valid:notification-soft-prompt:declined-at";
 
 const COPY = {
     ask: { question: "Get notified next time", detail: "Know the moment someone votes for you, reacts or targets you.", button: "Continue" },
-    blocked: { question: "Notifications are off", detail: "Know the moment someone votes for you, reacts or targets you.", button: "How to turn on" },
+    blocked: { question: "Notifications are off", detail: "Allow notifications for Valid in your browser settings.", button: "How to turn on" },
     switches: { question: "Some notifications are off", detail: "Some notification switches are off. Pick what you want to hear about.", button: "Choose notifications" },
 };
 
@@ -46,7 +47,7 @@ let waiting = false;
 
 /**
  * Shows the sheet when it is due and the Feed is free 2 seconds from now.
- * `notifications` (app.js): permission(), enable(), help(), categories() → Promise,
+ * `notifications` (app.js): permission(), enable(), categories() → Promise,
  * canShow(), openSettings(), showToast().
  */
 export async function offerReprompt({ summary, userId, current, notifications }) {
@@ -89,7 +90,7 @@ function present({ action, headline, notifications }) {
         // The browser is asked inside this tap, before anything awaits.
         const pending = action === "ask" ? notifications.enable() : null;
         dialog.close();
-        if (action === "blocked") void notifications.help();
+        if (action === "blocked") openNotificationHelpSheet();
         else if (action === "switches") notifications.openSettings();
         else void Promise.resolve(pending).then((result) => {
             if (result?.subscribed) notifications.showToast("Notifications on");

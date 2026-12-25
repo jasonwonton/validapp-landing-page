@@ -1,4 +1,4 @@
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { whenText } from "../plans/when.js";
 import { escapeChatHTML as esc, safeMediaURL } from "./models.js";
 
@@ -95,7 +95,7 @@ export function planCardMarkup(card, api, hangout) {
         <span><strong>${esc(label)}</strong><small>${esc(names)}</small></span>${uiIcon("next")}</button>
         ${invite ? `<button type="button" data-chat-plan-action="invite" aria-label="Invite friends">${uiIcon("plus")}</button>` : ""}</header>`;
     const confirm = proposal && owner;
-    return start + title + `<span>${uiIcon("calendar")}${esc(whenText(plan.when))}${plan.when?.confirmed ? " · set" : ""}</span>
+    return start + title + `<span>${uiIcon("clock")}${esc(whenText(plan.when))}${plan.when?.confirmed ? " · set" : ""}</span>
         ${plan.where ? `<span>${uiIcon("place")}${esc(plan.where)}</span>` : ""}
         ${proposal ? `<small>${esc(proposal.first_name || "Someone")} suggested ${esc(whenText(proposal.when))}?</small>` : hangout ? hangoutTip(hangout) : ""}
         <div class="chat-plan-actions"><button type="button" data-chat-plan-action="${confirm ? "confirm" : "time"}">${confirm ? "Sounds good" : plan.when?.confirmed ? "Change time" : "Figure out when"}</button>

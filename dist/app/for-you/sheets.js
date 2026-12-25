@@ -4,7 +4,6 @@
 
 import { COPY, REPORT_DETAILS_MAX, REPORT_REASONS } from "./model.js";
 import { ICONS, avatarMarkup, esc, onAvatarError } from "./view.js";
-import { uiIcon } from "../ui-icons-more.js";
 
 export function openSheet({ className = "", label, html, onReady = () => {} }) {
     const dialog = document.createElement("dialog");
@@ -42,7 +41,7 @@ export function openSheet({ className = "", label, html, onReady = () => {} }) {
  * @returns {Promise<string|null>} the reason sent, or null
  */
 export function reportSheet({ submit }) {
-    const reasons = REPORT_REASONS.map((reason) => `<button class="fy-sheet-row fy-report-reason" type="button" data-fy-reason="${reason.value}">${uiIcon(reason.icon)}<span>${esc(reason.label)}</span><i class="fy-row-spinner" aria-hidden="true"></i>${reason.value === "other" ? uiIcon("next") : ""}</button>`).join("");
+    const reasons = REPORT_REASONS.map((reason) => `<button class="fy-sheet-row fy-report-reason" type="button" data-fy-reason="${reason.value}"><span>${esc(reason.label)}</span><i class="fy-row-spinner" aria-hidden="true"></i></button>`).join("");
     return openSheet({
         className: "fy-report-sheet",
         label: COPY.reportTitle,

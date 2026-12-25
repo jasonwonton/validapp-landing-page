@@ -5,7 +5,7 @@
 // scaled up, it stands in until the photo arrives, with a line that says why.
 // Only pictures already decoded here are drawn.
 
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 
 /** A quick load never flashes a line (MementoSwapNotice.slowLoadDelay). */
 const SLOW_LOAD_MS = 2_000;
@@ -19,11 +19,12 @@ const INSET = { x: 684, y: 40, width: 356, height: 475, radius: 34, border: 11 }
 const CUT_MARGIN = 16;
 const OTHER = { primary: "swapped", swapped: "primary" };
 
+const symbol = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 const SYMBOLS = {
     loading: '<span class="feed-load-more-spinner" aria-hidden="true"></span>',
     // SF Symbols wifi.slash and exclamationmark.triangle.
-    offline: uiIcon("wifi-slash"),
-    failed: uiIcon("warning"),
+    offline: symbol('<path d="M2.5 9.5A14 14 0 0 1 9 5.8m4.5-.2a14 14 0 0 1 8 3.9M6 13.4a9 9 0 0 1 5-2.5m4.6 1a9 9 0 0 1 2.4 1.5M9.5 17a4 4 0 0 1 5 0M4 3l16 18"/><path d="M12 20v.01"/>'),
+    failed: symbol('<path d="M12 3.5 2.5 20h19Z M12 10v4.5 M12 17.4v.01"/>'),
 };
 
 /**

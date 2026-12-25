@@ -2,7 +2,7 @@ import { createSchoolPhoto } from "./school-photo.js";
 import { safeMediaURL } from "../chat/models.js";
 import { createMediaKeys } from "../for-you/contract.js";
 import { confirmSheet } from "../ui-dialogs.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { movedHangouts, schoolFeedPage, showSchoolPosts } from "./school-feed-model.js";
 
 let styles;
@@ -105,7 +105,7 @@ export function createSchoolFeed(context, render) {
         const live = h.live ?? (Date.now() - Date.parse(h.updated_at) < 7200000);
         const time = live ? "Happening now" : h.updated_at ? "Ended " + relativeTime(h.updated_at) : "";
         const images = [...h.items || [], ...h.videos || []].filter(i => i.image_url).slice(-3);
-        return `<div class="sm-heading"><b>${uiIcon("person-2-fill")} Hangout</b><span>${esc(time)}</span>${more}</div>
+        return `<div class="sm-heading"><b>${uiIcon("group")} Hangout</b><span>${esc(time)}</span>${more}</div>
             <button data-sm="album" data-school-hangout="${esc(h.plan_id)}" aria-label="See the Hangout">
                 <span class="sm-strip">${images.map(item => photo(item.image_url)).join("")}</span>
                 <span class="sm-people">${people.slice(0, 2).map(p => avatarMarkup(p)).join("")}<strong>${esc(label)}</strong>${uiIcon("next")}</span>
@@ -116,7 +116,7 @@ export function createSchoolFeed(context, render) {
         const owner = post.owner || {};
         const name = [owner.first_name, owner.last_name].filter(Boolean).join(" ") || owner.username || "Student";
         return `<div class="sm-heading">${avatarMarkup({ ...owner, profile_picture_url: owner.avatar_url || owner.profile_picture_url })}
-            <div><strong>${esc(name)}</strong><small class="sm-kind">${uiIcon("camera-filled")}Memento</small></div>${more}</div>
+            <div><strong>${esc(name)}</strong><small>Memento</small></div>${more}</div>
             ${photos.markup(post, name)}
             ${post.caption ? `<p>${esc(post.caption)}</p>` : ""}`;
     }
@@ -136,8 +136,8 @@ export function createSchoolFeed(context, render) {
             ${post.hangout ? album(post.hangout) : single(post)}
             <div class="sm-menu" hidden>${menu}<button data-sm="open">Open post</button></div>
             <div class="sm-actions">
-                <button data-sm="heart" aria-pressed="${liked}" aria-label="${liked ? "Unlike" : "Like"}">${uiIcon(liked ? "heart-filled" : "heart")}${Number(post.counts?.likes) || 0}</button>
-                <button data-sm="comments" aria-label="Comments">${uiIcon("bubble-right")}${Number(post.counts?.comments) || 0}</button>
+                <button data-sm="heart" aria-pressed="${liked}" aria-label="${liked ? "Unlike" : "Like"}">${uiIcon("heart")}${Number(post.counts?.likes) || 0}</button>
+                <button data-sm="comments" aria-label="Comments">${uiIcon("chat")}${Number(post.counts?.comments) || 0}</button>
                 ${post.hangout?.card ? planButton(post.hangout) : ""}
             </div>${post.hangout?.card ? "" : planButton(post.hangout)}</article>`;
     }

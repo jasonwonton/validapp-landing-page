@@ -4,20 +4,21 @@
 // Delete chat (a group: Leave group). Delete and Leave confirm in the same
 // sheet with the details screen's words. Loaded on the first long press or
 // right-click; every action needs the network.
-import { uiIcon } from "../ui-icons-more.js";
 import { ensureSafetyStylesheet } from "../safety/stylesheet.js";
+
+const glyph = (body) => `<svg class="report-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 
 // SF Symbols envelope.open, envelope.badge, bell, bell.slash, flag.fill,
 // hand.raised.fill, trash, rectangle.portrait.and.arrow.right.
 const ICONS = {
-    read: uiIcon("mail-open", "report-glyph"),
-    unread: uiIcon("mail-badge", "report-glyph"),
-    bell: uiIcon("bell", "report-glyph"),
-    "bell-slash": uiIcon("bell-slash", "report-glyph"),
-    flag: uiIcon("flag-filled", "report-glyph"),
-    block: uiIcon("hand-filled", "report-glyph"),
-    trash: uiIcon("trash", "report-glyph"),
-    leave: uiIcon("leave", "report-glyph"),
+    read: glyph('<path d="M3 10.5 12 4l9 6.5V20H3Z"/><path d="m3 10.5 9 6 9-6"/>'),
+    unread: glyph('<rect x="3" y="6" width="15" height="13" rx="2"/><path d="m3 8 7.5 5L18 8"/><circle cx="19.5" cy="5.5" r="2.5" fill="currentColor"/>'),
+    bell: glyph('<path d="M12 3.2a6 6 0 0 1 6 6V14l1.7 2.5a.9.9 0 0 1-.75 1.4H5.05a.9.9 0 0 1-.75-1.4L6 14V9.2a6 6 0 0 1 6-6ZM9.7 20.5a2.4 2.4 0 0 0 4.6 0"/>'),
+    "bell-slash": glyph('<path d="M3 3l18 18"/><path d="M8.4 4.6A6 6 0 0 1 18 9.2V14l.9 1.3M16 18H5.05a.9.9 0 0 1-.75-1.4L6 14V9.2c0-.6.1-1.2.3-1.8M9.7 20.5a2.4 2.4 0 0 0 4.6 0"/>'),
+    flag: glyph('<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>'),
+    block: glyph('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M14 10.5V6a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L3 15a1.5 1.5 0 0 1 2.4-1.8L8 16"/>'),
+    trash: glyph('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>'),
+    leave: glyph('<path d="M13 4H4v16h9M10 12h12m-4-4 4 4-4 4"/>'),
 };
 
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({

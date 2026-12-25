@@ -130,13 +130,12 @@
                 : 'This browser did not accept the vibration request.';
         });
         document.addEventListener('click', event => {
-            const button = event.target.closest?.('button, [data-haptic]');
+            const button = event.target.closest?.('button');
             // One light tick per real tap. Handlers that call a stronger kind run first
             // (target before document), so the throttle drops this duplicate.
             // Gesture surfaces and asynchronous sends give feedback on the actual outcome.
-            // `data-haptic` names another kind (a stronger one, or none), and gives a link or row its tick.
             if (!event.isTrusted || !button || ['testHaptics', 'hapticsToggle'].includes(button.id)) return;
-            if (button.dataset.haptic !== 'manual') haptic(button.dataset.haptic);
+            if (button.dataset.haptic !== 'manual') haptic(button.dataset.haptic === 'selection' ? 'selection' : 'light');
         });
     }, { once: true });
     window.ValidPreferences = Object.freeze({ haptic, showHapticControl(show) { showSwitchControl = show; renderHaptics(); }, hapticsSupported: supported, HAPTIC_KINDS: Object.freeze(Object.keys(KINDS)) });

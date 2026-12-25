@@ -52,10 +52,6 @@ export function isWebOff(error) {
         || (code === "post_unavailable" && error?.detail?.reason === "for_you_parent_off");
 }
 
-/** One post read by itself is gone, or no longer this viewer's to see (made private). */
-export const isGone = (error) => error?.status === 404 && !isWebOff(error)
-    && ["post_unavailable", "post_private"].includes(error.detail?.code || error.detail?.detail?.code);
-
 /** A like or public repost named a profile that is no longer the selected one (409); nothing was written. */
 export function profileChanged(error) {
     return error?.status === 409 && (error.detail?.code || error.detail?.detail?.code) === "for_you_profile_changed";
@@ -131,35 +127,12 @@ function hasHeaders(headers) {
     return Boolean(headers && typeof headers === "object" && Object.keys(headers).length);
 }
 
-// For You off the screen this long lets go of the clips kept for the way back.
-const LEFT_MS = 60_000;
-
 /**
  * Hands viewer-bound media keys to the service worker (§3), once per value.
  * Returns false when keyed media can't load (no worker controls the page).
  */
 export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceWorker } = {}) {
-    const sent = new Map(), known = new Map(), showing = new Set();
-    let left = null;
-    /** Settles once the worker has done it. */
-    function told(controller, message) {
-        const { port1, port2 } = new MessageChannel();
-        return new Promise((resolve) => {
-            const finish = () => {
-                clearTimeout(timer);
-                port1.close();
-                resolve();
-            };
-            const timer = setTimeout(finish, 1500);
-            port1.onmessage = finish;
-            controller.postMessage(message, [port2]);
-        });
-    }
-    async function forget(which) {
-        // Only Chrome's worker keeps clips.
-        const controller = globalThis.navigator?.userAgentData && serviceWorker?.controller;
-        if (controller) await told(controller, { type: "VALID_FORGET_CLIPS", ...which });
-    }
+    const sent = new Map();
     function handHeaders(url, headers, recover = false) {
         if (!hasHeaders(headers) || !url) return true;
         let origin;
@@ -171,7 +144,18 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
         if (!recover && prior?.controller === controller && prior.value === value) return true;
         // A media fetch can overtake postMessage on a cold worker. Wait once
         // per key and controller, with a bound for older workers that never reply.
-        sent.set(origin, { controller, value, ready: told(controller, { type: "VALID_MEDIA_KEY", origin, headers }) });
+        const { port1, port2 } = new MessageChannel();
+        const ready = new Promise((resolve) => {
+            const finish = () => {
+                clearTimeout(timer);
+                port1.close();
+                resolve();
+            };
+            const timer = setTimeout(finish, 1500);
+            port1.onmessage = finish;
+        });
+        controller.postMessage({ type: "VALID_MEDIA_KEY", origin, headers }, [port2]);
+        sent.set(origin, { controller, value, ready });
         return true;
     }
     return {
@@ -189,16 +173,6 @@ export function createMediaKeys({ serviceWorker = globalThis.navigator?.serviceW
         handHeaders,
         ready: () => Promise.all(Array.from(sent.values(), (entry) => entry.ready)),
         controlled: () => Boolean(serviceWorker?.controller),
-        /** Clips loaded in any player, by post: when each was last known to be up (controller.js, recheck). */
-        known,
-        reset: () => { sent.clear(); known.clear(); },
-        /** For You left the screen, in every player: a minute later the clips kept for the way back are let go. */
-        onScreen(player, shown) {
-            showing[shown ? "add" : "delete"](player);
-            clearTimeout(left);
-            if (!showing.size) left = setTimeout(() => forget({ unused: true }), LEFT_MS);
-        },
-        /** The worker keeps clips in memory for the way back (service-worker.js, keptClip): these are gone for good. With none, it only stays awake to keep the rest. */
-        forgetClips: (urls = []) => forget({ urls: urls.filter(Boolean) }),
+        reset: () => sent.clear(),
     };
 }

@@ -1,7 +1,7 @@
 import { canSaveMessage, historyVisible } from "./history.js";
 import { safeMediaURL } from "./models.js";
 import { setRuntimeStyles } from "../runtime-style.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 
 // store.messages() already has one row per ID in room-sequence order. Never
 // request another page of history, reveal a snap, or preload the entire room.

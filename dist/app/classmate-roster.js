@@ -11,14 +11,14 @@ function boostRow(classmate, { activeBoost, cost, escapeHTML, classmatePickerRow
 
 // ClassmateAddCard: the person opens their profile, the week's hearts and Ask
 // Me sit beside the grade, and Add (friends/rows.js) has the trailing edge.
-function directoryRow(classmate, { escapeHTML, uiIcon, avatarMarkup, formatGrade, displayName }) {
+function directoryRow(classmate, { escapeHTML, appSymbolMarkup, uiIcon, avatarMarkup, formatGrade, displayName }) {
     const id = escapeHTML(classmate.user_id), grade = formatGrade(classmate.grade || "");
     const hearts = Number(classmate.weekly_vote_count || 0).toLocaleString();
     const label = [displayName(classmate), grade, `${hearts} this week`, classmate.ask_link_active && "Ask Me is on"].filter(Boolean).join(", ");
     return `<div class="classmate-picker-row classmate-directory-row">
         <button class="classmate-directory-person" type="button" data-directory-classmate="${id}" aria-label="${escapeHTML(label)}">
             ${avatarMarkup(classmate, "row-avatar classmate-picker-avatar")}
-            <span class="classmate-picker-copy"><strong>${escapeHTML(displayName(classmate))}</strong><span class="classmate-directory-line">${grade ? `<small>${escapeHTML(grade)}</small>` : ""}<span class="classmate-row-meta">${uiIcon("heart-filled")}${hearts}</span>${classmate.ask_link_active ? `<span class="classmate-ask-indicator">${uiIcon("bubble-question", "ui-icon ask-me-symbol")}</span>` : ""}</span></span>
+            <span class="classmate-picker-copy"><strong>${escapeHTML(displayName(classmate))}</strong><span class="classmate-directory-line">${grade ? `<small>${escapeHTML(grade)}</small>` : ""}<span class="classmate-row-meta">${uiIcon("heart")}${hearts}</span>${classmate.ask_link_active ? `<span class="classmate-ask-indicator">${appSymbolMarkup("ask", "ask-me-symbol")}</span>` : ""}</span></span>
         </button>
         <span class="add-slot" data-add-slot="${id}" hidden></span>
     </div>`;

@@ -1,7 +1,7 @@
 // The server owns retention, saves and deadlines. Never infer deletion from reads.
 export const HISTORY_MODES = [
-    { value: 'save', title: 'Keep history', subtitle: 'Keep messages for everyone', icon: 'chat-pair-filled' },
-    { value: 'after24Hours', title: 'Clear after 24 hours', subtitle: '24 hours after everyone views', icon: 'clock-filled' },
+    { value: 'save', title: 'Keep history', subtitle: 'Keep messages for everyone', icon: 'chat-pair' },
+    { value: 'after24Hours', title: 'Clear after 24 hours', subtitle: '24 hours after everyone views', icon: 'clock' },
     { value: 'afterLeaving', title: 'Clear after leaving', subtitle: 'After everyone views and leaves', icon: 'leave' },
 ];
 export function canSaveMessage(message) {

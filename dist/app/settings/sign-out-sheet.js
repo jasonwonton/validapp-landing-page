@@ -5,7 +5,7 @@
 import { holdChatTextOutbox, deliveringMediaRecords, listChatMediaOutbox, listChatTextOutbox, putChatTextOutbox } from "../chat/outbox.js";
 import { keepRefusedSends } from "../chat/unsent.js";
 import { ensureSafetyStylesheet } from "../safety/stylesheet.js";
-import { uiIcon } from "../ui-icons-more.js";
+import { uiIcon } from "../ui-icons.js";
 import { createReview, items, mediaItems, textItem } from "./sign-out-unsent.js";
 
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -121,8 +121,8 @@ const row = (action, icon, label, className = "") => `<li><button class="safety-
     <span class="safety-action-icon">${uiIcon(icon)}</span><span class="safety-action-label">${label}</span></button></li>`;
 
 const MARKS = {
-    notSent: uiIcon("alert-circle-filled"),
-    sending: uiIcon("arrow-up-circle"),
+    notSent: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 6.5v7m0 3.4v.1" stroke="var(--white)" stroke-width="2.6" stroke-linecap="round"/></svg>',
+    sending: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 17V7m-4 4 4-4 4 4"/></svg>',
 };
 
 /** The sheet, drawn again as the list and the choices change. */

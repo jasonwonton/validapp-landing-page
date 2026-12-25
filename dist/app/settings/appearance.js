@@ -1,4 +1,3 @@
-import { uiIcon } from "../ui-icons-more.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 
 // Six7Shared.AppThemePalette sRGB tokens. Light then dark, in the order
@@ -80,7 +79,7 @@ export function start(api, owner) {
     const current = () => !signal.aborted && api.user?.id === owner;
     const block = document.createElement("div");
     block.className = "app-look";
-    block.innerHTML = `<h3>${uiIcon("palette")}App color</h3>
+    block.innerHTML = `<h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c3 0 4-2 2-4s0-4 2-4h2c6 0 3-10-6-10Z"/><g fill="currentColor" stroke="none"><circle cx="7" cy="13" r="1.5"/><circle cx="9" cy="8" r="1.5"/><circle cx="15" cy="8" r="1.5"/></g></svg>App color</h3>
         <div class="color-options" role="group" aria-label="App color">${[...Object.keys(presets),"custom"].map(id => tile("color", id, '<i aria-hidden="true"></i>')).join("")}</div>
         <label hidden>Hue<input type="range" min="0" max="359" value="200"></label>
         <p>Buttons, links and your chat bubbles.</p>

@@ -5,7 +5,6 @@
 // listeners stay the same elements (app.js arrangeSettings puts them in the
 // screen); this draws the cards around them and the rows the iPhone adds.
 // Styles in ./screen.css. Loaded the first time the profile draws its gear.
-import { uiIcon } from "../ui-icons-more.js";
 
 const COPY = Object.freeze({
     theme: "Theme",
@@ -20,24 +19,26 @@ const COPY = Object.freeze({
     logOut: "Log out",
 });
 
+const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
+const fill = 'fill="currentColor" stroke="none"';
 const ICONS = {
     // person.text.rectangle
-    account: uiIcon("id-card"),
+    account: svg(`<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="8.2" cy="10.4" r="1.9" ${fill}/><path d="M4.9 15.8a3.4 3.4 0 0 1 6.6 0Z" ${fill}/><path d="M14 10h4.5M14 14h4.5"/>`),
     // person.2.fill
-    contacts: uiIcon("person-2-fill"),
+    contacts: svg(`<circle cx="8.6" cy="8" r="3.6" ${fill}/><path d="M1.8 19.2c0-3.8 3-6.2 6.8-6.2s6.8 2.4 6.8 6.2Z" ${fill}/><circle cx="16.6" cy="9" r="2.9" ${fill}/><path d="M17.3 19.2h4.9c0-3.4-2.3-5.6-5.6-5.6-.8 0-1.5.1-2.1.4 1.8 1.3 2.8 3 2.8 5.2Z" ${fill}/>`),
     // lifepreserver.fill
-    help: uiIcon("lifebuoy"),
+    help: svg(`<path fill-rule="evenodd" ${fill} d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 6.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Z"/><path d="m5.6 5.6 2.9 2.9m7 7 2.9 2.9m0-12.8-2.9 2.9m-7 7-2.9 2.9" stroke="var(--settings-tile)" stroke-width="1.6"/>`),
     // bubble.left.and.text.bubble.right.fill
-    feedback: uiIcon("chat-pair-text"),
+    feedback: svg(`<path ${fill} d="M3.5 3h9A2.5 2.5 0 0 1 15 5.5V7h-3.5A3.5 3.5 0 0 0 8 10.5V13l-3.5 2.6V13A2.5 2.5 0 0 1 1 10.5v-5A2.5 2.5 0 0 1 3.5 3Z"/><path fill-rule="evenodd" ${fill} d="M11.8 8.5h8.7A2.5 2.5 0 0 1 23 11v5a2.5 2.5 0 0 1-2.5 2.5v2.7L16.8 18.5h-5A2.5 2.5 0 0 1 9.3 16v-5a2.5 2.5 0 0 1 2.5-2.5Zm.9 3v1.3h7v-1.3Zm0 2.8v1.3h4.8v-1.3Z"/>`),
     // key.fill
-    passkey: uiIcon("key"),
-    install: uiIcon("download"),
-    back: uiIcon("back"),
+    passkey: svg(`<path fill-rule="evenodd" ${fill} d="M15.5 2a6.5 6.5 0 0 0-6.2 8.4L2 17.7V22h4.3v-2.4h2.4v-2.4h2.4l1.5-1.5A6.5 6.5 0 1 0 15.5 2Zm1.7 3a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z"/>`),
+    install: svg('<path d="M12 3v11m0 0-4-4m4 4 4-4M5 14v4.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V14"/>'),
+    back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/></svg>',
 };
 
 const row = (action, icon, title, subtitle) => `<button class="settings-row" type="button" data-settings-action="${action}">
     <span class="settings-icon" aria-hidden="true">${ICONS[icon]}</span>
-    <span><strong>${title}</strong><small>${subtitle}</small></span><span aria-hidden="true">${uiIcon("next")}</span></button>`;
+    <span><strong>${title}</strong><small>${subtitle}</small></span><span aria-hidden="true">›</span></button>`;
 
 // AppearancePreviewTiles: a tiny Valid screen in light, in dark, or half of each.
 function preview(mode) {
