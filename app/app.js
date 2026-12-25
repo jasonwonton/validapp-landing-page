@@ -11452,8 +11452,17 @@ let appUpdateRetryTimers = [];
 let appUserInteracted = false;
 const watchedAppUpdateWorkers = new WeakSet();
 
+// A pop-up that closes and leaves the page in one step takes the card in it
+// along. The card is kept here, and goes back on the page when it is needed.
+let appUpdateCardKept = null;
+function appUpdateCard() {
+    appUpdateCardKept ||= $("#appUpdatePrompt");
+    if (appUpdateCardKept && !appUpdateCardKept.isConnected) document.body.append(appUpdateCardKept);
+    return appUpdateCardKept;
+}
+
 function appUpdatePromptVisible() {
-    return !$("#appUpdatePrompt").classList.contains("hidden");
+    return !appUpdateCard().classList.contains("hidden");
 }
 
 function topmostModalDialog() {
@@ -11475,7 +11484,7 @@ function topmostModalDialog() {
 
 function placeAppUpdatePrompt() {
     appUpdatePlacementQueued = false;
-    const prompt = $("#appUpdatePrompt");
+    const prompt = appUpdateCard();
     if (!prompt || !appUpdatePromptVisible()) return;
     const host = topmostModalDialog() || document.body;
     if (prompt.parentElement !== host) host.append(prompt);
@@ -11508,7 +11517,7 @@ function watchModalDialogsForAppUpdate() {
     document.addEventListener("close", () => {
         if (appUpdatePromptVisible()) placeAppUpdatePrompt();
     }, true);
-    const prompt = $("#appUpdatePrompt");
+    const prompt = appUpdateCard();
     // Keep sheet drag and backdrop-dismiss handlers on the host dialog from
     // treating a tap on the card as a tap on the sheet or its backdrop.
     for (const type of ["pointerdown", "click"]) {
@@ -11525,7 +11534,7 @@ function setAppUpdateButton(mode) {
 }
 
 function hideAppUpdatePrompt() {
-    const prompt = $("#appUpdatePrompt");
+    const prompt = appUpdateCard();
     try { if (prompt.matches(":popover-open")) prompt.hidePopover(); } catch (_) { /* Not a popover. */ }
     prompt.classList.add("hidden");
     prompt.classList.remove("in-dialog");
@@ -11541,8 +11550,9 @@ function showAppUpdatePrompt(worker) {
         worker.postMessage({ type: "SKIP_WAITING" });
         return;
     }
+    const prompt = appUpdateCard();
     setAppUpdateButton("idle");
-    $("#appUpdatePrompt").classList.remove("hidden");
+    prompt.classList.remove("hidden");
     placeAppUpdatePrompt();
 }
 
