@@ -316,6 +316,13 @@ test("on a narrow phone the selected Ask Me chip scrolls fully into view", async
     await expect.poll(inside).toBe(true);
 });
 
+// The screen's own reads. The Feed reads the named list once for itself too, whenever it gets to it.
+async function expectReads(page, named, hidden) {
+    const [namedReads, hiddenReads] = await page.evaluate(() => [window.namedReads, window.hiddenReads]);
+    expect(hiddenReads).toBe(hidden);
+    expect([named, named + 1]).toContain(namedReads);
+}
+
 // Intercept only the anonymous list. Keep the actual demo routes and record
 // the two independent reads so Retry can never silently resend an unblock.
 async function interruptedAskers(page, mode, named = false) {
@@ -350,7 +357,7 @@ async function interruptedAskers(page, mode, named = false) {
 
 test("Hidden askers waits for the anonymous list before showing an empty state", async ({ page }) => {
     const dialog = await interruptedAskers(page, "slow");
-    await page.waitForFunction(() => window.finishAskers && window.namedReads === 1);
+    await page.waitForFunction(() => window.finishAskers && window.namedReads >= 1);
     await expect(dialog.getByText("Loading blocked users…")).toBeVisible({ timeout: 1500 });
     await expect(dialog.getByText("No one blocked")).toBeHidden();
     await page.evaluate(() => window.finishAskers());
@@ -369,14 +376,13 @@ for (const colorScheme of ["light", "dark"]) {
         await expect(retry).toBeVisible({ timeout: 1500 });
         await expect(dialog.getByText("No one blocked")).toBeHidden();
         await page.screenshot({ path: info.outputPath("askers-retry-" + colorScheme + ".png"), scale: "css" });
-        // The Feed reads the named list for itself too, whenever it gets to it.
         const named0 = await page.evaluate(() => window.namedReads);
         await retry.evaluate(button => { button.click(); button.click(); });
         const section = dialog.locator("[data-hidden-askers]");
         await expect(section.locator("[data-hidden-asker]")).toHaveCount(3);
         await expect(retry).toBeHidden();
         await expect(named).toBeEnabled();
-        expect(await page.evaluate(() => [window.namedReads, window.hiddenReads])).toEqual([named0, 2]);
+        await expectReads(page, named0, 2);
         await section.screenshot({ path: info.outputPath("askers-list-" + colorScheme + ".png"), scale: "css" });
         await section.getByRole("button", { name: "Unblock" }).first().click();
         const confirm = page.getByRole("dialog", { name: "Unblock this asker?" });
@@ -393,11 +399,10 @@ for (const mode of ["both", "invalid"]) {
         const retry = dialog.getByRole("button", { name: "Try again" });
         await expect(retry).toBeVisible({ timeout: 1500 });
         await expect(dialog.getByText("No one blocked")).toBeHidden();
-        // The Feed reads the named list for itself too, whenever it gets to it.
         const named0 = await page.evaluate(() => window.namedReads);
         await retry.click();
         await expect(dialog.locator("[data-hidden-asker]")).toHaveCount(3, { timeout: 1500 });
-        expect(await page.evaluate(() => [window.namedReads, window.hiddenReads])).toEqual([named0 + (mode === "both" ? 1 : 0), 2]);
+        await expectReads(page, named0 + (mode === "both" ? 1 : 0), 2);
     });
 }
 
@@ -414,10 +419,11 @@ test("Hidden askers retries a failed safety refresh without replaying the unbloc
     await alert.getByRole("button", { name: "OK" }).click();
     const retry = dialog.getByRole("button", { name: "Try again" });
     await expect(retry).toBeVisible({ timeout: 1500 });
+    const named0 = await page.evaluate(() => window.namedReads);
     await retry.click();
     const first = dialog.locator("[data-hidden-asker]").first();
     await expect(first).toContainText("Blocked after a report");
     await expect(first.getByRole("button")).toHaveCount(0);
     expect((await requests(page)).filter(line => line.startsWith("DELETE"))).toHaveLength(1);
-    expect(await page.evaluate(() => [window.namedReads, window.hiddenReads])).toEqual([1, 3]);
+    await expectReads(page, named0, 3);
 });

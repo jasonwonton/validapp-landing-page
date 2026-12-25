@@ -154,8 +154,9 @@ test.describe("small parity fixes", () => {
         });
         await signIn(page);
         const pulse = (kind) => page.evaluate((name) => { window.pulses.length = 0; window.ValidPreferences.haptic(name); return [].concat(window.pulses[0])[0]; }, kind);
+        await page.waitForTimeout(120); // haptic() drops pulses closer than 80 ms apart: the sign-in tap makes one
         expect(await pulse("selection")).toBeGreaterThanOrEqual(15);
-        await page.waitForTimeout(120); // haptic() drops pulses closer than 80 ms apart
+        await page.waitForTimeout(120);
         expect(await pulse("heavy")).toBeLessThanOrEqual(25);
     });
 
