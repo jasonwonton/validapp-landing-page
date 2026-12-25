@@ -26,6 +26,20 @@ board it describes. Its share button makes the school picture from the
 numbers already on screen. A member with a hidden school gets no claim about
 the school. A rank picture may name other schools, never another student.
 
+## Your own school
+
+Home offers a choice when `my_school` comes with GET /standing or the rating.
+Other schools is the game as it was. My school shows the three places around
+you from GET /rankings?scope=school, read once, on the first tap. Its Play asks
+for a classmate's last game (school-quiz-classmate-v1) and is there only with
+`can_play: true`. The answer is `mode: classmate`: both faces, both ratings, and
+an Elo change for you alone. A player who read that classmates can play their
+last game says so when they join (school-quiz-open-v1). `locked` shows how to
+open Classmates and asks for nothing. Without `my_school` home is as before.
+
+The page remembers what home was told, for this member only, so that it opens
+as it will stay. The first time, the middle waits up to 1.2 seconds.
+
 ## Challenges
 
 The challenge home reads the score to beat, and for members the sender's
@@ -165,7 +179,7 @@ use the local crest so third-party logos cannot break PNG export.
 ## Copy for Jason
 
 - Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Represent your school in Trivia!
-- {school} is #{rank} this week / Take the first spot for {school} / {n} played your challenge / Someone played your challenge / Your Elo {rating} / Rating {rating} / 5 questions · 10 seconds each / Play 1v1 / Rankings / Close
+- {school} is #{rank} this week / Take the first spot for {school} / {n} played your challenge / Someone played your challenge / Your Elo {rating} / Rating {rating} / 5 questions · 10 seconds each / Play 1v1 / Rankings / Other schools / My school / Classmates can play your last game. / {name}’s last game / Close
 - Beat {name}’s {score} / Beat this {score} / Beat {name}’s score / Beat my score / {name} will see your score. / They’ll see your score. / Everyone with the link will see your score. / Play
 - Finding a rival… / Cancel / VS / Rival answered / You / Rival / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts / 100 base + {bonus} speed / Time’s up · {answer} / Incorrect · {answer}

@@ -51,6 +51,8 @@ function quizFriends({api, open, me, config}) {
     };
 }
 
+// What home was told last time, so that it opens as it will stay. One member at a time.
+let known = {};
 export function openQuiz({api, profile, destination, challenge, room, me = () => null, config = () => null}) {
     const dialog = document.createElement('dialog');
     dialog.className = 'sq';
@@ -62,8 +64,9 @@ export function openQuiz({api, profile, destination, challenge, room, me = () =>
         document.head.append(css);
     }
     document.body.append(dialog);
+    if (known.member !== api.user?.id) known = {member:api.user?.id};
     const friends = quizFriends({api, me, config, open:()=>dialog.open});
-    const stop = mount(dialog, {member:true, photo:mediaImageMarkup, destination, challenge, room, friends, profile, request:api.request.bind(api), close:()=>dialog.close()});
+    const stop = mount(dialog, {member:true, photo:mediaImageMarkup, destination, challenge, room, friends, known, profile, request:api.request.bind(api), close:()=>dialog.close()});
     dialog.addEventListener('close',()=>{stop(); dialog.remove();},{once:true});
     dialog.showModal();
     return dialog;

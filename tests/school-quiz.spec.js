@@ -1028,7 +1028,7 @@ async function openMember(page, answers, options={}) {
         };
         const chat=c=>({status:'active',membership_status:'accepted',accepted_count:2,name:null,member_previews:[],...c});
         openQuiz({profile(){},...options,config:()=>({enable_chats:!!options.chats,enable_web_chats:true}),
-            me:()=>({profile_picture_url:'/quiz/brain.svg'}),api:{user:{id:'me'},sessionRevision:1,assetURL:url=>url,
+            me:()=>({profile_picture_url:'/quiz/brain.svg',school_name:options.school}),api:{user:{id:'me'},sessionRevision:1,assetURL:url=>url,
             getChats:async(owner,limit,offset)=>{
                 window.chatReads.push(offset);
                 return {items:(options.chats || []).slice(offset,offset+limit).map(chat)};
@@ -1804,6 +1804,168 @@ test('a friend’s challenge shows both faces from start to result',async({page}
     await expect(plain.locator('h1')).toHaveText('Beat this 455');
     await expect(plain.locator('.sq-scores')).toHaveCount(0);
     await expect(plain.locator('.sq-emblem')).toBeVisible();
+});
+
+// Your own school, where the server offers it.
+const place=(name,rank,rating,more={})=>({name,rank,rating,me:false,user_id:name.toLowerCase(),profile_picture_url:'/quiz/trophy.svg',...more});
+const ladder=(more={})=>({school:fernhill,rating:1216,can_play:true,entries:[place('Ava',1,1310),place('Eli',2,1288),place('Maya',3,1216,{me:true}),place('Noah',4,1204),place('Sam',5,1190)],...more});
+const lastGame=(more={})=>({match:'class-1',mode:'classmate',school:fernhill,rival:fernhill,starting_rating:1216,rival_rating:1204,
+    player:{name:'Maya',profile_picture_url:null},opponent:{name:'Noah',profile_picture_url:'/quiz/trophy.svg'},...more});
+const mySchool=(more={})=>({standing:404,rating:{rating:1216,my_school:'open'},school:ladder(),...more});
+const boards=async page=>(await calls(page)).filter(call=>String(call).includes('rankings')).length;
+
+for(const colorScheme of ['light','dark'])test('home plays other schools, or a classmate’s last game '+colorScheme,async({page},info)=>{
+    await page.emulateMedia({colorScheme});
+    const quiz=await openMember(page,mySchool({join:[lastGame({phase:'matched',matchup:true,score:0,rival_score:0,remaining:700}),
+        lastGame({phase:'waiting',remaining:10000})],
+        sync:lastGame({phase:'result',score:459,rival_score:338,correct:4,tiles,result:'win',rating:1230,change:14,rival_rating:undefined})}),{school:'Fernhill College'});
+    const middle=quiz.locator('.sq-hero');
+    await expect(quiz.locator('.sq-choice button')).toHaveText(['Other schools','My school']);
+    await expect(quiz.locator('.sq-choice [aria-pressed=true]')).toHaveText('Other schools');
+    await expect(middle).toHaveText(/Fernhill College\s*VS\s*\?\s*Rival\s*Which school is the smartest\?\s*Your Elo 1216/);
+    await expect(quiz).not.toContainText(/Represent your school|last game/);
+    const play=quiz.getByRole('button',{name:'Play 1v1'}), mine=quiz.getByRole('button',{name:'My school'});
+    for(const [width,height] of [[390,844],[375,620]]){
+        await page.setViewportSize({width,height});
+        const before=await play.boundingBox();
+        await quiz.screenshot({path:info.outputPath(`other-schools-${width}-${colorScheme}.png`)});
+        await mine.click();
+        await expect(mine).toBeFocused();
+        // The place above you and the one below.
+        await expect(quiz.locator('.sq-ladder .sq-row')).toHaveText([/#2\s*Eli\s*1288/,/#3\s*You\s*1216/,/#4\s*Noah\s*1204/]);
+        await expect(quiz.getByText('Classmates can play your last game.')).toBeVisible();
+        await expect(quiz.getByRole('button',{name:'Rankings'})).toBeInViewport({ratio:1});
+        expect((await play.boundingBox()).y).toBe(before.y);
+        await quiz.screenshot({path:info.outputPath(`my-school-${width}-${colorScheme}.png`)});
+        if(width>375)await quiz.getByRole('button',{name:'Other schools'}).click();
+    }
+    // One read, however often you change sides.
+    expect(await boards(page)).toBe(1);
+    await play.click();
+    await expect(quiz.locator('.sq-matchup')).toHaveText(/You\s*1216 Elo\s*VS\s*Noah\s*1204 Elo/);
+    await expect(quiz.locator('.sq-matchup .sq-avatar img')).toHaveCount(2);
+    await expect(quiz.getByText('Noah’s last game')).toBeVisible();
+    await quiz.screenshot({path:info.outputPath(`last-game-${colorScheme}.png`)});
+    await expect(quiz.locator('h1')).toHaveText('You won! 🎉');
+    await expect(quiz.locator('.sq-scores')).toHaveText(/You\s*459 – 338\s*Noah/);
+    await expect(quiz.locator('.sq-change')).toContainText('+14 Elo');
+    await expect(quiz.locator('.sq-move')).toHaveCount(0);
+    await quiz.getByRole('button',{name:'Play again'}).click();
+    const words='school-quiz-cpu-elo-v1, school-quiz-classmate-v1, school-quiz-open-v1';
+    await expect.poll(()=>page.evaluate(()=>window.starts)).toEqual([words,words]);
+});
+
+test('only what the server and the player said goes along with a game',async({page})=>{
+    const ended=collegeWin({school_counted:false}), plain='school-quiz-cpu-elo-v1', open=plain+', school-quiz-open-v1';
+    const start=async(quiz,name='Play 1v1')=>{
+        await quiz.getByRole('button',{name,exact:true}).click();
+        await expect(quiz.locator('.sq-outcome')).toBeVisible();
+        return page.evaluate(()=>window.starts);
+    };
+    const quick=(more={},options={})=>openMember(page,mySchool({join:ended,...more}),{school:'Fernhill College',...options});
+    // Other schools without a look at your own: as always.
+    let quiz=await quick();
+    await expect(quiz.locator('.sq-choice')).toBeVisible();
+    expect(await start(quiz)).toEqual([plain]);
+    // They read the line, then chose the others.
+    quiz=await quick();
+    await quiz.getByRole('button',{name:'My school'}).click();
+    await expect(quiz.locator('.sq-ladder')).toBeVisible();
+    await quiz.getByRole('button',{name:'Other schools'}).click();
+    await expect(quiz.locator('.sq-current')).toHaveText('Your Elo 1216');
+    expect(await start(quiz)).toEqual([open]);
+    // Nobody's game to play: a challenge is the big button, and the game that sets its score is a normal one.
+    quiz=await quick({school:ladder({can_play:undefined}),best:404});
+    await quiz.getByRole('button',{name:'My school'}).click();
+    await expect(quiz.locator('.sq-ladder')).toBeVisible();
+    await expect(quiz.locator('.sq-offers button')).toHaveText(['Challenge a friend','Rankings']);
+    await expect(quiz.locator('.sq-offers .sq-main')).toHaveText('Challenge a friend');
+    expect(await start(quiz,'Challenge a friend')).toEqual([open]);
+    // Locked: no board to read, no promise and no game.
+    quiz=await quick({rating:{rating:1216,my_school:'locked'}});
+    await quiz.getByRole('button',{name:'My school'}).click();
+    await expect(quiz.locator('.sq-hero')).toHaveText(/Classmates\s*Unlock Classmates to see your school’s players\./);
+    await expect(quiz.locator('.sq-offers button')).toHaveText(['Challenge a friend','Rankings']);
+    await expect(quiz).not.toContainText('Classmates can play');
+    expect(await boards(page)).toBe(0);
+    await quiz.getByRole('button',{name:'Other schools'}).click();
+    expect(await start(quiz)).toEqual([plain]);
+    // Locked meanwhile, and the board says so.
+    quiz=await quick({school:ladder({locked:true,can_play:undefined,entries:[]})});
+    await quiz.getByRole('button',{name:'My school'}).click();
+    await expect(quiz.locator('.sq-hero h2')).toHaveText('Classmates');
+    await quiz.getByRole('button',{name:'Other schools'}).click();
+    expect(await start(quiz)).toEqual([plain]);
+});
+
+test('your own school waits for its board, can ask again, and keeps names as text',async({page})=>{
+    const evil='<img src=x onerror=alert(1)>';
+    let quiz=await openMember(page,mySchool({school:['wait',ladder({weekly:true,school:{id:4,name:evil},entries:[place(evil,1,480),place('Maya',2,459,{me:true})]})],
+        schoolLater:500}),{school:evil});
+    await expect(quiz.locator('.sq-matchup')).toContainText(evil);
+    await quiz.getByRole('button',{name:'My school'}).click();
+    await expect(quiz.getByText('Loading…')).toBeVisible();
+    await expect(quiz.getByRole('button',{name:'Play 1v1'})).toBeDisabled();
+    await page.evaluate(()=>window.release());
+    await expect(quiz.getByText('Couldn’t connect.')).toBeVisible();
+    await expect(quiz.locator('.sq-offers .sq-main')).toHaveText('Challenge a friend');
+    await quiz.getByRole('button',{name:'Try again'}).click();
+    await expect(quiz.locator('.sq-ladder')).toHaveText(/Points\s*#1\s*<img src=x onerror=alert\(1\)>\s*480\s*#2\s*You\s*459/);
+    await expect(quiz.getByRole('button',{name:'Play 1v1'})).toBeEnabled();
+    // Home was left and opened again while the board was on its way.
+    quiz=await openMember(page,mySchool({school:'wait',schoolLater:ladder(),join:{phase:'waiting',match:'live-1',remaining:10000},cancel:{phase:'cancelled'}}),{school:'Fernhill College'});
+    await quiz.getByRole('button',{name:'My school'}).click();
+    await quiz.getByRole('button',{name:'Other schools'}).click();
+    await quiz.getByRole('button',{name:'Play 1v1'}).click();
+    await quiz.getByRole('button',{name:'Cancel'}).click();
+    await quiz.getByRole('button',{name:'My school'}).click();
+    await expect(quiz.getByText('Loading…')).toBeVisible();
+    await page.evaluate(()=>window.release());
+    await expect(quiz.locator('.sq-ladder .sq-row')).toHaveCount(3);
+    expect(await boards(page)).toBe(1);
+    // The weekly line and a played challenge stay on the other side.
+    quiz=await openMember(page,mySchool({standing:weeklyStanding({school:fernhill,rank:7,my_school:'open',challenge:{id:code,plays:3}})}));
+    await expect(quiz.locator('.sq-current')).toHaveText('Fernhill College is #7 this week');
+    await quiz.getByRole('button',{name:'My school'}).click();
+    await expect(quiz.locator('.sq-ladder')).toBeVisible();
+    await quiz.getByRole('button',{name:'Other schools'}).click();
+    await expect(quiz.locator('.sq-current')).toHaveText('Fernhill College is #7 this week');
+    await expect(quiz.getByRole('button',{name:'3 played your challenge'})).toBeVisible();
+    // An answer that only tells of a played challenge leaves the rest to the rating.
+    quiz=await openMember(page,mySchool({standing:{school:fernhill,you:{hidden:true},challenge:{id:code,plays:1}}}));
+    await expect(quiz.locator('.sq-choice')).toBeVisible();
+    await expect(quiz.locator('.sq-current')).toHaveText('Your Elo 1216');
+    await expect(quiz.getByRole('button',{name:'Someone played your challenge'})).toBeVisible();
+});
+
+test('without that word home is as it was, and a second visit opens as it will stay',async({page})=>{
+    for(const my_school of [undefined,'soon']){
+        const quiz=await openMember(page,mySchool({rating:{rating:1216,my_school}}),{school:'Fernhill College'});
+        await expect(quiz.locator('.sq-current')).toHaveText('Your Elo 1216');
+        await expect(quiz.locator('.sq-choice')).toHaveCount(0);
+        await expect(quiz.locator('.sq-emblem')).toBeVisible();
+        await expect(quiz.locator('.sq-pitch')).toHaveText('Represent your school in Trivia!');
+    }
+    // No answer yet: the middle keeps out of sight, and Play works.
+    const quiz=await openMember(page,{standing:'wait',standingLater:404,rating:{rating:1216,my_school:'open'},school:ladder()},{school:'Fernhill College'});
+    await expect(quiz.locator('.sq-hero')).toHaveClass(/sq-wait/);
+    await expect(quiz.getByRole('button',{name:'Play 1v1'})).toBeEnabled();
+    await page.evaluate(()=>window.release());
+    await expect(quiz.locator('.sq-choice')).toBeVisible();
+    await expect(quiz.locator('.sq-hero')).not.toHaveClass(/sq-wait/);
+    const again=async id=>page.evaluate(async id=>{
+        document.querySelector('dialog.sq').close();
+        const {openQuiz}=await import('/app/school-quiz.js');
+        openQuiz({profile(){},api:{user:{id},request:()=>new Promise(()=>{})}});
+    },id);
+    await again('me');
+    await expect(quiz.locator('.sq-choice')).toBeVisible();
+    await expect(quiz.locator('.sq-matchup')).toContainText('Fernhill College');
+    await expect(quiz.locator('.sq-hero')).not.toHaveClass(/sq-wait/);
+    // Nothing of it is there for the next member.
+    await again('other');
+    await expect(quiz.locator('.sq-choice')).toHaveCount(0);
+    await expect(quiz).not.toContainText('Fernhill College');
 });
 
 test('your challenge shows tiles where it has them, and rows of one height',async({page})=>{
