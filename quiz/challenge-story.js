@@ -2,7 +2,7 @@ import {schoolLogo, badge} from './rank-story.js';
 import {CROSS, seconds, tilesLine} from './tiles.js';
 
 // Your score as a picture for a Story. It carries a school at most, never a name or a photo.
-export async function challengeStory({score, tiles, school}) {
+export async function challengeStory({tiles, school}) {
     const brain = new Image();
     brain.src = '/quiz/brain.svg';
     const [logo] = await Promise.all([schoolLogo(school?.logo),brain.decode(),document.fonts.load('80px QuizJua').catch(()=>{})]);
@@ -40,9 +40,10 @@ export async function challengeStory({score, tiles, school}) {
     ctx.drawImage(brain,396,172,288,288);
     ctx.restore();
     label('Smartest School',540,532,64,920);
-    label(`Beat my ${score}`,540,716,161,960);
+    label('Can you',540,680,161,960);
+    label('beat me?',540,846,161,960);
     tiles.forEach((tile,i) => {
-        const x = 72 + 191.75*i, y = 866, side = 169;
+        const x = 72 + 191.75*i, y = 980, side = 169;
         box(x+8,y+11,side,side,47,'#000');
         box(x,y,side,side,47,'#000');
         box(x+8,y+8,side-16,side-16,39,tile === null ? '#003f42' : '#6fdc86');
@@ -56,17 +57,17 @@ export async function challengeStory({score, tiles, school}) {
         ctx.stroke(new Path2D(CROSS));
         ctx.restore();
     });
-    label(tilesLine(tiles),540,1124,66,960);
+    label(tilesLine(tiles),540,1238,66,960);
     if (school?.name) {
         ctx.font = '61px QuizJua, sans-serif';
         const size = Math.max(40,Math.min(61,61*800/ctx.measureText(school.name).width));
         ctx.font = size + 'px QuizJua, sans-serif';
         const width = Math.min(800,ctx.measureText(school.name).width);
         const x = (1080-144-width)/2;
-        badge(ctx,school.name,logo,x,1236,116);
-        label(school.name,x+144,1296,size,width,'left');
+        badge(ctx,school.name,logo,x,1350,116);
+        label(school.name,x+144,1410,size,width,'left');
     }
-    label('validapp.lol',540,school?.name ? 1488 : 1300,58,800);
+    label('validapp.lol',540,school?.name ? 1602 : 1414,58,800);
     const blob = await new Promise(resolve => canvas.toBlob(resolve,'image/png'));
     if (!blob) throw Error('Image unavailable');
     return new File([blob],'smartest-school.png',{type:'image/png'});

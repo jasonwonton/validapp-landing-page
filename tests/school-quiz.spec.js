@@ -46,7 +46,7 @@ test('guest starts without sign-in, answers once, sees scores and enters Valid a
     await page.getByText('Rep my school').click();
     await page.getByRole('searchbox').fill('East');
     await page.getByRole('button',{name:/East High/}).click();
-    await expect(page.getByText('Future matches can raise your school’s rank.')).toBeVisible();
+    await expect(page.getByText('Join Valid to play for your school.')).toBeVisible();
     expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('valid:quiz-school')))).toEqual({id:1,name:'East High'});
     await expect(page.getByRole('link',{name:'Join Valid'})).toHaveAttribute('href',/\/app\/\?.*quiz=rankings/);
 });
@@ -325,7 +325,7 @@ for (const colorScheme of ['light','dark']) {
         });
         await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
         await expect(page.locator('.sq-matchup')).toContainText('VS');
-        await expect(page.locator('.sq-elo')).toHaveText(['1200 Elo','1385 Elo']);
+        await expect(page.locator('.sq-elo')).toHaveCount(0);
         await expect(page.locator('.sq-grid, .sq-time')).toHaveCount(0);
         await page.evaluate(()=>document.fonts.ready);
         await page.screenshot({path:info.outputPath('intro-'+colorScheme+'.png')});
@@ -335,7 +335,7 @@ for (const colorScheme of ['light','dark']) {
         await expect(page.locator('.sq-time')).toHaveText('0:10');
         await page.clock.runFor(1600);
         await expect(page.getByLabel('Rival answered')).toBeVisible();
-        await expect(page.locator('.sq-elo')).toHaveText(['1200 Elo','1385 Elo']);
+        await expect(page.locator('.sq-elo')).toHaveCount(0);
         await expect(page.locator('.sq-pick, .right, .sq-award')).toHaveCount(0);
         await expect(page.locator('.sq-grid button:enabled')).toHaveCount(4);
         await page.clock.runFor(2000);
@@ -352,8 +352,7 @@ for (const colorScheme of ['light','dark']) {
             expect(you.right).toBeLessThan(rival.left);
             expect(you.top).toBe(rival.top);
         }
-        await expect(page.locator('.sq-elo')).toHaveText(['1200 Elo','1385 Elo']);
-        await expect(page.locator('.sq-change')).toHaveCount(0);
+        await expect(page.locator('.sq-elo, .sq-change')).toHaveCount(0);
         await page.screenshot({path:info.outputPath('reveal-'+colorScheme+'.png')});
     });
 }
@@ -368,15 +367,14 @@ for (const colorScheme of ['light','dark']) {
         });
         await visitGuest(page);
         await expect(page.locator('h1')).toHaveText('Which school is the smartest?');
-        await expect(page.locator('.sq-pitch')).toHaveText('Represent your school in Trivia!');
         await expect(page.locator('.sq-main')).toBeInViewport();
-        // Nothing is known about a brand-new guest, so nothing is asked.
-        await expect(page.locator('.sq-current')).toHaveCount(0);
         expect(await page.evaluate(()=>localStorage.getItem('valid:quiz-guest'))).toBeNull();
-        expect(reads).toBe(0);
         await page.evaluate(()=>localStorage.setItem('valid:quiz-guest','d'.repeat(64)));
         await page.reload();
-        await expect(page.locator('.sq-current')).toHaveText('Rating 1216');
+        await expect(page.locator('h1')).toHaveText('Which school is the smartest?');
+        // New or back again, a guest plays for no school and no rating, so nothing is asked.
+        await expect(page.locator('main')).not.toContainText(/Represent|Rating|Elo/);
+        expect(reads).toBe(0);
         await page.evaluate(()=>document.fonts.ready);
         await page.screenshot({path:info.outputPath('guest-home-'+colorScheme+'.png')});
         await page.goto('/app/?demo=1&signin=1');
@@ -453,11 +451,11 @@ for(const method of ['native','clipboard','cancel','manual','copy']){
             await expect(page.getByRole('status')).toHaveText('Link copied!');
             expect(await page.evaluate(()=>window.sent)).toEqual([url]);
         }else{
-            expect(await page.evaluate(()=>window.sent)).toEqual([{text:'I got 542 out of 600 in Smartest School 🧠 Beat me?',url}]);
+            expect(await page.evaluate(()=>window.sent)).toEqual([{text:'Can you beat me in Smartest School?',url}]);
             await expect(page.getByRole('status')).toBeEmpty();
         }
         await page.goto(url);
-        await expect(page.getByRole('heading',{name:'Beat my score'})).toBeVisible();
+        await expect(page.getByRole('heading',{name:'Can you beat me?'})).toBeVisible();
         await page.getByRole('button',{name:'Play',exact:true}).click();
         await expect(invite).toBeVisible();
         expect(requests[2]).toEqual({op:'join',challenge:code});
@@ -550,44 +548,35 @@ for (const mode of ['bot','human','friend']) {
 
 
 for(const [outcome,change,label] of [['win',24,'+24 Elo'],['loss',-8,'−8 Elo'],['draw',0,'0 Elo']]){
-    test('guest Elo result '+outcome,async({page},info)=>{
+    test('Elo result '+outcome+', for a member and never for a guest',async({page},info)=>{
         await page.emulateMedia({colorScheme:outcome==='win'?'dark':'light'});
-        await page.route('**/api/v1/school-quiz/guest',route=>route.fulfill({json:{
-            phase:'result',mode:'human',score:450,rival_score:{win:448,loss:471,draw:450}[outcome],
-            correct:4,result:outcome,change,starting_rating:1200,rating:1200+change
-        }}));
-        await visitGuest(page);
-        await page.getByRole('button',{name:'Play 1v1'}).click();
-        await expect(page.locator('.sq-change strong')).toHaveText(label);
-        await expect(page.locator('.sq-change small')).toHaveText('1200 → '+(1200+change));
-        await expect(page.locator('.sq-scores .sq-elo')).toHaveCount(0);
-        await expect(page.locator('.sq-main')).toHaveText('Rep my school');
+        const result={phase:'result',mode:'human',score:450,rival_score:{win:448,loss:471,draw:450}[outcome],
+            correct:4,result:outcome,change,starting_rating:1200,rating:1200+change};
+        const quiz=await openMember(page,{rating:{rating:1200},join:result});
+        await quiz.getByRole('button',{name:'Play 1v1'}).click();
+        await expect(quiz.locator('.sq-change strong')).toHaveText(label);
+        await expect(quiz.locator('.sq-change small')).toHaveText('1200 → '+(1200+change));
+        await expect(quiz.locator('.sq-scores .sq-elo')).toHaveCount(0);
         await page.evaluate(()=>document.fonts.ready);
         await page.screenshot({path:info.outputPath('elo-'+outcome+'.png')});
+        await page.route('**/api/v1/school-quiz/guest',route=>route.fulfill({json:result}));
+        await visitGuest(page);
+        await page.getByRole('button',{name:'Play 1v1'}).click();
+        await expect(page.locator('.sq-main')).toHaveText('Rep my school');
+        await expect(page.locator('main')).not.toContainText(/Elo|Rating|Unranked|for your school/);
     });
 }
 
 
 test('home rating cannot delay play or replace a matchup',async({page})=>{
-    const guest='b'.repeat(64);
-    await page.addInitScript(key=>localStorage.setItem('valid:quiz-guest',key),guest);
-    let pending;
-    const started=new Promise(resolve=>{pending=resolve;});
-    await page.route('**/api/v1/school-quiz/guest',route=>{
-        const reading=route.request().postDataJSON().op==='rating';
-        expect(route.request().headers()['x-quiz-guest']).toBe(reading?guest:'c'.repeat(64));
-        if(reading)return pending(route);
-        return route.fulfill({json:{phase:'matched',match:'live',mode:'human',matchup:true,
-            starting_rating:1248,rival_rating:1278,remaining:10000,score:0,rival_score:0}});
-    });
-    await visitGuest(page);
-    const rating=await started;
-    await page.evaluate(()=>localStorage.setItem('valid:quiz-guest','c'.repeat(64)));
-    await page.getByRole('button',{name:'Play 1v1'}).click();
-    await expect(page.locator('.sq-elo')).toHaveText(['1248 Elo','1278 Elo']);
-    await rating.fulfill({json:{rating:1200}});
-    await expect(page.locator('.sq-current')).toHaveCount(0);
-    await expect(page.locator('.sq-elo')).toHaveText(['1248 Elo','1278 Elo']);
+    const quiz=await openMember(page,{rating:'wait',ratingLater:{rating:1200},join:{phase:'matched',match:'live',mode:'human',matchup:true,
+        starting_rating:1248,rival_rating:1278,remaining:10000,score:0,rival_score:0}});
+    await expect.poll(()=>page.evaluate(()=>!!window.release)).toBe(true);
+    await quiz.getByRole('button',{name:'Play 1v1'}).click();
+    await expect(quiz.locator('.sq-elo')).toHaveText(['1248 Elo','1278 Elo']);
+    await page.evaluate(()=>window.release());
+    await expect(quiz.locator('.sq-current')).toHaveCount(0);
+    await expect(quiz.locator('.sq-elo')).toHaveText(['1248 Elo','1278 Elo']);
 });
 
 test('geography adds a flag to each named choice without replacing its label',async({page})=>{
@@ -764,7 +753,7 @@ for(const colorScheme of ['light','dark']){
         });
         await visitGuest(page);
         await page.getByRole('button',{name:'Play 1v1',exact:true}).click();
-        await expect(page.locator('.sq-elo')).toHaveText(['1200 Elo']);
+        await expect(page.locator('.sq-elo')).toHaveCount(0);
         await expect(page.locator('.sq-pick')).toHaveCount(0);
         const japan=page.getByRole('button',{name:/Japan/});
         await japan.click();
@@ -814,25 +803,35 @@ for (const colorScheme of ['light','dark']) {
 
 test('CPU result shows personal Elo only when confirmed by the server',async({page},info)=>{
     await page.emulateMedia({colorScheme:'dark'});
-    let rated=true, features;
+    const result={phase:'result',mode:'bot',match:'finished',correct:4,score:450,rival_score:337,
+        rival:{name:'West High'},opponent:{gender:'female',grade:10},rating:1200,change:0};
+    const rated={...result,starting_rating:1200,rating:1216,change:16};
+    const quiz=await openMember(page,{rating:{rating:1200},join:[rated,result]});
+    await quiz.getByRole('button',{name:'Play 1v1'}).click();
+    await expect(quiz.locator('.sq-change strong')).toHaveText('+16 Elo');
+    await expectResultActions(quiz, true);
+    expect(await page.evaluate(()=>window.starts)).toEqual(['school-quiz-cpu-elo-v1']);
+    await expect(quiz).not.toContainText(/Simulated match|CPU|Unranked|Girl|10th/);
+    await expect(quiz.locator('.sq-move')).toHaveCount(0);
+    await page.screenshot({path:info.outputPath('cpu-result-dark.png')});
+    await quiz.getByRole('button',{name:'Play again'}).click();
+    await expect(quiz.getByText(/Unranked/)).toBeVisible();
+    await expect(quiz.locator('.sq-change')).toHaveCount(0);
+    // The same two results, read by a guest.
+    let features, next=rated;
     await page.route('**/api/v1/school-quiz/guest',route=>{
         features=route.request().headers()['x-easter-egg-features'];
-        return route.fulfill({json:{phase:'result',mode:'bot',match:'finished',correct:4,score:450,rival_score:337,
-            rival:{name:'West High'},opponent:{gender:'female',grade:10},
-            rating:rated?1216:1200,change:rated?16:0,...(rated?{starting_rating:1200,can_transfer:true}:{})}});
+        return route.fulfill({json:{...next,can_transfer:true}});
     });
     await visitGuest(page);
     await page.getByRole('button',{name:'Play 1v1'}).click();
-    await expect(page.locator('.sq-change strong')).toHaveText('+16 Elo');
+    await expect(page.locator('h1')).toHaveText('You won! 🎉');
     await expectResultActions(page.locator('main'), false);
     expect(features).toBe('school-quiz-cpu-elo-v1');
-    await expect(page.locator('main')).not.toContainText(/Simulated match|CPU|Unranked|Girl|10th/);
-    await expect(page.locator('.sq-move')).toHaveCount(0);
-    await page.screenshot({path:info.outputPath('cpu-result-dark.png')});
-    rated=false;
-    await page.getByRole('button',{name:'Play again'}).click();
-    await expect(page.getByText(/Unranked/)).toBeVisible();
-    await expect(page.locator('.sq-change')).toHaveCount(0);
+    for(next of [result,null]){
+        await expect(page.locator('main')).not.toContainText(/Simulated match|CPU|Unranked|Elo|Rating|for your school|Girl|10th/);
+        if(next)await page.getByRole('button',{name:'Play again'}).click();
+    }
 });
 
 
@@ -868,13 +867,12 @@ async function expectResultActions(quiz, member) {
 }
 
 test('fallback matchup shows school, Rival and rating without a student identity',async({page},info)=>{
-    await page.route('**/api/v1/school-quiz/guest',route=>route.fulfill({json:{
+    const quiz=await openMember(page,{rating:{rating:1270},join:{
         phase:'matched',match:'demo',mode:'bot',matchup:true,remaining:10000,starting_rating:1270,
         bot_level:1200,rival:{name:'West High'},opponent:{name:'Sam',gender:'male',grade:11}
-    }}));
-    await visitGuest(page);
-    await page.getByRole('button',{name:'Play 1v1'}).click();
-    const cards=page.locator('.sq-matchup');
+    }});
+    await quiz.getByRole('button',{name:'Play 1v1'}).click();
+    const cards=quiz.locator('.sq-matchup');
     await expect(cards).toContainText('West High');
     await expect(cards).toContainText('Rival');
     await expect(cards).not.toContainText(/CPU|Sam|Boy|11th|simulated/i);
@@ -1156,7 +1154,7 @@ test('a named challenge shows the score to beat and leads into a live game',asyn
     const quiz=await openMember(page,{rating:{rating:1200,target:480,challenger:{name:'Maya',profile_picture_url:'/quiz/trophy.svg'}},
         join:[duel({score:512,rival_score:480}),liveResult()],standing:weeklyStanding(),
         share:{challenge:'01234567-0123-4567-89ab-0123456789ab',link}},{challenge:code});
-    await expect(quiz.locator('h1')).toHaveText('Beat Maya’s 480');
+    await expect(quiz.locator('h1')).toHaveText('Can you beat Maya?');
     await expect(quiz.locator('.sq-hero .sq-avatar img')).toHaveCount(1);
     await expect(quiz.getByText('Maya will see your score.')).toBeVisible();
     await quiz.getByRole('button',{name:'Play',exact:true}).click();
@@ -1168,7 +1166,7 @@ test('a named challenge shows the score to beat and leads into a live game',asyn
     await expect(quiz.getByRole('button',{name:'Rematch'})).toHaveCount(0);
     await quiz.getByRole('button',{name:'Challenge a friend'}).click();
     await page.locator('.fy-share-sheet [data-fy-app=more]').click();
-    await expect.poll(()=>page.evaluate(()=>window.sent)).toEqual([{text:'I got 512 out of 600 in Smartest School 🧠 Beat me?',url:link}]);
+    await expect.poll(()=>page.evaluate(()=>window.sent)).toEqual([{text:'Can you beat me in Smartest School?',url:link}]);
     await page.locator('.fy-share-sheet').getByRole('button',{name:'Close'}).click();
     await quiz.getByRole('button',{name:'Play again'}).click();
     await expect(quiz.locator('.sq-place')).toHaveText('#7');
@@ -1180,31 +1178,35 @@ for(const [name,outcome,title] of [['Maya','loss','Maya still has it'],['Maya','
     test('challenge '+outcome+(name?' against a name':' without a name'),async({page})=>{
         const quiz=await openMember(page,{rating:{target:480,...(name&&{challenger:{name}})},
             join:liveResult({mode:'friend',weekly:undefined,result:outcome,score:450,rival_score:480})},{challenge:code});
-        await expect(quiz.locator('h1')).toHaveText(name?'Beat Maya’s 480':'Beat this 480');
+        await expect(quiz.locator('h1')).toHaveText(name?'Can you beat Maya?':'Can you beat me?');
         await expect(quiz.locator('.sq-seen')).toHaveText(name?'Maya will see your score.':'They’ll see your score.');
         await quiz.getByRole('button',{name:'Play',exact:true}).click();
         await expect(quiz.locator('h1')).toHaveText(title);
     });
 }
 
-test('a guest reads the score to beat and is invited to play for a school',async({page})=>{
+test('a guest plays a challenge without reading whose it is, and nothing about a school',async({page})=>{
     const bodies=[];
     await page.route('**/api/v1/school-quiz/guest',route=>{
         const body=route.request().postDataJSON();
         bodies.push(body);
-        return route.fulfill({json:body.op==='rating'?{rating:1200,target:480,challenger:{name:'Never shown'}}:
-            {phase:'result',match:'m',mode:'friend',result:'win',score:512,rival_score:480,correct:5}});
+        return route.fulfill({json:{phase:'result',match:'m',mode:'friend',result:'win',score:512,rival_score:480,correct:5}});
     });
     await page.goto('/quiz/?c='+code);
-    await expect(page.locator('h1')).toHaveText('Beat this 480');
-    await expect(page.getByText(/see your score|Elo|Never/)).toHaveCount(0);
+    await expect(page.locator('h1')).toHaveText('Can you beat me?');
+    await expect(page.getByText(/see your score|Elo/)).toHaveCount(0);
     expect(await page.evaluate(()=>localStorage.getItem('valid:quiz-guest'))).toBeNull();
     await page.getByRole('button',{name:'Play',exact:true}).click();
-    await expect(page.getByRole('button',{name:'Play one for your school'})).toBeVisible();
-    expect(bodies).toEqual([{op:'rating',challenge:code},{op:'join',challenge:code}]);
+    await expect(page.locator('h1')).toHaveText('You beat it!');
+    await expect(page.getByRole('button')).toHaveText(['Play 1v1','Send yours back','']);
+    await expect(page.getByText('Challenges are for bragging.')).toBeVisible();
+    await expect(page.locator('main')).not.toContainText(/your school|count|Elo|Rating|Someone/);
+    expect(bodies).toEqual([{op:'join',challenge:code}]);
+    await page.getByRole('button',{name:'Play 1v1'}).click();
+    await expect.poll(()=>bodies.at(-1)).toEqual({op:'join'});
 });
 
-test('a guest sees what their score does for a school, and the hand-off survives',async({page})=>{
+test('a guest sees what their score would do for a school, and the hand-off survives',async({page})=>{
     const events=await countCalls(page);
     const keys=[];
     let standing=weeklyStanding({you:{best:412,place:4,counts:true}});
@@ -1223,8 +1225,7 @@ test('a guest sees what their score does for a school, and the hand-off survives
     });
     await visitGuest(page);
     await page.getByRole('button',{name:'Play 1v1'}).click();
-    await expect(page.getByText('Rating 1216 (+16)')).toBeVisible();
-    await expect(page.locator('.sq-change')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText(/Rating|Elo|for your school/);
     await page.getByRole('button',{name:'Rep my school'}).click();
     await page.getByRole('searchbox').fill('Lin');
     await page.getByRole('button',{name:/Lincoln High/}).click();
@@ -1232,17 +1233,18 @@ test('a guest sees what their score does for a school, and the hand-off survives
     await expect(page.getByText('Join Valid to make it count.')).toBeVisible();
     expect(new Set(keys).size).toBe(1);
     // The chosen school is remembered, and each answer has its own words.
-    for(const [answer,words] of [[weeklyStanding({you:{best:412,place:null,counts:false}}),'Lincoln High is #7 this week'],
-        [weeklyStanding({you:{best:412,place:2,counts:true},move:{from:7,gain:90}}),'Your 412 helps Lincoln High'],
-        [weeklyStanding({you:{best:412,place:2,counts:true},move:{from:9,gain:90}}),'Your 412 puts Lincoln High at #7'],
-        [weeklyStanding({you:{best:null}}),'Lincoln High is #7 this week'],[weeklyStanding({rank:null,you:{best:null}}),'Take the first spot for Lincoln High'],
-        [null,'Lincoln High']]){
+    const count='Join Valid to make it count.', join='Join Valid to play for your school.';
+    for(const [answer,words,under] of [[weeklyStanding({you:{best:412,place:null,counts:false}}),'Lincoln High is #7 this week',join],
+        [weeklyStanding({you:{best:412,place:2,counts:true},move:{from:7,gain:90}}),'Your 412 helps Lincoln High',count],
+        [weeklyStanding({you:{best:412,place:2,counts:true},move:{from:9,gain:90}}),'Your 412 puts Lincoln High at #7',count],
+        [weeklyStanding({you:{best:null}}),'Lincoln High is #7 this week',join],[weeklyStanding({rank:null,you:{best:null}}),'Take the first spot for Lincoln High',join],
+        [null,'Lincoln High',join]]){
         standing=answer;
         await page.getByRole('button',{name:'Close'}).click();
         await page.getByRole('button',{name:'Rep my school'}).click();
         await expect(page.locator('h2')).toHaveText(words);
+        await expect(page.locator('.sq-claim p')).toHaveText(under);
     }
-    await expect(page.getByText('Keep your 1216 Elo when you sign up. Future matches can raise your school’s rank.')).toBeVisible();
     await page.route('**/app/?signup=1*',route=>route.fulfill({contentType:'text/html',body:'<p>Joined</p>'}));
     await page.getByRole('link',{name:'Join Valid'}).click();
     await expect(page.getByText('Joined')).toBeVisible();
@@ -1255,7 +1257,7 @@ const iPhone=os=>`Mozilla/5.0 (iPhone; CPU iPhone OS ${os} like Mac OS X) AppleW
 const STORE='https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062';
 for(const [name,userAgent,inApp] of [['an iPhone',iPhone('18_2'),true],['an iPhone too old for the app',iPhone('18_1'),false],
     ['an Android phone','Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',false]])
-    test(`Join Valid ${inApp ? 'goes to the app and promises no score' : 'signs up here'} on ${name}`,async({browser,baseURL})=>{
+    test(`Join Valid ${inApp ? 'goes to the app' : 'signs up here'} and promises no score on ${name}`,async({browser,baseURL})=>{
         const context=await browser.newContext({userAgent,baseURL,serviceWorkers:'block',viewport:{width:390,height:844}});
         const page=await context.newPage(), events=[];
         let standing=null;
@@ -1268,10 +1270,11 @@ for(const [name,userAgent,inApp] of [['an iPhone',iPhone('18_2'),true],['an iPho
         await visitGuest(page);
         await page.getByRole('button',{name:'Play 1v1'}).click();
         const join=page.getByRole('link',{name:'Join Valid'});
-        for(const [answer,title,app,web] of [
+        const own='Join Valid to play for your school.';
+        for(const [answer,title,under] of [
             [weeklyStanding({you:{best:412,place:2,counts:true},move:{from:9,gain:90}}),
-                [`Lincoln High is #7 this week`,'Your 412 puts Lincoln High at #7'],'Join Valid to play for your school.','Join Valid to make it count.'],
-            [null,['Lincoln High','Lincoln High'],'Join Valid to play for your school.','Keep your 1216 Elo when you sign up. Future matches can raise your school’s rank.']]){
+                ...inApp?['Lincoln High is #7 this week',own]:['Your 412 puts Lincoln High at #7','Join Valid to make it count.']],
+            [null,'Lincoln High',own]]){
             standing=answer;
             await page.getByRole('button',{name:'Rep my school'}).click();
             await expect(join).toHaveAttribute('href',inApp?STORE:'/app/?signup=1&quiz=rankings');
@@ -1280,8 +1283,8 @@ for(const [name,userAgent,inApp] of [['an iPhone',iPhone('18_2'),true],['an iPho
                 await page.getByRole('searchbox').fill('Lin');
                 await page.getByRole('button',{name:/Lincoln High/}).click();
             }
-            await expect(page.locator('.sq-claim p')).toHaveText(inApp?app:web);
-            await expect(page.locator('h2')).toHaveText(title[inApp?0:1]);
+            await expect(page.locator('h2')).toHaveText(title);
+            await expect(page.locator('.sq-claim p')).toHaveText(under);
             if(answer) await page.getByRole('button',{name:'Close'}).click();
         }
         await join.click();
@@ -1337,7 +1340,7 @@ for(const [name,userAgent,inApp] of [['an iPhone',iPhone('18_2'),true],
             await page.screenshot({path:info.outputPath(`guest-${height}-${colorScheme}.png`)});
         }
         await page.locator('[data-action=share]').click();
-        await expect.poll(()=>page.evaluate(()=>window.sent)).toEqual([{text:'🟩🟩🟩⬛🟩 Beat me?',url:sharedLink}]);
+        await expect.poll(()=>page.evaluate(()=>window.sent)).toEqual([{text:'🟩🟩🟩⬛🟩 Can you beat me?',url:sharedLink}]);
         // A list of scores is for members.
         expect(asked.filter(path=>/scores|standing/.test(path))).toEqual([]);
         await expect(join).toHaveAttribute('href',inApp?STORE:'/app/?signup=1&quiz=rankings');
@@ -1350,7 +1353,7 @@ for(const [name,userAgent,inApp] of [['an iPhone',iPhone('18_2'),true],
         await page.goto('/quiz/');
         await page.getByRole('button',{name:'Play 1v1'}).click();
         await expect(page.getByRole('button',{name:'Rep my school'})).toBeVisible();
-        await expect(page.getByText('Guest Elo')).toBeVisible();
+        await expect(outcome).not.toContainText(/Elo|Rating|for your school/);
         await expect(join).toHaveCount(0);
         await context.close();
     });
@@ -1361,7 +1364,7 @@ test('only a start after that line was on screen lets the maker see a name',asyn
     for(const [rating,words] of [[{target:480,seen:true},'They’ll see your score.'],[{target:480},'They’ll see your score.'],
         [{target:480,seen:false},''],['wait',''],[429,'']]){
         const quiz=await openMember(page,{rating,join:friend},{challenge:code});
-        if(rating!=='wait')await expect(quiz.locator('h1')).toHaveText(rating.target?'Beat this 480':'Beat my score');
+        if(rating!=='wait')await expect(quiz.locator('h1')).toHaveText('Can you beat me?');
         await expect(quiz.locator('.sq-seen')).toHaveText(words);
         await quiz.getByRole('button',{name:'Play',exact:true}).click();
         await expect(quiz.locator('h1')).toHaveText('You beat it!');
@@ -1391,7 +1394,7 @@ test('a member who hides their school is never told that a game counts for it',a
     }
     quiz=await openMember(page,{rating:{target:480,seen:true,hidden:true},
         join:liveResult({mode:'friend',weekly:undefined,rival:null,score:512,rival_score:480})},{challenge:code});
-    await expect(quiz.locator('h1')).toHaveText('Beat this 480');
+    await expect(quiz.locator('h1')).toHaveText('Can you beat me?');
     await quiz.getByRole('button',{name:'Play',exact:true}).click();
     await expect(quiz.getByText('Challenges are for bragging.')).toBeVisible();
     await expect(quiz).not.toContainText(/for your school|for Lincoln High/);
@@ -1421,7 +1424,7 @@ test('home leads to the people who played your challenge, and the same link goes
         results:{challenge:code,score:480,plays:12,wins:9,entries:[entry('Sam',512,'loss'),entry(null,391,'win'),entry('<b>Riley</b>',480,'draw')]}});
     await quiz.getByRole('button',{name:'3 played your challenge'}).click();
     await expect(quiz.locator('header')).toContainText('Your challenge');
-    await expect(quiz.locator('.sq-tally')).toHaveText('12 played9 couldn’t beat your 480');
+    await expect(quiz.locator('.sq-tally')).toHaveText('12 played9 couldn’t beat you');
     await expect(quiz.locator('.sq-row')).toHaveText([/Sam\s*Beat you\s*512/,/Someone\s*You won\s*391/,/<b>Riley<\/b>\s*Tied\s*480/]);
     // No friend in the list to play again, so a new game stays one tap away.
     await expect(quiz.getByRole('button',{name:'Play again'})).toBeVisible();
@@ -1459,7 +1462,7 @@ test('a score goes to the picked chats as a link alone, and to other apps with i
     await quiz.getByRole('button',{name:'Challenge a friend'}).click();
     const sheet=sheetOf(page);
     await expect(sheet.getByRole('heading')).toHaveText('Challenge a friend');
-    await expect(sheet.locator('header p')).toHaveText('Beat my 459');
+    await expect(sheet.locator('header p')).toHaveText('Can you beat me?');
     await expect(sheet.locator('.fy-share-chat-name')).toHaveText(['Book club','Eli','Maya']);
     // Nobody is picked for you, and a score has no post to report or hide.
     await expect(sheet.locator('[data-fy-send]')).toBeHidden();
@@ -1467,7 +1470,7 @@ test('a score goes to the picked chats as a link alone, and to other apps with i
     await sheet.locator('[data-fy-copy]').click();
     await sheet.locator('[data-fy-app=more]').click();
     await expect.poll(()=>page.evaluate(()=>window.sent)).toEqual([sharedLink,
-        {text:'I got 459 out of 600 in Smartest School 🧠 Beat me?',url:sharedLink}]);
+        {text:'Can you beat me in Smartest School?',url:sharedLink}]);
     for(const name of ['Book club','Maya'])await sheet.locator('.fy-share-chat',{hasText:name}).click();
     await sheet.getByRole('button',{name:'Send to 2'}).click();
     await expect(sheet).toHaveCount(0);
@@ -1484,7 +1487,7 @@ test('home sends the best game of the week, and sets a score first without one',
     let quiz=await openMember(page,{rating:{rating:1216},best:{score:480,challenge:code,link:sharedLink}},{chats:[direct('eli','Eli Stone')]});
     await expect(quiz.getByRole('button')).toHaveText(['×','Play 1v1','Challenge a friend','Rankings']);
     await quiz.getByRole('button',{name:'Challenge a friend'}).click();
-    await expect(sheetOf(page).locator('header p')).toHaveText('Beat my 480');
+    await expect(sheetOf(page).locator('header p')).toHaveText('Can you beat me?');
     await sheetOf(page).getByRole('button',{name:'Close'}).click();
     await expect(quiz.getByText('Which school is the smartest?')).toBeVisible();
     expect((await calls(page)).filter(call=>call.op)).toEqual([{op:'rating'}]);
@@ -1496,7 +1499,7 @@ test('home sends the best game of the week, and sets a score first without one',
     await expect(quiz.locator('.sq-matchup')).toBeVisible();
     await expect(quiz.getByText('Set your score, then send it.')).toBeVisible();
     // The chats open by themselves when it ends, with nobody picked.
-    await expect(sheetOf(page).locator('header p')).toHaveText('Beat my 459');
+    await expect(sheetOf(page).locator('header p')).toHaveText('Can you beat me?');
     await expect(sheetOf(page).locator('.is-selected')).toHaveCount(0);
     expect(await page.evaluate(()=>window.starts)).toEqual(['school-quiz-cpu-elo-v1']);
     await sheetOf(page).getByRole('button',{name:'Close'}).click();
@@ -1563,7 +1566,7 @@ test('a Story gets the tiles as a picture with this challenge’s link, and neve
         const draw=CanvasRenderingContext2D.prototype.fillText;
         CanvasRenderingContext2D.prototype.fillText=function(...args){ window.drawn.push(String(args[0])); return draw.apply(this,args); };
     });
-    const text='🟩🟩⬛🟩🟩 Beat me?', file=['smartest-school.png','image/png'];
+    const text='🟩🟩⬛🟩🟩 Can you beat me?', file=['smartest-school.png','image/png'];
     const send=async(result,options,app)=>{
         const quiz=await openMember(page,{rating:{rating:1200},standing:404,scores:samDare(options.scores),join:result,share:{challenge:code,link:sharedLink}},
             {chats:[direct('eli','Eli Stone')],...options});
@@ -1578,7 +1581,7 @@ test('a Story gets the tiles as a picture with this challenge’s link, and neve
     for(const app of ['snapchat','instagram','tiktok']){
         const {sent,drawn}=await send(counted,{},app);
         expect(sent).toEqual({text,url:sharedLink,files:[file]});
-        expect(drawn).toEqual(expect.arrayContaining(['Beat my 459','1.8s','4 of 5 in 10.2 seconds','Fernhill College','validapp.lol']));
+        expect(drawn).toEqual(expect.arrayContaining(['Can you','beat me?','1.8s','4 of 5 in 10.2 seconds','Fernhill College','validapp.lol']));
         expect(drawn.join(' ')).not.toMatch(/Oakmere|Eli|Zoe/);
     }
     expect((await send(counted,{},'more')).sent).toEqual({text,url:sharedLink,files:[]});
@@ -1588,7 +1591,7 @@ test('a Story gets the tiles as a picture with this challenge’s link, and neve
     expect((await send(duel,{challenge:code,scores:{hidden:true}},'snapchat')).drawn.join(' ')).not.toContain('Fernhill');
     expect((await send(duel,{challenge:code},'snapchat')).drawn).toContain('Fernhill College');
     // Without tiles there is no picture, and a browser that can't share one still gets the link.
-    expect((await send(collegeWin(),{},'snapchat')).sent).toEqual({text:'I got 459 out of 600 in Smartest School 🧠 Beat me?',url:sharedLink,files:[]});
+    expect((await send(collegeWin(),{},'snapchat')).sent).toEqual({text:'Can you beat me in Smartest School?',url:sharedLink,files:[]});
     await page.addInitScript(()=>{ window.pictures=false; });
     expect((await send(counted,{},'snapchat')).sent).toEqual({text,url:sharedLink,files:[]});
 });
@@ -1604,7 +1607,7 @@ for(const [title,options,scores,target] of [
     test('a friend’s challenge can be played again with '+title,async({page})=>{
         const duel=collegeWin({mode:'friend',rival:null,rival_score:455,starting_rating:undefined});
         const quiz=await openMember(page,{scores,join:duel},{challenge:code,...options});
-        await expect(quiz.locator('h1')).toHaveText('Beat Sam’s 455');
+        await expect(quiz.locator('h1')).toHaveText('Can you beat Sam?');
         await expect(quiz.getByText('Sam will see your score.')).toBeVisible();
         expect(await calls(page)).toEqual(['/school-quiz/scores?challenge='+code+(options.room?'&room='+options.room:'')]);
         await quiz.getByRole('button',{name:'Play',exact:true}).click();
@@ -1634,6 +1637,82 @@ test('a rematch looks through the two newest pages of chats and no further',asyn
     await expect(quiz.getByRole('button',{name:/^Rematch/})).toHaveCount(0);
 });
 
+test('a player the server does not name is Someone all the way through',async({page})=>{
+    const question={category:'Capitals',prompt:'What’s the capital of Canada?',flags:[],options:['Toronto','Ottawa','Vancouver','Montreal']};
+    const duel={match:'m',mode:'friend',school:fernhill,rival:null,rival_score:0};
+    const stranger=samDare({challenger:undefined,faces:true,entries:[{score:455,tiles,me:false,maker:true}]});
+    const brain=page.locator('dialog.sq .sq-scores>div:last-child .sq-avatar img');
+    const clean=()=>expect(page.locator('dialog.sq')).not.toContainText(/undefined|null|Friend|Sam/);
+    const quiz=await openMember(page,{scores:stranger,join:{...duel,phase:'question',index:0,remaining:10000,score:0,question},
+        answer:{...collegeWin({...duel,rival_score:455,starting_rating:undefined,tiles})}},{challenge:code,chats:[bookClub,direct('sam','Sam Ortiz')]});
+    await expect(quiz.locator('.sq-seen')).toHaveText('They’ll see your score.');
+    await expect(quiz.locator('h1')).toHaveText('Can you beat me?');
+    await expect(quiz.locator('.sq-emblem')).toBeVisible();
+    await expect(quiz.locator('.sq-hero .sq-avatar')).toHaveCount(0);
+    await clean();
+    await quiz.getByRole('button',{name:'Play',exact:true}).click();
+    await expect(quiz.locator('.sq-scores')).toContainText('Someone');
+    await expect(brain).toHaveAttribute('src','/quiz/brain.svg');
+    await clean();
+    await quiz.getByRole('button',{name:'Ottawa'}).click();
+    await expect(quiz.locator('h1')).toHaveText('You beat it!');
+    await expect(quiz.locator('.sq-scores')).toHaveText(/Fernhill College\s*You\s*459 – 455\s*Someone/);
+    await expect(brain).toHaveAttribute('src','/quiz/brain.svg');
+    await expect(quiz.locator('.sq-panel>button,.sq-share button')).toHaveText(['Challenge a friend','Play again']);
+    await clean();
+    // The maker's own list, of strangers only: no Rematch, and no room kept for one.
+    const entries=[{score:576,tiles,result:'loss'},{score:331,result:'win'}];
+    await openMember(page,{results:{score:459,plays:2,wins:1,entries}},{destination:'results',challenge:code,chats:[bookClub]});
+    await expect(quiz.locator('.sq-tally')).toHaveText(/2 played\s*1 couldn’t beat you/);
+    await expect(quiz.locator('.sq-row')).toHaveText([/^\s*Someone\s*576\s*$/,/^\s*Someone\s*You won\s*331\s*$/]);
+    await expect(quiz.locator('.sq-row .sq-avatar img[src="/quiz/brain.svg"]')).toHaveCount(2);
+    await expect(quiz.locator('.sq-again')).toHaveCount(0);
+    await clean();
+});
+
+test('a named player without a photo is an initial, and only Someone gets the brain',async({page})=>{
+    await page.route('**/gone.png',route=>route.fulfill({status:404,body:''}));
+    const row=(name,more={})=>({name,user_id:name.toLowerCase(),score:400,result:'win',...more});
+    const quiz=await openMember(page,{results:{score:459,plays:3,wins:3,
+        entries:[row('eli'),row('Zoe',{profile_picture_url:'/gone.png'}),{score:300,result:'win'}]}},{destination:'results',challenge:code});
+    await expect(quiz.locator('.sq-row .sq-avatar')).toHaveText(['E','Z','']);
+    await expect(quiz.locator('.sq-row .sq-avatar img')).toHaveAttribute('src','/quiz/brain.svg');
+    // Nobody here has a chat with you, so the room for Rematch goes too.
+    await expect(quiz.locator('.sq-again')).toHaveCount(0);
+    await openMember(page,{scores:samDare({faces:true,challenger:{name:'Sam',user_id:'sam'}})},{challenge:code});
+    await expect(quiz.locator('.sq-start .sq-avatar').last()).toHaveText('S');
+    await expect(quiz.locator('h1')).toHaveText('Can you beat Sam?');
+});
+
+test('a result can bring its own words, and anything but one short line is left out',async({page})=>{
+    await page.addInitScript(()=>{
+        window.sent=[];
+        Object.defineProperty(navigator,'share',{value:async payload=>{window.sent.push(payload);}});
+    });
+    const own={headline:'You won! 🎉',share:'🟩🟩⬛🟩🟩 Can you beat me?',button:'Challenge a friend'};
+    const fits={headline:'h'.repeat(40),share:'s'.repeat(90),button:'b'.repeat(24)};
+    for(const [words,shown] of [[{headline:' <b>Five</b> ',share:' Beat that ',button:'Send <i>it</i>'},{headline:'<b>Five</b>',share:'Beat that',button:'Send <i>it</i>'}],
+        [fits,fits],[{headline:'h'.repeat(41),share:'s'.repeat(91),button:'b'.repeat(25)},own],
+        [{headline:'One\ntwo',share:'  ',button:7},own],[{headline:null,share:['x'],button:''},own],[{button:'Dare a friend'},{...own,button:'Dare a friend'}],
+        ['words',own],[null,own],[undefined,own]]){
+        const quiz=await openMember(page,{rating:{rating:1200},join:collegeWin({tiles,words}),share:{challenge:code,link:sharedLink}});
+        await quiz.getByRole('button',{name:'Play 1v1'}).click();
+        await expect(quiz.locator('h1')).toHaveText(shown.headline);
+        await expect(quiz.locator('.sq-main')).toHaveText(shown.button);
+        await quiz.locator('.sq-main').click();
+        await sheetOf(page).locator('[data-fy-app=more]').click();
+        await expect.poll(()=>page.evaluate(()=>window.sent.at(-1)?.text)).toBe(shown.share);
+    }
+    // A guest's result reads the same three, and what the button does stays the same.
+    await page.route('**/api/v1/school-quiz/guest',route=>route.fulfill({json:route.request().postDataJSON().op==='share'?{challenge:code,link:sharedLink}:
+        {phase:'result',match:'m',mode:'human',result:'win',score:459,rival_score:338,correct:4,tiles,join_first:true,words:fits}}));
+    await visitGuest(page);
+    await page.getByRole('button',{name:'Play 1v1'}).click();
+    await expect(page.locator('h1')).toHaveText(fits.headline);
+    await page.getByRole('button',{name:fits.button}).click();
+    await expect.poll(()=>page.evaluate(()=>window.sent.at(-1))).toEqual({text:fits.share,url:sharedLink});
+});
+
 for(const colorScheme of ['light','dark']){
     test('a rematch is five new questions, then that friend is picked in the chats '+colorScheme,async({page},info)=>{
         await page.emulateMedia({colorScheme});
@@ -1658,6 +1737,11 @@ for(const colorScheme of ['light','dark']){
         await expect(quiz.getByRole('button',{name:'Play again'})).toHaveCount(0);
         await page.evaluate(()=>document.fonts.ready);
         await quiz.screenshot({path:info.outputPath('yours-'+colorScheme+'.png')});
+        // On the narrowest phone the whole button still fits.
+        const size=page.viewportSize();
+        await page.setViewportSize({width:320,height:568});
+        expect(await quiz.locator('.sq-list').evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
+        await page.setViewportSize(size);
 
         await quiz.getByRole('button',{name:'Rematch Maya'}).click();
         await expect(quiz.locator('.sq-scores')).toHaveText(/You\s*VS\s*Maya/);
@@ -1699,7 +1783,7 @@ test('a group link shows who played, asks before it shows your score, and ends i
     const eli=player('Eli',576), ava=player('Ava',452), someone={score:300,tiles:null,me:false,maker:false};
     const quiz=await openMember(page,{scores:[groupDare([eli,maker,ava,someone]),groupDare([eli,me(560),player('Noah',500),maker,ava,someone],{played:true,seen:false})],
         join:groupDuel(560)},inBookClub);
-    await expect(quiz.locator('h1')).toHaveText('Beat Eli’s 576');
+    await expect(quiz.locator('h1')).toHaveText('Can you beat Eli?');
     await expect(quiz.locator('.sq-faces .sq-avatar')).toHaveCount(4);
     await expect(quiz.locator('.sq-faces img').last()).toHaveAttribute('src','/quiz/brain.svg');
     await expect(quiz.locator('.sq-seen')).toHaveText('Everyone with the link will see your score.');
@@ -1739,7 +1823,7 @@ for(const [title,entries,words] of [['above everyone',[me(580),player('Eli',576)
         await expect(quiz.getByRole('button',{name:'Play',exact:true})).toHaveCount(0);
         // This old game has no link of its own to make, so the best one goes out. The rematch stays.
         await quiz.getByRole('button',{name:'Challenge a friend'}).click();
-        await expect(sheetOf(page).locator('header p')).toHaveText('Beat my 480');
+        await expect(sheetOf(page).locator('header p')).toHaveText('Can you beat me?');
         await sheetOf(page).getByRole('button',{name:'Close'}).click();
         await quiz.getByRole('button',{name:'Rematch'}).click();
         await expect(quiz.locator('h1')).toHaveText('Set your score, then send it to Book club.');
@@ -1756,7 +1840,7 @@ test('without group scores a link says only that its maker sees yours, and a los
     expect((await calls(page)).filter(call=>typeof call==='string' && call.includes('/scores'))).toHaveLength(1);
     // The maker can't see it, so nothing is promised or asked.
     quiz=await openMember(page,{scores:[groupDare([player('Eli',576),maker],{seen:false}),503],join:groupDuel(580)},inBookClub);
-    await expect(quiz.locator('h1')).toHaveText('Beat Eli’s 576');
+    await expect(quiz.locator('h1')).toHaveText('Can you beat Eli?');
     await expect(quiz.locator('.sq-seen')).toBeEmpty();
     await quiz.getByRole('button',{name:'Play',exact:true}).click();
     expect((await page.evaluate(()=>window.starts))[0]).not.toMatch(named);
@@ -1785,7 +1869,7 @@ test('a friend’s challenge shows both faces from start to result',async({page}
         await expect(sides.locator('.sq-mark')).toHaveCount(0);
     };
     await both(/You\s*VS\s*Sam/);
-    await expect(quiz.locator('h1')).toHaveText('Beat Sam’s 455');
+    await expect(quiz.locator('h1')).toHaveText('Can you beat Sam?');
     await expect(quiz.locator('.sq-seen')).toHaveText('Sam will see your score.');
     await quiz.screenshot({path:info.outputPath('faces-start.png')});
     await quiz.getByRole('button',{name:'Play',exact:true}).click();
@@ -1801,7 +1885,7 @@ test('a friend’s challenge shows both faces from start to result',async({page}
     await plain.getByRole('button',{name:'Play',exact:true}).click();
     await expect(plain.locator('.sq-scores .sq-mark')).toHaveCount(1);
     plain=await openMember(page,answers({challenger:undefined,entries:[{score:455,tiles,me:false,maker:true}]}),{challenge:code});
-    await expect(plain.locator('h1')).toHaveText('Beat this 455');
+    await expect(plain.locator('h1')).toHaveText('Can you beat me?');
     await expect(plain.locator('.sq-scores')).toHaveCount(0);
     await expect(plain.locator('.sq-emblem')).toBeVisible();
 });
@@ -1959,7 +2043,10 @@ test('without that word home is as it was, and a second visit opens as it will s
     await expect(quiz.locator('.sq-choice')).toBeVisible();
     await expect(quiz.locator('.sq-hero')).not.toHaveClass(/sq-wait/);
     const again=async id=>page.evaluate(async id=>{
-        document.querySelector('dialog.sq').close();
+        // It leaves the page with its close event, a moment after close().
+        const before=document.querySelector('dialog.sq'), left=new Promise(done=>before.addEventListener('close',done));
+        before.close();
+        await left;
         const {openQuiz}=await import('/app/school-quiz.js');
         openQuiz({profile(){},api:{user:{id},request:()=>new Promise(()=>{})}});
     },id);
@@ -2036,7 +2123,7 @@ test('weekly boards show open spots, the five that count and only your own row w
         state:{...base,ends_in:86399,last:null,entries:[]}},{destination:'rankings'});
     await expect(quiz.locator('.sq-board-place')).toHaveText('You’re #3 this week');
     await expect(quiz.locator('.sq-board-home')).toContainText('Rating 1216');
-    await expect(quiz.locator('.sq-list')).toHaveText(/Avery\s*496\s*Top 5 count\s*#6\s*Drew/);
+    await expect(quiz.locator('.sq-list')).toHaveText(/Avery\s*496\s*Top 5 count\s*#6\s*D\s*Drew/);
     await expect(quiz.locator('.sq-five')).toHaveCount(1);
     await quiz.getByText('Within 50 mi',{exact:true}).click();
     await expect(quiz.locator('.sq-board-place')).toHaveText('#7 this weekLast week #3');
@@ -2061,8 +2148,11 @@ test('a slow rank picture never replaces a new match',async({page})=>{
     const quiz=await openMember(page,{school:{school:lincoln,rating:1200,entries:[{me:true,name:'Self',rank:1,rating:1200}]},
         join:{phase:'question',match:'test',mode:'human',remaining:9900,index:0,score:0,rival_score:0,
             question:{category:'Math',prompt:'2 + 2?',options:['2','3','4','5'],flags:[]}}},{destination:'rankings'});
-    // The tap loads quiz/rank-story.js, which has another name once packaged.
-    await page.route('**/*.js',route=>hold?route.continue():void(hold=route));
+    // The tap loads quiz/rank-story.js, which has another name once packaged. The app may load a file of its own just then.
+    await page.route('**/*.js',async route=>{
+        if((await (await route.fetch()).text()).includes('toBlob'))hold=route;
+        else await route.continue();
+    });
     await quiz.getByText('Share my rank').click();
     await expect.poll(()=>!!hold).toBe(true);
     await quiz.getByText('Play 1v1').click();
@@ -2109,7 +2199,7 @@ test('a full live server becomes one labelled practice round that never leaves t
         await page.clock.runFor(1900);
     }
     await expect(page.locator('h1')).toHaveText('You won! 🎉');
-    await expect(page.getByText('Practice doesn’t count for your school.')).toBeVisible();
+    await expect(page.locator('main')).not.toContainText(/your school|Elo|Unranked/);
     await expect(page.locator('.sq-main')).toHaveText('Try a live game');
     await expect(page.locator('[data-action=share],[data-action=copy],[data-action=rep]')).toHaveCount(0);
     expect(bodies).toHaveLength(2);
@@ -2118,6 +2208,21 @@ test('a full live server becomes one labelled practice round that never leaves t
     await page.getByRole('button',{name:'Close'}).click();
     await expect(page.locator('h1')).toHaveText('Which school is the smartest?');
     await expect.poll(()=>events.map(event=>event.event)).toEqual(['open','practice_start','practice_finish','practice_start']);
+});
+
+test('a member’s practice says it is not for their school',async({page})=>{
+    await page.route('**/quiz/instant.json',route=>route.fulfill({json:oneDeck}));
+    const quiz=await openMember(page,{rating:{rating:1200},join:503,retryAfter:60});
+    await page.clock.install();
+    await quiz.getByRole('button',{name:'Play 1v1'}).click();
+    await page.clock.runFor(3000);
+    await quiz.getByRole('button',{name:'Play',exact:true}).click();
+    await page.clock.runFor(1100);
+    for(let i=0;i<5;i++){
+        await expect(quiz.locator('h2')).toHaveText('Practice '+(i+1)+'?');
+        await page.clock.runFor(13000);
+    }
+    await expect(quiz.getByText('Practice doesn’t count for your school.')).toBeVisible();
 });
 
 for(const [name,answer,joins,words] of [['503',{status:503,json:{}},2,'Live games are full.'],['the minute limit',{status:429,headers:{'Retry-After':'60'},json:{}},1,'Live games are full.'],

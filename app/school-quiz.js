@@ -38,13 +38,13 @@ function quizFriends({api, open, me, config}) {
             }
         },
         /** False when the sheet couldn't be opened, so the link can go out another way. */
-        async send({score, url, text, picture, to, sent}) {
+        async send({url, text, picture, to, sent}) {
             if (busy) return true;
             busy = true;
             try {
                 const {shareSheet, feed} = await load();
                 if (!open()) return true;
-                await shareSheet({api:feed,chatsEnabled:feed.chatsEnabled(),challenge:{score,url,text,picture,first:to?.id,sent}});
+                await shareSheet({api:feed,chatsEnabled:feed.chatsEnabled(),challenge:{url,text,picture,first:to?.id,sent}});
                 return true;
             } catch { return !open(); } finally { busy = false; }
         }

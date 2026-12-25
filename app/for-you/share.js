@@ -35,7 +35,7 @@ export const SHARE_COPY = Object.freeze({
     title: "Share",
     profileTitle: "Share profile",
     challengeTitle: "Challenge a friend",
-    challengeLine: (score) => `Beat my ${score}`,
+    challengeLine: "Can you beat me?",
     close: "Close",
     searchChats: "Search chats",
     cancel: "Cancel",
@@ -158,7 +158,7 @@ const appArt = (name) => `<img class="fy-share-app-art" src="../assets/app/${APP
  * @param {object} options
  * @param {object} [options.post] a post, or
  * @param {{ identityId: string, handle: string }} [options.profile] a For You profile (Share profile)
- * @param {{ score: number, url: string, text: string, first?: string, sent?: () => void }} [options.challenge]
+ * @param {{ url: string, text: string, first?: string, sent?: () => void }} [options.challenge]
  *   a quiz score: its link, the words that go with it outside Valid, and the chat that comes first, already picked
  * @param {object} options.api the For You API (chats, sendToChat, reportShares, linkStyle)
  * @param {boolean} options.chatsEnabled the web has chats for this account
@@ -193,7 +193,7 @@ export async function shareSheet({ post = null, profile = null, challenge = null
         label: title,
         html: `<div class="fy-sheet-body">
             <header class="fy-share-header" data-fy-share-header>
-                ${challenge ? `<div><h2>${title}</h2><p>${esc(SHARE_COPY.challengeLine(challenge.score))}</p></div>` : `<h2>${title}</h2>`}
+                ${challenge ? `<div><h2>${title}</h2><p>${SHARE_COPY.challengeLine}</p></div>` : `<h2>${title}</h2>`}
                 <span class="fy-share-header-buttons">
                     <button class="fy-share-close" type="button" data-fy-search hidden aria-label="${SHARE_COPY.searchChats}">${ICONS.search}</button>
                     <button class="fy-share-close" type="button" data-fy-choice="" aria-label="${SHARE_COPY.close}">${ICONS.close}</button>

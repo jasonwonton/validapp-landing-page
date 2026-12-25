@@ -17,7 +17,7 @@ const FACES = {
     tbh: { eyebrow: "TBH", title: "Someone got a TBH", emoji: "💌" },
     ask: { eyebrow: "Ask Me", title: "Send an anonymous message on Valid", emoji: "💬" },
     add: { eyebrow: "Main profile", title: "Add me on my main", emoji: "👋" },
-    quiz: { eyebrow: "Trivia", title: "Beat my score", action: "Play now" },
+    quiz: { eyebrow: "Trivia", title: "Can you beat me?", action: "Play now" },
 };
 
 let stylesheet;

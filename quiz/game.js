@@ -28,6 +28,11 @@ const logo = '<img width="88" height="88" alt="" src="/quiz/brain.svg">';
 const icon = (size, path, width = 2.4) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
 const replayIcon = icon(19,'M20 10a8 8 0 1 0-.8 6M20 4v6h-6',2.6);
+// A result may bring its own words from the server. Anything but one short line is left out.
+const wording = (text, most) => {
+    const line = typeof text === 'string' ? text.trim() : '';
+    return line && [...line].length <= most && !/[\r\n\u2028\u2029]/.test(line) ? line : null;
+};
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const UUID = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const tabs = (items, selected, type = '') => `<div class="sq-tabs segmented-control${type}">${Object.entries(items).map(([id,label]) =>
@@ -60,7 +65,7 @@ function standingWords({school, rank, seats, next, you, move, scope, level}) {
 
 // friends: the member's own face and chats (app/school-quiz.js). room: the chat a challenge was opened from.
 // known: what home was told the last time it was open.
-export function mount(root, {request, member = false, photo, close, profile, friends, room, known = {}, destination = 'home', challenge: memberChallenge, returning = () => true}) {
+export function mount(root, {request, member = false, photo, close, profile, friends, room, known = {}, destination = 'home', challenge: memberChallenge}) {
     let timer, clock, rivalTimer, generation = 0, last, active, schools = [], scope = 'school', board;
     // friend: who sent this challenge. practice: the browser's own round, when live is full.
     // told: this screen said that the challenge's maker will see the score, or 'all' for everyone with the link.
@@ -140,17 +145,18 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         if (!seen) tally(challenge ? 'link_open' : 'open');
         seen = true;
         if (challenge) return dare();
+        // A guest has no rating and no school to hear about.
+        if (!mine) return;
         const hero = root.querySelector('.sq-hero'), token = generation;
-        if (!root.querySelector('.sq-current')) return;
         const put = (slot, html) => { const el = root.querySelector(slot); if (el) el.innerHTML = html; };
         const say = html => { if (token === generation) put('.sq-current',line = html); };
         const elo = data => {
-            if (mine) learn(data,token);
-            if (Number.isInteger(data.rating)) say((member ? 'Your Elo ' : 'Rating ') + data.rating);
+            learn(data,token);
+            if (Number.isInteger(data.rating)) say('Your Elo ' + data.rating);
         };
         const rating = async school => elo({school,...await post({op:'rating'})});
         // Play never waits for these. An older server only knows the rating.
-        (mine ? request('/school-quiz/standing').then(data=>{
+        request('/school-quiz/standing').then(data=>{
             const {school, rank, you, challenge:sent} = data;
             if (you && !(you.private ?? you.hidden)) campus = school;
             const name = `<b>${esc(school.name)}</b>`;
@@ -161,10 +167,10 @@ export function mount(root, {request, member = false, photo, close, profile, fri
             }
             // Without a weekly rank this only tells of a challenge someone played.
             return 'rank' in data ? learn(data,token) : 'rating' in data ? elo(data) : rating(school).catch(()=>{});
-        }).catch(err=>err.status === 403 ? say('Join a school to play') : rating()) : rating())
+        }).catch(err=>err.status === 403 ? say('Join a school to play') : rating())
             .catch(()=>{ /* Play remains available if the optional read fails. */ })
             .finally(()=>{
-                if (mine) known.asked = true;
+                known.asked = true;
                 hero.classList.remove('sq-wait');
             });
     };
@@ -186,9 +192,8 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         return `${versus ? `<div class="sq-scores sq-matchup sq-start"><div>${mark(known.school,'V')}<span>${esc(known.school.name)}</span></div>
                 <div class="sq-total"><strong>VS</strong></div><div>${mark({name:'?'})}<span>Rival</span></div></div>` : `<div class="sq-emblem">${logo}</div>`}
             <h1>${challenge ? '' : 'Which school is the smartest?'}</h1>
-            ${challenge || versus ? '' : `<p class="sq-pitch">Represent your school in Trivia!</p>`}
-            ${mine || !challenge && returning() ? `<div class="sq-current">${line}</div>` : ''}
-            ${mine ? `<div class="sq-dares">${dares}</div>` : ''}`;
+            ${mine && !versus ? `<p class="sq-pitch">Represent your school in Trivia!</p>` : ''}
+            ${mine ? `<div class="sq-current">${line}</div><div class="sq-dares">${dares}</div>` : ''}`;
     }
     // Your own school takes a classmate's game to play.
     const offers = play => (play ? btn('join',challenge ? 'Play' : 'Play 1v1','sq-main') : btn('best','Challenge a friend','sq-main')) +
@@ -235,22 +240,21 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         const token = generation;
         const show = () => {
             if (token !== generation) return;
-            const {name, target} = friend?.best || friend || {};
-            const known = Number.isInteger(target);
-            root.querySelector('h1').textContent = known ? `Beat ${name ? name + '’s' : 'this'} ${target}` :
-                name ? `Beat ${name}’s score` : 'Beat my score';
+            const {name} = friend?.best || friend || {};
+            root.querySelector('h1').textContent = `Can you beat ${name || 'me'}?`;
             const emblem = root.querySelector('.sq-emblem');
             const others = friend?.group ? friend.entries.filter(entry=>!entry.me) : [];
             if (others.length > 1 && emblem) emblem.outerHTML = `<div class="sq-faces">${others.slice(0,5).map(face).join('')}</div>`;
             else if (friend?.faces && friend.name && emblem) emblem.outerHTML = facing(friend,'VS',[],' sq-matchup sq-start');
             else if (friend?.profile_picture_url && emblem) emblem.outerHTML = avatar(friend);
             // Not for your own link, or one you already played: only a first score is kept.
-            if (!member || !known || friend.seen === false) return;
+            if (!Number.isInteger(friend?.target) || friend.seen === false) return;
             root.querySelector('.sq-seen').textContent = friend.group ? 'Everyone with the link will see your score.' :
                 (name ? name + ' will' : 'They’ll') + ' see your score.';
             told = friend.group ? 'all' : true;
         };
-        if (!friend) {
+        // A guest never learns whose challenge this is.
+        if (!friend && member) {
             const slow = setTimeout(show,1200);
             try { friend = await look(); } catch { /* The challenge can still be played without its score. */ }
             clearTimeout(slow);
@@ -275,10 +279,10 @@ export function mount(root, {request, member = false, photo, close, profile, fri
     // Who sent this challenge, and the score to beat.
     async function look() {
         const named = (challenger, rest) => {
-            const name = member && challenger?.name?.trim();
+            const name = challenger?.name?.trim();
             return {...(name && challenger),name,...rest};
         };
-        if (member) try {
+        try {
             const {challenger, score, seen, hidden, mine, plays, played, group, faces, entries = []} = await readScores();
             if (!Number.isInteger(score)) throw score;
             open = !hidden;
@@ -288,7 +292,7 @@ export function mount(root, {request, member = false, photo, close, profile, fri
             }
             const leader = entries.find(entry=>!entry.me);
             return named(challenger,{target:score,seen,hidden,mine,plays,played,group,faces,entries,
-                best:leader && {name:leader.name?.trim(),target:leader.score}});
+                best:leader && {name:leader.name?.trim()}});
         } catch { /* An older server only knows the score to beat. */ }
         const {challenger, target, seen, hidden} = await post({op:'rating',challenge});
         open = seen !== undefined && !hidden;
@@ -308,14 +312,13 @@ export function mount(root, {request, member = false, photo, close, profile, fri
             err.status === 403 ? btn('close','Close','sq-main') : btn(retry,'Try again','sq-main')));
     }
     function avatar(person) {
-        const url = person?.profile_picture_url;
-        const image = member && photo && /^(https:\/\/|\/[^/])/.test(url) ?
-            photo(url,{initials:person.name?.slice(0,1)}) : '';
-        return `<span class="sq-avatar" aria-hidden="true">${image}</span>`;
+        const url = person?.profile_picture_url, initials = (Array.from(person?.name?.trim() || '')[0] || '').toUpperCase();
+        const image = member && photo && /^(https:\/\/|\/[^/])/.test(url) ? photo(url,{initials}) : '';
+        return `<span class="sq-avatar" aria-hidden="true">${image || esc(initials)}</span>`;
     }
-    // A player in a list of scores. Without a name there is no face to show, only the game's own.
-    const face = entry => entry.me ? avatar({profile_picture_url:entry.profile_picture_url || friends?.me()?.profile_picture_url}) :
-        entry.name ? avatar(entry) : '<span class="sq-avatar" aria-hidden="true"><img src="/quiz/brain.svg" alt=""></span>';
+    // A player's photo or initial. Without a name there is no face to show, only the game's own.
+    const face = entry => entry.me ? avatar({name:friends?.me()?.first_name || entry.name,
+        profile_picture_url:entry.profile_picture_url || friends?.me()?.profile_picture_url}) : entry.name ? avatar(entry) : '<span class="sq-avatar" aria-hidden="true"><img src="/quiz/brain.svg" alt=""></span>';
     const scoreRow = (entry, words = '', extra = '') => {
         const tiles = tilesOf(entry.tiles);
         return `<div class="sq-row${entry.me ? ' me' : ''}">${face(entry)}<span>${esc(entry.me ? 'You' : entry.name || 'Someone')}${
@@ -330,12 +333,12 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         return `<div>${award || (school ? mark(school,'V') : avatar())}<span>${esc(school?.name || label)}</span>${detail}${elo}</div>`;
     }
     function classmate(person, fallback, elo, award) {
-        return `<div>${award || avatar(person)}<span>${esc(person.name || fallback)}</span>${elo}</div>`;
+        return `<div>${award || face(person)}<span>${esc(person.name || fallback)}</span>${elo}</div>`;
     }
     // Your own face beside a friend's. Both come from what this member can already see.
     const facing = (theirs, middle, awards = [], type = '', elos = ['','']) => `<div class="sq-scores${type}">
-        ${classmate({profile_picture_url:friends?.me()?.profile_picture_url},'You',elos[0],awards[0])}
-        <div class="sq-total"><strong>${middle}</strong></div>${classmate(theirs || {},'Friend',elos[1],awards[1])}</div>`;
+        ${classmate({me:true},'You',elos[0],awards[0])}
+        <div class="sq-total"><strong>${middle}</strong></div>${classmate(theirs || {},'Someone',elos[1],awards[1])}</div>`;
     function scores(data) {
         const intro = data.phase === 'matched' && data.matchup;
         const award = n => data.phase === 'reveal' && Number.isInteger(n)
@@ -344,9 +347,10 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         const total = intro ? 'VS' : `${data.score} – ${data.rival_score}`;
         // The friend plays later, so there is no score to show for them yet.
         if (data.mode === 'solo') return facing(sending?.to,data.score + ' – ?',[awards[0]]);
-        if (data.mode === 'friend' && member && friends && (friend?.faces || !data.school)) return facing(friend,total,awards,type);
+        const duel = data.mode === 'friend' && member;
+        if (duel && friends && (friend?.faces && friend.name || !data.school)) return facing(friend,total,awards,type);
         const simulated = data.mode === 'bot';
-        const elo = n => (['human','classmate'].includes(data.mode) || simulated) && data.phase !== 'result' && Number.isInteger(n)
+        const elo = n => member && (['human','classmate'].includes(data.mode) || simulated) && data.phase !== 'result' && Number.isInteger(n)
             ? `<small class="sq-elo">${n} Elo</small>` : '';
         const mine = elo(data.starting_rating);
         const theirs = elo(simulated ? data.bot_level : data.rival_rating);
@@ -355,10 +359,10 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         const label = {friend:'Friend',practice:'Computer'}[data.mode] || 'Rival';
         const classmates = member && data.mode === 'human' && data.school?.id != null &&
             data.school.id === data.rival?.id && data.player && opponent;
-        const left = classmates ? classmate(data.player,'You',mine,awards[0])
+        const left = classmates ? classmate({...data.player,me:true},'You',mine,awards[0])
             : contestant(member ? data.player : null,data.school,'You',mine,awards[0]);
         const right = classmates ? classmate(opponent,label,theirs,awards[1])
-            : data.mode === 'friend' && friend?.name ? classmate(friend,label,theirs,awards[1])
+            : duel ? classmate(friend || {},'Someone',theirs,awards[1])
             : contestant(opponent,data.rival,label,theirs,awards[1]);
         return `<div class="sq-scores${type}">${left}
             <div class="sq-total"><strong>${total}</strong></div>
@@ -457,10 +461,10 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         later(() => send('sync'), Math.max(30, Math.min(data.remaining+20, !reveal && locked ? (data.sync_in != null ? data.sync_in+20 : 650) : Infinity)));
     }
     const eloCard = (data, movement = '') => {
-        const sign = Math.sign(data.change), tag = member ? 'button' : 'div';
-        return `<div class="sq-summary"><${tag} class="sq-change ${sign > 0 ? 'gain' : sign < 0 ? 'loss' : ''}" data-action="board">
-            <span>${member ? 'Your Elo' : 'Guest Elo'}<small>${data.starting_rating} → ${data.rating}</small></span>
-            <strong>${signed(data.change)} Elo</strong>${member ? ' ›' : ''}</${tag}>${movement}</div>`;
+        const sign = Math.sign(data.change);
+        return `<div class="sq-summary"><button class="sq-change ${sign > 0 ? 'gain' : sign < 0 ? 'loss' : ''}" data-action="board">
+            <span>Your Elo<small>${data.starting_rating} → ${data.rating}</small></span>
+            <strong>${signed(data.change)} Elo</strong> ›</button>${movement}</div>`;
     };
     const signed = n => n > 0 ? '+' + n : n < 0 ? '−' + -n : '0';
     const rankCard = s => {
@@ -502,22 +506,24 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         // Your own game is in the list before the server's is read again.
         if (duel && friend?.group && !data.entries) data.entries = [...friend.entries.filter(entry=>!entry.me),
             {me:true,score:data.score,tiles}].sort((a,b)=>b.score-a.score);
-        const rated = ['human','bot','classmate'].includes(data.mode) && Number.isInteger(data.starting_rating) &&
+        // Ratings and schools begin with an account: a guest reads about neither.
+        const rated = member && ['human','bot','classmate'].includes(data.mode) && Number.isInteger(data.starting_rating) &&
             Number.isInteger(data.rating) && Number.isInteger(data.change);
-        const unrated = data.mode === 'human' ? `${member ? '' : 'Guest '}Elo ${data.rating} (${data.change>0 ? '+' : ''}${data.change})` : 'Unranked';
-        const rank = member && rated && data.school_counted && data.school_rank;
+        const unrated = data.mode === 'human' ? `Elo ${data.rating} (${data.change>0 ? '+' : ''}${data.change})` : 'Unranked';
+        const rank = rated && data.school_counted && data.school_rank;
         const from = rank && rank.before && rank.before !== rank.after ? '#' + rank.before + ' → ' : '';
         const elo = rated ? eloCard(data,rank && Number.isInteger(rank.after) ? `<button class="sq-move" data-action="nearby">
             ${mark(data.school,'V')}<span>${esc(data.school.name)}<small>Within 50 mi</small></span>
             <strong>${esc(from)}#${rank.after}</strong> ›</button>` : '') : '';
         const rating = rated ? `<small>Rating ${data.rating}${data.change ? ` (${signed(data.change)})` : ''}</small>` : '';
         const live = member && weekly;
-        // A guest's game counts for no school, so the way in comes first.
         const invite = !member && !drill && data.join_first === true;
-        const detail = invite ? '<small>Join Valid to play for your school.</small>' : solo || duel && tiles ? '' : duel ? `<small>Challenges are for bragging.${friend?.hidden ? '' : '<br>Live games count for your school.'}</small>` :
-            drill ? '<p>Practice doesn’t count for your school.</p>' :
+        const detail = invite ? '<small>Join Valid to play for your school.</small>' : solo || duel && tiles ? '' :
+            duel ? `<small>Challenges are for bragging.${!member || friend?.hidden ? '' : '<br>Live games count for your school.'}</small>` :
+            !member ? '' : drill ? '<p>Practice doesn’t count for your school.</p>' :
             live ? `<div class="sq-slot">${data.standing ? rankCard(data.standing) : '<div class="sq-rank"></div>'}${rating}</div>
                 <p class="sq-aloud" aria-live="polite"></p>` : weekly ? rating : elo;
+        const line = wording(data.words?.headline,40), challengeLabel = wording(data.words?.button,24) || 'Challenge a friend';
         const outcome = () => {
             // Two players are a duel. From three on, everyone who played the link is in one list.
             const list = duel && data.entries?.length > 2 ? data.entries : null;
@@ -528,19 +534,19 @@ export function mount(root, {request, member = false, photo, close, profile, fri
                 {win:'You won! 🎉',loss:data.rival_score - data.score <= 60 ? 'So close' : 'You lost',draw:'Draw'})[verdict];
             const margin = data.tiebreak_ms ? `<p>${verdict === 'win' ? 'Faster' : 'Slower'} by ${Number(data.tiebreak_ms)} ms on correct answers</p>` : '';
             const right = tiles ? tilesLine(tiles) : Number.isInteger(data.correct) ? data.correct + ' of 5 correct' : '';
-            return `<div class="sq-center sq-outcome${solo ? ' sq-solo' : ''}"><h1>${esc(headline)}</h1>
-                ${tiles ? tileRow(tiles) : ''}${right && `<p>${right}${rated || weekly || duel || drill || solo || invite ? '' : ' · ' + unrated}</p>`}
+            return `<div class="sq-center sq-outcome${solo && !line ? ' sq-solo' : ''}"><h1>${esc(line || headline)}</h1>
+                ${tiles ? tileRow(tiles) : ''}${right && `<p>${right}${rated || weekly || duel || drill || solo || !member ? '' : ' · ' + unrated}</p>`}
                 ${list ? `<div class="sq-list">${list.map(entry=>scoreRow(entry)).join('')}</div>` : (solo ? '' : scores(data)) + margin + detail}</div>`;
         };
         const again = `<button type="button" data-action="again">${replayIcon}Play again</button>`;
         // A game from before has no link to make here. Your best one goes out instead.
         const send = data.match ? 'share' : 'best';
         const actions = drill ? btn('again','Try a live game','sq-main') + btn('practice','Practice again') :
-            member ? data.mate ? btn('rematch','Rematch','sq-main') + small(btn(send,'Challenge a friend')) :
-                btn(send,'Challenge a friend','sq-main') + small(again) :
-            invite ? appLink + small(btn('share','Challenge a friend') + btn('again','Play again')) :
-            duel ? btn('again','Play one for your school','sq-main') + shareRow('Send yours back') :
-            `<div class="sq-result-actions">${btn('rep','Rep my school','sq-main')}${again}</div>${shareRow('Challenge a friend')}`;
+            member ? data.mate ? btn('rematch','Rematch','sq-main') + small(btn(send,challengeLabel)) :
+                btn(send,challengeLabel,'sq-main') + small(again) :
+            invite ? appLink + small(btn('share',challengeLabel) + btn('again','Play again')) :
+            duel ? btn('again','Play 1v1','sq-main') + shareRow('Send yours back') :
+            `<div class="sq-result-actions">${btn('rep','Rep my school','sq-main')}${again}</div>${shareRow(challengeLabel)}`;
         let shown = outcome();
         screen(drill ? 'Practice round' : 'Smartest School',shown + actions + '<div role="status"></div>');
         const showMe = () => root.querySelector('.sq-outcome .me')?.scrollIntoView({block:'nearest'});
@@ -674,19 +680,17 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         try { sessionStorage.setItem('valid:quiz-school',JSON.stringify({id:school.id,name:school.name})); } catch {}
         screen('Your school',`<div class="sq-center sq-selected">${mark({...school,logo:school.logo_url},'V')}
             <div class="sq-claim" aria-live="polite"><h2>${esc(school.name)}</h2><p></p></div></div>${appLink}${btn('lookup','Change school')}`);
-        const say = (title, text) => {
+        const say = (title, text = 'Join Valid to play for your school.') => {
             if (token !== generation) return;
             root.querySelector('h2').textContent = title;
             root.querySelector('.sq-claim p').textContent = text;
         };
         request('/school-quiz/guest-standing?school='+encodeURIComponent(school.id)).then(({you, rank, move})=>{
-            // Outside the school's five best, this score changes nothing yet. Never say it does.
-            const counts = !inApp && you?.best && you.counts && rank;
-            say(counts ? move?.from === rank ? `Your ${you.best} helps ${school.name}` : `Your ${you.best} puts ${school.name} at #${rank}` :
-                rank ? `${school.name} is #${rank} this week` : `Take the first spot for ${school.name}`,
-                counts ? 'Join Valid to make it count.' : 'Join Valid to play for your school.');
-        }).catch(()=>say(school.name,inApp ? 'Join Valid to play for your school.' : (last?.can_transfer && Number.isInteger(last.rating) ?
-            `Keep your ${last.rating} Elo when you sign up. ` : '') + 'Future matches can raise your school’s rank.'));
+            // This place already has the guest's best game in it, and that one counts only once they join.
+            if (!inApp && you?.best && you.counts && rank) return say(move?.from === rank ? `Your ${you.best} helps ${school.name}` :
+                `Your ${you.best} puts ${school.name} at #${rank}`,'Join Valid to make it count.');
+            say(rank ? `${school.name} is #${rank} this week` : `Take the first spot for ${school.name}`);
+        }).catch(()=>say(school.name));
     }
     const unlock = 'Unlock Classmates to see your school’s players.';
     const loadBoard=tab=>request('/school-quiz/rankings?scope='+tab+'&average=true&window=all&weekly=true');
@@ -799,22 +803,25 @@ export function mount(root, {request, member = false, photo, close, profile, fri
             const data = await request('/school-quiz/results?challenge='+encodeURIComponent(owned));
             if (token !== generation) return;
             // Sharing from here sends the same link again.
-            last = {challenge:owned,link:data.link,score:data.score,tiles:data.tiles};
+            last = {challenge:owned,link:data.link,tiles:data.tiles};
             // Every row keeps room for the button, so nothing moves once the chats are known.
             const paired = friends && data.entries.some(r=>r.user_id);
             const rows = data.entries.map(r=>scoreRow({...r,me:false},{loss:'Beat you',win:'You won',draw:'Tied'}[r.result],
                 paired ? '<span class="sq-again"></span>' : '')).join('');
             screen('Your challenge',`<h2 class="sq-tally">${data.plays ? `${Number(data.plays)} played<br>` : ''}<span>${data.wins ?
-                `${Number(data.wins)} couldn’t beat your` : 'Your score:'} ${Number(data.score)}</span></h2>
+                `${Number(data.wins)} couldn’t beat you` : `Your score: ${Number(data.score)}`}</span></h2>
                 <div class="sq-list">${rows}</div>${btn('share','Challenge a friend','sq-main')}${
                 paired ? '' : small(btn('again','Play again'))}<div role="status"></div>`);
             mates = [];
-            if (paired) data.entries.forEach((r,i)=>r.user_id && friends.find({user:r.user_id}).then(chat=>{
+            if (paired) Promise.all(data.entries.map((r,i)=>r.user_id && friends.find({user:r.user_id}).then(chat=>{
                 if (!chat || token !== generation) return;
                 mates[i] = chat;
                 root.querySelectorAll('.sq-again')[i].innerHTML = `<button type="button" data-action="rematch-${i}"
                     aria-label="Rematch ${esc(r.name)}">Rematch</button>`;
-            }).catch(()=>{}));
+            }).catch(()=>{}))).then(()=>{
+                // Nobody to play again after all, so that room goes too.
+                if (token === generation && !mates.length) root.querySelectorAll('.sq-again').forEach(slot=>slot.remove());
+            });
         } catch (err) { if (token === generation) error(err,'results'); }
     }
     // Five new questions first. The score goes to that chat afterwards, and only when Send is tapped.
@@ -835,7 +842,7 @@ export function mount(root, {request, member = false, photo, close, profile, fri
         if (token !== generation) return;
         button.disabled = false;
         if (Number.isInteger(game?.score) && UUID.test(game.challenge)) {
-            last = {score:game.score,tiles:game.tiles,challenge:game.challenge,link:game.link,mate:last?.mate};
+            last = {tiles:game.tiles,challenge:game.challenge,link:game.link,mate:last?.mate};
             return share(button,'share');
         }
         inside = false;
@@ -888,10 +895,10 @@ export function mount(root, {request, member = false, photo, close, profile, fri
             }
             const url = game.link || `${location.origin}/quiz/?c=${game.challenge}`;
             const tiles = tilesOf(game.tiles);
-            const text = (tiles ? tilesText(tiles) : `I got ${game.score} out of 600 in Smartest School 🧠`) + ' Beat me?';
-            const picture = tiles && (() => import('./challenge-story.js').then(story=>story.challengeStory({score:game.score,tiles,school:campus})));
+            const text = wording(game.words?.share,90) || (tiles ? tilesText(tiles) + ' Can you beat me?' : 'Can you beat me in Smartest School?');
+            const picture = tiles && (() => import('./challenge-story.js').then(story=>story.challengeStory({tiles,school:campus})));
             hold(false);
-            if (friends && await friends.send({score:game.score,url,text,picture,to:game.to,sent:()=>tally('link_share')})) return;
+            if (friends && await friends.send({url,text,picture,to:game.to,sent:()=>tally('link_share')})) return;
             await deliver(button,text,url,action,token);
         } catch { status.textContent = 'Couldn’t share. Try again.'; }
         finally { hold(false); }

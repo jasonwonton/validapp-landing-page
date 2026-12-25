@@ -18,7 +18,9 @@ scores are off:
 - Live result (member): GET /standing?match=. The title, scores and buttons
   draw at once and the card's space is reserved. Fallback: the Elo card.
 - Rep my school (guest): GET /guest-standing?school=, with the guest header.
-  Fallback: the earlier sign-up text.
+  Its place includes the guest's best game, so where that one counts the page
+  says what it would do and Join Valid to make it count. Fallback: the
+  school's name.
 - Rankings: weekly=true. An answer without `weekly` draws the Elo board.
 
 The rank card is the hero of a live result. The card opens Rankings on the
@@ -42,10 +44,11 @@ as it will stay. The first time, the middle waits up to 1.2 seconds.
 
 ## Challenges
 
-The challenge home reads the score to beat, and for members the sender's
-name. A failed or slow read shows Beat my score and can still be played.
-Guests never see a name. Your challenge lists who played your link. It opens
-from the home line, or from an alert at /app/?quiz=results&c=<uuid>. An alert
+A member's start reads who sent the challenge and asks Can you beat {name}? It
+never says the score: scores show only where they are compared. A failed or
+slow read, and a maker the server doesn't name, ask Can you beat me? A guest
+reads nothing and never sees a name. Your challenge lists who played your link.
+It opens from the home line, or from an alert at /app/?quiz=results&c=<uuid>. An alert
 may replace an open quiz, but never a question on the clock. Sharing from
 this list sends the same link again. Without `link` in the answer the page
 shares the older ?c= form.
@@ -74,10 +77,17 @@ is in another player's list. The score to beat is the best one, and the
 others' faces stand over it. From three players on, a finished challenge is a
 list. It has your game at once and is read one time more. A link you already
 played opens its scores, because only a first game counts. A player without a
-name is Someone, with the game's own picture.
+name is Someone, with the game's own picture and no Rematch. A named player
+without a photo is a circle with an initial.
 
 With `faces: true` a friend's challenge shows both photos from the start to
 the result, when the friend has a name. Otherwise your crest stands there.
+
+A result may bring its own words: `words.headline` (40 characters) stands in for
+the headline, `words.share` (90) for the text sent with the link, and
+`words.button` (24) for the label Challenge a friend, never for what it does.
+Each is optional. One that is empty, too long, more than a line or not text is
+left out, and the page uses its own.
 
 A challenge link in a chat is a card. With two to four `rows` it shows their
 scores where the picture was. It asks the server what to say, once,
@@ -130,11 +140,13 @@ the App Store page, which shows Open when Valid is installed. A guest rating sta
 in the browser there, so the page never says it will be kept or counted.
 Everyone else signs up on the web, as above.
 
+A guest never reads that a game counts for a rating or a school before they
+join. No screen of theirs shows an Elo.
+
 A guest's result with `join_first: true` leads with Join Valid. Challenge a
-friend and Play again stand side by side under it. It says nothing about a
-rating or a school score, because a guest's game counts for no school. Without
-the field the result keeps Rep my school. A guest never asks for the list of
-scores.
+friend and Play again stand side by side under it. Without the field a live
+result keeps Rep my school, and a challenge offers Play 1v1. A guest never asks
+for the list of scores.
 
 ## Release and rollback
 
@@ -179,22 +191,22 @@ use the local crest so third-party logos cannot break PNG export.
 ## Copy for Jason
 
 - Smartest School · Valid / Smartest School / NEW / Which school is the smartest? / Represent your school in Trivia!
-- {school} is #{rank} this week / Take the first spot for {school} / {n} played your challenge / Someone played your challenge / Your Elo {rating} / Rating {rating} / 5 questions · 10 seconds each / Play 1v1 / Rankings / Other schools / My school / Classmates can play your last game. / {name}’s last game / Close
-- Beat {name}’s {score} / Beat this {score} / Beat {name}’s score / Beat my score / {name} will see your score. / They’ll see your score. / Everyone with the link will see your score. / Play
+- {school} is #{rank} this week / Take the first spot for {school} / {n} played your challenge / Someone played your challenge / Your Elo {rating} / 5 questions · 10 seconds each / Play 1v1 / Rankings / Other schools / My school / Classmates can play your last game. / {name}’s last game / Close
+- Can you beat {name}? / Can you beat me? / {name} will see your score. / They’ll see your score. / Everyone with the link will see your score. / Play
 - Finding a rival… / Cancel / VS / Rival answered / You / Rival / Boy / Girl / Non-binary / {gender} · {6th–12th} / Friend / {topic} · {n} of 5 / {score} – {score} / 0:10 through 0:00 / Mystery flag / Flag {n}
 - Answer locked / +{points} pts / 100 base + {bonus} speed / Time’s up · {answer} / Incorrect · {answer}
-- {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Your Elo / Guest Elo / {n} of 5 correct
-- You won! 🎉 / So close / You lost / Draw / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
+- {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Your Elo / {n} of 5 correct
+- You won! 🎉 / So close / You lost / Draw / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
 - #{rank} / {school} / High schools within 50 mi / Middle schools within 50 mi / High schools in your state / Middle schools in your state / Up from #{rank}. You added {n}. / You added {n}. / Your best this week is {score}. / {n} points behind {school} / Top of the board / {n} spots open. Bring a friend. / Take the first spot / Share school rank / Rating {rating} ({change})
-- You beat {name}! / {name} still has it / You beat it! / Still standing / Dead even / Challenges are for bragging. Live games count for your school. / Play one for your school / Send yours back / Rematch
-- {n} of 5 in {seconds} seconds / {n} of 5 / {seconds}s / 🟩🟩⬛🟩🟩 Beat me?
-- Set your score, then send it. / Set your score, then send it to {name}. / Beat my {score} / Trivia / Play now / See scores
+- You beat {name}! / {name} still has it / You beat it! / Still standing / Dead even / Challenges are for bragging. Live games count for your school. / Send yours back / Rematch
+- {n} of 5 in {seconds} seconds / {n} of 5 / {seconds}s / 🟩🟩⬛🟩🟩 Can you beat me?
+- Set your score, then send it. / Set your score, then send it to {name}. / Trivia / Play now / See scores
 - Practice round / Live games are full. / Couldn’t connect. / Play a quick practice round. / Play / Computer / Practice doesn’t count for your school. / Try a live game / Practice again
 - Lots of players. Retrying… / Live games are full. / Try again in a minute. / Try again / Cancel
-- Your challenge / {n} played / {n} couldn’t beat your {score} / Your score: {score} / Someone / Beat you / You won / Tied / Loading…
-- Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Keep your {rating} Elo when you sign up. / Future matches can raise your school’s rank. / Your {score} puts {school} at #{rank} / Your {score} helps {school} / {school} is #{rank} this week / Join Valid to make it count. / Join Valid to play for your school. / Join Valid / Change school
+- Your challenge / {n} played / {n} couldn’t beat you / Your score: {score} / Someone / Beat you / You won / Tied / Loading…
+- Your school / Find your school / School, city or ZIP / No schools found / Search unavailable / Your {score} puts {school} at #{rank} / Your {score} helps {school} / {school} is #{rank} this week / Join Valid to make it count. / Join Valid to play for your school. / Join Valid / Change school
 - My school / Within 50 mi / State / #{rank} this week / You’re #{rank} this week / Last week #{rank} / New week in {n} days / New week tonight / Points / {n} spots open / Top 5 count / Live games count for your school. / You / {rating} Elo / #{rank} / #{before} → #{after} / 1 game / {n} games / {percent}% correct / Unlock Classmates to see your school’s players. / Classmates / Take the first spot / No games yet this week / Play a ranked match to get on your school’s board. / No schools ranked nearby yet / No schools ranked in your state yet / Average Elo / Schools rank by average Elo once 1 student plays. / Schools rank by average Elo once {n} students play. / Share school rank
-- I got {score} out of 600 in Smartest School 🧠 Beat me? / Link copied! / Challenge link / Game link / Couldn’t share. Try again.
+- Can you beat me in Smartest School? / Link copied! / Challenge link / Game link / Couldn’t share. Try again.
 - Loading rankings… / Share my rank / Share rank / Share image / Save image / Back / Back to rankings / Save the image to share it. / Couldn’t create image. Try again.
 - Smartest School / I’m ranked / We’re ranked / #{rank} / at {school} / in 1v1 trivia / within 50 miles / in the state / High schools within 50 miles / Middle schools within 50 miles / High schools in the state / Middle schools in the state / This week / {rating} Elo / validapp.lol/quiz
 - I’m #{rank} at {school} · {rating} Elo / {school} is #{rank} [within 50 miles or in the state] · {rating} Elo / … · {score} points this week
@@ -206,7 +218,7 @@ another school immediately. There is one two-second deadline for both.
 Classmate matches show first names and photos only when both have access.
 Others see school labels. Interschool matches show school and permitted
 gender and grade. All live matches contribute to a single personal Elo per
-player, including separate guest ratings. Eligible CPU games use the same personal
+player, including separate guest ratings, which a guest never sees. Eligible CPU games use the same personal
 rating. Join sends the school-quiz-cpu-elo-v1 capability. The server confirms
 eligibility with starting_rating. SCHOOL_QUIZ_STARTER_BOT defaults on, requires
 SCHOOL_QUIZ_MATCHUP for CPU Elo, and restores unranked games when off.
@@ -243,15 +255,13 @@ extra requests. The existing game switch and static bundle rollback apply.
 When SCHOOL_QUIZ_MATCHUP is on, show personal Elo on the matchup,
 question and reveal for live games. Keep the rating separate from the
 current score. Signed-in rivals require an eligible card. On a rated result
-show the viewer's signed change and original and updated ratings, with a
-guest label when appropriate. With older responses or the switch off,
+show the viewer's signed change and original and updated ratings. Guests see
+no rating. With older responses or the switch off,
 retain the existing result summary. Unranked games have no Elo movement.
 
 
-The start screen never delays Play. A brand-new guest has no saved key, so
-nothing is read. A returning guest sees Rating, without creating a new
-identity. A late response cannot update a later screen. A failed lookup
-leaves the line empty.
+The start screen never delays Play. For a guest nothing is read. A late
+response cannot update a later screen. A failed lookup leaves the line empty.
 
 The last three seconds turn the time bar red with a gentle pulse. Each reveal
 gives one short vibration where the browser and the app's haptics setting
