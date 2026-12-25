@@ -185,6 +185,22 @@ test('an outline is a band around the person, not on them and not far from them'
     for (const one of [then, mirror]) { expect(one.besideHead).toBeGreaterThan(12); expect(one.corner).toBeLessThan(6); expect(one.face).toBeLessThan(8); }
 });
 
+test('a blurred and a posterized background, and everything a filter can have at once', async ({ page }) => {
+    test.setTimeout(90000);
+    await bench(page);
+    const styled = (style, more = '') => `filter => ({ id: 'f1000000-0000-4000-8000-000000000084', recipe: { ...${bareColours}, background_style: '${style}', posterize_levels: 4, background_color: '#FF2F9A', background_secondary_color: '#22E0FF', background_opacity: 1${more} } })`;
+    const all = `filter => { const one = (${styled('soft_blur', ", saturation: 1.2, bloom_intensity: .3, vignette_intensity: .4, wash_opacity: .2, outline_enabled: true, outline_color: '#FFB15E', outline_width: .04, particle_kind: 'heart', particle_count: 5, particle_color: '#FF5577', particle_size: .03, particle_speed: 1")})(filter), art = filter(2); return { ...one, artURL: art.artURL, recipe: { ...one.recipe, asset_status: 'generated', asset_parts: art.recipe.asset_parts } }; }`;
+    for (const [name, value] of Object.entries({ soft: styled('soft_blur'), posterized: styled('posterized'), all })) {
+        const { worn, then, photo, mirror, picture } = await page.evaluate(live(value));
+        keep(`backdrop-${name}`, picture);
+        expect(worn, name).toBe(true);
+        for (const one of [then, photo, mirror]) {
+            expect(one.corner, name).toBeGreaterThan(12);
+            if (name === 'all') expect(one.face, name).toBeGreaterThan(12); else { expect(one.face, name).toBeLessThan(6); expect(one.chest, name).toBeLessThan(6); }
+        }
+    }
+});
+
 test('two people are both in front of a background', async ({ page }) => {
     test.setTimeout(90000);
     await bench(page);
