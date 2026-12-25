@@ -9134,6 +9134,7 @@ async function loadPlaySet(roster) {
         state.playChoiceHistory = [];
         $("#playStatus").textContent = "";
         renderPlay();
+        preparePlayTextQuestion();
     } catch (error) {
         if (!current()) return;
         if (error.status === 423) {
@@ -9285,14 +9286,14 @@ function beginPlayTransition(question, { voted = false } = {}) {
     return true;
 }
 
-function schedulePlayAdvance(question, delay) {
+function schedulePlayAdvance(question, delay, offersInvite = true) {
     setTimeout(() => {
         if (state.playTransition?.questionId !== question.id) return;
         state.playTransition = null;
         if (state.questions[state.questionIndex] !== question) return;
         state.questionIndex += 1;
         renderPlay();
-        offerMidRoundInvite();
+        if (offersInvite) offerMidRoundInvite();
     }, delay);
 }
 
@@ -9347,7 +9348,8 @@ async function answerPlayQuestion(choiceId) {
     // PlayViewModel+Answering: a vote for a contact who isn't on Valid asks to
     // invite them, and the next question waits for that answer.
     const invitePrompt = votePromptInvite(selected);
-    if (invitePrompt) void promptVoteInvite(question, invitePrompt);
+    if (invitePrompt && playTextQuestion?.due(api.user.id)) void askPlayTextQuestion(question, current);
+    else if (invitePrompt) void promptVoteInvite(question, invitePrompt);
     else schedulePlayAdvance(question, PLAY_ANSWER_HOLD_MS);
     votes.send(vote);
 }
@@ -9370,6 +9372,24 @@ function votePromptInvite(choice) {
     const votes = Math.max(0, Number(choice.vote_count || 0)) + 1;
     if (suggestionsOn && votes < 3) return null;
     return { name: cleanDisplayName(choice.name) || "your friend", votes: suggestionsOn ? votes : null };
+}
+
+// Once, in place of one vote's invite: whether Valid may text friends you vote
+// for (play-extras/text-question.js). Read as the round starts.
+let playTextQuestion = null;
+function preparePlayTextQuestion() {
+    if (state.config?.enable_invite_after_vote !== true || !invitablePlayContacts().length) return;
+    const userId = api.user.id;
+    void import("./play-extras/text-question.js").then((question) => {
+        playTextQuestion = question;
+        return question.prepare({ api, userId });
+    }).catch(() => null);
+}
+
+async function askPlayTextQuestion(question, current) {
+    await playTextQuestion.ask({ api, userId: api.user.id, current }).catch(() => null);
+    // One sheet for one vote: the mid-round invite waits for the next card.
+    schedulePlayAdvance(question, 0, false);
 }
 
 // PlayGameView+Overlays' ConfirmationModal, then the invite, then the toast.

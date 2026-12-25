@@ -1555,7 +1555,9 @@ export class DemoAPI {
             discovery: { available: query.get("discovery") !== "off", setting: "known", default: "known",
                 locked_by_age: under13, locked_by_parent: locks.has("username") },
             pollParticipation: { in_polls: query.get("pollsoff") !== "1", available: true, locked_by_parent: locks.has("polls") },
-            textSettings: { available: true, pick_texts: false, texts_to_me: false },
+            // ?textquestion=1: Play asks whether Valid may text friends (with ?contacts=1, for a vote to ask after).
+            textSettings: { available: true, pick_texts: false, texts_to_me: false, ...(query.get("textquestion") === "1" && {
+                ask_pick_texts: true, pick_text_example: "The server’s example text goes here. validapp.lol/…" }) },
             friendReach: { school_contacts_only: under13 || locks.has("add"), available: !under13, forced: under13, locked_by_parent: locks.has("add") },
             messageRequests: { from_anyone: false, available: !under13, age_band: "teen", locked_by_parent: locks.has("message"), audience: "school_contacts" },
             contentAudience: { audience: "school_contacts", available: true, everyone_allowed: !under13, locked_by_parent: locks.has("posts"), per_post_everyone_enabled: false, friends_count: 62, school_count: 1243, school_name: "Lincoln High School" },
@@ -1580,8 +1582,11 @@ export class DemoAPI {
     async setTextSettings(_userId, changes) {
         const state = this.privacyState();
         this.recordSafetyCall("setTextSettings", changes);
-        Object.assign(state.textSettings, changes);
-        return structuredClone(state.textSettings);
+        const { pick_texts: picks, texts_to_me: me } = changes;
+        if (picks !== undefined) Object.assign(state.textSettings, { pick_texts: picks, ask_pick_texts: false, pick_text_example: null });
+        if (me !== undefined) state.textSettings.texts_to_me = me;
+        const { available, pick_texts, texts_to_me } = state.textSettings;
+        return { available, pick_texts, texts_to_me };
     }
 
     async privacyPut(kind, key, lockCode, update) {
