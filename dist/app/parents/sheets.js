@@ -2,6 +2,7 @@
 // the current choice marked (validActionSheet's isSelected), and a page of
 // text (SettingsInfoSheet).
 
+import { dragToClose } from "../ui-dialogs.js";
 import { VIEW_COPY } from "./copy.js";
 import { button, closesOnBackdrop, h, icon, present } from "./dom.js";
 
@@ -18,6 +19,7 @@ export async function chooseSheet({ title, options }) {
                 }, h("span", { class: "safety-action-label", text: option.label }), option.selected && h("span", { class: "parents-choice-mark" }, icon("check")))))),
             button({ class: "secondary-button safety-action-cancel", text: VIEW_COPY.cancel, on: { click: () => dialog.close() } })));
     closesOnBackdrop(dialog);
+    dragToClose(dialog, () => dialog.close());
     await present(dialog);
     return choice;
 }

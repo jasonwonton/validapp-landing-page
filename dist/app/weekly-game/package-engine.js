@@ -1,9 +1,11 @@
-// hand-package-v2 host: the reviewed package script runs in an opaque-origin
+// hand-package-v2 and v4 host: the reviewed package script runs in an opaque-origin
 // sandbox frame (see scripts/weekly-game/build-camera-host.mjs) and talks JSON
 // only. Mirrors iOS CameraPackageEngine: one call in flight, at most ten new
 // evidence rows per call, every response bounded and checked before use.
+import { HandLead } from './hand-lead.js';
+
 const bridge = 'valid-weekly-camera';
-export const MAX_SPRITES = 96, MAX_SPRITE_IMAGES = 64, MAX_SPRITE_LEAD = .25, MIN_SPRITE_ALPHA = .03;
+export const MAX_SPRITES = 96, MAX_SPRITE_IMAGES = 64, MAX_SPRITE_LEAD = .25, MIN_SPRITE_ALPHA = .03, MAX_SENSE_ROWS = 16;
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 
 /** `[key, x, y, size‰, degrees, alpha%]`, optionally `vx, vy, ay, spin`, as iOS CameraGameSprite. */
@@ -55,12 +57,13 @@ export async function decodeSpriteSheet(text) {
 }
 
 export class CameraPackageSandbox {
-    constructor({ host, rules, duration, container = document.body, onChange = () => {}, onHaptic = () => {} }) {
-        this.host = host; this.container = container; this.rules = rules; this.duration = duration; this.onChange = onChange; this.onHaptic = onHaptic;
+    constructor({ host, rules, duration, senses = null, container = document.body, onChange = () => {}, onHaptic = () => {} }) {
+        this.host = host; this.container = container; this.rules = rules; this.duration = duration; this.senses = senses; this.onChange = onChange; this.onHaptic = onHaptic;
         this.pending = new Map(); this.nextId = 1; this.spriteImages = new Map(); this.generation = 0;
         this.message = this.message.bind(this); this.resetRound();
     }
-    get hasPendingSamples() { return this.inFlight || this.sentCount < this.rows.length; }
+    get hasPendingSamples() { return this.inFlight || this.waiting; }
+    get waiting() { return this.sentCount < this.rows.length || this.face.length > 0 || this.sound.length > 0; }
     load(signal) {
         this.token = crypto.randomUUID();
         const frame = document.createElement('iframe');
@@ -102,8 +105,8 @@ export class CameraPackageSandbox {
         });
     }
     resetRound() {
-        this.generation++; this.inFlight = false; this.rows = []; this.sentCount = 0; this.hands = []; this.pendingTime = 0;
-        this.state = { score: 0, prompt: '', targets: [], sprites: [] }; this.spriteTime = 0; this.ready = false; this.error = null; this.lastHaptic = -Infinity;
+        this.generation++; this.inFlight = false; this.rows = []; this.sentCount = 0; this.hands = []; this.face = []; this.sound = []; this.pendingTime = 0; this.askedAt = -Infinity;
+        this.state = { score: 0, prompt: '', targets: [], sprites: [] }; this.spriteTime = 0; this.lead = new HandLead(); this.ready = false; this.error = null; this.lastHaptic = -Infinity;
     }
     /** Start a round (iOS reset → start). Resolves once the package answered. */
     async start(seed) {
@@ -121,21 +124,41 @@ export class CameraPackageSandbox {
         if (this.error || !Number.isFinite(elapsedMs) || elapsedMs < 0) return;
         if (row) this.rows.push(row);
         if (elapsedMs < this.duration * 1000 && hands.length <= 4) {
+            this.lead.look(hands, elapsedMs / 1000);
             this.hands.push([Math.round(elapsedMs), hands.length / 2, ...hands.map(v => Math.round(Math.min(1, Math.max(0, v)) * 10000))]);
             if (this.hands.length > 16) this.hands.splice(0, this.hands.length - 16);
         }
         this.pendingTime = Math.max(this.pendingTime, Math.min(this.duration * 1000, Math.round(elapsedMs)));
         this.dispatch();
     }
+    /** hand-package-v4: one `face` or `sound` row, `[ms, …]`. */
+    sense(kind, row) {
+        if (this.error) return;
+        this[kind].push(row);
+        if (this[kind].length > MAX_SENSE_ROWS) this[kind].shift();
+        this.pendingTime = Math.max(this.pendingTime, Math.min(this.duration * 1000, row[0]));
+    }
+    /** The round's clock. A face or sound game moves on even when there is nothing new to see or hear. */
+    advance(elapsedMs) {
+        if (this.error || !this.senses) return;
+        this.pendingTime = Math.max(this.pendingTime, Math.min(this.duration * 1000, Math.round(elapsedMs)));
+        const now = performance.now(); if (now - this.askedAt < 30) return;
+        if (this.ready && !this.inFlight) this.askedAt = now;
+        this.dispatch();
+    }
     /** Drain evidence the package hasn't seen yet (reaction/finishing). */
-    flush() { if (this.sentCount < this.rows.length) this.dispatch(); }
+    flush() { if (this.waiting) this.dispatch(); }
     dispatch() {
         if (!this.ready || this.inFlight || this.error) return;
         const samples = this.rows.slice(this.sentCount, this.sentCount + 10);
         this.sentCount += samples.length;
         const hands = this.hands; this.hands = [];
         const time = this.pendingTime, generation = this.generation; this.inFlight = true;
-        this.call('frame', { elapsed_ms: time, samples, hands }).then(text => {
+        const payload = { elapsed_ms: time, samples, hands };
+        if (this.senses?.face) { payload.face = this.face; this.face = []; }
+        // No named sounds on the web yet: a game that listens for them hears none.
+        if (this.senses?.sound) { payload.sound = this.sound; this.sound = []; payload.heard = []; }
+        this.call('frame', payload).then(text => {
             if (generation !== this.generation) return;
             const next = parseOutput(text, this.state.score);
             if (!next) throw new Error('This game stopped responding. Please try again.');
@@ -146,7 +169,7 @@ export class CameraPackageSandbox {
     }
     apply(next, time) {
         const scored = next.score > this.state.score;
-        this.state = next; this.spriteTime = time;
+        this.state = next; this.spriteTime = time; this.lead.answered(next.sprites, time);
         const now = performance.now();
         if (next.haptic && now - this.lastHaptic > 120) { this.lastHaptic = now; this.onHaptic(next.haptic); }
         this.onChange(this.state, scored);

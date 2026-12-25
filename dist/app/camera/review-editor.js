@@ -10,7 +10,7 @@ import { setRuntimeStyles } from "../runtime-style.js";
 import { applyReviewFilter, cycleFilterIndex, loadReviewFilters, REVIEW_FILTERS } from "./review-filters.js";
 import { drawScaled } from "./photo-pipeline.js";
 import { createReviewClip } from "./review-clip.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 export const MAX_CAPTIONS = 6;
 export const CAPTION_LIMIT = 160;
@@ -50,16 +50,7 @@ const identity = () => ({ scale: 1, rotation: 0, cx: 0.5, cy: 0.5 });
 const isIdentity = (t) => Math.abs(t.scale - 1) < 0.001 && Math.abs(t.rotation) < 0.0001 && Math.abs(t.cx - 0.5) < 0.0001 && Math.abs(t.cy - 0.5) < 0.0001;
 const sameTransform = (a, b) => a.scale === b.scale && a.rotation === b.rotation && a.cx === b.cx && a.cy === b.cy;
 
-const glyphs = {
-    pencil: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20l1.2-4.8L16 4.4a2 2 0 0 1 2.8 0l.8.8a2 2 0 0 1 0 2.8L8.8 18.8Z M14 6.5l3.5 3.5"/></svg>',
-    check: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7"/></svg>',
-    undo: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12"/></svg>',
-    trash: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15"/></svg>',
-    // speaker.slash.fill
-    speakerOff: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4v-5Z" fill="currentColor" stroke="none"/><path d="m4 4 16 16"/></svg>',
-    // BeamedNotesShape (CameraChrome.swift): two open heads under one beam.
-    sound: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="6.6" cy="17.6" rx="2.7" ry="2.1" transform="rotate(-20 6.6 17.6)"/><ellipse cx="16.6" cy="15.6" rx="2.7" ry="2.1" transform="rotate(-20 16.6 15.6)"/><path d="M9.1 16.7V6.4M19.1 14.7V4.4"/><path d="M8.15 5.4 20.05 3v2.5L8.15 7.9Z" fill="currentColor" stroke-width=".6"/></svg>',
-};
+const glyphs = { pencil: uiIcon("edit"), check: uiIcon("check"), undo: uiIcon("undo"), trash: uiIcon("trash"), speakerOff: uiIcon("speaker-off"), sound: uiIcon("notes") };
 
 // Draws the photo the way the review shows it: centre of `transform` in the
 // middle of the frame, then turned and scaled about it (PhotoZoomCompositor).
@@ -722,7 +713,7 @@ export function createReviewEditor({ preview, toolColumn, drawTools, api, haptic
         const paused = Boolean(clip?.paused);
         pauseButton.classList.toggle("is-paused", paused && !offer);
         pauseButton.setAttribute("aria-label", paused ? "Play" : "Pause");
-        pauseButton.innerHTML = uiIcon(paused ? "play" : "pause-fill");
+        pauseButton.innerHTML = uiIcon(paused ? "play" : "pause");
     }
     // ReviewVideoDuration.
     function renderDuration(durationMs) {

@@ -8,11 +8,11 @@ const received = room => room.state === "request_received";
 
 export function rowActions(room, fromInbox = true) {
     const choices = received(room)
-        ? [...(room.can_send ? [{ value:"accept", label:"Accept" }] : []),
-            { value:"decline", label:"Decline", destructive:true }]
-        : [fromInbox && room.unread_count > 0 ? { value:"read", label:"Mark as read" } : { value:"unread", label:"Mark as unread" }];
+        ? [...(room.can_send ? [{ value:"accept", label:"Accept", icon:"accept" }] : []),
+            { value:"decline", label:"Decline", icon:"dismiss", destructive:true }]
+        : [fromInbox && room.unread_count > 0 ? { value:"read", label:"Mark as read", icon:"read" } : { value:"unread", label:"Mark as unread", icon:"unread" }];
     return [...choices,
-        { value:"mute", label:room.muted ? "Unmute" : "Mute" },
+        { value:"mute", label:room.muted ? "Unmute" : "Mute", icon:room.muted ? "unmute" : "mute" },
         { value:"report", label:"Report", icon:"flag" },
         { value:"block", label:"Block", icon:"block", destructive:true },
         { value:"delete", label:"Delete chat", icon:"trash", destructive:true }];

@@ -93,15 +93,15 @@ export const COPY = Object.freeze({
 
 /** ForYouReportSheet's reasons, in order (label → `reason`; PostsAPI.swift). */
 export const REPORT_REASONS = Object.freeze([
-    { value: "nudity", label: "Nudity or sexual content" },
-    { value: "bullying", label: "Bullying or harassment" },
-    { value: "violence", label: "Violence or dangerous acts" },
-    { value: "self_harm", label: "Self-harm" },
-    { value: "hate", label: "Hate" },
-    { value: "spam", label: "Spam or scam" },
-    { value: "impersonation", label: "Pretending to be me or someone else" },
-    { value: "minor_safety", label: "Someone under 13 / a child's safety" },
-    { value: "other", label: "Something else" },
+    { value: "nudity", label: "Nudity or sexual content", icon: "eye-slash" },
+    { value: "bullying", label: "Bullying or harassment", icon: "chat-pair-alert" },
+    { value: "violence", label: "Violence or dangerous acts", icon: "warning" },
+    { value: "self_harm", label: "Self-harm", icon: "heart-square" },
+    { value: "hate", label: "Hate", icon: "megaphone-line" },
+    { value: "spam", label: "Spam or scam", icon: "mail-badge" },
+    { value: "impersonation", label: "Pretending to be me or someone else", icon: "person-circle-question" },
+    { value: "minor_safety", label: "Someone under 13 / a child's safety", icon: "child" },
+    { value: "other", label: "Something else", icon: "ellipsis-circle" },
 ]);
 export const REPORT_DETAILS_MAX = 500;
 

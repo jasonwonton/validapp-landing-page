@@ -1,5 +1,5 @@
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
-import { HOLD_MS, pressMessage } from "../chat/message-lift.js";
+import { HOLD_MS, hideReplyArrow, pressMessage, showReplyArrow } from "../chat/message-lift.js";
 
 // ChatMessageGesturePolicy and ForYouChatMessageRow. The browser owns
 // vertical scrolling and pinch zoom; the first 24px belong to Back.
@@ -22,6 +22,7 @@ export function bindMessageGestures(list, { allowed, perform }) {
         active.release();
         active.row.classList.remove("is-swiping");
         clearRuntimeStyles(active.row, "--dm-swipe");
+        hideReplyArrow(active.row);
         active = null;
     }
     function cancel() {
@@ -61,8 +62,10 @@ export function bindMessageGestures(list, { allowed, perform }) {
             active.scroll = true;
             return;
         }
+        const offset = Math.min(68, dx * 0.72);
+        showReplyArrow(active.row, offset);
         active.row.classList.add("is-swiping");
-        setRuntimeStyles(active.row, { "--dm-swipe": Math.min(68, dx * 0.72) + "px" });
+        setRuntimeStyles(active.row, { "--dm-swipe": offset + "px" });
     }
     function up(event) {
         if (!active || active.pointerId !== event.pointerId) return;

@@ -1,10 +1,11 @@
+import { uiIcon } from "../ui-icons-more.js";
 import { setRuntimeStyles } from '../runtime-style.js';
 
 export function createPhotoStickers(preview, { onChange, disabled }) {
     let items = [], generation = 0, pendingAdds = 0, selected = null;
     const removeButton = document.createElement('button');
     removeButton.type = 'button'; removeButton.className = 'chat-photo-sticker-remove';
-    removeButton.textContent = '×'; removeButton.setAttribute('aria-label', 'Remove selected sticker');
+    removeButton.innerHTML = uiIcon('close'); removeButton.setAttribute('aria-label', 'Remove selected sticker');
     function remove(item) {
         items = items.filter(i => i !== item); item.node.remove(); item.bitmap.close(); URL.revokeObjectURL(item.url);
         if (selected === item) selected = null;

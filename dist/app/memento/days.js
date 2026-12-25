@@ -4,7 +4,7 @@
 // this module keeps only the open page's state, which is dropped on close, so
 // nothing here outlives a room, a sign-out or an account switch.
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 // The device calendar's day (camera/memento-day.js localLedgerDate), kept
 // here so this lazy page does not split that startup module into a chunk.
@@ -69,10 +69,10 @@ export function tileState(entry, { isViewer, isToday, locked, canTake, pending, 
         const status = pending.phase === "sending" ? "Sending…" : pending.phase === "sent" ? "Sent" : "Didn't send. Retry in the chat.";
         return { kind: "local", status, caption };
     }
-    if (entry.has_posted && locked) return { kind: "locked", icon: "lock", text: lockedRevealText(pending), caption };
-    if (isViewer && canTake) return { kind: "take", icon: "camera", text: "Take yours", caption };
-    if (isViewer && isToday) return { kind: "placeholder", icon: "clock", text: "Yours isn't in yet", caption };
-    return { kind: "placeholder", icon: isToday ? "clock" : "photo", text: isToday ? "Waiting on them" : "No Memento", caption };
+    if (entry.has_posted && locked) return { kind: "locked", icon: "lock-filled", text: lockedRevealText(pending), caption };
+    if (isViewer && canTake) return { kind: "take", icon: "camera-filled", text: "Take yours", caption };
+    if (isViewer && isToday) return { kind: "placeholder", icon: "clock-filled", text: "Yours isn't in yet", caption };
+    return { kind: "placeholder", icon: isToday ? "clock-filled" : "photo-alert", text: isToday ? "Waiting on them" : "No Memento", caption };
 }
 
 /**
@@ -222,13 +222,13 @@ function createPage(dialog, room) {
         const key = state.selected;
         const row = rowFor(key);
         if (!row && state.loading.has(key)) return `<div class="memento-days-empty" role="status"><span class="memento-days-spinner" aria-hidden="true"></span><p>Opening this page…</p></div>`;
-        if (!row) return `<div class="memento-days-empty">${uiIcon("photo")}<strong>Page unavailable</strong><p>Pull down to try loading this date again.</p></div>`;
+        if (!row) return `<div class="memento-days-empty">${uiIcon("memento")}<strong>Page unavailable</strong><p>Pull down to try loading this date again.</p></div>`;
         const entries = row.entries || [];
-        const lock = row.view_gate_locked === true ? `<span class="memento-days-lock">${uiIcon("lock")}${escapeHTML(lockedRevealText(pendingFor(key)))}</span>` : "";
+        const lock = row.view_gate_locked === true ? `<span class="memento-days-lock">${uiIcon("lock-filled")}${escapeHTML(lockedRevealText(pendingFor(key)))}</span>` : "";
         const take = canTake(row) ? `<button type="button" class="memento-days-capture" data-memento-take aria-describedby="mementoDaysCaptureHint"><img src="../assets/app/memento-camera.webp" alt="" width="24" height="24" decoding="async"><span>Take a Memento</span></button><span class="visually-hidden" id="mementoDaysCaptureHint">Opens the camera to share a photo with this chat</span>` : "";
         const body = entries.length
             ? `<div class="memento-days-grid">${entries.map((entry) => tileMarkup(entry, row, key)).join("")}</div>`
-            : `<div class="memento-days-empty">${uiIcon("clock")}<strong>No page yet</strong><p>This chat had not started on this day.</p></div>`;
+            : `<div class="memento-days-empty">${uiIcon("calendar-clock")}<strong>No page yet</strong><p>This chat had not started on this day.</p></div>`;
         return `<section class="memento-days-page"><div class="memento-days-count"><span>${Number(row.posted_count || 0)} OF ${Number(row.eligible_count || 0)} CAPTURED</span>${lock}</div>${take}${body}</section>`;
     }
 
@@ -450,7 +450,7 @@ function createViewer({ dialog, room, key, userId, entries, chatName, renew, rep
         const id = event.target?.dataset?.viewerImage;
         if (!id || !viewer.open) return;
         const figure = event.target.closest("figure");
-        figure.innerHTML = `<div class="memento-days-viewer-missing" role="status">${uiIcon("photo")}<strong>Photo unavailable</strong>
+        figure.innerHTML = `<div class="memento-days-viewer-missing" role="status">${uiIcon("photo-alert")}<strong>Photo unavailable</strong>
             <button type="button" data-retry-memento="${escapeHTML(id)}">Retry</button></div>`;
         if (selected === id) mountShare();
         renew(key, id);

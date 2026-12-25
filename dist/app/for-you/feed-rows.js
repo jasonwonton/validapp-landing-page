@@ -1,6 +1,7 @@
 import { linkExpiry } from "./contract.js";
 import { ownerLine } from "./model.js";
 import { esc } from "./view.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 // FeedForYouRows uses the player's current page. A browser request for another
 // page is a real For You open on the server, even with X-Valid-Preview.
@@ -72,7 +73,7 @@ export function createFeedRows({ player, viewer, config, active, open }) {
             const key = items.map(post => post.id).join(",");
             if (host.dataset.ids !== key) {
                 host.dataset.ids = key;
-                host.innerHTML = `<div><h3>For You</h3><button type="button" data-haptic="selection" data-fy-all>See all</button></div>
+                host.innerHTML = `<div><h3>For You</h3><button type="button" data-haptic="selection" data-fy-all>See all${uiIcon("next")}</button></div>
                     <div class="fy-picks">${items.map(post => `<button type="button" data-fy-pick="${esc(post.id)}" data-haptic="selection">
                         <img src="${esc(image(post))}" loading="lazy" decoding="async" alt=""><span>${esc(ownerLine(post.owner))}</span></button>`).join("")}</div>`;
             }

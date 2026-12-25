@@ -2,7 +2,7 @@ import { callIcon, createCallLayout, createCallTile } from "./layout.js";
 import { createCallFaces } from "./faces.js";
 import { createCallFloat } from "./float.js";
 import { createSystemWindow } from "./system-window.js";
-import { uiIcon } from '../ui-icons.js';
+import { uiIcon } from '../ui-icons-more.js';
 import { userMessage } from '../user-message.js';
 import { confirmSheet } from '../ui-dialogs.js';
 import { openConnectedPeople } from "./participants.js";
@@ -149,7 +149,7 @@ export function createCallsController({ api, getUser, getConfig, getFriends, sho
     dialog.setAttribute("aria-label", "Valid call");
     dialog.innerHTML = `
         <section class="call-card">
-            <header><button class="call-round" type="button" data-call-minimize aria-label="Minimize call" hidden></button><button class="call-people" data-call-people aria-label="Participants" type="button" hidden>${uiIcon('group')}<span><strong></strong><small></small></span></button><button class="call-round" type="button" data-call-flip aria-label="Switch camera" hidden>${uiIcon('flip')}</button></header>
+            <header><button class="call-round" type="button" data-call-minimize aria-label="Minimize call" hidden></button><button class="call-people" data-call-people aria-label="Participants" type="button" hidden>${uiIcon('person-2-fill')}<span><strong></strong><small></small></span></button><button class="call-round" type="button" data-call-flip aria-label="Switch camera" hidden>${uiIcon('flip')}</button></header>
             <div class="call-network" data-call-network hidden></div>
             <div class="call-deadline" data-call-deadline hidden>
                 ${uiIcon("clock")}<span role="alert">Call ending soon</span><span role="timer"></span>
@@ -161,7 +161,7 @@ export function createCallsController({ api, getUser, getConfig, getFriends, sho
                 <button class="call-accept" type="button" data-call-accept aria-label="Accept call">${uiIcon('phone')}<span aria-hidden="true">Accept</span></button>
             </div>
             <div class="call-active-actions hidden" data-call-active-actions>
-                <button type="button" data-call-audio aria-label="Mute" aria-pressed="false">${uiIcon('mic')}</button>
+                <button type="button" data-call-audio aria-label="Mute" aria-pressed="false">${uiIcon('mic-filled')}</button>
                 <button type="button" data-call-output aria-label="Audio output" hidden>${uiIcon('speaker')}</button>
                 <button type="button" data-call-video aria-label="Turn camera on" aria-pressed="false">${uiIcon('video-off')}</button>
                 <button class="call-hangup" type="button" data-call-hangup aria-label="End call">${uiIcon('hangup')}</button>
@@ -182,7 +182,7 @@ export function createCallsController({ api, getUser, getConfig, getFriends, sho
     compactBar.hidden = true;
     compactBar.setAttribute('role', 'region');
     compactBar.setAttribute('aria-label', 'Ongoing call');
-    compactBar.innerHTML = `<button type="button" class="call-compact-return" data-call-restore aria-describedby="callCompactStatus"><b class="call-participant-avatar" aria-hidden="true"></b><span><strong data-call-compact-title></strong><small id="callCompactStatus" data-call-compact-status></small></span>${callIcon('chevron-up')}</button><button type="button" class="call-compact-mute" data-call-compact-mute aria-label="Mute">${uiIcon('mic')}</button><button type="button" class="call-compact-end" data-call-compact-end aria-label="End call">${uiIcon('hangup')}</button>`;
+    compactBar.innerHTML = `<button type="button" class="call-compact-return" data-call-restore aria-describedby="callCompactStatus"><b class="call-participant-avatar" aria-hidden="true"></b><span><strong data-call-compact-title></strong><small id="callCompactStatus" data-call-compact-status></small></span>${callIcon('chevron-up')}</button><button type="button" class="call-compact-mute" data-call-compact-mute aria-label="Mute">${uiIcon('mic-filled')}</button><button type="button" class="call-compact-end" data-call-compact-end aria-label="End call">${uiIcon('hangup')}</button>`;
     document.body.append(compactBar);
 
     const callFloat = createCallFloat({ onReturn: () => restoreCall() });
@@ -551,7 +551,7 @@ export function createCallsController({ api, getUser, getConfig, getFriends, sho
     function updateControls() {
         const showMuted = confirmedMute();
         for (const button of [microphoneButton, compactBar.querySelector('[data-call-compact-mute]')]) {
-            button.innerHTML = uiIcon(showMuted ? 'mic-off' : 'mic');
+            button.innerHTML = uiIcon(showMuted ? 'mic-off' : 'mic-filled');
             button.setAttribute('aria-label', showMuted ? 'Unmute' : 'Mute');
             button.setAttribute('aria-pressed', String(showMuted));
             button.setAttribute('aria-busy', String(changingMic || micRestarting));
