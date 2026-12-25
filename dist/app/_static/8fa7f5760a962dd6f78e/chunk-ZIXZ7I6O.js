@@ -1,0 +1,2 @@
+import{a,b}from"./chunk-XTQNBRCK.js";import"./chunk-BOCP2P6R.js";import"./chunk-XSYERQLD.js";import"./chunk-AFUEYKSF.js";import"./chunk-KO3O5RV2.js";import"./chunk-P34GCOCJ.js";import"./chunk-W33HYGHF.js";import"./chunk-QTEQF5FF.js";import"./chunk-DTJ4IOXT.js";import"./chunk-NMT5H3NV.js";import"./chunk-CCHX7S4Q.js";import"./chunk-W5UKPUJ5.js";import"./chunk-3ANLFJ5F.js";export{b as labelPrivacyRow,a as parentAccessRow};
+//# sourceMappingURL=chunk-ZIXZ7I6O.js.map

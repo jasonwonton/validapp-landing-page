@@ -1,0 +1,2 @@
+function c(s,r){let n=document.querySelector(`link[data-${r}]`);if(n)return n.sheet?Promise.resolve():new Promise(t=>n.addEventListener("load",t,{once:!0}));let e=document.createElement("link");e.rel="stylesheet",e.href=s,e.setAttribute(`data-${r}`,"");let o=new Promise(t=>{e.addEventListener("load",t,{once:!0}),e.addEventListener("error",t,{once:!0})});return document.head.append(e),o}var d=()=>c(new URL("./contacts-styles-bfde906c2e.css",import.meta.url).href,"contacts-styles");export{d as a};
+//# sourceMappingURL=chunk-XVLVP4ZJ.js.map
