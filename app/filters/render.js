@@ -21,6 +21,8 @@ const ON_SKIN = new Set(["face", "forehead", "eyes", "left_eye", "right_eye", "n
 const linearColor = (hex) => [1, 3, 5].map((i) => toLinear(parseInt(hex.slice(i, i + 2), 16) / 255));
 const tintOf = (recipe) => (recipe.semantic_effects || []).find((effect) => effect.target === "face_skin" && effect.operation === "tint" && (effect.amount ?? 1) > 0) || null;
 const isBehind = (part) => part.occlusion_mode === "behind_person";
+/** A picture that fills the screen and never moves (a beach). */
+const isStill = (part) => part.anchor === "screen" && part.rotation_mode === "upright" && (part.deformation_mode || "rigid") === "rigid" && (part.animation || "none") === "none" && (part.trigger || "always") === "always";
 
 /** What a recipe asks for, worked out once. */
 export function plan(recipe) {
@@ -136,11 +138,16 @@ export function createRecipeRenderer({ recipe, art = null, person = null } = {})
         return { boxes, eyes: ends, shapes, smoothing: wants.glow.smoothing, reach: [.45, .24] };
     }
 
-    /** Parts behind the person, on a sheet the size of the picture. */
+    /** Parts behind the person, on a sheet the shape of the picture. */
     function drawBehind(faces, size, time) {
         behindSheet ??= document.createElement("canvas").getContext("2d");
-        const { canvas } = behindSheet;
-        if (canvas.width !== size.width || canvas.height !== size.height) { canvas.width = size.width; canvas.height = size.height; } else behindSheet.clearRect(0, 0, size.width, size.height);
+        // Handing a sheet to the graphics chip costs more than drawing it: one
+        // that never moves is made once, and a moving one is kept smaller.
+        const { canvas } = behindSheet, still = wants.behind.every(isStill), scale = still ? 1 : min(1, SMALL_SIDE / max(size.width, size.height));
+        const w = Math.round(size.width * scale), h = Math.round(size.height * scale);
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; } else if (still) return { canvas, version: behindSheet.version };
+        else { behindSheet.setTransform(1, 0, 0, 1, 0, 0); behindSheet.clearRect(0, 0, w, h); }
+        behindSheet.setTransform(w / size.width, 0, 0, h / size.height, 0, 0);
         for (const face of faces) for (const part of wants.behind) drawPart(behindSheet, part, art, face, size, time);
         behindSheet.version = (behindSheet.version || 0) + 1;
         return { canvas, version: behindSheet.version };
