@@ -1023,7 +1023,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     /** What was just taken keeps the made filter it was taken with: it goes with a For You post, and its use is counted. */
     async function takeWith(filter, prepare, { photo = false } = {}) {
         const work = prepare(), generation = chatMediaPreparationGeneration, current = () => generation === chatMediaPreparationGeneration;
-        const controls = photo && filter && shootFirst && getConfig().camera_filter_create_enabled === true ? showFilterPhoto(filter, current).catch(() => {}) : null;
+        const controls = photo && filter && shootFirst && !shootFirst.forYou && getConfig().camera_filter_create_enabled === true ? showFilterPhoto(filter, current).catch(() => {}) : null;
         await work;
         if (!filter || !current()) return;
         if (selectedChatMedia) selectedChatMedia.cameraFilterId = filter.id;
@@ -5239,10 +5239,11 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
 
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
-    // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null, filter = null, video = null } = {}) {
+    // with My Story ticked in Send to. `forYou`: opened for a hashtag challenge,
+    // so what is taken starts as a For You post with its caption (forYouEntry).
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null, filter = null, video = null, forYou = video?.forYou || null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
-        const context = { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent, day1, inviteNumbers };
+        const context = { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent, day1, inviteNumbers, forYou };
         document.activeElement?.blur();
         renderCameraFriends(!startsWithStory);
         if (mode === "memento") {
@@ -6003,7 +6004,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     // the camera's text is not carried there, as on the iPhone.
     function forYouMediaOf(payload, media) {
         if (!["photo", "video"].includes(payload?.kind) || !payload.file) return null;
-        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null, cameraChallenge: media?.cameraChallenge || null, sound: media?.sound || null };
+        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null, cameraChallenge: media?.cameraChallenge || null, sound: media?.sound || null, start: shootFirst?.forYou || null };
     }
 
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every

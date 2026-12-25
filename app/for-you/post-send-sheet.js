@@ -47,17 +47,19 @@ function subtitle(state) {
 /**
  * @param {HTMLElement} host where the row and its options go
  * @param {object} deps { api (post-api), userId, gate, enqueue(job) }
- * @param {object} options { kind: "photo" | "video" }
+ * @param {object} options { kind: "photo" | "video", start }. `start`: the
+ *   camera was opened for a challenge, `{ caption, challengeId }`, so the row
+ *   starts chosen with that caption (CaptureSendSheet.forYouStart).
  */
-export async function createSendSheetRow(host, { api, userId, gate, enqueue, config }, { kind = "photo" } = {}) {
+export async function createSendSheetRow(host, { api, userId, gate, enqueue, config }, { kind = "photo", start = null } = {}) {
     const isVideo = kind === "video";
     let selection;
     let identities = null;
     let failed = false;
     let loading = true;
-    let selected = false;
+    let selected = Boolean(start);
     let chosen;
-    let caption = "";
+    let caption = start?.caption || "";
     let audience = null;
     let setting = null;
     let goingPublic = false;
@@ -283,6 +285,7 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
     await load();
     if (state().kind === "watchOnly") return null;
     host.append(root);
+    followRandomSound();
     void api.contentAudience().then((value) => { setting = value; render(); });
 
     return {
@@ -300,7 +303,8 @@ export async function createSendSheetRow(host, { api, userId, gate, enqueue, con
             const profile = identity();
             if (!selected || goingPublic || !profile || !blob) return false;
             const picked = keepAudience(profile, audience);
-            const body = { caption, audience: picked, text_overlays: [] };
+            const body = { caption: caption.trim(), audience: picked, text_overlays: [] };
+            if (start?.challengeId) body.challenge_id = start.challengeId;
             if (cameraFilterId) body.camera_filter_id = cameraFilterId;
             // The video's Play button opens the same challenge (PostsAPI.swift camera_challenge).
             if (cameraChallenge && mediaKind === "video") body.camera_challenge = cameraChallenge;

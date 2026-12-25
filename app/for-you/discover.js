@@ -386,12 +386,14 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         stopPreview();
         const hidden = () => screen.classList.contains("hidden");
         async function start() {
-            if (challenge.game_id) return (await hooks.playLiveGame(challenge.game_id)) ? null : DISCOVER_COPY.gameUnavailable;
+            // HashtagCaption.captionPrefill, and the challenge the post answers.
+            const forYou = { caption: `#${String(challenge.tag).toLowerCase().replace(/^[# ]+|[# ]+$/g, "")} `, challengeId: challenge.id };
+            if (challenge.game_id) return (await hooks.playLiveGame(challenge.game_id, forYou)) ? null : DISCOVER_COPY.gameUnavailable;
             let example;
             try { example = ((await api.tagPosts(challenge.tag, {})).posts || []).find((post) => post.kind === "video" && post.sound); }
             catch (_) { return DISCOVER_COPY.exampleFailed; }
             const { tryChallenge } = await import("./post.js");
-            return hidden() ? null : tryChallenge(challenge, example);
+            return hidden() ? null : tryChallenge(forYou, example);
         }
         const problem = await start().catch((error) => userMessage(error));
         trying = button.disabled = false;

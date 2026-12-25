@@ -173,3 +173,95 @@ test("watching only: Discover's cards have no Try it", async ({ page }) => {
     await expect(cardTry(page, "Kickflip week")).toHaveCount(0);
     expect((await card(page, "Kickflip week").boundingBox()).height).toBe(228);
 });
+
+// ---- A live game's video ----------------------------------------------------------------
+const LIVE = "foryou=1&foryoudiscover=on&fytaggame=67-challenge&ingest=1&fypost=ingest&fychat=1";
+const review = (page) => page.locator("[data-chat-media-dialog][open]");
+const sendTo = (page) => page.getByRole("dialog", { name: "Send to" });
+
+/** Send to, opened for the challenge: Post to For You chosen, the tag written (CaptureSendSheet.forYouStart). */
+async function expectChallengeRow(page) {
+    await expect(sendTo(page).getByRole("button", { name: "Post to For You", exact: true }).first()).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+    await expect(sendTo(page).getByRole("textbox", { name: "Add a caption" })).toHaveValue("#skate ");
+    await expect(sendTo(page).locator("[data-send-to-confirm]")).toHaveText("Post to For You");
+}
+
+async function sentBody(page) {
+    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    const { requests } = await page.evaluate(() => window.__validForYouPost.demo());
+    return requests.find((request) => request.method === "POST" && request.path.endsWith("/posts")).body;
+}
+
+test("a live game's finished video is posted with the tag and its challenge", async ({ page, browserName }, info) => {
+    test.setTimeout(120_000);
+    test.skip(browserName !== "chromium", "Synthetic browser camera is Chromium-only.");
+    // Two hands going up and down, as the reader reports them.
+    await page.addInitScript(() => {
+        const Native = window.Worker;
+        window.Worker = class {
+            constructor(url, options) { if (!String(url).includes("/assets/weekly-game/tracker-")) return new Native(url, options); }
+            postMessage(data) {
+                if (this.closed) return;
+                if (data.type === "init") return void setTimeout(() => this.onmessage?.({ data: { type: "ready" } }), 0);
+                if (data.type !== "frame") return;
+                data.image.close();
+                const hands = [.4, .62, .72 + .1 * Math.sin(2 * Math.PI * 2.5 * data.timestamp / 1000), .6];
+                setTimeout(() => { if (!this.closed) this.onmessage?.({ data: { type: "sample", timestamp: data.timestamp, pair: hands, hands, ms: 20 } }); }, 4);
+            }
+            terminate() { this.closed = true; }
+        };
+    });
+    await openDiscover(page, { query: LIVE });
+    await cardTry(page, "Kickflip week").click();
+    const game = page.getByRole("dialog", { name: "Weekly game" });
+    await game.locator("[data-enable]").click({ timeout: 20_000 });
+    await expect(game.locator("[data-start]")).toBeEnabled({ timeout: 15_000 });
+    await game.locator("[data-start]").click();
+    await expect(game.locator("[data-result]")).toBeVisible({ timeout: 60_000 });
+    await game.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(review(page).getByLabel("Video preview")).toBeVisible({ timeout: 20_000 });
+    await expect(review(page).locator(".chat-media-publish")).toBeEnabled();
+    await review(page).locator(".chat-media-publish").click();
+    await expectChallengeRow(page);
+    await page.screenshot({ path: info.outputPath("live-game-send-to.png"), animations: "disabled", scale: "css" });
+    await sendTo(page).locator("[data-send-to-confirm]").click();
+    const body = await sentBody(page);
+    expect(body).toMatchObject({ kind: "video", caption: "#skate", challenge_id: "f1000000-0000-4000-8000-000000000001" });
+    // The hashtag's challenge, not one of the camera's own (PostsAPI.swift camera_challenge).
+    expect(body).not.toHaveProperty("camera_challenge");
+    await expect(cardTry(page, "Kickflip week")).toBeEnabled();
+});
+
+test("Retake in that camera still answers the challenge; the camera opened by itself doesn't", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "Synthetic browser camera is Chromium-only.");
+    // The game, finished at once.
+    await page.route("**/weekly-game/camera.js", (route) => route.fulfill({ contentType: "text/javascript", body: `
+        export const createCameraWeeklyGame = ({ onVideo, onClose }) => ({
+            async open() {
+                const file = new File([await (await fetch("/tests/fixtures/for-you/portrait.mp4")).blob()], "game.mp4", { type: "video/mp4" });
+                onVideo({ file, durationMs: 1000, poster: null });
+            },
+            close() { onClose(); },
+        });` }));
+    await openDiscover(page, { query: LIVE });
+    await cardTry(page, "Kickflip week").click();
+    await expect(review(page).getByLabel("Video preview")).toBeVisible({ timeout: 20_000 });
+    await review(page).getByRole("button", { name: "Retake" }).click();
+    await review(page).getByRole("button", { name: "Take photo", exact: true }).click();
+    await expect(review(page).locator(".chat-media-publish")).toBeEnabled({ timeout: 15_000 });
+    await review(page).locator(".chat-media-publish").click();
+    await expectChallengeRow(page);
+    await sendTo(page).locator("[data-send-to-confirm]").click();
+    expect(await sentBody(page)).toMatchObject({ kind: "carousel", caption: "#skate", challenge_id: "f1000000-0000-4000-8000-000000000001" });
+    // The app's own camera next: nothing chosen, nothing written.
+    await expect(cardTry(page, "Kickflip week")).toBeEnabled();
+    await page.goBack();
+    await page.getByRole("button", { name: "Camera", exact: true }).click();
+    const memento = page.getByRole("dialog", { name: "Today's Memento" });
+    await expect(memento.or(review(page))).toBeVisible();
+    if (await memento.isVisible()) await memento.getByRole("button", { name: "Camera", exact: true }).click();
+    await review(page).getByRole("button", { name: "Take photo", exact: true }).click();
+    await expect(review(page).locator(".chat-media-publish")).toBeEnabled({ timeout: 15_000 });
+    await review(page).locator(".chat-media-publish").click();
+    await expect(sendTo(page).getByRole("button", { name: "Post to For You", exact: true }).first()).toHaveAttribute("aria-pressed", "false", { timeout: 15_000 });
+});
