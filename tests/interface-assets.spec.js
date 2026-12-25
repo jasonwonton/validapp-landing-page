@@ -44,6 +44,8 @@ test('interface source has no decorative emoji; product reactions remain intact'
                 '<span aria-hidden="true">📸</span>If they\'re in, add your pics to one Hangout together.',
                 '"✨ "+(d.custom?.trim() || "Other")',
             ],
+            // CollegeMoveFlowView.swift's rows and GraduationPromptLeaf.swift's title.
+            'settings/graduation.js': ['uiIcon("book-closed") : "🎓"', '"Congrats, grad 🎓"'],
             // RepeatPickBanner.swift uses a wave for its action and sent confirmation.
             'repeat-picks/play.js': [
                 'class="play-repeat-action">👋 Say hi</button>', 'You said hi to ${name} 👋',
@@ -146,11 +148,10 @@ for (const theme of ['light', 'dark']) {
         await expect(page.locator('.profile-streak [data-ui-icon="fire"]')).toBeVisible();
         await expect(page.locator('.photo-edit-badge [data-ui-icon="edit"]')).toBeVisible();
         await expect(page.locator('.profile-bio-button')).toContainText('✨');
-        await expect(page.locator('.heart [data-ui-icon="heart"]')).toBeVisible();
+        await expect(page.locator('.heart [data-ui-icon="heart-filled"]')).toBeVisible();
         await page.getByRole('button', { name: 'Play', exact: true }).click();
         await expect(page.locator('.play-streak-chip [data-ui-icon="fire"]')).toBeVisible();
         await expect(page.locator('.play-streak-chip [data-ui-icon="fire"]')).toHaveCSS('color', theme === 'dark' ? 'rgb(255, 168, 82)' : 'rgb(255, 149, 0)');
-        await expect(page.locator('.play-streak-chip [data-ui-icon="fire"]')).toHaveCSS('fill', theme === 'dark' ? 'rgb(255, 168, 82)' : 'rgb(255, 149, 0)');
         await page.getByRole('button', { name: 'Chats', exact: true }).click();
         await page.getByRole('button', { name: /Noah Williams/ }).click();
         const sticker = page.getByRole('button', { name: 'Send a sticker', exact: true }).locator('.native-sticker-icon');

@@ -1,6 +1,6 @@
 import { safeMediaURL } from "../chat/models.js";
 import { schoolChoice } from "../plans/model.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 
 let styles;
@@ -99,7 +99,7 @@ export async function openSchoolOffer({ api, owner, row, latest, current, contro
         }
 
         body.innerHTML = `<textarea aria-label="Caption" rows="2" placeholder="Write a caption"></textarea>
-            <p class="school-offer-audience">${uiIcon("memento")} <span>Your school, your friends and your contacts can see ${sources.length > 1 ? "both photos" : "this photo"}.</span></p>
+            <p class="school-offer-audience">${uiIcon("bank")} <span>Your school, your friends and your contacts can see ${sources.length > 1 ? "both photos" : "this photo"}.</span></p>
             <p role="alert"></p>
             <button type="button" class="primary-button">Post to School</button>`;
         body.prepend(photos);

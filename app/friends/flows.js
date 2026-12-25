@@ -129,7 +129,11 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
         const choice = await actionSheet({ title: displayName(person), actions: [...extras, ...shared] });
         if (!current()) return cancelled;
         if (extras.some(({ value }) => value === choice)) return { ok: true, choice };
-        if (choice === "unfriend") return unfriend(person);
+        if (choice === "unfriend") {
+            const result = await unfriend(person);
+            if (!result.cancelled && current()) globalThis.ValidPreferences?.haptic?.(result.ok ? "success" : "error");
+            return result;
+        }
         if (choice === "report") {
             // Report {first}: the server blocks them too, so they leave every list.
             const sent = await reportPerson({
@@ -137,7 +141,7 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
                 photosEnabled: getConfig?.()?.enable_report_photos === true, userMessage,
             });
             if (!current()) return cancelled;
-            if (sent) { store.forget(person.user_id); onBlocked?.(person.user_id); }
+            if (sent) { globalThis.ValidPreferences?.haptic?.("success"); store.forget(person.user_id); onBlocked?.(person.user_id); }
             return { ok: Boolean(sent), choice };
         }
         if (choice === "block") {
@@ -145,11 +149,13 @@ export function createFlows({ store, getAPI, getUserId, safety, getConfig, userM
             try {
                 await api.blockUser(userId, person.user_id);
                 if (!current()) return cancelled;
+                globalThis.ValidPreferences?.haptic?.("success");
                 store.forget(person.user_id);
                 onBlocked?.(person.user_id);
                 return { ok: true, choice };
             } catch (error) {
                 if (!current()) return cancelled;
+                globalThis.ValidPreferences?.haptic?.("error");
                 return { ok: false, message: userMessage(error, "Could not block this profile.") };
             }
         }

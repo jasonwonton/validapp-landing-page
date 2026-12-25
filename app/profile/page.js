@@ -1,15 +1,15 @@
 // The redesigned own profile's cards (six7 ios Views/Profile/Redesign): New,
 // "Finish your profile", Known for with its See all screen, and More. Loaded
 // on demand by app.js, which owns the state and every screen these rows open.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { feedVoterLine, senderEmoji, senderGradeIsSafe } from "../feed-sender.js";
 
 const NOTE_LIMIT = 20;
-const CHEVRON = '<svg class="profile-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CHEVRON = uiIcon("next", "profile-chevron");
 const LOCK = uiIcon("lock-filled");
 // SF Symbols questionmark.bubble.fill and questionmark.square.fill.
-const BUBBLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.2 3h13.6A3.2 3.2 0 0 1 22 6.2v8.1a3.2 3.2 0 0 1-3.2 3.2h-7.2L6 21.3v-3.8h-.8A3.2 3.2 0 0 1 2 14.3V6.2A3.2 3.2 0 0 1 5.2 3Z"/><path d="M9.3 7.6A2.8 2.8 0 0 1 12 5.8c1.7 0 2.9 1 2.9 2.4 0 1.9-2.8 2-2.8 3.9" fill="none" stroke="var(--white)" stroke-width="1.9" stroke-linecap="round"/><circle cx="12.1" cy="14.7" r="1.1" fill="var(--white)"/></svg>';
-const QUESTION = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4.5" fill="currentColor"/><path d="M9.3 9.6A2.7 2.7 0 0 1 12 7.2c1.6 0 2.8 1 2.8 2.4 0 1.9-2.7 2-2.7 4" fill="none" stroke="var(--white)" stroke-width="1.9" stroke-linecap="round"/><circle cx="12.1" cy="16.7" r="1.2" fill="var(--white)"/></svg>';
+const BUBBLE = uiIcon("bubble-question");
+const QUESTION = uiIcon("square-question");
 
 // ProfileNewSummary.freshFor and retryDelays.
 const FRESH_MS = 60_000;
@@ -33,6 +33,13 @@ export function seeWhoLine(price, invites) {
     if (left <= 0) return price;
     const invite = `invite ${left} ${invites.progress ? `more ${left === 1 ? "friend" : "friends"}` : "friends"}`;
     return price ? `${price} or ${invite}` : invite[0].toUpperCase() + invite.slice(1);
+}
+
+/** The strip's lines: both plans' prices, weekly first, with the invites under them; one price stays on one line. */
+export function seeWhoLines(plans, price, invites) {
+    if (!plans) return [seeWhoLine(price, invites)];
+    const invite = seeWhoLine("", invites);
+    return [plans.join(" or "), invite && invite[0].toLowerCase() + invite.slice(1)];
 }
 
 /** ProfileFinishProgress; `forYou` null leaves that step out. */
@@ -106,8 +113,12 @@ export function createProfilePage(app) {
     }
 
     const playButton = '<button type="button" class="primary-button" data-profile-play>Play</button>';
-    const seeWhoStrip = () => `<div class="profile-see-who"><span>God Mode shows who<br>${escapeHTML(seeWhoLine(app.godModePrice(), app.invites()))}</span>
+    const seeWhoStrip = () => {
+        const [offer, invite] = seeWhoLines(app.godModePrices(), app.godModePrice(), app.invites());
+        return `<div class="profile-see-who"><p><span>God Mode shows who</span> <span class="profile-see-who-offer">${escapeHTML(offer)}</span>${invite
+            ? ` <span class="profile-see-who-invite">or <span>${escapeHTML(invite)}</span></span>` : ""}</p>
         <button type="button" data-profile-see-who>See who</button></div>`;
+    };
 
     function pickRow(pick) {
         // Not "grade hidden" for a moment while saved rows show before the first load.

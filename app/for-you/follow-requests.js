@@ -8,7 +8,7 @@
 
 import { forYouUserId } from "./profile-gate.js";
 import { COPY } from "./model.js";
-import { ICONS, esc } from "./view.js";
+import { ICONS, esc, photoMarkup } from "./view.js";
 import { ensureSetupStyles, noticeMarkup } from "./setup.js";
 
 export const REQUESTS_COPY = {
@@ -203,9 +203,7 @@ export async function openFollowRequests({ identityId, setupAPI, model = null, m
     let observer = null;
 
     function photo(request) {
-        if (!request.avatar_url) return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true">${ICONS.person}</span>`;
-        mediaKeys?.handHeaders?.(request.avatar_url, request.avatar_request_headers);
-        return `<span class="fy-setup-avatar" data-size="44" aria-hidden="true"><img src="${esc(request.avatar_url)}" alt="" decoding="async" loading="lazy" referrerpolicy="no-referrer"></span>`;
+        return photoMarkup(request, 'class="fy-setup-avatar" data-size="44"');
     }
 
     function render() {

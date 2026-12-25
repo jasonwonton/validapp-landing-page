@@ -100,12 +100,12 @@ test("profile line, symbols, faces and badges", () => {
     assert.equal(symbol(base("something", { family: "other" })), "✨");
     assert.deepEqual(faces(base("targeted_by_boost", { anonymous: true })), { kind: "symbol", symbol: "💘", pink: true });
     assert.equal(faces(base("vote_reacted", { actors: [person("A"), person("B")] })).kind, "two");
-    assert.deepEqual(faces(base("post_liked", { actors: [person("A")] })).badge, { icon: "heart", tone: "pink" });
+    assert.deepEqual(faces(base("post_liked", { actors: [person("A")] })).badge, { icon: "heart-filled", tone: "pink" });
     assert.equal(actionBadge("vote_reacted"), null);
     assert.equal(actionBadge("poke"), null);
-    assert.equal(actionBadge("profile_post_reposted"), null, "no repost icon on the web yet");
-    assert.equal(actionBadge("profile_mentioned"), null, "no @ icon on the web yet");
-    assert.equal(actionBadge("poll_commented").icon, "chat");
+    assert.equal(actionBadge("profile_post_reposted").icon, "repost");
+    assert.equal(actionBadge("profile_mentioned").icon, "at");
+    assert.equal(actionBadge("poll_commented").icon, "bubble-filled");
     assert.equal(faceLetter(person("maya")), "M");
     assert.equal(faceLetter({ identity_kind: "alt", username: "user1234567890" }), "?");
 });

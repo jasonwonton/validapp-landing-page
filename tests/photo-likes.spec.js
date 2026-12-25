@@ -57,7 +57,7 @@ test("photo carousel motion breaks a pair of taps and watch-only stays read-only
     const watch = await photo(page, 2);
     await watch.locator(".fy-photo").dblclick();
     await expect(watch.locator(".fy-like")).toBeDisabled();
-    await expect(watch.locator("[data-fy-burst]")).not.toHaveClass(/is-bursting/);
+    await expect(watch.locator("[data-fy-burst]")).toBeEmpty();
     expect(await likes(page)).toEqual([]);
 });
 
@@ -110,6 +110,6 @@ test("two taps split across profiles cannot form one like", async ({ page }) => 
         image.click();
     }, modulePath("for-you/profile-gate.js"));
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await expect(post.locator("[data-fy-burst]")).not.toHaveClass(/is-bursting/);
+    await expect(post.locator("[data-fy-burst]")).toBeEmpty();
     expect(await likes(page)).toEqual([]);
 });

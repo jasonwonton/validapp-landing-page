@@ -7,7 +7,7 @@
 // the server. A correct PIN buys a 15-minute unlock token that lives only in
 // this module's memory and is dropped when the Vault tab or the screen is
 // left or the page is hidden. The web has no Face ID: the PIN is the only key.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { showToast } from "../toast.js";
 import { userMessage } from "../user-message.js";
@@ -32,20 +32,19 @@ const CAMERA_REFRESH_MS = 5 * 60_000;
 const URL_RENEW_COOLDOWN_MS = 15_000;
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "delete"];
 
-const svg = (body, extra = "") => `<svg class="vault-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"${extra}>${body}</svg>`;
 const ICONS = {
-    lock: svg('<rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5" fill="currentColor" stroke="none"/><path d="M7.5 10.5V7.5a4.5 4.5 0 0 1 9 0v3"/>'),
-    lockOpen: svg('<rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5" fill="currentColor" stroke="none"/><path d="M7.5 10.5V7.5a4.5 4.5 0 0 1 8.7-1.6"/>'),
-    lockOutline: svg('<rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M7.5 10.5V7.5a4.5 4.5 0 0 1 8.7-1.6"/>'),
-    stack: svg('<rect x="3" y="7" width="14" height="14" rx="2.5"/><path d="M7 3.5h11.5A2.5 2.5 0 0 1 21 6v11.5"/><path d="m3 17 4-4 3 3 2-2 5 5"/>'),
-    download: svg('<path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/>'),
-    backspace: svg('<path d="M21 5H9l-6 7 6 7h12Z"/><path d="m12 9 6 6m0-6-6 6"/>'),
-    story: svg('<circle cx="12" cy="12" r="9" stroke-dasharray="3.2 2.4"/><circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>'),
-    playFill: svg('<path d="M7 4.5v15l12-7.5Z" fill="currentColor" stroke="none"/>'),
-    warning: svg('<path d="M12 3 1.8 20.5h20.4Z" fill="currentColor"/><path d="M12 9.5v5m0 3v.1" stroke="var(--white)"/>'),
-    chevronLeft: svg('<path d="m15 5-7 7 7 7"/>'),
-    chevronRight: svg('<path d="m9 5 7 7-7 7"/>'),
-    muted: svg('<path d="M4 9h4l5-4v14l-5-4H4Z"/><path d="m17 9 5 6m0-6-5 6"/>'),
+    lock: uiIcon("lock-filled", "vault-glyph"),
+    lockOpen: uiIcon("lock-open-filled", "vault-glyph"),
+    lockOutline: uiIcon("lock-open", "vault-glyph"),
+    stack: uiIcon("photo-stack", "vault-glyph"),
+    download: uiIcon("save-down", "vault-glyph"),
+    backspace: uiIcon("delete-left", "vault-glyph"),
+    story: uiIcon("activity", "vault-glyph"),
+    playFill: uiIcon("play", "vault-glyph"),
+    warning: uiIcon("warning-filled", "vault-glyph"),
+    chevronLeft: uiIcon("back", "vault-glyph"),
+    chevronRight: uiIcon("next", "vault-glyph"),
+    muted: uiIcon("speaker-off", "vault-glyph"),
 };
 
 let stylesPromise = null;
@@ -401,10 +400,9 @@ export function createVault(context) {
             className: "vault-entry-thumb",
         }) || '<span class="vault-entry-thumb"></span>').join("");
         container.innerHTML = `<button class="vault-entry" type="button" data-vault-scope="memories" data-open-memories>
-            <span class="vault-entry-icon" aria-hidden="true">${ICONS.stack}</span>
             <span class="vault-entry-copy"><strong>Memories</strong><small>${escapeHTML(subtitle)}</small></span>
             <span class="vault-entry-thumbs" aria-hidden="true">${thumbs}</span>
-            <span class="vault-entry-chevron" aria-hidden="true">›</span>
+            <span class="vault-entry-chevron">${uiIcon("next")}</span>
         </button>`;
         container.querySelector("[data-open-memories]").addEventListener("click", () => {
             haptic("light");
@@ -927,9 +925,9 @@ export function createVault(context) {
         const show = force ?? menu.classList.contains("hidden");
         if (show) {
             menu.innerHTML = [
-                allowsAccess() ? '<button type="button" role="menuitem" data-vault-lock-now>Lock Vault now</button>' : "",
-                '<button type="button" role="menuitem" data-vault-change-pin>Change PIN</button>',
-                '<button type="button" role="menuitem" class="danger" data-vault-remove-pin>Turn off PIN</button>',
+                allowsAccess() ? '<button type="button" role="menuitem" data-vault-lock-now>' + uiIcon("lock-filled") + 'Lock Vault now</button>' : "",
+                '<button type="button" role="menuitem" data-vault-change-pin>' + uiIcon("number") + 'Change PIN</button>',
+                '<button type="button" role="menuitem" class="danger" data-vault-remove-pin>' + uiIcon("lock-open") + 'Turn off PIN</button>',
             ].join("");
         }
         menu.classList.toggle("hidden", !show);
@@ -1302,6 +1300,7 @@ export function createVault(context) {
             title: privateScope ? "Delete from your Vault?" : "Delete from Memories?",
             message: "It’s removed for good. Stories you posted aren’t affected.",
             confirmLabel: "Delete",
+            confirmIcon: "trash",
             cancelLabel: "Cancel",
             destructive: true,
         });

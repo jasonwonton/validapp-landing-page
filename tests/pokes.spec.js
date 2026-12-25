@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { modulePath } from "./fixtures/app-modules.js";
 
 // Pokes (app/pokes/, six7 docs/pokes.md) on the localhost demo, as the iPhone
 // app does them: Poke, Poke back and the grey tick on a profile, the Pokes
@@ -360,13 +361,70 @@ test("focus stays on the poke control as it changes", async ({ page }) => {
     await openProfile(page, "Maya Chen");
     await profile(page).getByRole("button", { name: "Poke Maya Chen" }).focus();
     await page.keyboard.press("Enter");
-    await expect(profile(page).locator("[data-poke-waiting]")).toBeFocused();
+    const waiting = profile(page).locator("[data-poke-waiting]");
+    // Drawn on the tap, and again when the server answers (120 ms here).
+    await expect(waiting).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(waiting).toBeFocused();
     await page.locator("#backToClassmatesButton").click();
     await openProfile(page, "Noah Williams");
     await profile(page).getByRole("button", { name: "Poke back Noah Williams" }).focus();
     await page.keyboard.press("Enter");
-    await expect(profile(page).locator("[data-poke-waiting]")).toBeFocused();
+    await expect(waiting).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(waiting).toBeFocused();
 });
+
+for (const redesigned of [false, true]) {
+    test(`focus stays on a profile's buttons when the whole profile arrives (${redesigned ? "redesigned" : "older"} card)`, async ({ page }) => {
+        // The row's name and photo show first; the profile itself answers when the test says so.
+        await page.goto("/app/?demo=1&signin=1&recap=off&nominations=1");
+        await page.evaluate(async ({ module, enabled }) => {
+            const { DemoAPI } = await import(module);
+            const config = DemoAPI.prototype.getConfig, read = DemoAPI.prototype.getProfile;
+            DemoAPI.prototype.getConfig = async function () { return { ...await config.call(this), profile_redesign_enabled: enabled }; };
+            DemoAPI.prototype.getProfile = async function (userId) {
+                if (!userId?.startsWith("classmate-")) return read.call(this, userId);
+                await new Promise((resolve) => { window.releaseProfile = resolve; });
+                return { ...await read.call(this, userId), bio: "Here now" };
+            };
+        }, { module: modulePath("demo-api.js"), enabled: redesigned });
+        await page.getByRole("button", { name: /^sign in$/i }).click();
+        await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
+        const back = page.locator("#backToClassmatesButton");
+        const button = (name) => profile(page).getByRole("button", { name });
+        const controls = [
+            ["Maya Chen", button("Poke Maya Chen")],
+            ["Maya Chen", button("Chat with Maya Chen")],
+            // Beside Remove: focus must not move over to that one.
+            ["Ava Patel", profile(page).locator("[data-friend-profile-act='accept']")],
+            ...redesigned ? [["Maya Chen", button(/profile photo/)]] : [],
+            // Not on the card: focus is left where it is.
+            ["Maya Chen", back],
+        ];
+        const start = Date.now();
+        for (const [at, [person, control]] of controls.entries()) {
+            await openProfile(page, person);
+            await expect(profile(page).locator("[data-friend-profile-act]").first()).toBeVisible();
+            await control.focus();
+            // Back in the app two minutes later: the friend requests are read again, and the friend button is drawn again.
+            await page.clock.setFixedTime(start + (at + 1) * 120_000);
+            await page.evaluate(() => {
+                document.querySelector("#classmateProfileCard .friend-profile-actions").dataset.before = "";
+                document.dispatchEvent(new Event("visibilitychange"));
+            });
+            await expect(profile(page).locator("[data-before]")).toHaveCount(0);
+            await expect(control).toBeFocused();
+            await page.waitForFunction(() => window.releaseProfile);
+            await expect(profile(page).getByText("Here now")).toHaveCount(0);
+            await page.evaluate(() => { window.releaseProfile(); window.releaseProfile = null; });
+            await expect(profile(page).getByText("Here now")).toBeVisible();
+            await expect(control).toBeFocused();
+            await back.click();
+            await expect(profile(page)).toBeHidden();
+        }
+    });
+}
 
 test("the profile opened over Pokes goes back to its place when it closes", async ({ page }) => {
     await signIn(page);
@@ -410,8 +468,9 @@ test.describe("on a 320-wide phone", () => {
     test("Poke stays in the row beside Ask and beside the friend button", async ({ page }) => {
         await signIn(page);
         await openProfile(page, "Maya Chen");
-        const ask = await profile(page).locator("[data-poke-row] .classmate-ask-button").boundingBox();
-        const round = await profile(page).locator("[data-poke-round] button").boundingBox();
+        // Both in the same frame: the row settles by a few pixels as the whole profile arrives.
+        await expect(profile(page).locator("[data-poke-round] button")).toBeVisible();
+        const [ask, round] = await profile(page).evaluate((page) => ["[data-poke-row] .classmate-ask-button", "[data-poke-round] button"].map((one) => page.querySelector(one).getBoundingClientRect().toJSON()));
         expect(round.x).toBeGreaterThan(ask.x + ask.width);
         expect(Math.abs((round.y + round.height / 2) - (ask.y + ask.height / 2))).toBeLessThan(4);
         expect(await profile(page).locator(".classmate-ask-button").evaluate((link) => link.scrollWidth <= link.clientWidth)).toBe(true);

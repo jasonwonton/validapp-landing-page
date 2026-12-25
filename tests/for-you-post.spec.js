@@ -988,7 +988,12 @@ test("Drafts: opening from the profile preserves a video reply's target", async 
     await nextFromClips(page);
     await expect(page.locator("[data-fy-step-caption]")).toHaveAttribute("aria-label", "Caption, reply");
     await page.locator("[data-fy-step-post]").click();
-    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    // Back on the grid it was posted from: its own tile says it, not the pill.
+    const own = page.locator(".fy-profile-screen .fy-grid > .fy-tile").first();
+    await expect(own).toHaveAccessibleName("Posting…");
+    await expect(own.locator("img")).toHaveCount(1);
+    await expect(own).toHaveAccessibleName(/^Post by @/, { timeout: 20_000 });
+    await expect(page.locator(".fy-post-status")).toHaveCount(0);
     const create = (await demo(page)).requests.find((request) => request.method === "POST" && request.path.endsWith("/posts"));
     expect(create.body).toMatchObject({ kind: "video", reply_to_comment_id: "c-1" });
     await expect(tile).toHaveCount(0);
@@ -1148,6 +1153,18 @@ test("the send sheet refuses an unconvertible recording or a failed queue write"
         return window.__fySend.post({ blob, kind: "photo" });
     })).toBe(false);
     expect((await demo(page)).posts).toEqual([]);
+});
+
+test("the send sheet: a challenge's video keeps its game, for the Play button on the post", async ({ page }) => {
+    await openForYou(page);
+    await waitForPostingBridge(page);
+    await page.evaluate(() => window.__validForYouPost.mountSend("video"));
+    await page.locator("#fy-send-test [data-fy-send-toggle] strong").click();
+    expect(await page.evaluate(async () => {
+        const read = async (path) => (await fetch(`/tests/fixtures/for-you/${path}`)).blob();
+        return window.__fySend.post({ blob: await read("post/portrait.mp4"), poster: await read("clip1-poster.jpg"), kind: "video", durationMs: 2000, cameraChallenge: { game: "hand-ninja" } });
+    })).toBe(true);
+    await expect.poll(async () => (await demo(page)).requests.find((request) => request.method === "POST" && request.path.endsWith("/posts"))?.body.camera_challenge, { timeout: 15_000 }).toEqual({ game: "hand-ninja" });
 });
 
 test("the send sheet cannot change profiles while making one public", async ({ page }) => {

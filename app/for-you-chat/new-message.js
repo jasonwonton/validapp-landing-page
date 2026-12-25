@@ -1,5 +1,5 @@
 import { avatarMarkup, esc, ICONS } from "../for-you/view.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 const limit = 20;
 
@@ -68,9 +68,9 @@ export function newMessage({ actor, screen, host, valid, base, request, write, s
         else if (person.has_avatar) avatar_url = `${host.getAPI().baseURL}${user}/posting-identities/${encodeURIComponent(person.id)}/public/avatar?variant=thumb`;
         const verified = person.school_email_verified === true
             ? `<span role="img" aria-label="School email verified">${uiIcon("shield-check")}</span>` : "";
-        button.innerHTML = `${avatarMarkup({ avatar_url })}
+        button.innerHTML = `${avatarMarkup({ ...person, avatar_url })}
             <span><b>@${esc(person.username)}${verified}</b>${person.bio ? `<small>${esc(person.bio)}</small>` : ""}</span>
-            ${ICONS.comment}`;
+            ${uiIcon("bubble-filled")}`;
         button.onclick = () => open(person, button, signal);
         return button;
     }

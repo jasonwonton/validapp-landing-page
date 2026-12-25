@@ -68,7 +68,7 @@ test("Requests can be muted or accepted from the inbox without loading a message
         await page.locator("dialog[open] [data-sheet-cancel]").click();
     }
     await select(page,"mute");
-    await expect(entry(page).locator(".dm-row > svg")).toBeVisible();
+    await expect(entry(page).locator(".dm-muted svg")).toBeVisible();
     await expect(entry(page).locator("em")).toHaveText("1");
     await openMenu(page);
     await expect(choice(page,"mute")).toHaveText("Unmute");
@@ -182,12 +182,12 @@ test("A late page after muting is discarded and refreshes the inbox without a pa
     await openForYouInbox(page);
     await page.waitForFunction(()=>typeof window.finishPage==="function");
     await select(page,"mute");
-    await expect(entry(page).locator(".dm-row > svg")).toBeVisible();
+    await expect(entry(page).locator(".dm-muted svg")).toBeVisible();
     await page.evaluate(()=>window.finishPage());
     await expect(entry(page)).toContainText("Fresh inbox preview");
     await expect(dm(page).locator(".dm-row")).toHaveCount(2);
-    await expect(entry(page).locator(".dm-row > svg")).toBeVisible();
-    expect(await page.evaluate(()=>window.pages)).toEqual(["2",null,"2"]);
+    await expect(entry(page).locator(".dm-muted svg")).toBeVisible();
+    await expect.poll(()=>page.evaluate(()=>window.pages)).toEqual(["2",null,"2"]);
     expect(errors).toEqual([]);
 });
 

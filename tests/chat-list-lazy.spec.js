@@ -81,6 +81,8 @@ async function mountLongInbox(page, { search = "", paging = "" } = {}) {
         }
         const root = document.createElement("div");
         root.id = "inbox-test-root";
+        // The side margins <main> gives the app's tabs: without them the recents rail makes the page wider than the screen.
+        root.style.cssText = "width: calc(100% - 32px); margin: 0 auto;";
         document.body.replaceChildren(root);
         const unread = [];
         // Presence as app.js provides it, with the active chats chosen by the test.
@@ -218,7 +220,7 @@ test("a message for a chat that is not drawn moves it to the top", async ({ page
 
 test("leaving a room returns to the same place in the list", async ({ page }) => {
     await mountLongInbox(page);
-    await scrollPage(page, 9_000);
+    await scrollPage(page, 11_000);
     const target = page.locator('.chat-list > [data-list-key="inbox-chat-100"]');
     await expect(target).toBeVisible();
     await target.scrollIntoViewIfNeeded();
@@ -276,7 +278,7 @@ test("the place in the list survives a browser that puts the page back at the to
     await mountLongInbox(page);
     // As iPhone Safari can: nothing restores the scroll position for us.
     await page.evaluate(() => { history.scrollRestoration = "manual"; });
-    await scrollPage(page, 9_000);
+    await scrollPage(page, 11_000);
     const target = page.locator('.chat-list > [data-list-key="inbox-chat-100"]');
     await target.scrollIntoViewIfNeeded();
     await scrollPage(page, await page.evaluate(() => Math.round(window.scrollY)));
@@ -340,7 +342,7 @@ test("rows drawn later are watched for presence and show their dot", async ({ pa
     await mountLongInbox(page);
     const later = "inbox-chat-90";
     expect(await page.locator(`.chat-list > [data-list-key="${later}"]`).count()).toBe(0);
-    await scrollPage(page, 7_000);
+    await scrollPage(page, 9_500);
     const row = page.locator(`.chat-list > [data-list-key="${later}"]`);
     await expect(row).toHaveCount(1);
     await row.scrollIntoViewIfNeeded();
@@ -354,7 +356,7 @@ test("rows drawn later are watched for presence and show their dot", async ({ pa
 
 test("a chat that arrives while a room is open: the list comes back at the same pixel", async ({ page }) => {
     await mountLongInbox(page);
-    await scrollPage(page, 9_000);
+    await scrollPage(page, 11_000);
     const target = page.locator('.chat-list > [data-list-key="inbox-chat-100"]');
     await target.scrollIntoViewIfNeeded();
     await scrollPage(page, await page.evaluate(() => Math.round(window.scrollY)));
@@ -416,7 +418,7 @@ DemoAPI.prototype.getChats = function (...args) {
     await expect(page.locator(".chat-list > .chat-row").first()).toBeVisible();
     // As iPhone Safari can: the browser restores nothing, and the page is at the top when history goes back.
     await page.evaluate(() => { history.scrollRestoration = "manual"; window.__resetAtPopstate = "armed"; });
-    await scrollPage(page, 6_000);
+    await scrollPage(page, 7_500);
     const target = page.locator('.chat-list > [data-list-key="long-chat-70"]');
     await expect(target).toHaveCount(1);
     await target.scrollIntoViewIfNeeded();

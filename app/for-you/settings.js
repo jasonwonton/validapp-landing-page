@@ -8,6 +8,7 @@
 // Drawn into #forYouSettings and #forYouActivity (index.html) while For You is loaded for the
 // signed-in account; emptied on sign-out. The words are the iPhone's.
 
+import { uiIcon } from "../ui-icons-more.js";
 import { alertSheet, confirmSheet } from "../ui-dialogs.js";
 import { showToast } from "../toast.js";
 import { currentForYouSelection } from "./profile-gate.js";
@@ -42,11 +43,11 @@ export const SETTINGS_COPY = Object.freeze({
     moreInfo: "About For You feed",
 });
 
-const ICON_FEED = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 4h10M10.5 11v5l4-2.5-4-2.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
-const ICON_REFRESH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4.2h-4.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const ICON_CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.8h3.8M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const ICON_INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.5v.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
-const ICON_LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>';
+const ICON_FEED = uiIcon("play-box-stack");
+const ICON_REFRESH = uiIcon("refresh");
+const ICON_CLOCK = uiIcon("clock-back");
+const ICON_INFO = uiIcon("info-circle");
+const ICON_LOCK = uiIcon("lock-filled");
 
 const PARENT_LOCK_CODES = new Set(["for_you_feed_locked_by_parent", "for_you_parent_off"]);
 
@@ -99,7 +100,7 @@ export function createForYouSettings({ host, activityHost, api, getUserId, onFee
             ${canManage && !locked ? `<button class="settings-row fy-settings-row" type="button" data-fy-manage-profiles>
                 <span class="settings-icon fy-settings-row-icon" aria-hidden="true">${ICONS.person}</span>
                 <span><strong>For You profiles</strong><small>Manage profiles</small></span>
-                <span aria-hidden="true">›</span>
+                <span aria-hidden="true">${uiIcon("next")}</span>
             </button>` : ""}
             ${locked ? `<p class="fy-settings-locked">${ICON_LOCK}<span>${SETTINGS_COPY.lockedMessage}</span></p>` : ""}
             ${error ? `<p class="fy-settings-error" role="alert">${esc(error)}</p>` : ""}`;
@@ -109,12 +110,12 @@ export function createForYouSettings({ host, activityHost, api, getUserId, onFee
             <div class="settings-card-rows">${openWatchHistory ? `<button class="settings-row fy-settings-row" type="button" data-fy-watch-history>
                 <span class="settings-icon fy-settings-row-icon" aria-hidden="true">${ICON_CLOCK}</span>
                 <span><strong>${SETTINGS_COPY.watchTitle}</strong><small>${SETTINGS_COPY.watchSubtitle}</small></span>
-                <span aria-hidden="true">›</span>
+                <span aria-hidden="true">${uiIcon("next")}</span>
             </button>` : ""}
             <button class="settings-row fy-settings-row" type="button" data-haptic="selection" data-fy-refresh${refreshing ? " disabled" : ""}>
                 <span class="settings-icon fy-settings-row-icon" aria-hidden="true">${ICON_REFRESH}</span>
                 <span><strong>${SETTINGS_COPY.refreshTitle}</strong><small>${SETTINGS_COPY.refreshSubtitle}</small></span>
-                ${refreshing ? `<span class="fy-row-spinner is-on" aria-label="Refreshing For You"></span>` : '<span aria-hidden="true">›</span>'}
+                ${refreshing ? `<span class="fy-row-spinner is-on" aria-label="Refreshing For You"></span>` : `<span aria-hidden="true">${uiIcon("next")}</span>`}
             </button></div>` : "";
     }
 

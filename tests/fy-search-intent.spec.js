@@ -72,13 +72,16 @@ for (const theme of ["light", "dark"]) test("search remembers the creator's conf
     await openCreatorPost(page);
     const before = await checkReads(page);
     await react(page);
-    const counts = await target(page).locator("[data-fy-action=like], [data-fy-action=repost]").allTextContents();
+    const buttons = target(page).locator("[data-fy-action=like], [data-fy-action=repost]");
+    // The new count rolls in over the old one: both are there for a moment.
+    await expect(buttons).toHaveText([/^329$/, /^1$/]);
+    const counts = await buttons.allTextContents();
     await returnToSearch(page);
     await openSearchPost(page);
     for (const button of ["like", "repost"]) {
         await expect.soft(target(page).locator(`[data-fy-action=${button}]`)).toHaveAttribute("aria-pressed", "true", { timeout: 800 });
     }
-    expect(await target(page).locator("[data-fy-action=like], [data-fy-action=repost]").allTextContents()).toEqual(counts);
+    await expect(buttons).toHaveText(counts);
     expect(await checkReads(page)).toBe(before);
     await expect(player(page)).toHaveCSS("opacity", "1");
     await page.screenshot({ animations: "disabled", scale: "css", path: info.outputPath("search-intent-" + theme + ".png") });

@@ -132,6 +132,33 @@ test("an import.meta.url use the bundle cannot keep stops the build", async () =
     }
 });
 
+test("a screen whose chunk could run before the icons it draws stops the build", async () => {
+    const { root, output } = await fixture();
+    const write = async (files) => {
+        for (const [file, contents] of Object.entries(files)) await writeFile(path.join(root, "app", file), contents);
+    };
+    // Two screens share models.js, which draws as it loads; a third has the icons without it.
+    await write({
+        "ui-icons.js": 'const icons = {};\nexport const add = (set) => Object.assign(icons, set);\nexport function uiIcon(name) { if (!icons[name]) throw new Error(name); return icons[name]; }\n',
+        "models.js": 'import { uiIcon } from "./ui-icons-more.js";\nexport const NOTICE = uiIcon("shield");\n',
+        "one.js": 'import { NOTICE } from "./models.js";\nexport const one = NOTICE;\n',
+        "two.js": 'import { NOTICE } from "./models.js";\nexport const two = NOTICE;\n',
+        "three.js": 'import { uiIcon } from "./ui-icons-more.js";\nexport const three = () => uiIcon("shield");\n',
+        "app.js": await readFile(path.join(root, "app/app.js"), "utf8") + 'export { uiIcon } from "./ui-icons.js";\nexport const screens = [() => import("./one.js"), () => import("./two.js"), () => import("./three.js")];\n',
+    });
+    try {
+        const more = 'add({ shield: "<svg/>" });\n';
+        await write({ "ui-icons-more.js": `import { add, uiIcon } from "./ui-icons.js";\n${more}export { uiIcon };\n` });
+        await assert.rejects(bundleApp({ repositoryRoot: root, outputRoot: output }), /models\.js: its chunk doesn't load the icons first/);
+        await write({ "ui-icons-more.js": `import { add, uiIcon as draw } from "./ui-icons.js";\n${more}export function uiIcon(name) { return draw(name); }\n` });
+        const manifest = await bundleApp({ repositoryRoot: root, outputRoot: output });
+        const { one } = await import(pathToFileURL(path.join(output, manifest.exports["/app/one.js"])).href);
+        assert.equal(one, "<svg/>");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("route retries use the exact lazy chunk from this document's release", async () => {
     const { root, output } = await fixture();
     const routes = ["feed", "chats", "play", "profile"];

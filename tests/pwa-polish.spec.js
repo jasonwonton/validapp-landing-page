@@ -19,7 +19,8 @@ test("initial shell parks inactive dialogs until first use", async ({ page }) =>
     // parity release parks two more sheets (add school, friends) and the
     // session recovery card replaces the sign-in card.
     // 470 since the Play, Friends and Settings screens of December 2026.
-    expect(shell.elements).toBeLessThanOrEqual(470);
+    // 500 since the tab bar's eight icons are drawings in the page, not masks.
+    expect(shell.elements).toBeLessThanOrEqual(500);
     expect(shell.parked).toBeGreaterThanOrEqual(20);
 
     // The age screen is the signed-out root, so sign-up is already mounted.
@@ -60,13 +61,13 @@ test("shared action buttons use the iOS button tokens", async ({ page }) => {
     });
 
     expect(await styleSnapshot(page.locator("#passkeyButton"))).toEqual({
-        minHeight: "60px",
-        borderRadius: "30px",
-        borderWidth: "0px",
+        minHeight: "56px",
+        borderRadius: "28px",
+        borderWidth: "3px",
         background: "rgb(255, 177, 94)",
         color: "rgb(0, 0, 0)",
-        boxShadow: "none",
-        fontSize: "22px",
+        boxShadow: "rgb(0, 0, 0) 3px 4px 0px 0px",
+        fontSize: "20px",
     });
     expect(await styleSnapshot(page.locator("#signupRecoverAccount"))).toMatchObject({
         minHeight: "50px",
@@ -77,14 +78,14 @@ test("shared action buttons use the iOS button tokens", async ({ page }) => {
         boxShadow: "none",
         fontSize: "16px",
     });
-    await expect(page.locator("#deleteAccountDialog .danger-button")).toHaveCSS("background-color", "rgb(255, 0, 0)");
+    await expect(page.locator("#deleteAccountDialog .danger-button")).toHaveCSS("background-color", "rgb(214, 41, 33)");
     await expect(page.locator("#deleteAccountDialog .danger-button")).toHaveCSS("color", "rgb(255, 255, 255)");
 
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     const godMode = page.locator(".god-mode-start-button");
-    await expect(godMode).toHaveCSS("min-height", "50px");
-    await expect(godMode).toHaveCSS("border-radius", "16px");
+    await expect(godMode).toHaveCSS("min-height", "56px");
+    await expect(godMode).toHaveCSS("border-radius", "28px");
     await expect(godMode).toHaveCSS("background-color", "rgb(255, 177, 94)");
 
     await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -163,15 +164,15 @@ test("God Mode actions avoid duplicate icons and overflow dots are centered", as
     await expect(pitch.locator(".god-mode-earn-button img, .god-mode-checkout-button img")).toHaveCount(0);
 });
 
-test("insufficient-aura purchase buttons are black and disabled", async ({ page }) => {
+test("insufficient-aura purchase buttons are grey and disabled, like PurchaseRow", async ({ page }) => {
     await signInToDemo(page, "&aura=50");
     await page.getByRole("button", { name: "Profile", exact: true }).click();
     const buttons = page.locator("#auraPurchases .aura-price-button.insufficient");
     await expect(buttons).toHaveCount(4);
     for (const button of await buttons.all()) {
         await expect(button).toBeDisabled();
-        await expect(button).toHaveCSS("background-color", "rgb(0, 0, 0)");
-        await expect(button).toHaveCSS("color", "rgb(255, 255, 255)");
+        await expect(button).toHaveCSS("background-color", "rgba(142, 142, 147, 0.3)");
+        await expect(button).toHaveCSS("color", "rgb(107, 107, 107)");
     }
 });
 
@@ -209,11 +210,11 @@ test("targeted boost and TBH share the iOS-style row; a classmate's row keeps it
     });
     // ClassmateAddCard: the same card, with Add on its trailing edge.
     await expect(directoryRow).toHaveCSS("min-height", "72px");
-    await expect(directoryRow).toHaveCSS("border-radius", "14px");
-    await expect(directoryRow).toHaveCSS("border-bottom-width", "1px");
+    await expect(directoryRow).toHaveCSS("border-radius", "20px");
+    await expect(directoryRow).toHaveCSS("border-bottom-width", "2px");
     await expect(directoryRow).toHaveCSS("background-color", "rgb(255, 255, 255)");
     const directorySearchStyles = await searchStyles(directory.locator(".classmate-picker-search"));
-    expect(directorySearchStyles).toEqual(["44px", "1px", "12px", "rgb(255, 255, 255)"]);
+    expect(directorySearchStyles).toEqual(["44px", "2px", "20px", "rgb(255, 255, 255)"]);
     await expect(directoryRow.getByRole("button", { name: /^Maya Chen, Senior, \d+ this week/ })).toBeVisible();
     await expect(directoryRow).not.toContainText("@maya_c");
     const askIndicator = directoryRow.locator(".classmate-ask-indicator");
@@ -232,7 +233,7 @@ test("targeted boost and TBH share the iOS-style row; a classmate's row keeps it
     const askButton = classmateProfile.getByRole("link", { name: "Ask anonymously", exact: true });
     await expect(askButton).toHaveAttribute("href", "../a/demo-maya_c");
     await expect(askButton).toHaveCSS("border-top-width", "3px");
-    await expect(askButton).toHaveCSS("box-shadow", "rgb(0, 0, 0) 4px 5px 0px 0px");
+    await expect(askButton).toHaveCSS("box-shadow", "rgb(0, 0, 0) 3px 4px 0px 0px");
     // iOS UserProfileHeaderCard: Ask anonymously, then the stat cards. Poke's
     // round button sits at the end of Ask's row (ProfilePokeSlot), so the
     // first thing drawn after that row is the stats grid.
@@ -241,9 +242,9 @@ test("targeted boost and TBH share the iOS-style row; a classmate's row keeps it
         while (next && (next.hidden || getComputedStyle(next).display === "none")) next = next.nextElementSibling;
         return next?.matches(".profile-stats-grid");
     })).toBe(true);
-    await expect(askButton.locator(".ask-me-symbol > g")).toHaveAttribute("transform", "translate(0 -1.5)");
+    await expect(askButton.locator('[data-ui-icon="bubble-question"]')).toBeVisible();
     await expect(classmateProfile.locator(".tbh-stat-symbol")).toBeVisible();
-    await expect(classmateProfile.locator(".tbh-stat-symbol > g")).toHaveAttribute("transform", "translate(0 -1.5)");
+    await expect(classmateProfile.locator('.tbh-stat-symbol[data-ui-icon="bubble-quote"]')).toBeVisible();
     await expect(classmateProfile.locator("#classmateProfileCard")).not.toContainText("❝");
 
     await classmateProfile.getByRole("button", { name: /Open poll:/ }).first().click();
@@ -259,7 +260,7 @@ test("targeted boost and TBH share the iOS-style row; a classmate's row keeps it
     const targeted = page.locator("#targetedBoostDialog .classmate-picker-row").first();
     const targetedStyles = await pickerStyles(targeted);
     const targetedSearchStyles = await searchStyles(page.locator("#targetedBoostDialog .classmate-picker-search"));
-    expect(targetedStyles).toEqual(["grid", "46px", "12px", "12px", "72px", "1px", "14px", "rgb(255, 255, 255)"]);
+    expect(targetedStyles).toEqual(["grid", "46px", "12px", "11px 15px", "72px", "2px", "20px", "rgb(255, 255, 255)"]);
     expect(targetedSearchStyles).toEqual(directorySearchStyles);
     await page.locator("#targetedBoostDialog [data-close-dialog]").click();
 
@@ -334,9 +335,9 @@ test("profile and account actions use consistent app icons instead of platform e
     await page.getByRole("button", { name: "Profile", exact: true }).click();
 
     const profileMeta = page.locator("#profileCard .profile-school-meta");
-    await expect(profileMeta.locator("img")).toHaveCount(2);
-    await expect(profileMeta).not.toContainText("🏫");
-    await expect(profileMeta).not.toContainText("🎓");
+    // ProfileHeaderSection.swift writes these two as emoji.
+    await expect(profileMeta).toContainText("🏫");
+    await expect(profileMeta).toContainText("🎓");
     await expect(page.locator("#notificationButton .settings-icon svg")).toBeVisible();
     await expect(page.locator("#profileInviteCard .profile-imessage-icon")).toBeVisible();
     // The passkey CTA (only without a passkey) draws its key.
@@ -398,7 +399,7 @@ test("profile header mirrors the iOS identity card", async ({ page }) => {
     await expect(card.locator(".profile-streak")).toHaveText("7");
     await expect(card.locator(".profile-school-meta")).toContainText("Westview High School");
     await expect(card.locator(".profile-school-meta")).toContainText("Junior");
-    await expect(card.locator(".profile-school-meta img")).toHaveCount(2);
+    await expect(card.locator(".profile-school-meta-item > [aria-hidden]")).toHaveText(["🏫", "🎓"]);
     await expect(card.locator(".profile-stat-card")).toHaveCount(2);
     await expect(card.locator(".profile-stat-card").filter({ hasText: "Aura" })).toContainText("1,280");
     await expect(card.locator(".profile-stat-card").filter({ hasText: "Votes Received" })).toContainText("84");

@@ -5,6 +5,7 @@ import {
     pickedMe, pickedYou, readReveal, recapCard, revealAfterOpen, shareCardFile, shareMethods,
 } from "../../app/votes-are-in/model.js";
 import { screenMarkup, shareTrayMarkup } from "../../app/votes-are-in/view.js";
+import { uiIcon } from "../../app/ui-icons-more.js";
 
 const available = {
     available: true,
@@ -135,7 +136,8 @@ test("share: the sheet when it takes files, else the image is saved", async () =
 });
 
 // The tray as the recap drew it before shareTrayMarkup was shared (byte for byte).
-const RECAP_TRAY_BEFORE = "<div class=\"votes-share-tray\" role=\"group\" aria-label=\"share\">\n        <span class=\"votes-share-tab\" aria-hidden=\"true\">share</span>\n        <button class=\"votes-share-option\" type=\"button\" data-votes-action=\"share-card\" data-method=\"share\"  >\n            <span class=\"votes-share-icon\" aria-hidden=\"true\">\n                <svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n                    <path d=\"M12 15V2m-4 4 4-4 4 4M7.5 9H5v12h14V9h-2.5\"/>\n                </svg>\n            </span>\n            <span>share</span>\n        </button><button class=\"votes-share-option\" type=\"button\" data-votes-action=\"share-card\" data-method=\"save\"  >\n            <span class=\"votes-share-icon\" aria-hidden=\"true\">\n                <svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n                    <path d=\"M12 3v13m-5-5 5 5 5-5M4 21h16\"/>\n                </svg>\n            </span>\n            <span>save</span>\n        </button>\n    </div>";
+const RECAP_TRAY_BEFORE = "<div class=\"votes-share-tray\" role=\"group\" aria-label=\"share\">\n        <span class=\"votes-share-tab\" aria-hidden=\"true\">share</span>\n        <button class=\"votes-share-option\" type=\"button\" data-votes-action=\"share-card\" data-method=\"share\"  >\n            <span class=\"votes-share-icon\" aria-hidden=\"true\">\n                SHARE_ICON\n            </span>\n            <span>share</span>\n        </button><button class=\"votes-share-option\" type=\"button\" data-votes-action=\"share-card\" data-method=\"save\"  >\n            <span class=\"votes-share-icon\" aria-hidden=\"true\">\n                SAVE_ICON\n            </span>\n            <span>save</span>\n        </button>\n    </div>"
+    .replace("SHARE_ICON", uiIcon("upload")).replace("SAVE_ICON", uiIcon("save-down"));
 
 test("shareTrayMarkup: the recap's tray is unchanged, and the Memento card can draw the same one", () => {
     const state = { copy: COPY, phase: "loaded", page: "card", shareMethods: ["share", "save"], sharing: null, sharingReveal: false, card: {}, cardImageURL: "x", note: "", notePlace: "shares" };
