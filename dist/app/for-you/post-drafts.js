@@ -1,11 +1,11 @@
 // Drafts (six7 ios Views/Feed/ForYou/ForYouDraftsScreen.swift,
 // ViewModels/Feed/ForYouDraftsModel.swift, ForYouRecorderView+Library.swift
-// saveDraft/openDraft): a carousel or a video saved with its caption, the
-// challenge it answers, who can see it, the profile and who can comment;
-// listed three across in the recorder's Drafts (Close, Select, Delete), opened
-// back into the carousel composer or the post step. Kept in this browser's
-// storage beside the posting queue (post-queue.js `drafts`), per account, and
-// deleted at sign-out with it.
+// saveDraft/openDraft): a carousel or a video saved with its caption, who
+// can see it, the profile and who can comment; listed three across in the
+// recorder's Drafts (Close, Select, Delete), opened back into the carousel
+// composer or the post step. Kept in this browser's storage beside the
+// posting queue (post-queue.js `drafts`), per account, and deleted at
+// sign-out with it.
 
 import { GENERIC_ERROR_MESSAGE } from "../user-message.js";
 import { drafts as store } from "./post-queue.js";
@@ -76,7 +76,7 @@ export async function saveDraft(userId, model) {
         sound: sound ? { ...sound, playURL: null } : null, keepsSilent: model.keepsSilent === true,
         // Preserve the reply restriction without storing someone else's text or handle.
         reply: model.reply ? { kind: "reply", target: model.reply.target, post_id: model.reply.post_id, comment_id: model.reply.comment_id } : null,
-        caption: model.caption || "", challengeId: model.challengeId || null, audience: model.audience || null,
+        caption: model.caption || "", audience: model.audience || null,
         identityId: model.identityId ?? null, commentsByProfile: { ...(model.commentsByProfile || {}) },
         photos: (model.photos || []).map((photo) => ({ id: photo.id, data: photo.data, size: photo.size, edit: { ...photo.edit } })),
         video: model.video && !project ? {
@@ -104,7 +104,7 @@ export async function openDraft(userId, id, config = {}) {
     const draft = await store.get(userId, id);
     if (!draft) return null;
     const model = {
-        draftId: draft.id, opensSaved: true, reply: draft.reply, caption: draft.caption, challengeId: draft.challengeId || null, audience: draft.audience,
+        draftId: draft.id, opensSaved: true, reply: draft.reply, caption: draft.caption, audience: draft.audience,
         identityId: draft.identityId ?? undefined, commentsByProfile: { ...draft.commentsByProfile }, photos: [],
         keepsSilent: draft.keepsSilent === true,
     };

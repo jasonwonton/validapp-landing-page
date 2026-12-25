@@ -2,7 +2,7 @@ import {crest} from './identity.js';
 
 // Never put an opaque cross-origin image on the canvas. A missing CORS grant,
 // broken URL or slow CDN should leave a usable initials badge.
-export async function schoolLogo(src){
+async function schoolLogo(src){
     if(!src || !/^(https:\/\/|\/[^/])/.test(src))return null;
     const logo=new Image();
     logo.crossOrigin='anonymous';
@@ -17,44 +17,6 @@ export async function schoolLogo(src){
     finally{clearTimeout(timeout);}
 }
 
-// The school's logo, or its letters on a shield when there is none to draw.
-export function badge(ctx,school,logo,x,y,size){
-    const half=size/2, unit=size/108;
-    if(logo){
-        const scale=size/Math.max(logo.naturalWidth,logo.naturalHeight);
-        const w=logo.naturalWidth*scale, h=logo.naturalHeight*scale;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(x+half,y+half,half,0,2*Math.PI);
-        ctx.clip();
-        ctx.drawImage(logo,x+half-w/2,y+half-h/2,w,h);
-        ctx.restore();
-        return;
-    }
-    const {base,trim,letters,path,star}=crest(school);
-    const shield=new Path2D(path);
-    ctx.save();
-    ctx.translate(x,y);
-    ctx.scale(size/100,size/100);
-    ctx.fillStyle=base;
-    ctx.fill(shield);
-    ctx.lineWidth=5;
-    ctx.strokeStyle='#14152a';
-    ctx.stroke(shield);
-    ctx.fillStyle=trim;
-    ctx.fill(new Path2D(star));
-    ctx.translate(8,8);
-    ctx.scale(.84,.84);
-    ctx.strokeStyle=trim;
-    ctx.stroke(shield);
-    ctx.restore();
-    ctx.font=42*unit+'px QuizJua, sans-serif';
-    ctx.fillStyle=trim;
-    ctx.textAlign='center';
-    ctx.textBaseline='middle';
-    ctx.fillText(letters,x+half,y+50*unit,74*unit);
-}
-
 // Accept only the fields printed on the card. No profile links, photos or account identifiers.
 export async function rankStory({school,rank,rating,scope,lines,average=false,weekly=false,level,logo}) {
     const personal=scope==='school';
@@ -64,7 +26,7 @@ export async function rankStory({school,rank,rating,scope,lines,average=false,we
     const kind={high:'High schools ',middle:'Middle schools '}[weekly && level] || '';
     const summary=(personal?'I’m #'+rank+' at '+school:school+' is #'+rank+' '+group)+' · '+rating+(weekly?' points this week':' Elo');
     const alt=lines.length<2?summary:summary+'. '+lines.map(row=>'#'+row.rank+' '+row.name+' '+row.rating).join(', ');
-    const [mark]=await Promise.all([schoolLogo(logo),document.fonts.load('80px QuizJua').catch(()=>{})]);
+    const [badge]=await Promise.all([schoolLogo(logo),document.fonts.load('80px QuizJua').catch(()=>{})]);
     const canvas=document.createElement('canvas');
     canvas.width=1080;
     canvas.height=1920;
@@ -90,7 +52,35 @@ export async function rankStory({school,rank,rating,scope,lines,average=false,we
     const wrap=ctx.measureText(title).width>915 && title.includes(' ');
     const height=159+123*lines.length;
     const top=(1920-(720+height+(wrap?70:0)))/2;
-    badge(ctx,school,mark,264,top,108);
+    if(badge){
+        const scale=108/Math.max(badge.naturalWidth,badge.naturalHeight);
+        const w=badge.naturalWidth*scale, h=badge.naturalHeight*scale;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(318,top+54,54,0,2*Math.PI);
+        ctx.clip();
+        ctx.drawImage(badge,318-w/2,top+(108-h)/2,w,h);
+        ctx.restore();
+    }else{
+        const {base,trim,letters,path,star}=crest(school);
+        const shield=new Path2D(path);
+        ctx.save();
+        ctx.translate(264,top);
+        ctx.scale(1.08,1.08);
+        ctx.fillStyle=base;
+        ctx.fill(shield);
+        ctx.lineWidth=5;
+        ctx.strokeStyle=ink;
+        ctx.stroke(shield);
+        ctx.fillStyle=trim;
+        ctx.fill(new Path2D(star));
+        ctx.translate(8,8);
+        ctx.scale(.84,.84);
+        ctx.strokeStyle=trim;
+        ctx.stroke(shield);
+        ctx.restore();
+        label(letters,top+50,42,trim,74,318);
+    }
     label('Smartest School',top+56,63,ink,443,605);
     label((personal?'I’m #':'We’re #')+rank,top+244,198,ink,935);
     if(wrap){

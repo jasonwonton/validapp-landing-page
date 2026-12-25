@@ -395,7 +395,7 @@ export function createVault(context) {
         const container = ui.entry;
         if (!container) return;
         const store = stores.memories;
-        const subtitle = store.total == null ? "Your saved photos and videos" : store.total === 1 ? "1 saved" : `${store.total.toLocaleString("en-US")} saved`;
+        const subtitle = store.total == null ? "Your saved photos and videos" : store.total === 1 ? "1 saved" : `${store.total.toLocaleString()} saved`;
         const thumbs = store.items.slice(0, 3).map((item) => mediaImageMarkup(item.thumbnail_url || (item.media_type === "photo" ? item.media_url : null), {
             className: "vault-entry-thumb",
         }) || '<span class="vault-entry-thumb"></span>').join("");

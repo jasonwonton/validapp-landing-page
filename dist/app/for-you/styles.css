@@ -115,7 +115,7 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-pill { width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 16px 20px; border-radius: 20px; background: rgba(0,0,0,.45); box-shadow: 0 0 12px rgba(0,0,0,.35); font-size: 17px; text-align: center; }
 
 .fy-info {
-    position: absolute; left: var(--fy-left); right: calc(var(--fy-right) + 48px + 12px); bottom: 0; padding-bottom: var(--fy-bottom);
+    position: absolute; left: var(--fy-left); right: calc(var(--fy-right) + 48px + 12px); bottom: var(--fy-bottom);
     display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
     text-shadow: 0 1px 6px rgba(0,0,0,.4); pointer-events: none;
 }
@@ -126,7 +126,7 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 .fy-liked-by, .fy-watch-only { display: flex; gap: 6px; align-items: flex-start; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
 .fy-liked-by .fy-icon, .fy-watch-only .fy-icon { flex: none; width: 16.25px; height: 16.25px; --weight: 6.4; }
 .fy-info button.fy-liked-by {
-    min-height: 44px; padding: 0; margin-block: -11px; align-items: center; justify-self: start; text-align: left;
+    min-height: 44px; padding: 0; margin-block: -4px; align-items: center; text-align: left;
     border: 0; color: white; background: none; text-shadow: inherit; cursor: pointer;
 }
 .fy-liked-by > .fy-icon { color: var(--heart-pink); width: 13.75px; height: 13.75px; --weight: 10.5; }
@@ -180,27 +180,11 @@ body.fy-sound-off .fy-media-video ~ .fy-sound-hint { display: flex; }
 }
 span.fy-owner { cursor: default; line-height: 44px; }
 .fy-relation { flex: none; padding: 3px 8px; border: 1px solid rgba(255,255,255,.55); border-radius: 999px; background: rgba(255,255,255,.22); font-size: 13px; line-height: 1; }
-/* ForYouChallengeTag: 36 high, with a finger's 44 around it. */
-.fy-challenge-tag { display: block; max-width: 100%; min-height: 44px; margin-block: 0; padding: 4px 0; border: 0; background: none; cursor: pointer; }
-.fy-challenge-tag > span { display: flex; gap: 8px; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; background: #fff; color: #000; text-shadow: none; }
-.fy-challenge-tag .fy-icon { flex: none; width: 16.25px; height: 16.25px; --weight: 10.5; }
-.fy-challenge-tag b { overflow: hidden; overflow: clip visible; min-width: 0; font-size: 15px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-/* ForYouCaptionPreview: one line, and a tap on it (8 px above to 20 px below) opens the rest in a box. */
-.fy-caption { position: relative; min-width: 0; }
-.fy-caption-toggle { position: absolute; inset: -8px 0 -20px; padding: 0; border: 0; background: none; cursor: pointer; }
-.fy-caption-text { position: relative; margin-block: -.2em -.05em; padding-block: .2em .05em; color: rgba(255,255,255,.86); font-size: 15px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; white-space: pre-line; }
-.fy-caption-toggle:not([hidden]) + .fy-caption-text { cursor: pointer; }
-.fy-caption.is-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 10px 11px; border-radius: 12px; background: rgba(0,0,0,.55); }
-.fy-caption.is-open .fy-caption-toggle { inset: 0; border-radius: inherit; }
-.fy-caption.is-open .fy-caption-text { display: block; max-height: min(26dvh, 220px); overflow-y: auto; overscroll-behavior: contain; word-break: normal; overflow-wrap: anywhere; }
-.fy-caption-extras { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; pointer-events: none; }
-.fy-caption-extras button { position: relative; pointer-events: auto; }
-.fy-caption:not(.is-open) .fy-caption-extras, .fy-caption.is-open :is(.fy-caption-more, .is-stand-in) { display: none; }
-/* CameraFilterMadeWithTag: the filter's 28 circle and its name, 44 to press. */
-.fy-made-with { display: flex; gap: 8px; align-items: center; justify-self: start; max-width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; text-align: left; text-shadow: inherit; cursor: pointer; }
-.fy-made-with-art { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 1.5px solid rgba(255,255,255,.8); border-radius: 50%; }
-.fy-made-with .fy-icon { width: 16.25px; height: 16.25px; --weight: 10.5; }
-.fy-made-with > span:last-child { overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.fy-caption-text { margin-block: -.2em -.05em; padding-block: .2em .05em; color: rgba(255,255,255,.9); font-size: 15px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.fy-caption.is-open .fy-caption-text { margin: 0; display: block; max-height: min(26dvh, 220px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 11px; border-radius: 12px; background: rgba(0,0,0,.55); }
+.fy-caption-toggle { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: #fff; font-size: 15px; text-align: left; text-shadow: inherit; cursor: pointer; }
+.fy-caption.is-clamped { margin-bottom: -4px; }
+.fy-music .fy-icon { width: 15px; height: 15px; margin-right: 4px; vertical-align: -2px; }
 .fy-music { margin: 0; overflow: hidden; overflow: clip visible; min-width: 0; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
 
 .fy-rail { position: absolute; right: var(--fy-right); bottom: var(--fy-bottom); display: grid; width: 48px; gap: 10px; justify-items: center; }
@@ -355,7 +339,6 @@ span.fy-owner { cursor: default; line-height: 44px; }
 }
 .fy-share-header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-bottom: -7px; }
 .fy-share-header h2 { margin: 0; font-size: 20px; line-height: 1.15; font-weight: 400; }
-.fy-share-header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; line-height: 1.15; }
 .fy-share-close { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -6px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
 .fy-share-close .fy-icon { box-sizing: content-box; width: 18.75px; height: 18.75px; padding: 7.625px; --weight: 10.5; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .fy-share-row, .fy-share-chat-row {
@@ -577,7 +560,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 }
 
 /* The caption block never reaches up under the For You | Feed switch. */
-.fy-info { max-height: calc(100% - env(safe-area-inset-top) - 64px); overflow: hidden; align-content: end; }
+.fy-info { max-height: calc(100% - var(--fy-bottom) - env(safe-area-inset-top) - 64px); overflow: hidden; align-content: end; }
 /* Narrow layouts (a 320 px phone with text at 150%, laid out about 213 px wide):
    the profile's four stats wrap to two rows instead of overlapping. */
 @media (max-width: 300px) {
@@ -587,9 +570,10 @@ span.fy-owner { cursor: default; line-height: 44px; }
    touch target even when the portrait video itself is narrow. */
 @media (max-height: 520px) {
     .fy-pager, .fy-header, .fy-list-bar, .fy-state { width: min(100%, 420px); margin-inline: auto; }
-    .fy-info:has(.fy-caption.is-open) { gap: 3px; align-content: start; overflow-y: auto; scrollbar-width: none; }
-    .fy-caption.is-open .fy-caption-text { max-height: 40px; }
+    .fy-info:has(.fy-liked-by) { gap: 3px; align-content: start; overflow-y: auto; scrollbar-width: none; }
+    .fy-info button.fy-liked-by { margin: 0; }
     .fy-liked-by > span:last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-block: .2em .05em; margin-block: -.2em -.05em; }
+    .fy-caption-text { -webkit-line-clamp: 2; }
     .fy-rail { gap: 0; }
     .fy-rail-button .fy-icon { width: 37.5px; height: 37.5px; --weight: 10.5; }
     .fy-avatar-rail { width: 40px; height: 40px; }
@@ -713,15 +697,11 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-sound-art .fy-icon { width: 52.5%; height: 52.5%; --weight: 10.5; }
 .fy-sound-play { flex: none; margin-right: 13px; color: var(--positive); }
 .fy-sound-play .fy-icon { width: 22.5px; height: 22.5px; --weight: 10.5; }
-/* ChallengeCard: edge to edge, its words and Try it two buttons in one card. */
-.fy-challenges { display: flex; gap: 14px; margin-inline: -20px; padding: 0 20px 6px; overflow-x: auto; scrollbar-width: none; }
-.fy-challenge { display: flex; flex: none; flex-direction: column; gap: 8px; width: 168px; height: 228px; padding: 11px; border: 3px solid var(--outline); border-radius: 27px; background: linear-gradient(color-mix(in srgb, var(--tint, #ffb15e) 75%, transparent), var(--tint, #ffb15e)); box-shadow: 3px 4px 0 var(--outline); }
-.fy-challenge-open { display: flex; flex: 1; flex-direction: column; gap: 6px; min-height: 0; padding: 0; border: 0; overflow: hidden; background: none; color: var(--on-tint, #000); font: inherit; text-align: left; cursor: pointer; }
-.fy-challenge-open > * { flex: none; }
-.fy-challenge-emoji { align-self: center; padding-top: 6px; font-size: 46px; }
-.fy-challenge :is(strong, small) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 20px; font-weight: 400; overflow-wrap: anywhere; }
+.fy-challenges { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+.fy-challenge { display: grid; flex: none; gap: 4px; justify-items: start; width: 168px; min-height: 178px; align-content: start; padding: 11px; border: 3px solid var(--outline); border-radius: 27px; background: linear-gradient(color-mix(in srgb, var(--tint, #ffb15e) 75%, transparent), var(--tint, #ffb15e)); box-shadow: 3px 4px 0 var(--outline); color: var(--on-tint, #000); font: inherit; text-align: left; cursor: pointer; }
+.fy-challenge-emoji { justify-self: center; padding-top: 6px; font-size: 46px; }
+.fy-challenge strong { font-size: 20px; font-weight: 400; }
 .fy-challenge small { font-size: 14px; opacity: .85; }
-.fy-challenge .is-tight { font-size: 16px; }
 .fy-discover-loading { justify-self: center; margin-top: 48px; }
 .fy-discover-message { padding: 32px 16px; text-align: center; }
 .fy-discover-message strong { font-size: 18px; font-weight: 400; }
@@ -757,13 +737,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 .fy-tag-switches { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-block: -5px; }
 .fy-tag-header h2, .fy-sound-header h2 { margin: 0; font-size: 26px; font-weight: 400; overflow-wrap: anywhere; }
 .fy-tag-count { margin: 0; color: var(--muted); font-size: 15px; }
-.fy-tag-challenge { grid-column: 1 / -1; display: grid; gap: 6px; margin-top: 8px; padding: 12px; border-radius: 18px; background: var(--tint, #ffb15e); color: var(--on-tint, #000); font-size: 18px; overflow-wrap: anywhere; }
-.fy-tag-challenge p { margin: 0; }
-.fy-tag-challenge p + p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; opacity: .85; font-size: 14px; }
-.fy-tag-try { grid-column: 1 / -1; height: 50px; margin: 8px 3px 4px 0; padding: 0 18px; border: var(--action-edge); border-radius: 25px; background: var(--peach); color: var(--on-peach); box-shadow: var(--action-drop); font: inherit; font-size: 20px; cursor: pointer; }
-.fy-challenge .fy-tag-try { flex: none; height: 42px; margin-top: 0; border-radius: 21px; font-size: 17px; }
-.fy-tag-try:active { box-shadow: 1px 1px 0 #000; transform: translate(2px, 3px); }
-.fy-tag-try:disabled { opacity: var(--button-disabled-opacity); }
+.fy-tag-challenge { grid-column: 1 / -1; margin: 8px 0 0; padding: 12px; border-radius: 18px; background: var(--tint, #ffb15e); color: var(--on-tint, #000); font-size: 18px; }
 .fy-sound-header { display: grid; grid-template-columns: min(42%, 148px) minmax(0,1fr); align-items: start; gap: 16px 14px; }
 .fy-sound-hero {
     position: relative; width: 100%; aspect-ratio: 9/16; padding: 0; border: 1px solid #000; border-radius: 18px;

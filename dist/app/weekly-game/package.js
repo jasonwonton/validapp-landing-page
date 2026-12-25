@@ -1,6 +1,6 @@
 // Mirrored packages and reviewed script hashes are shared with the Feed entry gate.
-import { MIRRORED_PACKAGES, SCRIPT_HASHES, TRACKING_PROFILES, isNamed, isSandboxed } from './compat.js';
-import { CAMERA_HOSTS, OPEN_HOST } from './camera-hosts.js';
+import { MIRRORED_PACKAGES, SCRIPT_HASHES, TRACKING_PROFILES, isSandboxed } from './compat.js';
+import { CAMERA_HOSTS } from './camera-hosts.js';
 const bounded = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const fail = () => { throw new Error('This weekly game needs a newer web player. Please try again after updating Valid.'); };
 export async function sha256(bytes) {
@@ -36,19 +36,17 @@ export async function verifyPackage(release, bytes) {
     const pkg = JSON.parse(new TextDecoder().decode(bytes));
     if (pkg.format !== 1 || typeof pkg.script !== 'string') fail();
     const script = await sha256(new TextEncoder().encode(pkg.script));
-    // v2 and v4: a script we carry runs only in its prebuilt sandbox host, whose
-    // CSP admits exactly that script. One we don't carry runs only when our server
-    // named this file, in the host that is handed its script. v1: the web
-    // reimplements the reviewed mechanics and never runs the script. Every way the
-    // file's hash binds the mechanics; unknown code cannot enter the authenticated page.
-    const sandboxed = isSandboxed(release), host = sandboxed ? CAMERA_HOSTS[release.bundle.sha256] : null;
-    const handed = sandboxed && !host && isNamed(release.bundle.sha256);
-    if (sandboxed ? !handed && host?.script !== script : !SCRIPT_HASHES.has(script)) fail();
+    // v2 and v4: the reviewed script runs only in its prebuilt sandbox
+    // host, whose CSP admits exactly that script. v1: the web reimplements the
+    // reviewed mechanics and never runs the script. Either way the known hash
+    // binds the mechanics; unknown code cannot enter the authenticated page.
+    const host = isSandboxed(release) ? CAMERA_HOSTS[release.bundle.sha256] : null;
+    if (isSandboxed(release) ? host?.script !== script : !SCRIPT_HASHES.has(script)) fail();
     const assets = {};
     for (const [name, value] of Object.entries(pkg.assets || {})) {
         if (/^[a-zA-Z0-9_-]{1,40}$/.test(name) && typeof value === 'string' && value.length <= 2800000 && /^data:(image\/(png|jpeg|gif)|audio\/(mp4|mpeg));base64,[A-Za-z0-9+/=]+$/.test(value)) assets[name] = value;
     }
-    return { assets, presentation: pkg.camera_presentation?.version === 1 ? pkg.camera_presentation : {}, ...(host ? { host: host.host } : handed ? { host: OPEN_HOST, code: { script: pkg.script } } : {}) };
+    return { assets, presentation: pkg.camera_presentation?.version === 1 ? pkg.camera_presentation : {}, ...(host ? { host: host.host } : {}) };
 }
 export async function downloadPackage(release, signal) {
     validateRelease(release);

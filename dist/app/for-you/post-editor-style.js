@@ -30,11 +30,9 @@ function feedSheet(href, mark) {
     }
     return loaded;
 }
-/** The feed's own styles, for one of its sheets opened from outside it. */
-export const feedStyles = () => feedSheet(new URL("./styles.css", import.meta.url).href, "for-you-styles");
 /** Everything the sounds are drawn with: the camera opens them without For You. */
 export async function soundStyles() {
-    await feedStyles();
+    await feedSheet(new URL("./styles.css", import.meta.url).href, "for-you-styles");
     await feedSheet(new URL("./post.css", import.meta.url).href, "for-you-post-styles");
     await editorStyles();
 }

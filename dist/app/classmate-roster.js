@@ -5,7 +5,7 @@ function boostRow(classmate, { activeBoost, cost, escapeHTML, classmatePickerRow
     return classmatePickerRowMarkup(classmate, {
         dataAttribute: `data-targeted-boost="${escapeHTML(classmate.user_id)}"`,
         disabled: active,
-        trailingMarkup: `<span class="nomination-cost ${active ? "active" : ""}">${active ? "Active" : `<span>${cost().toLocaleString("en-US")}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</span>`,
+        trailingMarkup: `<span class="nomination-cost ${active ? "active" : ""}">${active ? "Active" : `<span>${cost().toLocaleString()}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</span>`,
     });
 }
 
@@ -13,7 +13,7 @@ function boostRow(classmate, { activeBoost, cost, escapeHTML, classmatePickerRow
 // Me sit beside the grade, and Add (friends/rows.js) has the trailing edge.
 function directoryRow(classmate, { escapeHTML, uiIcon, avatarMarkup, formatGrade, displayName }) {
     const id = escapeHTML(classmate.user_id), grade = formatGrade(classmate.grade || "");
-    const hearts = Number(classmate.weekly_vote_count || 0).toLocaleString("en-US");
+    const hearts = Number(classmate.weekly_vote_count || 0).toLocaleString();
     const label = [displayName(classmate), grade, `${hearts} this week`, classmate.ask_link_active && "Ask Me is on"].filter(Boolean).join(", ");
     return `<div class="classmate-picker-row classmate-directory-row">
         <button class="classmate-directory-person" type="button" data-directory-classmate="${id}" aria-label="${escapeHTML(label)}">

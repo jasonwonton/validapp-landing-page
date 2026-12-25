@@ -30,7 +30,7 @@ export function mediaItems(record, sending) {
     if (record.kind === "story") return [item("storyPost", [], sending)];
     if (record.kind === "memento") return [item("memento", record.chat_ids?.length ? record.chat_ids : [record.chat_id], sending)];
     if (record.kind === "chat_photo_group") {
-        return [...(record.photos || []).filter((photo) => !photo.sent).map((photo) => item(photo.kind === "video" ? "video" : "photo", [record.chat_id], sending)), ...(record.caption ? [item("message", [record.chat_id], sending)] : [])];
+        return [...(record.photos || []).map(() => item("photo", [record.chat_id], sending)), ...(record.caption ? [item("message", [record.chat_id], sending)] : [])];
     }
     if (record.kind === "chat_media") return [item(type.startsWith("audio/") ? "voiceNote" : type.startsWith("video/") ? "video" : "photo", [record.chat_id], sending)];
     // "pending_paste": a paste still being saved, which only its own room may use.

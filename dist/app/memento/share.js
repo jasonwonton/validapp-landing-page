@@ -10,7 +10,6 @@
 
 import { COPY as TRAY_COPY, shareMethods } from "../votes-are-in/model.js";
 import { shareTrayMarkup } from "../votes-are-in/view.js";
-import { drawValidBadge } from "../valid-badge.js";
 
 const CARD = { width: 1080, height: 1920, photo: { x: 36, y: 216, width: 1008, height: 1344 },
     title: { x: 40, y: 1574, width: 634, height: 63 }, detail: { x: 42, y: 1628, width: 632, height: 42 },
@@ -21,6 +20,7 @@ const DEEP_TEAL = "rgb(6,27,29)";
 const APRICOT = "rgb(255,179,97)";
 const SCREENING_INTERVAL_MS = 3_000;
 const SCREENING_BUDGET_MS = 30_000;
+const SITE = "validapp.lol";
 
 /** MementoShareErrorText: the server's refusals, as the share row says them. */
 export function shareErrorText(error) {
@@ -205,6 +205,42 @@ function drawLine(context, text, size, color, rect) {
     context.fillText(line, rect.x, rect.y + rect.height / 2);
 }
 
+/** ValidBadge, dark glass: the logo, the handle (own Memento only) and validapp.lol. */
+function drawBadge(context, logo, handle, { right, centerY, light = false }) {
+    const height = handle ? 84 : 60;
+    context.font = `${handle ? 30 : 26}px Jua, system-ui, sans-serif`;
+    const nameWidth = handle ? Math.min(220, context.measureText(handle).width) : 0;
+    context.font = "22px Jua, system-ui, sans-serif";
+    const siteWidth = context.measureText(SITE).width;
+    const logoSize = height - 24;
+    const width = 12 + logoSize + 10 + Math.max(nameWidth, siteWidth) + 18;
+    const x = right - width, y = Math.round(centerY - height / 2);
+    context.fillStyle = light ? "rgba(255,255,255,.7)" : "rgba(33,29,26,.55)";
+    roundedRect(context, x, y, width, height, height / 2);
+    context.fill();
+    context.strokeStyle = light ? "rgba(33,29,26,.14)" : "rgba(255,255,255,.22)";
+    context.lineWidth = 2;
+    context.stroke();
+    if (logo) context.drawImage(logo, x + 12, y + 12, logoSize, logoSize);
+    const textX = x + 12 + logoSize + 10;
+    context.fillStyle = light ? "rgb(33,29,26)" : "#fff";
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    if (handle) {
+        context.font = "30px Jua, system-ui, sans-serif";
+        let name = handle;
+        while (name.length > 2 && context.measureText(name).width > nameWidth) name = `${name.slice(0, -2)}…`;
+        context.fillText(name, textX, y + height * 0.36);
+        context.font = "22px Jua, system-ui, sans-serif";
+        context.globalAlpha = 0.8;
+        context.fillText(SITE, textX, y + height * 0.72);
+        context.globalAlpha = 1;
+    } else {
+        context.font = "26px Jua, system-ui, sans-serif";
+        context.fillText(SITE, textX, y + height / 2);
+    }
+}
+
 /** MementoShareCardRenderer.render: 1080×1920, the photo, "Memento" (or a Hangout's title), its time and the badge. */
 export function drawCard(photo, { title: words = "Memento", detail, handle, logo }) {
     const canvas = canvasOf(CARD.width, CARD.height);
@@ -233,7 +269,7 @@ export function drawCard(photo, { title: words = "Memento", detail, handle, logo
     const title = detail ? CARD.title : { ...CARD.title, y: CARD.title.y + 19 };
     drawLine(context, words, 58, "#fff", title);
     if (detail) drawLine(context, detail, 36, APRICOT, CARD.detail);
-    drawValidBadge(context, logo, handle, { unit: 800, maxWidth: 360, right: CARD.badge.x + CARD.badge.width, centerY: CARD.badge.y + CARD.badge.height / 2 });
+    drawBadge(context, logo, handle, { right: CARD.badge.x + CARD.badge.width, centerY: CARD.badge.y + CARD.badge.height / 2 });
     return canvas;
 }
 
@@ -245,7 +281,7 @@ function stampedPhoto(photo, { handle, logo }) {
     const scale = photo.width / FRAME.width;
     context.save();
     context.scale(scale, scale);
-    drawValidBadge(context, logo, handle, { unit: FRAME.width, right: FRAME.width - 32, centerY: photo.height / scale - 85 });
+    drawBadge(context, logo, handle, { right: FRAME.width - 32, centerY: photo.height / scale - 70 });
     context.restore();
     return canvas;
 }

@@ -405,7 +405,7 @@ export async function openForYouComments({
         let held = "";
         if (comment.held && !comment.review) held = `<p class="fy-c-held">${GLYPHS.eyeSlash}<span>Only you can see this</span></p>`;
         else if (comment.review) {
-            held = `<p class="fy-c-held">${GLYPHS.eyeSlash}<span>${esc(reviewLine(comment.review))}</span>${comment.review === "available" ? `<button class="fy-c-ask-review" type="button" data-c-ask-review="${esc(comment.id)}">Ask to check again</button>` : ""}</p>`;
+            held = `<p class="fy-c-held">${GLYPHS.eyeSlash}<span>${esc(reviewLine(comment.review))}</span>${comment.review === "available" ? `<button class="fy-c-ask-review" type="button" data-c-ask-review="${esc(comment.id)}">Ask for a review</button>` : ""}</p>`;
         }
         return `<article class="fy-c-row${reply ? " is-reply" : ""}${String(model.focusedCommentId) === String(comment.id) ? " is-focused" : ""}${model.pendingActions.has(String(comment.id)) ? " is-busy" : ""}" data-c-row="${esc(comment.id)}" data-c-rowid="${esc(rowId(comment))}">
             ${authorButton(avatar, "fy-c-avatar")}
@@ -1237,8 +1237,6 @@ export async function openForYouComments({
         const open = model.gifs.picking && gifsOn() && !model.gifs.blocked;
         host.hidden = !open;
         if (!open) {
-            // Taking the search field away blurs it, which draws this again: blur it first.
-            if (host.contains(document.activeElement)) document.activeElement.blur();
             if (host.childElementCount) host.replaceChildren();
             return;
         }

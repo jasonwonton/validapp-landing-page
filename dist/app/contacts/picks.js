@@ -70,11 +70,6 @@ export function createPicks({ canText, text, invited, failed, changed }) {
             clearTimeout(slow);
             settle();
         },
-        /** Valid texted them. */
-        drop(ids) {
-            for (const id of ids) picked.delete(id);
-            changed();
-        },
         /** Whoever is left stays picked. */
         stop() { stop(); changed(); },
         clear() { stop(); picked.clear(); },

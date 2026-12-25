@@ -206,11 +206,6 @@ export async function createForYou(context) {
         openProfile: (post) => openProfile(post, feed),
         openFriend: context.openFriend,
         friendBlocked: id => list.blockedAccounts.has(id) || context.friendBlocked?.(id),
-        sendGameVideo: () => context.sendGameVideo?.() || null,
-        /** The app's `wearFilter({ id, name })`: the camera with that filter on. A promise it returns settles once the camera has closed. */
-        wearFilter: () => context.wearFilter || null,
-        gamesAPI: getAPI,
-        playLiveGame: async (gameId, forYou) => (await import("./challenge-tag.js")).playLiveGame(gameId, { api: getAPI(), config: getConfig(), send: context.sendGameVideo?.() || null, forYou }),
         openProfileById: (options) => openProfileById(options),
         // While Discover is off, tags and sounds draw as plain text and these resolve at once.
         discoverOn: discoverOn(),

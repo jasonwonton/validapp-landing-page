@@ -26,7 +26,7 @@ async function request(path, options = {}) {
     const headers = {};
     if (options.body) headers['Content-Type'] = 'application/json';
     // The school directory never sees the guest credential.
-    if (path.startsWith('/school-quiz/')) headers['X-Quiz-Guest'] = guestKey(!options.body);
+    if (path.startsWith('/school-quiz/')) headers['X-Quiz-Guest'] = guestKey(!options.body || JSON.parse(options.body).op === 'rating');
     const response = await fetch('/api/v1' + path, {...options, credentials:'omit', headers:{...options.headers, ...headers}});
     if (!response.ok) throw Object.assign(new Error(), {status:response.status,retryAfter:response.headers.get('Retry-After')});
     return response.json();
@@ -40,4 +40,4 @@ document.querySelector('main').addEventListener('click', event => {
         if (key) sessionStorage.setItem('valid:quiz-claim', JSON.stringify({key, ...(link && {link})}));
     } catch { /* Guest play still works without storage. */ }
 });
-mount(document.querySelector('main'), {request});
+mount(document.querySelector('main'), {request, returning:() => Boolean(key || savedKey())});

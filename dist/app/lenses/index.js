@@ -17,8 +17,7 @@ function ensureStyles() {
     document.head.append(link);
 }
 
-// The last lens stays selected when the camera reopens in this session. (A
-// filter someone made is its own camera's: made-filters.js keeps it.)
+// The last lens stays selected when the camera reopens in this session.
 let lastLensId = ORIGINAL_LENS.id;
 
 /** The canvas over the video, redrawn while a lens or smooth skin is on. */
@@ -80,19 +79,17 @@ export function attachSkinSmoothing({ video, isMirrored }) {
     return smoothingSupport() ? attachOverlay({ video, isMirrored }) : null;
 }
 
-export function attachCameraLenses({ stage, video, isMirrored = () => video.classList.contains('mirrored'), engineOptions = {}, onExplore = null, onMakeFilter = null, onHold = null, made = null }) {
+export function attachCameraLenses({ stage, video, isMirrored = () => video.classList.contains('mirrored'), engineOptions = {}, onExplore = null }) {
     const overlay = attachOverlay({ video, isMirrored, engineOptions });
     const { engine } = overlay;
     const slot = document.createElement('div');
     slot.className = 'lens-carousel-slot';
     stage.append(slot);
     let destroyed = false, shownLenses = null;
-    const kept = made?.kept ?? null;
-    let restoring = true;
 
     const carousel = createLensCarousel({
-        container: slot, lenses: engine.lenses, selected: kept?.on ? kept.lens.id : lastLensId, swipeTarget: stage, onExplore, onMakeFilter, onHold: onHold && (lens => onHold(lens.filter)),
-        onSelect: id => { restoring = false; if (id !== engine.madeLens?.id) lastLensId = id; void engine.setLens(id); },
+        container: slot, lenses: engine.lenses, selected: lastLensId, swipeTarget: stage, onExplore,
+        onSelect: id => { lastLensId = id; void engine.setLens(id); },
     });
 
     engine.subscribe(({ state, lenses, selected, pending }) => {
@@ -104,28 +101,13 @@ export function attachCameraLenses({ stage, video, isMirrored = () => video.clas
         if (state === 'unavailable') lastLensId = ORIGINAL_LENS.id;
         carousel.setSelected(pending ?? selected);
         carousel.setLoading(state === 'loading', state === 'loading' || pending ? (pending ?? null) : null);
-        // Until the last one is back on, what is on now says nothing about it.
-        if (!restoring && !pending) made?.note(engine.madeLens, selected === engine.madeLens?.id);
     });
-    if (kept?.on) void engine.wear(kept.lens).then(() => { restoring = false; if (!destroyed) made.note(engine.madeLens, engine.selectedLens === engine.madeLens?.id); });
-    else {
-        if (kept) engine.keep(kept.lens);
-        restoring = false;
-        if (lastLensId !== ORIGINAL_LENS.id) void engine.setLens(lastLensId);
-    }
+    if (lastLensId !== ORIGINAL_LENS.id) void engine.setLens(lastLensId);
 
     const controller = {
         engine, carousel,
         get active() { return overlay.active; },
         composite: overlay.composite,
-        /** Puts on a filter someone made (null: takes it off and out of the row). */
-        async wear(lens) {
-            restoring = false;
-            const on = await engine.wear(lens);
-            if (on) lastLensId = ORIGINAL_LENS.id;
-            return on;
-        },
-        setMaking: carousel.setMaking,
         destroy() {
             destroyed = true;
             overlay.destroy(); carousel.destroy();

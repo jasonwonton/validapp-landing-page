@@ -38,8 +38,8 @@ export const NOTICES = Object.freeze({
     deleted: { kind: "done", title: "Comment deleted" },
     copied: { kind: "done", title: "Copied" },
     shown: { kind: "done", title: "Comment shown", detail: "Everyone can see it again." },
-    reviewRequested: { kind: "done", title: "Checking again", detail: "If it's within the rules, everyone will see it again." },
-    reviewFailed: { kind: "failed", title: "Couldn't ask to check again", detail: "Check your connection and try again." },
+    reviewRequested: { kind: "done", title: "Review requested", detail: "If it's within the rules, everyone will see it again." },
+    reviewFailed: { kind: "failed", title: "Couldn't ask for a review", detail: "Check your connection and try again." },
     reportFailed: (error) => ({ kind: "failed", title: "Couldn't send your report", detail: error?.status === 429 ? "You've sent a lot of reports. Try again in a little while." : TRY_AGAIN }),
     deleteFailed: { kind: "failed", title: "Couldn't delete the comment", detail: TRY_AGAIN },
     blocked: (handle) => ({ kind: "done", title: `Blocked ${handle}`, detail: "You won't see each other's posts or comments." }),
@@ -208,8 +208,8 @@ export function threadToggleText(hidden, open) {
 
 /** ForYouCommentReviewLine */
 export function reviewLine(review) {
-    if (review === "requested") return "Only you can see this · Checking again";
-    if (review === "reviewed") return "Only you can see this · Checked again";
+    if (review === "requested") return "Only you can see this · Review requested";
+    if (review === "reviewed") return "Only you can see this · Reviewed";
     return "Only you can see this";
 }
 
@@ -941,7 +941,7 @@ export class CommentsModel {
         }
     }
 
-    /** "Ask to check again" on the viewer's own held comment, once. */
+    /** "Ask for a review" on the viewer's own held comment, once. */
     async askForReview(comment) {
         const current = this.find(comment.id);
         if (!current || current.review !== "available" || this.pendingActions.has(String(current.id))) return false;

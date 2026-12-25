@@ -5,9 +5,6 @@ import { setRuntimeStyles } from "../runtime-style.js";
 import { uiIcon } from "../ui-icons-more.js";
 
 export const HOLD_MS = 300;
-// The message menu's button can't be seen on a phone, and Chrome moves a tap near it onto it.
-// There a finger presses the message itself; a mouse, a key and a screen reader still get the button.
-export const menuButton = event => event.pointerType === "touch" ? null : event.target.closest("[data-message-menu]");
 const EDGE = 12, GAP = 8, SLIDE = 14, REACH = 26;
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 

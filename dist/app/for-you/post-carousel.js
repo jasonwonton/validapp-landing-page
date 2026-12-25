@@ -32,7 +32,7 @@ function centerIn(row, item) {
 }
 
 export function createCarousel(flow, { files = [], notice = null, sound = null, onClose, model: kept = null }) {
-    const model = kept || { photos: [], selectedId: null, caption: flow.caption || "", challengeId: flow.challengeId, audience: null, commentsByProfile: {}, sound: null, keepsSilent: false };
+    const model = kept || { photos: [], selectedId: null, caption: "", audience: null, commentsByProfile: {}, sound: null, keepsSilent: false };
     // A sound from a video on this phone has no place on photos yet: said now, not at Post.
     if (sound && !kept) { if (sound.fromDevice) notice = SOUND_COPY.deviceOnPhotos; else model.sound = { ...sound }; }
     let root = null;

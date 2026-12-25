@@ -4,7 +4,7 @@
 // jitters nor vanishes on a missed analysis.
 import { FACE_TRACKER_URL } from './face-tracker-asset.js';
 import { LENSES, ORIGINAL_LENS } from './catalog.js';
-import { FaceTracker, coverMapping, faceFromMesh, primaryFace, screenFace } from './face-geometry.js';
+import { FaceTracker, coverMapping, faceFromMesh, screenFace } from './face-geometry.js';
 import { drawLens } from './draw.js';
 import { centerCrop } from '../camera/photo-pipeline.js';
 
@@ -45,8 +45,6 @@ export function lensSupport() {
     return { supported: true };
 }
 
-/** The same filter with, at most, another name. */
-const sameDrawing = (a, b) => a.artURL?.split('?')[0] === b.artURL?.split('?')[0] && JSON.stringify({ ...a.recipe, name: '' }) === JSON.stringify({ ...b.recipe, name: '' });
 const median = values => {
     if (!values.length) return null;
     const sorted = [...values].sort((a, b) => a - b);
@@ -83,9 +81,6 @@ export function smoothingSupport() {
     return !smoothingTooSlow && !measuredTooSlow && lensSupport().supported
         && !(navigator.deviceMemory && navigator.deviceMemory < 4) && !(navigator.hardwareConcurrency && navigator.hardwareConcurrency < 4);
 }
-// Filters people made that this device drew at under 20 frames a second: not
-// put on again in this session.
-const tooSlowFilters = new Set();
 // Decoded lens art, shared by every camera in this session.
 const imageCache = new Map();
 
@@ -103,8 +98,6 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
     // Skin smoothing and the lenses' warps (gl-effects.js), once something needs them.
     let effects = null, effectLosses = 0, smoothing = false, selfie = false, covers = false;
     let skinShown = 0, skinAt = null, gaps = [], lastTick = null, tickMs = null;
-    // The made filter in the row (kind "recipe"), and what draws it while it is on (filters/render.js).
-    let madeLens = null, made = null, madeLoad = null, madeSlow = 0;
 
     const status = () => ({ state, lenses: available, selected: selected.id, pending: pending?.id ?? null });
     const notify = () => { for (const listener of listeners) listener(status()); };
@@ -115,16 +108,9 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
         unavailableReason = reason;
         worker?.terminate(); worker = null; busy = false; clearTimeout(frameTimer);
         smoothing = covers = false;
-        available = [ORIGINAL_LENS]; madeLens = null; dropMade();
+        available = [ORIGINAL_LENS];
         selected = ORIGINAL_LENS; pending = null; images = null; imagesFor = null; tracker.reset();
         notify();
-    }
-    function dropMade() { madeLoad?.abort(); madeLoad = null; made?.destroy(); made = null; }
-    /** Everything in the row, the made filter right after Original. */
-    function setMadeLens(lens) {
-        madeLens = lens;
-        const others = available.filter(item => item.kind !== 'recipe');
-        available = lens ? [others[0], lens, ...others.slice(1)] : others;
     }
 
     const support = measuredTooSlow ? { supported: false, reason: 'slow' } : lensSupport();
@@ -176,27 +162,22 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
      * tests use to replay recorded landmark fixtures. */
     function observe({ width, height, faces }, timestamp) {
         if (selected === ORIGINAL_LENS && !pending && !(smoothing && selfie)) return;
-        const measured = [], anchored = [];
+        const measured = [];
         for (const face of faces || []) {
             const points = face.points;
             const lookup = Array.isArray(points) || ArrayBuffer.isView(points)
                 ? index => index * 2 + 1 < points.length ? [points[index * 2], points[index * 2 + 1]] : null
                 : index => points[index] ?? null;
             const anchors = faceFromMesh(lookup, width, height, face.jawOpen);
-            anchored.push(anchors);
             if (anchors) measured.push(anchors);
         }
-        // Who the main track is about to follow: a made filter needs that face's whole mesh.
-        if (made) made.observe({ faces: faces || [], width, height, anchors: anchored, main: anchored.indexOf(primaryFace(measured, tracker.main.smoother.bounds)) }, timestamp / 1000);
         tracker.observe(measured, timestamp / 1000);
     }
 
     function pump(now) {
         if (!worker || state !== 'ready' || busy || destroyed) return;
         if (video.readyState < 2 || !video.videoWidth || !video.videoHeight || video.paused) return;
-        const onlySkin = selected === ORIGINAL_LENS || (made && !made.wants.face);
-        if (onlySkin && !(smoothing && selfie)) return;
-        if (now - lastCapture < 1000 / (onlySkin ? Math.min(rate, SMOOTHING_RATE) : rate) || video.currentTime === lastVideoTime) return;
+        if (now - lastCapture < 1000 / (selected === ORIGINAL_LENS ? Math.min(rate, SMOOTHING_RATE) : rate) || video.currentTime === lastVideoTime) return;
         busy = true; lastCapture = now; lastVideoTime = video.currentTime;
         const scale = Math.min(1, analysisSize / Math.max(video.videoWidth, video.videoHeight));
         const resizeWidth = Math.max(1, Math.round(video.videoWidth * scale));
@@ -260,80 +241,31 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
         const gap = lastTick == null ? null : timestamp - lastTick;
         lastTick = timestamp;
         // A hidden page or a camera change is not a slow phone.
-        if (gap == null || gap > 500 || (!covers && !made)) return;
+        if (gap == null || gap > 500 || !covers) return;
         gaps.push(gap);
         if (gaps.length < SMOOTHING_WINDOW) return;
         tickMs = median(gaps); gaps = [];
-        // Smooth skin goes first, then the filter's own size, then the filter.
-        if (tickMs <= SMOOTHING_FRAME_MS) madeSlow = 0;
-        else if (smoothing) stopSmoothing();
-        else if (made && tickMs > SLOW_FRAME_MS && !made.lighten() && (madeSlow += 1) > 1) takeOffMade();
-    }
-    /** The made filter can't be drawn here, or not fast enough: the plain camera again. */
-    function takeOffMade() {
-        const id = made ? selected.id : null;
-        if (!id) return;
-        tooSlowFilters.add(id); madeSlow = 0;
-        void wear(null);
+        if (tickMs > SMOOTHING_FRAME_MS) stopSmoothing();
     }
 
-    /** What draws a made filter, with its drawing; null when it can't be had. */
-    async function loadMade(lens) {
-        madeLoad?.abort();
-        const load = madeLoad = new AbortController();
-        const { createMadeFilter } = await import('../filters/render.js');
-        return createMadeFilter(lens.filter, { signal: load.signal });
-    }
-    /**
-     * Puts a filter someone made in the row and on the picture; null takes it
-     * off and out of the row. False when it can't be drawn: the lens that was
-     * on stays on.
-     */
-    async function wear(lens) {
-        if (!lens) {
-            const on = (pending ?? selected).kind === 'recipe';
-            setMadeLens(null);
-            if (on) await setLens(ORIGINAL_LENS.id); else notify();
-            return true;
-        }
-        if (state === 'unavailable' || destroyed || tooSlowFilters.has(lens.id)) return false;
-        if (made && selected.id === lens.id && !pending && sameDrawing(selected.filter, lens.filter)) { setMadeLens(lens); selected = lens; notify(); return true; }
-        const before = madeLens, was = (pending ?? selected).id;
-        setMadeLens(lens);
-        const loading = setLens(lens.id, { again: true }), generation = selectGeneration;
-        const worn = await loading && await ready && selected === lens;
-        // Another lens chosen meanwhile: this one stays in the row.
-        if (worn || generation !== selectGeneration || madeLens !== lens) return worn;
-        setMadeLens(before);
-        if (was !== lens.id && !pending && selected.id !== was) await setLens(was); else notify();
-        return false;
-    }
-
-    async function setLens(id, { again = false } = {}) {
+    async function setLens(id) {
         const lens = available.find(item => item.id === id) || ORIGINAL_LENS;
-        if (lens.kind === 'recipe' && lens === selected && made && !pending && !again) return true;
         const generation = ++selectGeneration;
         lastFrameAt = null;
         if (lens === ORIGINAL_LENS) {
-            selected = ORIGINAL_LENS; pending = null; images = null; imagesFor = null; dropMade();
+            selected = ORIGINAL_LENS; pending = null; images = null; imagesFor = null;
             if (!smoothing) tracker.reset();
             notify();
             return true;
         }
         pending = lens; notify();
-        let filter = null;
         try {
-            if (lens.kind === 'recipe') {
-                filter = await loadMade(lens);
-                if (!filter) throw new Error('not drawable');
-            }
             const [loaded, drawable] = await Promise.all([loadImages(lens), hasPictureEffect(lens.kind) ? loadEffects().catch(() => null) : null]);
             if (lens.needsPicture && !drawable && !destroyed) {
                 available = available.filter(item => !item.needsPicture);
                 throw new Error('no WebGL');
             }
-            if (generation !== selectGeneration || destroyed) { filter?.destroy(); return false; }
-            made?.destroy(); made = filter; madeSlow = 0; gaps = [];
+            if (generation !== selectGeneration || destroyed) return false;
             images = loaded; imagesFor = lens.id;
             if (state === 'ready') { if (selected.id !== lens.id) tracker.reset(); selected = lens; pending = null; }
             notify();
@@ -348,8 +280,7 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
     function render(ctx, width, height, { mirrored = false, timestamp = performance.now(), analyze = true, check = !analyze } = {}) {
         const live = selected !== ORIGINAL_LENS && imagesFor === selected.id;
         if (analyze) { selfie = mirrored; covers = false; }
-        const filter = live && selected.kind === 'recipe' ? made : null;
-        const kind = live && hasPictureEffect(selected.kind) ? selected.kind : smoothing && mirrored && !(live && TREATS_FACE.has(selected.kind)) && !filter?.wants.treatsFace ? 'skin' : null;
+        const kind = live && hasPictureEffect(selected.kind) ? selected.kind : smoothing && mirrored && !(live && TREATS_FACE.has(selected.kind)) ? 'skin' : null;
         if (destroyed || (!live && !kind)) return false;
         if (analyze) {
             if (lastFrameAt != null && timestamp > lastFrameAt) pushBounded(timings.frame, timestamp - lastFrameAt);
@@ -365,15 +296,6 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
         const covered = kind && effects && (faces.length || COLOURS_ALL.has(kind)) ? drawPicture(ctx, kind, faces, width, height, mirrored, analyze, check) : false;
         if (dropLostEffects()) void recoverEffects(kind);
         if (analyze) covers = covered;
-        if (filter) {
-            const time = timestamp / 1000, drawing = filter.render(ctx, width, height, {
-                video, base: covered && analyze ? effects.canvas : null, main: tracker.main.carried(time), others: tracker.additional,
-                mirrored, time, preview: analyze, check,
-            });
-            if (filter.failed) { queueMicrotask(takeOffMade); return covered; }
-            if (analyze) covers = covered || drawing.covers;
-            return covered || drawing.drawn;
-        }
         if (!live || !faces.length) return covered;
         const started = performance.now();
         const mapping = coverMapping(video.videoWidth, video.videoHeight, width, height, mirrored);
@@ -412,7 +334,7 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
         // ready worker is kept.
         if (worker && state === 'ready' && !busy) park(worker, trackerUrl, readyDelegate); else worker?.terminate();
         worker = null;
-        tracker.reset(); images = null; dropMade();
+        tracker.reset(); images = null;
         effects?.destroy(); effects = null; smoothing = covers = false;
     }
 
@@ -428,11 +350,7 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
         /** The last preview frame drawn is a whole picture, not art over the video. */
         get covers() { return covers; },
         startSmoothing, noteFrame,
-        /** The made filter in the row, on or not. */
-        get madeLens() { return madeLens; },
-        /** Shows it in the row without putting it on. */
-        keep(lens) { if (state !== 'unavailable') { setMadeLens(lens); notify(); } },
-        setLens, wear, render, destroy, observe,
+        setLens, render, destroy, observe,
         subscribe(listener) { listeners.add(listener); listener(status()); return () => listeners.delete(listener); },
         stats() {
             const round = value => value == null ? null : Math.round(value * 10) / 10;

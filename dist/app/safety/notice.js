@@ -1,15 +1,15 @@
 // The moderation notice over the app (iOS CommentModerationNoticeView):
 // shown at launch and from its push, for a comment warning or pause and for
 // a read-only account ("Your account is read-only", type `restricted`).
-// "I understand" acknowledges it; a comment pause may offer one "Ask to
-// check again". It can't be swiped away: only "I understand" closes it.
+// "I understand" acknowledges it; a comment pause may offer one "Ask for a
+// review". It can't be swiped away: only "I understand" closes it.
 
 import { ensureSafetyStylesheet } from "./stylesheet.js";
 import { noticeMarkup } from "./notice-view.js";
 
 export const NOTICE_COPY = Object.freeze({
     acknowledge: "I understand",
-    appeal: "Ask to check again",
+    appeal: "Ask for a review",
     appealFailed: "Couldn't send that. Try again.",
     appealRequested: "Thanks. If the pause was a mistake, it'll end early.",
 });

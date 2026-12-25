@@ -65,25 +65,6 @@
 .chat-valid-card .chat-link-card .chat-card-picture.is-off { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .chat-link-card .chat-card-picture.is-off .ui-icon { width: 37.5px; height: 37.5px; --weight: 8.8; }
 .chat-card-picture > img { width: 100%; height: 118.5px; object-fit: contain; }
-/* A Smartest School challenge: one picture in light and dark. */
-.chat-valid-card .chat-link-card .chat-card-picture.is-quiz { position: relative; overflow: hidden; background: #a6efe8; color: #08090a; }
-.chat-card-picture.is-quiz > img { position: absolute; inset: 0; height: 100%; }
-.chat-valid-card .chat-link-card .chat-quiz-name { position: absolute; inset: 86px 0 auto; font-size: 20px; line-height: 1.1; text-align: center; -webkit-text-stroke: 5px #fff; paint-order: stroke; stroke-linejoin: round; }
-.chat-valid-card .chat-link-card .chat-card-picture.has-tiles { align-content: center; gap: 12px; background: radial-gradient(circle at 186px 12px, #ffffff8c 30px, transparent 30.5px), radial-gradient(circle at 18px 104px, #ffffff8c 34px, transparent 34.5px), #a6efe8; }
-.chat-valid-card .chat-link-card .has-tiles .chat-quiz-name { position: static; }
-.chat-valid-card .chat-link-card .quiz-tiles { display: flex; gap: 4px; }
-.chat-link-card .quiz-tiles i { display: grid; place-items: center; width: 31px; height: 31px; border: 2px solid #000; border-radius: 8px; background: #6fdc86; color: #000; box-shadow: 1.5px 2px 0 #000; font-size: 11px; font-style: normal; line-height: 1; }
-.chat-link-card .quiz-tiles .no { background: #003f42; color: #fff; }
-.chat-link-card .quiz-tiles .long { font-size: 9px; }
-.chat-link-card .quiz-tiles svg { width: 15px; height: 15px; }
-.chat-valid-card .chat-link-card .chat-card-picture.has-rows { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 4px; padding: 0 11px; }
-.chat-valid-card .chat-link-card .chat-quiz-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 23px; font-size: 15px; line-height: 1; }
-.chat-quiz-row > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.chat-valid-card .chat-link-card .chat-quiz-row strong { margin-left: auto; font-weight: 400; }
-.chat-valid-card .chat-link-card .chat-quiz-face { position: relative; flex: none; display: grid; place-items: center; width: 23px; height: 23px; overflow: hidden; border-radius: 50%; background: rgb(255,178,94); font-size: 12px; }
-.chat-quiz-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.chat-valid-card .chat-link-card .quiz-tiles.mini { gap: 3px; }
-.chat-link-card .quiz-tiles.mini i { width: 16px; height: 16px; border-width: 1.5px; border-radius: 5px; box-shadow: none; }
 .chat-valid-card .chat-link-card .chat-card-avatar { display: grid; place-items: center; width: 84px; height: 84px; overflow: hidden; border: 1.5px solid #000; border-radius: 50%; background: rgb(255,178,94); color: #000; font-size: 40px; }
 .chat-card-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .chat-link-card.is-loading :is(b, .chat-card-detail) { display: block; height: 1em; height: 1lh; padding: 0; margin: 0; color: transparent; }

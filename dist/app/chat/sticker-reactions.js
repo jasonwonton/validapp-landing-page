@@ -155,8 +155,7 @@ export function createStickerReactions({ api, userId, enabled, message, emptyIco
             } else if (!url) void load(id);
         }
         // Hearts standing in for pictures never make a second heart.
-        for (const cluster of root.querySelectorAll(".chat-reaction-cluster")) {
-            if (!cluster.querySelector("[data-sticker-picture]")) continue;
+        for (const cluster of root.querySelectorAll(".chat-reaction-cluster:has([data-sticker-picture])")) {
             let heart = Boolean(cluster.querySelector('[data-mark="love"]:not([data-sticker-picture])'));
             for (const mark of cluster.querySelectorAll("[data-sticker-picture]")) {
                 const waiting = mark.dataset.mark === "love";

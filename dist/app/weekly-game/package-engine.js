@@ -57,8 +57,8 @@ export async function decodeSpriteSheet(text) {
 }
 
 export class CameraPackageSandbox {
-    constructor({ host, code = null, rules, duration, senses = null, container = document.body, onChange = () => {}, onHaptic = () => {} }) {
-        this.host = host; this.code = code; this.container = container; this.rules = rules; this.duration = duration; this.senses = senses; this.onChange = onChange; this.onHaptic = onHaptic;
+    constructor({ host, rules, duration, senses = null, container = document.body, onChange = () => {}, onHaptic = () => {} }) {
+        this.host = host; this.container = container; this.rules = rules; this.duration = duration; this.senses = senses; this.onChange = onChange; this.onHaptic = onHaptic;
         this.pending = new Map(); this.nextId = 1; this.spriteImages = new Map(); this.generation = 0;
         this.message = this.message.bind(this); this.resetRound();
     }
@@ -89,8 +89,6 @@ export class CameraPackageSandbox {
     message(event) {
         const m = event.data;
         if (!this.frame || event.source !== this.frame.contentWindow || m?.bridge !== bridge || m.token !== this.token) return;
-        // The host that comes without a game asks for one, once.
-        if (m.type === 'open') { if (this.code) this.frame.contentWindow.postMessage({ bridge, token: this.token, type: 'open', ...this.code }, '*'); this.code = null; return; }
         if (m.type === 'ready') { this.readyResolve?.(m.loaded === true); this.readyResolve = null; return; }
         const call = this.pending.get(m.id); if (!call) return;
         this.pending.delete(m.id); clearTimeout(call.timer);

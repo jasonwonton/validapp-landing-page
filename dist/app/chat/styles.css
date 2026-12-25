@@ -1562,15 +1562,9 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-group-tile > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .chat-group-tile > .chat-media-image.media-placeholder { opacity: 0; }
 .chat-group-more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.52); color: #fff; font: 400 28px/1 var(--chat-appearance-font, var(--app-font)); }
-/* A video's tile (ChatVideoTileMarks): play in the middle, its length in the corner. */
-.chat-group-play { position: absolute; inset: calc(50% - 20px); display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.62); color: #fff; }
-.chat-group-play .ui-icon { width: 21.25px; height: 21.25px; }
-.chat-group-length { position: absolute; right: 5px; bottom: 5px; padding: 3px 6px; border-radius: 99px; background: rgba(0,0,0,.68); color: #fff; font: 700 12px/1 var(--chat-appearance-font, var(--app-font)); }
-.chat-group-note { position: absolute; inset: 50% 4px auto; padding: 5px 6px; border-radius: 10px; background: rgba(0,0,0,.68); color: #fff; font: 600 11px/1.15 var(--chat-appearance-font, var(--app-font)); transform: translateY(-50%); }
-.chat-media-viewer .chat-cover-page > img { width: 100%; height: 100%; }
 .chat-group-status { padding-right: 4px; color: var(--muted); font: 400 12px/1 var(--chat-appearance-font, var(--app-font)); }
 .chat-group-status:empty { position: absolute; }
-/* The photos and videos about to go, above the keyboard (ChatComposerPhotoStripView). */
+/* The photos about to go, above the keyboard (ChatComposerPhotoStripView). */
 .chat-group-strip { grid-column: 1 / -1; min-width: 0; display: grid; gap: 6px; padding-top: 10px; }
 .chat-group-strip.hidden { display: none; }
 .chat-group-strip ul { display: flex; gap: 8px; margin: 0; padding: 0 12px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; list-style: none; }
@@ -1578,17 +1572,12 @@ button.chat-retry::after, button.chat-discard::after { content: ""; position: ab
 .chat-group-strip li > img { width: 100%; height: 100%; object-fit: cover; }
 .chat-group-strip li > button { position: absolute; top: -2px; right: -2px; display: grid; place-content: start end; width: 44px; height: 44px; padding: 5px; border: 0; background: transparent; color: #fff; }
 .chat-group-strip li .ui-icon { width: 20px; height: 20px; padding: 5px; border-radius: 50%; background: rgba(0,0,0,.78); --weight: 12; }
-.chat-strip-preparing { position: absolute; inset: calc(50% - 10px); border: 2px solid var(--muted); border-right-color: transparent; border-radius: 50%; animation: chat-video-spin .9s linear infinite; }
-.chat-strip-play { position: absolute; inset: calc(50% - 14px); display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.62); color: #fff; pointer-events: none; }
-.chat-strip-length { position: absolute; right: 2px; bottom: 2px; padding: 3px 6px; border-radius: 99px; background: rgba(0,0,0,.68); color: #fff; font: 700 10px/1 var(--chat-appearance-font, var(--app-font)); pointer-events: none; }
-.chat-group-strip li > .chat-strip-play .ui-icon { width: 15px; height: 15px; padding: 0; background: none; }
-.chat-group-strip ul:empty { display: none; }
+.chat-group-strip li > span { position: absolute; inset: calc(50% - 10px); border: 2px solid var(--muted); border-right-color: transparent; border-radius: 50%; animation: chat-video-spin .9s linear infinite; }
 .chat-group-strip small { padding: 0 14px; color: var(--muted); font-size: 12px; }
-.chat-group-strip small.is-notice { color: var(--danger-text); }
-.chat-composer:has(.chat-group-strip li) .chat-send-button { display: grid; }
-.chat-composer:has(.chat-group-strip li) .chat-mic-button { display: none; }
-.chat-composer:has(.chat-group-strip li) .chat-send-button:disabled { opacity: .45; }
-@media (prefers-reduced-motion: reduce) { .chat-strip-preparing { animation: none; } }
+.chat-composer:has(.chat-group-strip:not(.hidden)) .chat-send-button { display: grid; }
+.chat-composer:has(.chat-group-strip:not(.hidden)) .chat-mic-button { display: none; }
+.chat-composer:has(.chat-group-strip:not(.hidden)) .chat-send-button:disabled { opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .chat-group-strip li > span { animation: none; } }
 
 .chat-plan-live {
     display: grid; gap: 7px; grid-template-columns: minmax(0,1fr);

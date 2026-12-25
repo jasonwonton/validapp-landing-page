@@ -1,68 +1,38 @@
 import { mergedStickers } from "./sticker-reactions.js";
-import { escapeChatHTML, safeMediaURL, videoPlaybackState } from "./models.js";
+import { escapeChatHTML, safeMediaURL } from "./models.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { thumbHashDataURL } from "./thumbhash.js";
 import { uiIcon } from "../ui-icons-more.js";
 
-// Photos and videos sent together (ChatPhotoGroup on iPhone): 2 to 8 of them
-// that share photo_group_id, each its own message. A video over 15 seconds is
-// several, its clips, which share one photo_index. The room draws them as one
-// block and acts on them as one message. Everything here only reads messages;
-// picking and sending live in ./photo-group-send.js, which loads on first use.
+// Photos sent together (ChatPhotoGroup on iPhone): 2 to 8 photo messages that
+// share photo_group_id. The room draws them as one block and acts on them as
+// one message. Everything here only reads messages; picking and sending live
+// in ./photo-group-send.js, which loads on first use.
 export const MAX_GROUP_PHOTOS = 8;
 const MAX_TILES = 4;
 
 /** Whether this account may send photos together (/config, live per account). */
 export const photoGroupsEnabled = (config) => config?.chat_photo_groups_enabled === true;
 
-/** Whether videos may go in it too, as one message with the photos. */
-export const mediaGroupsEnabled = (config) => config?.chat_media_groups_enabled === true;
+const inGroup = (message) => ["photo", "tombstone"].includes(message?.kind) && message.photo_group_id && Number(message.photo_count) > 1;
+const byIndex = (left, right) => Number(left.photo_index || 0) - Number(right.photo_index || 0);
 
-const inGroup = (message) => ["photo", "video", "tombstone"].includes(message?.kind) && message.photo_group_id && Number(message.photo_count) > 1;
-const byIndex = (left, right) => Number(left.photo_index || 0) - Number(right.photo_index || 0) || Number(left.clip_index || 0) - Number(right.clip_index || 0);
-
-/** "0:15" (ChatVideoBubble.durationText): the length on a video's tile. */
-export function videoLength(milliseconds) {
-    const seconds = Math.max(1, Math.ceil(Number(milliseconds) / 1000));
-    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-// Each photo and video once: a long video as its first clip, with the whole
-// length, and not ready to play until every clip is.
-function itemsOf(messages) {
-    const items = [];
-    for (const message of messages) {
-        const last = items.at(-1);
-        if (message.kind === "video" && last?.[0].kind === "video" && last[0].photo_index === message.photo_index) last.push(message);
-        else items.push([message]);
-    }
-    return items.map((clips) => {
-        if (clips.length < 2) return clips[0];
-        const waiting = clips.find((clip) => videoPlaybackState(clip) !== "ready");
-        return {
-            ...clips[0], ...(waiting && { video_url: null, video_state: waiting.video_state }),
-            video_duration_ms: clips.reduce((sum, clip) => sum + Math.max(0, Number(clip.video_duration_ms) || 0), 0),
-        };
-    });
-}
-
-// One send state for the block: failed when any part failed, sending while
+// One send state for the block: failed when any photo failed, sending while
 // any is still going.
 function deliveryOf(photos) {
     return photos.find((photo) => photo.delivery_state === "failed")
         || photos.find((photo) => photo.delivery_state === "sending") || photos[0];
 }
 
-// group_photos is every message of the block, which reads, reactions and saves
-// go by; group_items is what it draws.
-function blockRow(groupId, photos, items) {
+function blockRow(groupId, photos) {
+    const first = photos[0];
     const row = {
-        ...items[0], group_photos: photos, group_items: items, row_key: `photos:${groupId}`,
+        ...first, group_photos: photos, row_key: `photos:${groupId}`,
         last_sequence: Math.max(...photos.map((photo) => Number(photo.room_sequence) || 0)),
     };
     // Unsend and a moderator's removal take the whole block: one line for it.
     const removed = photos.find((photo) => photo.kind === "tombstone" || photo.status !== "active");
-    if (removed) return { ...row, kind: "tombstone", status: removed.status, group_photos: null, group_items: null, removed_photos: photos };
+    if (removed) return { ...row, kind: "tombstone", status: removed.status, group_photos: null, removed_photos: photos };
     const { delivery_state, error_message } = deliveryOf(photos);
     return Object.assign(row, { delivery_state, error_message });
 }
@@ -71,7 +41,7 @@ const rowsOf = new WeakMap();
 
 /**
  * The room's rows: every message, with each block collapsed into its first
- * photo or video. One whose others have left is an ordinary message again.
+ * photo. A block whose other photos have left is an ordinary photo again.
  * The store hands out a new array for each change, so one read is one pass.
  */
 export function roomRows(messages) {
@@ -84,18 +54,13 @@ export function roomRows(messages) {
         if (photos) photos.push(message); else groups.set(message.photo_group_id, [message]);
     }
     let rows = messages;
-    const blocks = new Map();
-    for (const [groupId, photos] of groups) {
-        const sorted = [...photos].sort(byIndex), items = itemsOf(sorted);
-        if (items.length > 1) blocks.set(groupId, { first: photos[0], row: blockRow(groupId, sorted, items) });
-    }
-    if (blocks.size) {
+    if ([...groups.values()].some((photos) => photos.length > 1)) {
         rows = [];
         for (const message of messages) {
-            const block = inGroup(message) ? blocks.get(message.photo_group_id) : null;
+            const photos = inGroup(message) ? groups.get(message.photo_group_id) : null;
+            if (!photos || photos.length < 2) { rows.push(message); continue; }
             // The block stands where its first loaded message does.
-            if (!block) rows.push(message);
-            else if (block.first === message) rows.push(block.row);
+            if (photos[0] === message) rows.push(blockRow(message.photo_group_id, [...photos].sort(byIndex)));
         }
     }
     rowsOf.set(messages, rows);
@@ -105,10 +70,10 @@ export function roomRows(messages) {
 /** The key its row has in the timeline; a block keeps one from sending to sent. */
 export const rowKey = (row) => row.row_key || row.id;
 
-/** The room sequence a row is read through: a block's last message. */
+/** The room sequence a row is read through: a block's last photo. */
 export const rowSequence = (row) => Number(row.last_sequence ?? row.room_sequence);
 
-/** The row that draws a message, found by its key, its id or the id of any in its block. */
+/** The row that draws a message, found by its key, its id or any photo's id. */
 export function rowFor(messages, id) {
     const wanted = String(id ?? "");
     if (!wanted) return null;
@@ -116,22 +81,12 @@ export function rowFor(messages, id) {
         || (row.group_photos || row.removed_photos)?.some((photo) => String(photo.id) === wanted)) || null;
 }
 
-/** Every loaded message an action on this one covers, or just itself. */
+/** Every loaded photo an action on this message covers, or just the message. */
 export function groupOf(messages, id) {
     const message = messages.find((item) => item.id === id);
     if (!message) return [];
     if (!inGroup(message)) return [message];
     return messages.filter((item) => item.photo_group_id === message.photo_group_id).sort(byIndex);
-}
-
-/** Whether a message is a block's video, which the viewer pages to like a photo: a long one by its first clip. */
-export const isGroupVideo = (message) => message?.kind === "video" && Boolean(inGroup(message)) && !(Number(message.clip_index) > 0);
-
-/** What opening a message plays: a block's long video clip by clip, anything else as it is. */
-export function clipsOf(messages, id) {
-    const message = messages.find((item) => item.id === id);
-    if (!isGroupVideo(message)) return message ? [message] : [];
-    return groupOf(messages, id).filter((item) => item.kind === "video" && item.photo_index === message.photo_index);
 }
 
 /** The photo a reaction goes on: one the viewer already reacted to, else the first. */
@@ -158,41 +113,25 @@ export function displayRow(row, display) {
     };
 }
 
-// The marks on a video's tile: play and its length. Until the web can play it,
-// what a single video says there.
-function videoMarks(video) {
-    const state = videoPlaybackState(video);
-    if (state === "unavailable") return `<span class="chat-group-note" aria-hidden="true">Open in the app to watch</span>`;
-    const mark = state === "processing" ? `<span class="chat-video-spinner"></span>` : uiIcon("play");
-    return `<span class="chat-group-play" aria-hidden="true">${mark}</span>${video.video_duration_ms == null ? "" : `<span class="chat-group-length" aria-hidden="true">${videoLength(video.video_duration_ms)}</span>`}`;
-}
-
 // ChatPhotoBlockView: the size comes from the count alone, so the row's height
 // is final before any photo loads (./styles.css, .chat-group-block).
 export function groupMarkup(row, api) {
-    const items = row.group_items;
-    const more = Math.max(0, items.length - MAX_TILES);
-    const tiles = items.slice(0, MAX_TILES).map((item, index) => {
-        const id = escapeChatHTML(item.id), isVideo = item.kind === "video";
-        const full = safeMediaURL(isVideo ? item.video_thumbnail_url : item.photo_image_url, api);
-        const preview = isVideo ? "" : safeMediaURL(item.photo_thumbnail_url, api);
-        const hash = thumbHashDataURL(item.preview_hash);
+    const photos = row.group_photos;
+    const more = Math.max(0, photos.length - MAX_TILES);
+    const tiles = photos.slice(0, MAX_TILES).map((photo, index) => {
+        const id = escapeChatHTML(photo.id);
+        const full = safeMediaURL(photo.photo_image_url, api);
+        const preview = safeMediaURL(photo.photo_thumbnail_url, api);
+        const hash = thumbHashDataURL(photo.preview_hash);
         // The key outlives the pending id, so a photo already drawn from this
         // device stays as it is when the server answers.
         const image = full || preview ? mediaImageMarkup(preview && full && preview !== full ? [preview, full] : [preview || full], {
-            alt: "", className: "chat-media-image", attributes: `data-message-media="${id}" data-media-key="${escapeChatHTML(`${row.row_key}:${item.photo_index}`)}"`,
+            alt: "", className: "chat-media-image", attributes: `data-message-media="${id}" data-media-key="${escapeChatHTML(`${row.row_key}:${photo.photo_index}`)}"`,
         }) : "";
-        const label = more && index === MAX_TILES - 1 ? `<span class="chat-group-more" aria-hidden="true">+${more}</span>` : isVideo ? videoMarks(item) : "";
-        const waiting = isVideo && { processing: "Processing…", unavailable: "Open in the app to watch" }[videoPlaybackState(item)];
-        return `<button class="chat-group-tile" type="button" data-open-chat-media-message="${id}" aria-label="${isVideo ? "Video" : "Photo"} ${index + 1} of ${items.length}" aria-description="${waiting || `Opens this ${isVideo ? "video" : "photo"} full screen`}">${hash ? `<img class="chat-media-hash" src="${escapeChatHTML(hash)}" alt="" aria-hidden="true" decoding="async">` : ""}${image}${label}</button>`;
+        const label = more && index === MAX_TILES - 1 ? `<span class="chat-group-more" aria-hidden="true">+${more}</span>` : "";
+        return `<button class="chat-group-tile" type="button" data-open-chat-media-message="${id}" aria-label="Photo ${index + 1} of ${photos.length}" aria-description="Opens this photo full screen">${hash ? `<img class="chat-media-hash" src="${escapeChatHTML(hash)}" alt="" aria-hidden="true" decoding="async">` : ""}${image}${label}</button>`;
     });
     return `<div class="chat-group-block tiles-${tiles.length}">${tiles.join("")}</div>`;
-}
-
-// ChatPhotoGroupCopy.sending, for a block with videos in it.
-function sendingWords(row) {
-    const items = row.group_items || [], videos = items.filter((item) => item.kind === "video").length;
-    return !videos ? "photo" : videos === items.length ? "videos" : "photos and videos";
 }
 
 /**
@@ -204,8 +143,7 @@ function sendingWords(row) {
 export function groupStatusMarkup(row) {
     const group = escapeChatHTML(row.photo_group_id);
     if (row.delivery_state === "sending") {
-        const words = sendingWords(row);
-        return `<small class="chat-group-status" data-group-progress="${group}" role="progressbar" aria-label="Sending ${words}…" aria-valuemin="0" aria-valuemax="100">${row.send_stalled ? `Still sending ${words}…` : ""}</small>`;
+        return `<small class="chat-group-status" data-group-progress="${group}" role="progressbar" aria-label="Sending photo…" aria-valuemin="0" aria-valuemax="100">${row.send_stalled ? "Still sending photo…" : ""}</small>`;
     }
     if (row.delivery_state !== "failed") return "";
     return `<div class="chat-send-failure"><button class="chat-retry" type="button" data-retry-photo-group="${group}" aria-label="Not sent. Tap to retry">${uiIcon("alert-circle-filled")}Not sent · Tap to retry</button><button class="chat-discard" type="button" data-discard-photo-group="${group}" aria-label="Remove unsent media">Delete</button></div>`;

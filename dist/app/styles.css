@@ -390,6 +390,14 @@ h3 { font-size: 1.45rem; }
 .anonymous-response-card.reply { background: linear-gradient(135deg, #d5fff5, #fff); }
 .anonymous-response-card small { color: var(--muted); }
 .anonymous-response-card p { margin: 7px 0 0; font-size: 1.3rem; }
+.invite-reward-card { display: grid; gap: 9px; padding: 14px; border: 2px solid var(--outline); border-radius: 16px; background: linear-gradient(135deg, #fff0c9, #fff); }
+.invite-reward-card > div:first-child { display: grid; gap: 3px; }
+.invite-reward-card .eyebrow { margin: 0; }
+.invite-reward-card small { color: var(--muted); }
+.invite-reward-progress { width: 100%; height: 12px; appearance: none; overflow: hidden; border: 2px solid var(--outline); border-radius: 999px; background: var(--white); }
+.invite-reward-progress::-webkit-progress-bar { background: var(--white); }
+.invite-reward-progress::-webkit-progress-value { background: var(--peach); }
+.invite-reward-progress::-moz-progress-bar { background: var(--peach); }
 /* FeedVoteLockedView.swift */
 .feed-gate-screen { display: grid; gap: 12px; padding: 64px 8px 96px; }
 .feed-gate-card { display: grid; justify-items: center; gap: 16px; padding: 22px; border: 3px solid var(--outline); border-radius: 20px; background: var(--white); text-align: center; }
@@ -579,14 +587,17 @@ h3 { font-size: 1.45rem; }
 .play-congrats-game .weekly-game-art-image { width: 32px; height: 32px; object-fit: cover; }
 .play-congrats-game .weekly-game-art-text { font-size: 16px; }
 .play-congrats-game > .ui-icon { width: 16.25px; height: 16.25px; --weight: 6.4; }
-/* NotificationSoftPromptView: title, pulsing bell, message, Continue. */
+/* NotificationSoftPromptView: title, pulsing bell, message, [Not now] [Allow]. */
 .notification-soft-prompt .notification-soft-prompt-content { justify-items: center; gap: 24px; padding: 10px 28px 32px; }
 .notification-soft-prompt h2 { max-width: 340px; font-size: 28px; font-weight: 400; }
 .notification-soft-prompt-bell { width: 120px; height: 120px; object-fit: contain; animation: soft-prompt-bell .8s ease-in-out infinite alternate; }
 @keyframes soft-prompt-bell { from { transform: scale(.95); } to { transform: scale(1.15); } }
 .notification-soft-prompt-message { max-width: 320px; margin: 0; color: var(--muted); font-size: 18px; }
-.notification-soft-prompt-continue { width: 100%; min-height: 50px; border: 0; border-radius: 26px; background: var(--peach); color: var(--on-peach); font-size: 18px; cursor: pointer; }
-.notification-soft-prompt-continue:disabled { visibility: hidden; }
+.notification-soft-prompt-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.notification-soft-prompt-actions button { min-height: 50px; border-radius: 26px; font-size: 18px; cursor: pointer; }
+.notification-soft-prompt-decline { border: 2px solid var(--outline); background: var(--white); color: var(--ink); }
+.notification-soft-prompt-allow { border: 0; background: var(--peach); color: var(--on-peach); }
+.notification-soft-prompt-actions button:disabled { opacity: var(--button-disabled-opacity); }
 @media (prefers-reduced-motion: reduce) { .notification-soft-prompt-bell { animation: none; } }
 /* InviteFriendsView: "Unlock More Polls" / "Invite Friends" with Snapchat and contacts. */
 .play-invite-dialog { height: min(92dvh, 820px); display: none; }
@@ -918,14 +929,6 @@ h3 { font-size: 1.45rem; }
 /* Memify's card has the longest words, and a narrow phone wraps one more line of card and of terms. */
 .god-mode-pitch-content:has([data-needs-memify]) { --rest: 716px; }
 @media (max-width: 374px) { .god-mode-pitch-content, .god-mode-pitch-content:has([data-needs-memify]) { --rest: 718px; } }
-/* Make a Filter's line above the cards; its second line only where Start God Mode stays in view. */
-.god-mode-context { display: grid; gap: 8px; text-align: center; }
-.god-mode-context p { margin: 0; color: var(--ink); font-size: 18px; }
-.god-mode-context p + p { color: var(--muted); font-size: 14px; }
-.god-mode-pitch-content:has(.god-mode-context) { --rest: 712px; }
-@media (max-width: 374px) { .god-mode-pitch-content:has(.god-mode-context) { --rest: 718px; } }
-.god-mode-pitch-content:has(.god-mode-context):has([data-needs-memify]) { --rest: 750px; }
-@media (max-height: 839px) { .god-mode-context p + p { display: none; } }
 .god-mode-pitch-grabber { justify-self: center; width: 60px; height: 6px; border-radius: 999px; background: rgba(0,0,0,.25); }
 :root[data-theme="dark"] .god-mode-pitch-grabber { background: rgba(255,255,255,.3); }
 :root[data-theme="dark"] dialog.modal:not(.reaction-picker-dialog)::before { background: rgba(255,255,255,.3); }
@@ -2080,7 +2083,8 @@ button.classmate-picker-row:active { background: #fff8ef; }
 .haptics-control small { color: var(--muted); font-size: .8rem; }
 .haptics-control { border: 0; background: transparent; }
 .haptics-control .settings-switch { flex: 0 0 auto; }
-:root[data-theme="dark"] .anonymous-response-card.reply { background: var(--white); }
+:root[data-theme="dark"] .anonymous-response-card.reply,
+:root[data-theme="dark"] .invite-reward-card { background: var(--white); }
 :root[data-theme="dark"] .ask-url > strong,
 :root[data-theme="dark"] .nomination-cost.active,
 :root[data-theme="dark"] button.classmate-picker-row:active { background: var(--mint); }

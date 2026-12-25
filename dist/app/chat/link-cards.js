@@ -7,7 +7,6 @@ import { isCovered, needsAccess, onReplyAccess } from "../for-you/reply-access.j
 import { mediaImageMarkup } from "../media-url.js";
 import { uiIcon } from "../ui-icons-more.js";
 import { escapeChatHTML as esc, safeMediaURL } from "./models.js";
-import { tileRow, tilesLine, tilesOf } from "../../quiz/tiles.js";
 
 // ChatSharedLinkPreviews: one read per link, kept 4 minutes (its media links expire).
 const KEEP_MS = 4 * 60_000;
@@ -17,8 +16,6 @@ const FACES = {
     tbh: { eyebrow: "TBH", title: "Someone got a TBH", emoji: "💌" },
     ask: { eyebrow: "Ask Me", title: "Send an anonymous message on Valid", emoji: "💬" },
     add: { eyebrow: "Main profile", title: "Add me on my main", emoji: "👋" },
-    race: { eyebrow: "Race", title: "Race me live", emoji: "🏁", action: "Race" },
-    quiz: { eyebrow: "Trivia", title: "Can you beat me?", action: "Play now" },
 };
 
 let stylesheet;
@@ -86,17 +83,6 @@ function profileFace(data) {
     };
 }
 
-// A Smartest School challenge: how the five answers went, or the game's own picture.
-const quizPicture = (tiles) => `${tiles ? tileRow(tiles) : `<img src="/quiz/card.svg" alt="" width="200" height="120" decoding="async" draggable="false">`}<span class="chat-quiz-name">Smartest School</span>`;
-// Two to four players' scores, in the picture's place. A row that can't be read as a score shows none of them.
-const quizRows = (rows) => Array.isArray(rows) && rows.length > 1 && rows.length < 5 && rows.every((row) => Number.isInteger(row?.score)) ? rows : null;
-function quizRow(row, api) {
-    const photo = safeMediaURL(row.profile_picture_url, api), tiles = tilesOf(row.tiles);
-    // Their initial shows until the photo does, and when it can't.
-    const face = row.name ? esc(Array.from(row.name)[0].toUpperCase()) + (photo ? picture(photo) : "") : picture("/quiz/brain.svg");
-    return `<span class="chat-quiz-row"><span class="chat-quiz-face">${face}</span>${tiles ? tileRow(tiles, true) : `<span>${esc(row.name || "Someone")}</span>`}<strong>${row.score}</strong></span>`;
-}
-
 function linkFace(kind, data, api) {
     const face = FACES[kind];
     const off = data?.available === false;
@@ -106,20 +92,16 @@ function linkFace(kind, data, api) {
     const image = loaded && !off ? safeMediaURL(data.image_url, api) : "";
     const style = loaded ? data.image_style : "emoji";
     const emoji = (loaded && data.emoji) || face.emoji;
-    const action = loaded && data.action || face.action || "Open in Valid";
+    const action = loaded && data.action || "Open in Valid";
     const copy = { eyebrow: face.eyebrow, title, detail, waiting: data === undefined };
-    const tiles = kind === "quiz" && loaded ? tilesOf(data.tiles) : null;
-    const rows = kind === "quiz" && loaded ? quizRows(data.rows) : null;
-    const label = [face.eyebrow, title, detail, rows ? rows.map((row) => `${row.name || "Someone"} ${row.score}`).join(", ") : tiles && tilesLine(tiles)].filter(Boolean).join(". ");
+    const label = [face.eyebrow, title, detail].filter(Boolean).join(". ");
     if (kind === "add") return { label, ...personFace({ ...copy, off, action, photo: image ? picture(image) : esc(loaded && data.initial || emoji) }) };
-    const quiz = kind === "quiz" && !off;
     const art = off ? uiIcon("link")
-        : quiz ? rows ? rows.map((row) => quizRow(row, api)).join("") : quizPicture(tiles)
         : style === "avatar" ? `<span class="chat-card-avatar">${image ? picture(image) : esc(data.initial || emoji)}</span>`
         : image ? picture(image) : esc(emoji);
     return {
         off, label,
-        html: `<span class="chat-card-picture ${off ? "is-off" : quiz ? `is-quiz${rows ? " has-rows" : tiles ? " has-tiles" : ""}` : style === "avatar" ? "is-avatar" : image && style === "photo" ? "is-photo" : ""}" aria-hidden="true">${art}</span>
+        html: `<span class="chat-card-picture ${off ? "is-off" : style === "avatar" ? "is-avatar" : image && style === "photo" ? "is-photo" : ""}" aria-hidden="true">${art}</span>
             <span class="chat-card-words">${words(copy)}</span>${pill(off ? "Not available" : action)}`,
     };
 }
@@ -129,9 +111,8 @@ function linkFace(kind, data, api) {
 /**
  * Fills the link cards inside `timeline` as they come near.
  * @param {() => object|Promise<object>|null} forYou the For You view, or null when it is off
- * @param {() => string|null} [room] the open chat: a challenge's card shows this chat's own scores
  */
-export function createLinkCards({ api, timeline, forYou, room = () => null }) {
+export function createLinkCards({ api, timeline, forYou }) {
     let kept = new Map(), owner;
     // Each card that drew a video reply, and the reply: it shows for a minute at a time.
     const replies = new WeakMap();
@@ -147,16 +128,13 @@ export function createLinkCards({ api, timeline, forYou, room = () => null }) {
             const view = await forYou();
             return view ? view.linkPreview(kind, value) : { failed: true };
         }
-        const chat = kind === "quiz" && room();
-        return api.request(`/users/${encodeURIComponent(api.user.id)}/link-previews?url=${encodeURIComponent(url)}${chat ? `&room=${encodeURIComponent(chat)}` : ""}`);
+        return api.request(`/users/${encodeURIComponent(api.user.id)}/link-previews?url=${encodeURIComponent(url)}`);
     }
-
-    const keyOf = (kind, value) => kind === "quiz" ? `quiz:${room()}:${value}` : `${kind}:${value}`;
 
     const usable = (entry) => Date.now() - entry.at < KEEP_MS && !isCovered(entry.data?.post);
 
     function lookup(kind, value, url) {
-        const entries = cache(), key = keyOf(kind, value), known = entries.get(key);
+        const entries = cache(), key = `${kind}:${value}`, known = entries.get(key);
         if (known && usable(known)) return known;
         const entry = { at: Date.now() };
         entry.ready = read(kind, value, url).then((data) => { entry.data = data; }, () => {
@@ -208,7 +186,7 @@ export function createLinkCards({ api, timeline, forYou, room = () => null }) {
     // New and rebuilt rows arrive empty. A known card is drawn before the next paint.
     function scan() {
         for (const card of timeline.querySelectorAll("[data-link-card]:empty")) {
-            const known = cache().get(keyOf(card.dataset.linkCard, card.dataset.linkValue));
+            const known = cache().get(`${card.dataset.linkCard}:${card.dataset.linkValue}`);
             if (known?.data !== undefined && usable(known)) { draw(card, known.data); continue; }
             draw(card, undefined);
             near.observe(card);
@@ -216,20 +194,6 @@ export function createLinkCards({ api, timeline, forYou, room = () => null }) {
     }
     new MutationObserver(scan).observe(timeline, { childList: true, subtree: true });
     scan();
-
-    /** Reads one link again. Its cards keep what they show until the answer is in, and after a failed one. */
-    async function refresh(kind, value) {
-        const entries = cache(), key = keyOf(kind, value), before = entries.get(key);
-        const cards = () => [...timeline.querySelectorAll(`[data-link-card="${kind}"]`)].filter((card) => card.dataset.linkValue === value);
-        const [first] = cards();
-        entries.delete(key);
-        if (!first || !before) return;
-        const entry = lookup(kind, value, first.closest("a").href);
-        await entry.ready;
-        if (entries !== cache() || key !== keyOf(kind, value)) return;
-        if (entry.data?.failed) entries.set(key, before);
-        else for (const card of cards()) draw(card, entry.data);
-    }
 
     // A video reply's minute is over: its card empties, and asks again once it is
     // near (ChatPostLinkCard). One that couldn't be read tries when the page or the connection is back.
@@ -239,7 +203,6 @@ export function createLinkCards({ api, timeline, forYou, room = () => null }) {
             if (fresh || !card.hasAttribute("data-link-card-failed")) card.replaceChildren();
         }
     });
-    return { refresh };
 }
 
 // MARK: A shared Story

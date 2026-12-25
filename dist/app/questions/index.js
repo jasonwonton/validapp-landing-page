@@ -46,11 +46,11 @@ export function createQuestionScreen({
     function updateQuestionSubmissionUI() {
         const cost = questionSubmissionCost();
         const aura = Math.max(0, Number(state.profile?.aura_points || 0));
-        $("#questionAuraCost").textContent = cost.toLocaleString("en-US");
-        $("#questionCurrentAura").textContent = aura.toLocaleString("en-US");
-        $("#questionConfirmCost").textContent = cost.toLocaleString("en-US");
-        $("#questionConfirmRemaining").textContent = Math.max(0, aura - cost).toLocaleString("en-US");
-        $("#confirmQuestionSubmit").textContent = `Spend ${cost.toLocaleString("en-US")} aura`;
+        $("#questionAuraCost").textContent = cost.toLocaleString();
+        $("#questionCurrentAura").textContent = aura.toLocaleString();
+        $("#questionConfirmCost").textContent = cost.toLocaleString();
+        $("#questionConfirmRemaining").textContent = Math.max(0, aura - cost).toLocaleString();
+        $("#confirmQuestionSubmit").textContent = `Spend ${cost.toLocaleString()} aura`;
         const submitButton = $("#questionSubmitButton");
         submitButton.textContent = state.pendingQuestionSubmissionKey ? "Check submission" : "Submit for review";
         submitButton.disabled = !state.pendingQuestionSubmissionKey && (
@@ -278,7 +278,7 @@ export function createQuestionScreen({
         const cost = questionSubmissionCost();
         const aura = Math.max(0, Number(state.profile?.aura_points || 0));
         if (!state.pendingQuestionSubmissionKey && aura < cost) {
-            $("#questionStatus").textContent = `You need ${cost.toLocaleString("en-US")} aura to submit this question.`;
+            $("#questionStatus").textContent = `You need ${cost.toLocaleString()} aura to submit this question.`;
             return;
         }
         if (state.pendingQuestionSubmissionKey) return confirmQuestionSubmission();
@@ -393,12 +393,12 @@ export function createQuestionScreen({
         let content = "";
         if (question.results_visible === true) {
             content = visibleResults.length
-                ? `<div class="question-result-list">${visibleResults.map((result) => `<div><span>${escapeHTML(result.name || "Classmate")}</span><strong>${Math.max(0, Number(result.vote_count) || 0).toLocaleString("en-US")} ${Number(result.vote_count) === 1 ? "vote" : "votes"}</strong></div>`).join("")}</div>`
+                ? `<div class="question-result-list">${visibleResults.map((result) => `<div><span>${escapeHTML(result.name || "Classmate")}</span><strong>${Math.max(0, Number(result.vote_count) || 0).toLocaleString()} ${Number(result.vote_count) === 1 ? "vote" : "votes"}</strong></div>`).join("")}</div>`
                 : `<p>Results are being prepared. Refresh to check again.</p>`;
         } else {
             content = `<progress value="${Math.min(voteCount, minimumVotes)}" max="${minimumVotes}"></progress><p>${escapeHTML(questionResultsProgress(voteCount, minimumVotes))}</p>`;
         }
-        return `<section class="question-poll-activity"><div><strong>Poll activity</strong><span>${voteCount.toLocaleString("en-US")} ${voteCount === 1 ? "vote" : "votes"}</span></div>${content}</section>`;
+        return `<section class="question-poll-activity"><div><strong>Poll activity</strong><span>${voteCount.toLocaleString()} ${voteCount === 1 ? "vote" : "votes"}</span></div>${content}</section>`;
     }
 
     function renderQuestionSubmissions({ loading = false } = {}) {
@@ -498,7 +498,7 @@ export function createQuestionScreen({
             }
             if (Number(result.aura_refunded) > 0) await refreshProfile();
             $("#questionRemovalDialog").close();
-            $("#questionHistoryStatus").textContent = `${result.message || (approved ? "Question deactivated." : "Submission deleted.")}${Number(result.aura_refunded) > 0 ? ` ${Number(result.aura_refunded).toLocaleString("en-US")} aura refunded.` : ""}`;
+            $("#questionHistoryStatus").textContent = `${result.message || (approved ? "Question deactivated." : "Submission deleted.")}${Number(result.aura_refunded) > 0 ? ` ${Number(result.aura_refunded).toLocaleString()} aura refunded.` : ""}`;
             state.questionSubmissionToRemove = null;
         } catch (error) {
             $("#questionRemovalStatus").textContent = userMessage(error, approved ? "Could not deactivate that question." : "Could not delete that submission.");

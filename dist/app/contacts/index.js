@@ -16,13 +16,11 @@ import { readVotesWaiting } from "../play-extras/midround-invite.js";
 import { isHumanSentence } from "../user-message.js";
 import { inviteByText } from "./invite.js";
 import { COPY, addPicks, pendingRows, phoneKey, readSettings, sortPicks } from "./model.js";
-import { createPickList } from "./pick-list.js";
 import { createContactsScreen } from "./screen.js";
 import { ensureContactsStylesheet } from "./stylesheet.js";
-import { createValidTexts } from "./valid-texts.js";
 import { uploadContacts } from "./upload.js";
 import {
-    askMarkup, escapeHTML, friendRowMarkup, invitePillMarkup, inviteRowMarkup, noPickerMarkup, picksFrameMarkup,
+    askMarkup, escapeHTML, friendRowMarkup, invitePillMarkup, inviteRowMarkup, noPickerMarkup, picksFrameMarkup, rewardMarkup,
     sectionMarkup, statusMarkup,
 } from "./view.js";
 
@@ -61,6 +59,7 @@ export function createContacts(host) {
     }
 
     const isBlocked = (id) => host.blockedIds().includes(String(id));
+    const reward = () => rewardMarkup(host.inviteStatus());
 
     // MARK: - The sheet
 
@@ -103,7 +102,8 @@ export function createContacts(host) {
     async function showNoPicker(current) {
         const chromeHref = await host.chromeHref();
         if (!current()) return;
-        show("no-picker", () => noPickerMarkup({ chromeHref }));
+        show("no-picker", () => noPickerMarkup({ chromeHref, reward: chromeHref ? "" : reward() }));
+        if (!chromeHref) void host.refreshInviteStatus(() => sheet?.step === "no-picker");
     }
 
     function onClick(event) {
@@ -334,30 +334,25 @@ export function createContacts(host) {
         if (read === votesRead && current()) votes = answer;
     }
 
-    const unsure = new Map();
-    const validTexts = createValidTexts({ host, request, unsure });
-    const listTexts = createValidTexts({ host, request, unsure, screen: "invite_friends" });
-    const screen = createContactsScreen(host, { settings, invite, text, readVotes, validTexts, isBlocked, contactCard });
+    const screen = createContactsScreen(host, { settings, invite, text, readVotes, isBlocked, reward, contactCard });
 
     /** The account left (signed out or switched): nothing of it stays. */
     function reset() {
         picks = noPicks();
         votes = null;
-        unsure.clear();
-        validTexts.reset();
-        listTexts.reset();
         sheet?.dialog.close();
         screen.reset();
     }
 
-    /** Several people at once in Invite Friends (./pick-list.js). */
-    async function pickList(options) {
-        const current = host.scope();
-        await ensureContactsStylesheet();
-        if (current() && !options.signal.aborted) return createPickList({ host, validTexts: listTexts, ...options });
-    }
-
-    return { open, reset, openScreen: screen.open, pickList };
+    return {
+        open, reset, openScreen: screen.open,
+        /** app.js read the invite status again. */
+        renderReward() {
+            const markup = reward();
+            for (const card of document.querySelectorAll(":is(#contactsSheet, #contactsScreen) .invite-reward-card")) card.outerHTML = markup;
+            screen.render();
+        },
+    };
 }
 
 /** Someone on Valid from the viewer's own contacts, for Add (friends/rows.js). */

@@ -51,7 +51,7 @@ export function createTbhScreen({
         body.innerHTML = `<div class="tbh-selected-target">${avatarMarkup(target, "row-avatar")}<span><strong>Asking ${escapeHTML(target.first_name)}</strong><small>What do you want their honest take on?</small></span></div>
             <div class="tbh-prompt-list">${TBH_PROMPTS.map((prompt) => `<button class="tbh-prompt-row ${state.selectedTbhPrompt === prompt.key ? "selected" : ""}" type="button" data-tbh-prompt="${prompt.key}" aria-pressed="${state.selectedTbhPrompt === prompt.key}"><span class="tbh-prompt-check" aria-hidden="true">${uiIcon(state.selectedTbhPrompt === prompt.key ? "checkmark-circle-filled" : "circle-outline")}</span><strong>${escapeHTML(prompt.title)}</strong></button>`).join("")}</div>
             <div class="tbh-consent-card"><span class="tbh-consent-icon" aria-hidden="true">${uiIcon("group")}</span><span><strong>Public to your school</strong><p>If they answer, your name and their TBH will appear in School for classmates to see and react to. Their name stays private.</p></span></div>
-            <button class="primary-button" type="button" data-send-tbh-request>Continue · ${tbhAuraCost().toLocaleString("en-US")} aura</button><p id="tbhRequestStatus" class="status-message" role="status"></p>`;
+            <button class="primary-button" type="button" data-send-tbh-request>Continue · ${tbhAuraCost().toLocaleString()} aura</button><p id="tbhRequestStatus" class="status-message" role="status"></p>`;
     }
 
     async function openTbhRequestPurchase(profile = null, historyMode = "push") {

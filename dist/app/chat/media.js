@@ -35,11 +35,9 @@ export function ingestSegmentCount(durationMs) {
     return Number.isFinite(duration) && duration > 15_250 ? Math.ceil(duration / SMALL_VIDEO_MS) : 1;
 }
 
-export function isVideoFile(file) {
+function isVideoFile(file) {
     return String(file?.type || "").startsWith("video/") || /\.(mp4|m4v|mov|webm)$/i.test(file?.name || "");
 }
-
-const tooLong = (limitMs) => Object.assign(new Error(`Videos can be up to ${Math.round(limitMs / 1000)} seconds.`), { tooLong: true });
 
 export async function prepareChatMedia(file, { durationMsHint = null, poster = null, config = null } = {}) {
     if (!file) throw new Error("Choose a photo or video.");
@@ -79,12 +77,12 @@ export async function prepareChatMedia(file, { durationMsHint = null, poster = n
     if (!ingest) {
         if (metadataError && !hint) throw metadataError;
         if (!thumbnail) throw new Error("That video preview could not be created.");
-        throw tooLong(SMALL_VIDEO_MS);
+        throw new Error("Videos can be up to 15 seconds.");
     }
     const limits = ingestLimits(config);
     if (!INGEST_VIDEO_TYPES.includes(type)) throw new Error("Choose an MP4, MOV, or WebM video.");
     if (file.size > limits.maxBytes) throw new Error(`Videos can be up to ${Math.round(limits.maxBytes / 1024 / 1024)} MB.`);
-    if (durationMs && durationMs > limits.maxDurationMs) throw tooLong(limits.maxDurationMs);
+    if (durationMs && durationMs > limits.maxDurationMs) throw new Error(`Videos can be up to ${Math.round(limits.maxDurationMs / 1000)} seconds.`);
     if (!durationMs && metadataError && !String(file.type).includes("webm")) throw metadataError;
     return {
         kind: "video",

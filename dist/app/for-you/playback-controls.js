@@ -190,8 +190,7 @@ export function playbackControls({ root, pager, signal, active, interrupt, sampl
         const { left, top, width } = line.getBoundingClientRect();
         const x = e.clientX, y = e.clientY;
         const band = x >= left && x <= left + width && y >= top - 52 && y <= top + 19 &&
-            // A drag on the caption's words is not a scrub; the strip under them still is.
-            seekable(video) && !e.target.closest(".fy-rail, .fy-caption-text, button:not(.fy-tap, .fy-caption-toggle), a") && !page.querySelector(".fy-caption.is-open");
+            seekable(video) && !e.target.closest(".fy-rail, button:not(.fy-tap), a") && !page.querySelector(".fy-caption.is-open");
         const p = press = { video, page, line, x, y, left, width, band, id: e.pointerId, listeners: new AbortController() };
         const options = { capture: true, signal: p.listeners.signal };
         window.addEventListener("pointermove", move, options);

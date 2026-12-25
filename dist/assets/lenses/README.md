@@ -11,11 +11,6 @@ camera opens. Nothing here is in the service-worker app shell.
   `LICENSE.mediapipe.txt`). The filename carries a content hash; keep old
   bundles for already-open clients. `app/lenses/face-tracker-asset.js` pins it.
   Frames are analysed in the browser; no camera frame leaves the device.
-- `person-finder-<hash>.js`: finds the person in the picture for what a made
-  filter puts behind them, built by `node scripts/lenses/build-person-finder.mjs`
-  (run by `npm run build`) from the same MediaPipe bundle. It loads the pose
-  model the camera games already use, and only for filters that need it. Keep
-  old bundles for already-open clients. `app/filters/person-asset.js` pins it.
 - `art/`: Valid's own lens artwork from the iOS asset catalog
   (`dog_filter_*`, `cat_filter_*`, `bear_filter_*`, `crown_filter_crown`,
   `heart_shades_filter_glasses`, `halo_filter_ring`, `john_pork_filter_*`,

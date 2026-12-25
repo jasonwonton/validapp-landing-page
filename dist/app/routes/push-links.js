@@ -33,11 +33,10 @@ const OWN = {
         return app.openQuestionDialog();
     },
     friend_requests: async (params, app) => (await app.friends())?.open(),
-    // "<name> is ready": the camera with that filter on, as the iPhone opens
-    // it. Where Make a Filter is off, the bell's list, which has that row.
+    // "<name> is ready": the iPhone opens its camera with that filter picked.
+    // The web's camera can't wear a made filter yet, so this opens the bell's
+    // list, which has that row, as the in-app banner's tap does.
     activity: async (params, app) => {
-        const id = params.get("made");
-        if (id && ID.test(id) && app.state.config?.enable_web_make_a_filter === true) return app.openCamera({ filter: { id, mine: true } });
         const inbox = await app.activity();
         if (!inbox || !app.current()) return;
         if (app.state.activePanel !== "chats") app.switchPanel("chats", { historyMode: "replace", restoreScroll: false });
