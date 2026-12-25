@@ -42,7 +42,7 @@ test("a tap opens the camera with that filter, and the post waits until it close
     await openAt(page, 6);
     await post(page, 6).locator("[data-fy-caption-text]").click({ position: { x: 4, y: 8 } });
     await tag(page, 6).click();
-    await expect.poll(() => page.evaluate(() => window.__worn)).toEqual([{ id: "f2000000-0000-4000-8000-000000000001", name: "Golden Hour" }]);
+    await expect.poll(() => page.evaluate(() => window.__worn)).toEqual([{ id: "f1000000-0000-4000-8000-000000000004", name: "Golden Hour" }]);
     await expect.poll(() => post(page, 6).locator("video").evaluate((video) => video.paused)).toBe(true);
     // One tap, one camera.
     await tag(page, 6).click();

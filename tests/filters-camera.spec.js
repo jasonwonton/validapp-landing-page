@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { scrollToFeedPost } from './fixtures/for-you-pager.js';
 
 // Filters people make, from the camera's own tiles to what a photo carries: the
 // whole path through app/filters/index.js and chat/index.js, over the demo's
@@ -102,4 +103,20 @@ test('"your filter is ready" opens the camera with it on; with the switch off, t
     await signIn(page, push(''));
     await expect(page.locator('[data-chat-media-dialog]')).toBeHidden();
     await expect(page.locator('#activityScreen, [data-activity-screen], .activity-screen').first()).toBeVisible({ timeout: 15_000 });
+});
+
+test('"Made with" under a For You post opens the camera wearing it; closing goes back to the post', async ({ page }) => {
+    await signIn(page, '&filters=1&recap=off&tab=feed&foryou=1&fymadewith=Golden%20hour');
+    const post = page.locator('[data-fy-pager] [data-fy-page]').nth(4), video = post.locator('video');
+    await expect(post).toBeAttached({ timeout: 20_000 });
+    await scrollToFeedPost(page, 4);
+    await post.locator('[data-fy-caption-text]').click();
+    await button(post, 'Made with Golden hour').click();
+    await expect(page.locator('[data-chat-camera] video')).toBeVisible();
+    await expect(tile(page, 'Golden hour')).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
+    if (await video.count()) expect(await video.evaluate((one) => one.paused)).toBe(true);
+    await shot(page, 'made-with');
+    await page.locator('[data-chat-media-dialog]').getByRole('button', { name: 'Close camera' }).click();
+    await expect(page.locator('[data-chat-camera] video')).toBeHidden();
+    await expect(button(post, 'Made with Golden hour')).toBeVisible();
 });
