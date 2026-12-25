@@ -97,7 +97,8 @@ export function createFilterJob({ api, store, page = { hidden: () => false, show
             onAnswer();
         }
         if (mine !== watching) return false;
-        set({ jobId: started.jobId });
+        const colors = [started.preview?.highlight_color, started.preview?.shadow_color];
+        set({ jobId: started.jobId, colors: colors.every((color) => /^#[0-9a-f]{6}$/i.test(color)) ? colors : null });
         onAnswer();
         return true;
     }

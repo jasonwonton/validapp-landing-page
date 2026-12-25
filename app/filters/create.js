@@ -16,7 +16,7 @@ import { ownFilterMenu, shareOptions } from "./create-own.js";
 import { cropSheet, examplePicture, knownKind, pickPicture, preparePicture } from "./create-picture.js";
 import { cameraSheet, ensureStyles } from "./create-sheet.js";
 import { filterStore, hasConfirmed, markConfirmed } from "./create-store.js";
-import { createFilterJob, instruction, isMaking } from "./job.js";
+import { createFilterJob, instruction, isMaking, makingProgress } from "./job.js";
 import { openPicture } from "./picture.js";
 import { createTries, exhaustedText, RESET_TEXT } from "./tries.js";
 
@@ -293,8 +293,27 @@ function createMaker(userId, api) {
         void closeSheet();
         then.onMade?.(filter);
     }
+    let circle = null;
+    /** Its circle in the lens row, right after Original: the picture it is made from, or its colors, with the line's progress as a ring. */
+    function drawCircle(current) {
+        const id = isMaking(current) ? current.requestId : null;
+        if (circle && circle.id !== id) {
+            if (circle.url) URL.revokeObjectURL(circle.url);
+            circle = null;
+        }
+        if (id && !circle) {
+            const mine = circle = { id, url: null };
+            if (current.hasPicture) void job.loadPicture().then((picture) => {
+                if (!picture || circle !== mine) return;
+                mine.url = URL.createObjectURL(picture);
+                drawCircle(job.current);
+            });
+        }
+        context?.camera?.filters?.setMaking?.(circle && { progress: makingProgress(current), name: current.idea.trim() || "Photo idea", thumbnail: circle.url, colors: current.colors || null });
+    }
     job.subscribe((current) => {
         if (ended) return;
+        drawCircle(current);
         if (!current) { if (bar.shown === "making" || bar.shown === "failed") bar.clear(); }
         else if (current.phase === "ready") return void land(current);
         else if (current.phase === "failed") {
@@ -316,6 +335,7 @@ function createMaker(userId, api) {
             context = next;
             then = { ...then, ...callbacks };
             bar.over(next.host);
+            drawCircle(job.current);
             unwatch();
             // Another filter on, or none: the prompt was about the one just made.
             unwatch = next.camera.filters.subscribe?.(() => {
@@ -332,6 +352,7 @@ function createMaker(userId, api) {
         tookPicture() { if (["prompt", "ready"].includes(bar.shown)) { made = null; bar.clear(); } },
         end() {
             ended = true;
+            drawCircle(null);
             checks++;
             unwatch();
             job.signOut();

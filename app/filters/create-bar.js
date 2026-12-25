@@ -15,7 +15,7 @@ export const askToStop = async () => await actionSheet({
 }) === "stop";
 
 export function createBar({ onRetry, onStop, onOpen, onShare, onMakeAnother }) {
-    const root = el("div", { class: "maker-return" });
+    const root = el("div", { class: "filter-return" });
     let shown = null, timer = null, parts = null;
 
     function making() {
@@ -51,7 +51,7 @@ export function createBar({ onRetry, onStop, onOpen, onShare, onMakeAnother }) {
             if (shown === "failed") return;
             clear();
             shown = "failed";
-            root.append(el("button", { class: "maker-return-badge", icon: "clock", on: { click: onOpen } }, el("span", { text: "Try again" })));
+            root.append(el("button", { class: "filter-return-badge", icon: "clock", on: { click: onOpen } }, el("span", { text: "Try again" })));
         },
         /** Out of the way while the sheet is up. */
         cover(covered) { root.hidden = covered; },

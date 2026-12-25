@@ -7,7 +7,7 @@
 :is(.maker-create, .maker-sheet) .maker-title.is-small { font-size: 18px; }
 :is(.maker-create, .maker-sheet) .maker-line { font-size: 14px; }
 :is(.maker-create, .maker-sheet) .maker-count { font-size: 12px; }
-:is(.maker-create, .maker-sheet, .maker-return) [hidden], .maker-return[hidden] { display: none !important; }
+:is(.maker-create, .maker-sheet, .filter-return) [hidden], .filter-return[hidden] { display: none !important; }
 :is(.maker-create, .maker-sheet) :is(h2, h3):focus { outline: none; }
 
 /* The sheet over the live camera, half its height at rest. */
@@ -172,12 +172,12 @@ form:has(.maker-create.is-typing[open]) > header { visibility: hidden; }
 .maker-keep-first.has-no-cancel .safety-action-cancel { display: none; }
 
 /* Over the camera, just above the lenses. */
-.maker-return { position: absolute; z-index: 6; left: 0; right: 0; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 116px + 96px + var(--camera-mode-lift, 0px)); display: grid; justify-items: center; padding: 0 16px; color: #fff; pointer-events: none; }
-.maker-return > * { pointer-events: auto; animation: maker-return-in .2s ease-out; }
+.filter-return { position: absolute; z-index: 6; left: 0; right: 0; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 116px + 96px + var(--camera-mode-lift, 0px)); display: grid; justify-items: center; padding: 0 16px; color: #fff; pointer-events: none; }
+.filter-return > * { pointer-events: auto; animation: filter-return-in .2s ease-out; }
 /* The zoom moves up for it, and it steps away while a clip records. */
-.chat-sheet.is-capturing :has(> .maker-return:not([hidden]) > *) :is(.live-camera-zoom, .live-camera-zoom-stops, .live-camera-wide) { translate: 0 -56px; }
-:is(.is-recording, :has(> .is-recording)) > .maker-return { visibility: hidden; }
-@keyframes maker-return-in { from { opacity: 0; } }
+.chat-sheet.is-capturing :has(> .filter-return:not([hidden]) > *) :is(.live-camera-zoom, .live-camera-zoom-stops, .live-camera-wide) { translate: 0 -56px; }
+:is(.is-recording, :has(> .is-recording)) > .filter-return { visibility: hidden; }
+@keyframes filter-return-in { from { opacity: 0; } }
 .maker-bar { display: flex; align-items: center; gap: 6px; width: min(100%, 488px); padding-right: 4px; border-radius: 16px; background: rgba(0,0,0,.72); }
 .maker-bar-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 0 10px 16px; border: 0; background: none; color: #fff; font-size: 15px; text-align: start; }
 .maker-bar-main:not(:disabled) { cursor: pointer; }
@@ -196,9 +196,9 @@ form:has(.maker-create.is-typing[open]) > header { visibility: hidden; }
 .maker-prompt-words > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .maker-prompt-words .ui-icon { flex: none; width: 18.75px; height: 18.75px; }
 .maker-prompt-pill { flex: none; display: grid; place-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; }
-.maker-return-badge { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(0,0,0,.8); color: #fff; font-size: 16px; cursor: pointer; }
-.maker-return-badge .ui-icon { width: 20px; height: 20px; }
+.filter-return-badge { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(0,0,0,.8); color: #fff; font-size: 16px; cursor: pointer; }
+.filter-return-badge .ui-icon { width: 20px; height: 20px; }
 
 @media (prefers-reduced-motion: reduce) {
-    .ui-sheet.maker-create, .ui-sheet.maker-create[open], .maker-bar-line i, .maker-return > * { animation: none; transition: none; }
+    .ui-sheet.maker-create, .ui-sheet.maker-create[open], .maker-bar-line i, .filter-return > * { animation: none; transition: none; }
 }

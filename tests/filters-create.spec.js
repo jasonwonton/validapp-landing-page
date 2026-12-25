@@ -24,6 +24,7 @@ async function maker(page, options = {}) {
         const filters = {
             worn: null, refuses: false, wears: [],
             async wear(filter) { this.wears.push(filter.name); if (this.refuses) return false; this.worn = filter; for (const one of heard) one(); return true; },
+            circles: [], setMaking(value) { this.circles.push(value); },
             subscribe(one) { heard.add(one); return () => heard.delete(one); },
         };
         const context = {
@@ -51,7 +52,7 @@ async function open(page, query, options) {
     await settled(page);
 }
 const sheet = (page) => page.getByRole('dialog', { name: 'Make a Filter' });
-const bar = (page) => page.locator('.maker-return');
+const bar = (page) => page.locator('.filter-return');
 const calls = (page, name) => page.evaluate((wanted) => fm.server.calls.filter((call) => call.name === wanted).map((call) => call.detail), name);
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 /** Made and on: asked for every 3 seconds, then said for 2. */
@@ -337,10 +338,13 @@ test('its stages, and stopping it: the question first, from the line and from th
     await page.evaluate(() => { fm.open(); });
     await expect(sheet(page).getByRole('heading', { name: 'Sketching your filter' })).toBeVisible();
     await expect(sheet(page).getByText('Keep using your camera while we sketch your idea.')).toBeVisible();
+    // Its circle in the lens row: the idea's name, the colors it will have, and the line's progress.
+    expect(await page.evaluate(() => fm.filters.circles.at(-1))).toEqual({ progress: 0.12, name: 'Neon cat ears', thumbnail: null, colors: ['#F3B38B', '#9C5A2A'] });
     await shot(page, 'job-sketching');
     await aged(page, 3_000);
     await expect(sheet(page).getByRole('heading', { name: 'The glow is on' })).toBeVisible({ timeout: 10_000 });
     await expect(sheet(page).getByText('0/2')).toBeVisible();
+    expect(await page.evaluate(() => fm.filters.circles.at(-1).progress)).toBe(0.5);
     await shot(page, 'job-glow');
     await aged(page, 6_000);
     await expect(sheet(page).getByRole('heading', { name: 'The first piece is on' })).toBeVisible({ timeout: 10_000 });
@@ -348,6 +352,7 @@ test('its stages, and stopping it: the question first, from the line and from th
     await button(sheet(page), 'Stop making').click();
     await button(question, 'Stop').click();
     await expect(sheet(page).getByRole('textbox', { name: 'What should your filter do?' })).toHaveValue('Neon cat ears');
+    expect(await page.evaluate(() => fm.filters.circles.at(-1))).toBe(null);
     await expect(sheet(page).getByText('3 tries left today')).toBeVisible();
     expect(await calls(page, 'cancelJob')).toHaveLength(1);
     await button(sheet(page), 'Close').click();
@@ -556,6 +561,24 @@ test('through the chat camera\'s own way in: made, picked up, shared with its Ex
     await button(menu, 'Rename').click();
     await expect(page.getByRole('dialog', { name: 'Rename filter' })).toBeVisible();
     await shot(page, 'rename-after-explore');
+});
+
+test('the camera\'s own tile and lens row: a circle while it is made, gone once it is on', async ({ page }) => {
+    await camera(page, '&filterjob=pieces&filterlook=sticker&filtermatch=0');
+    const row = page.locator('.lens-carousel'), circle = row.locator('[data-lens-making]');
+    await aged(page, 3_000);
+    await button(row, 'Make a Filter').click();
+    await button(sheet(page), 'Use example picture').click();
+    await button(sheet(page), 'Turn into a filter').click();
+    await expect(bar(page).getByText('Making your filter…')).toBeVisible();
+    await expect(circle).toHaveAccessibleName('Photo idea');
+    await expect(circle.locator('img')).toBeVisible();
+    await expect(circle.locator('.lens-making-ring circle').last()).toHaveAttribute('stroke-dasharray', '0.5 2');
+    await shot(page, 'making-circle');
+    await aged(page, 12_000);
+    await onFace(page);
+    await expect(circle).toHaveCount(0);
+    await shot(page, 'made-in-row');
 });
 
 test('dark', async ({ page }) => {
