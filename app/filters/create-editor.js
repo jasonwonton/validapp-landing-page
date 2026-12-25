@@ -21,15 +21,15 @@ export const detailOf = ({ idea, detail }) => detail ?? (/moth/i.test(idea) ? MO
  * @param {object} does  what each control does
  */
 export function createEditor(state, does) {
-    const picture = el("div", { class: "filter-picture" }), problem = el("p", { class: "filter-problem", role: "alert", hidden: true });
-    const starters = el("div", { class: "filter-starters" }, STARTERS.map(([name, art, lens]) => el("button", { class: "filter-starter", on: { click: () => (lens ? does.starter(lens) : write(name)) } },
+    const picture = el("div", { class: "maker-picture" }), problem = el("p", { class: "maker-problem", role: "alert", hidden: true });
+    const starters = el("div", { class: "maker-starters" }, STARTERS.map(([name, art, lens]) => el("button", { class: "maker-starter", on: { click: () => (lens ? does.starter(lens) : write(name)) } },
         el("img", { src: new URL(art, import.meta.url).href, alt: "", decoding: "async" }), el("span", { text: name }))));
-    const idea = el("textarea", { class: "filter-idea", rows: "2", maxlength: String(LONGEST_IDEA), autocapitalize: "sentences" });
-    const counter = el("span", { class: "filter-counter" });
-    const detail = el("input", { type: "text", class: "filter-detail-field", placeholder: "Optional detail", "aria-label": "Optional detail" });
-    const more = el("button", { class: "filter-detail-open", "aria-controls": "filter-detail-more", on: { click: () => { state.draft.detailOpen = !state.draft.detailOpen; draw(); } } }, el("span", { text: "Optional detail" }), el("span", { icon: "chevron-down", "aria-hidden": "true" }));
-    const detailRow = el("div", { class: "filter-detail" }, more, el("div", { id: "filter-detail-more", class: "filter-detail-more" }, detail, quiet("Leave it out", () => { state.draft.detail = ""; draw(); })));
-    const footer = el("div", { class: "filter-create-control" });
+    const idea = el("textarea", { class: "maker-idea", rows: "2", maxlength: String(LONGEST_IDEA), autocapitalize: "sentences" });
+    const counter = el("span", { class: "maker-counter" });
+    const detail = el("input", { type: "text", class: "maker-detail-field", placeholder: "Optional detail", "aria-label": "Optional detail" });
+    const more = el("button", { class: "maker-detail-open", "aria-controls": "maker-detail-more", on: { click: () => { state.draft.detailOpen = !state.draft.detailOpen; draw(); } } }, el("span", { text: "Optional detail" }), el("span", { icon: "chevron-down", "aria-hidden": "true" }));
+    const detailRow = el("div", { class: "maker-detail" }, more, el("div", { id: "maker-detail-more", class: "maker-detail-more" }, detail, quiet("Leave it out", () => { state.draft.detail = ""; draw(); })));
+    const footer = el("div", { class: "maker-create-control" });
     let shownPicture = null, shownFooter = null;
 
     function write(words) { state.draft.idea = idea.value = words; does.changed(); draw(); }
@@ -68,10 +68,10 @@ export function createEditor(state, does) {
         shownFooter = below;
         footer.hidden = Boolean(draft.picture);
         if (footer.hidden) return void footer.replaceChildren();
-        footer.replaceChildren(...(creating ? [el("p", { class: "filter-creating", role: "status" }, spinner(), "Creating your filter…")]
-            : [count && el("p", { class: "filter-count", text: count }), action("Create filter", does.create, { disabled: !typed, class: `filter-action${out ? " is-softened" : ""}` })].filter(Boolean)));
+        footer.replaceChildren(...(creating ? [el("p", { class: "maker-creating", role: "status" }, spinner(), "Creating your filter…")]
+            : [count && el("p", { class: "maker-count", text: count }), action("Create filter", does.create, { disabled: !typed, class: `maker-action${out ? " is-softened" : ""}` })].filter(Boolean)));
         if (focused) footer.querySelector("button")?.focus({ preventScroll: true });
     }
     draw();
-    return { nodes: [picture, starters, el("div", { class: "filter-idea-row" }, idea, counter), detailRow, problem], footer, fields: [idea, detail], draw };
+    return { nodes: [picture, starters, el("div", { class: "maker-idea-row" }, idea, counter), detailRow, problem], footer, fields: [idea, detail], draw };
 }

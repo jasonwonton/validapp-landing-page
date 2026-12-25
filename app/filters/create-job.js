@@ -39,21 +39,21 @@ export const jobKey = (job) => [job.phase, job.failure, job.refusalReason, job.p
  */
 export function jobScreen(job, does) {
     const { title, message, stage } = words(job), hasIdea = Boolean(job.idea?.trim()), failed = job.phase === "failed";
-    const said = el("div", { class: "filter-said", role: "status" }, el("h3", { class: "filter-title", text: title }), message && el("p", { text: message }));
-    if (stage !== undefined) said.append(el("div", { class: "filter-stages" }, STAGES.map((name, index) => el("div", { class: index <= stage ? "is-on" : "" },
+    const said = el("div", { class: "maker-said", role: "status" }, el("h3", { class: "maker-title", text: title }), message && el("p", { text: message }));
+    if (stage !== undefined) said.append(el("div", { class: "maker-stages" }, STAGES.map((name, index) => el("div", { class: index <= stage ? "is-on" : "" },
         el("i", { "aria-hidden": "true" }), el("span", { text: name }), index === 2 && job.progress && el("span", { text: `${job.progress.approved}/${job.progress.total}` })))));
     const back = (main = false) => (main ? action : quiet)("Back to camera", does.back), stop = quiet("Stop making", does.stop);
     let buttons;
     if (failed && isPictureRefused(job)) buttons = [action(COLORS_ONLY, does.colors), hasIdea && quiet("Edit my idea", does.edit), back()];
     else if (failed && isRefused(job)) buttons = [...(hasIdea ? [action("Edit my idea", does.edit), quiet("Try Tiny crown", does.starter)] : [action("Try Tiny crown", does.starter)]), back()];
-    else if (failed) buttons = [does.count && el("p", { class: "filter-count", text: does.count }), action("Try again", does.retry), quiet("Edit idea", does.edit), back()];
+    else if (failed) buttons = [does.count && el("p", { class: "maker-count", text: does.count }), action("Try again", does.retry), quiet("Edit idea", does.edit), back()];
     else if (job.phase === "offline") buttons = [action("Retry", does.check), back(), stop];
     else buttons = [job.phase === "stalled" && quiet("Check again", does.check), back(true), stop];
-    return [said, el("div", { class: "filter-choices" }, buttons)];
+    return [said, el("div", { class: "maker-choices" }, buttons)];
 }
 
 /** Made, and it couldn't be put on (CameraFilterCreateView.resultView). */
 export const notWornScreen = (filter, { retry, back }) => [
-    el("div", { class: "filter-said", role: "status" }, el("h3", { class: "filter-title", text: filter.name }), el("p", { text: "Couldn't load your filter." })),
-    el("div", { class: "filter-choices" }, action("Retry", retry), quiet("Back to camera", back)),
+    el("div", { class: "maker-said", role: "status" }, el("h3", { class: "maker-title", text: filter.name }), el("p", { text: "Couldn't load your filter." })),
+    el("div", { class: "maker-choices" }, action("Retry", retry), quiet("Back to camera", back)),
 ];

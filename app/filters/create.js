@@ -16,7 +16,7 @@ import { ownFilterMenu, shareOptions } from "./create-own.js";
 import { cropSheet, examplePicture, knownKind, pickPicture, preparePicture } from "./create-picture.js";
 import { cameraSheet, ensureStyles } from "./create-sheet.js";
 import { filterStore, hasConfirmed, markConfirmed } from "./create-store.js";
-import { createFilterJob, instruction, isMaking } from "./job.js";
+import { createFilterJob, instruction, isMaking, makingProgress } from "./job.js";
 import { openPicture } from "./picture.js";
 import { createTries, exhaustedText, RESET_TEXT } from "./tries.js";
 
@@ -124,7 +124,7 @@ function createMaker(userId, api) {
         state.error = null;
         const slow = setTimeout(() => { state.creating = true; draw(); }, NOTICED_MS);
         const noticed = () => { clearTimeout(slow); if (state.creating) { state.creating = false; draw(); } };
-        document.activeElement?.matches?.(".filter-create textarea, .filter-create input") && document.activeElement.blur();
+        document.activeElement?.matches?.(".maker-create textarea, .maker-create input") && document.activeElement.blur();
         try { return await work(noticed) === true; } finally { working = false; noticed(); draw(); }
     }
     /** The tries, the first-time question, then the request; true once it is on its way. */
@@ -293,8 +293,27 @@ function createMaker(userId, api) {
         void closeSheet();
         then.onMade?.(filter);
     }
+    let circle = null;
+    /** Its circle in the lens row, right after Original: the picture it is made from, or its colors, with the line's progress as a ring. */
+    function drawCircle(current) {
+        const id = isMaking(current) ? current.requestId : null;
+        if (circle && circle.id !== id) {
+            if (circle.url) URL.revokeObjectURL(circle.url);
+            circle = null;
+        }
+        if (id && !circle) {
+            const mine = circle = { id, url: null };
+            if (current.hasPicture) void job.loadPicture().then((picture) => {
+                if (!picture || circle !== mine) return;
+                mine.url = URL.createObjectURL(picture);
+                drawCircle(job.current);
+            });
+        }
+        context?.camera?.filters?.setMaking?.(circle && { progress: makingProgress(current), name: current.idea.trim() || "Photo idea", thumbnail: circle.url, colors: current.colors || null });
+    }
     job.subscribe((current) => {
         if (ended) return;
+        drawCircle(current);
         if (!current) { if (bar.shown === "making" || bar.shown === "failed") bar.clear(); }
         else if (current.phase === "ready") return void land(current);
         else if (current.phase === "failed") {
@@ -307,7 +326,8 @@ function createMaker(userId, api) {
     });
     tries.subscribe(draw);
 
-    const share = (filter) => context.onShare ? context.onShare(filter, { made: true }) : shareOptions(context, filter, { made: true });
+    // Only a filter just made has "Show in Explore" beside its share; one held in the row has it in its menu.
+    const share = (filter, just = { made: true }) => (context.onShare || ((...asked) => shareOptions(context, ...asked)))(filter, just);
     const maker = {
         userId,
         /** The camera open now, and who to tell. */
@@ -315,6 +335,7 @@ function createMaker(userId, api) {
             context = next;
             then = { ...then, ...callbacks };
             bar.over(next.host);
+            drawCircle(job.current);
             unwatch();
             // Another filter on, or none: the prompt was about the one just made.
             unwatch = next.camera.filters.subscribe?.(() => {
@@ -331,6 +352,7 @@ function createMaker(userId, api) {
         tookPicture() { if (["prompt", "ready"].includes(bar.shown)) { made = null; bar.clear(); } },
         end() {
             ended = true;
+            drawCircle(null);
             checks++;
             unwatch();
             job.signOut();
@@ -369,7 +391,7 @@ export function openCreate(context, { worn = null, onMade, onChanged, onDeleted 
         await ensureStyles();
         if (closed || !context.host.isConnected) return;
         const mine = makerFor(context, { onMade });
-        if (worn) return void ownFilterMenu(context, worn, { onWear: mine.wear, onShare: mine.share, onChanged, onDeleted });
+        if (worn) return void ownFilterMenu(context, worn, { onWear: mine.wear, onShare: (filter) => mine.share(filter, { made: false }), onChanged, onDeleted });
         await mine.resume();
         if (!closed) sheet = mine.open();
     })();

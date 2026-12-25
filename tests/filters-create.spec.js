@@ -24,6 +24,7 @@ async function maker(page, options = {}) {
         const filters = {
             worn: null, refuses: false, wears: [],
             async wear(filter) { this.wears.push(filter.name); if (this.refuses) return false; this.worn = filter; for (const one of heard) one(); return true; },
+            circles: [], setMaking(value) { this.circles.push(value); },
             subscribe(one) { heard.add(one); return () => heard.delete(one); },
         };
         const context = {
@@ -56,6 +57,8 @@ const calls = (page, name) => page.evaluate((wanted) => fm.server.calls.filter((
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 /** Made and on: asked for every 3 seconds, then said for 2. */
 const onFace = (page) => expect(bar(page).getByText('Take a pic with it')).toBeVisible({ timeout: 12_000 });
+/** Holds the demo's job at this age: `pieces` is sketched from 0, glows from 3,000, has a piece from 6,000 and is done at 12,000. */
+const aged = (page, age) => page.evaluate((ms) => { fm.server.age = ms; }, age);
 /** Said yes to the first question before, so a test can start further on. */
 const confirmed = (page) => page.addInitScript(() => localStorage.setItem('valid:filters.confirmed.demo-maker', '1'));
 async function create(page, words = 'Neon cat ears') {
@@ -91,6 +94,8 @@ test('words: the idea, its detail, Ready now, the first question, the line over 
     await expect(sheet(page).getByText('240/240')).toBeVisible();
     await idea.fill('Moon moths');
     await shot(page, 'sheet-typing');
+    // The camera's own X isn't over the tall sheet's Close.
+    await expect(page.locator('.chat-media-form > header button').first()).toBeHidden();
 
     await button(sheet(page), 'Create filter').click();
     const ready = page.getByRole('dialog', { name: 'Ready now' });
@@ -282,7 +287,7 @@ for (const { job, picture, title, line, buttons } of refusals) {
         await expect(bar(page).getByText('Making your filter…')).toBeVisible();
         await expect(sheet(page).getByRole('heading', { name: title })).toBeVisible();
         await expect(sheet(page).getByText(line)).toBeVisible();
-        expect(await sheet(page).locator('.filter-choices button').allTextContents()).toEqual(buttons);
+        expect(await sheet(page).locator('.maker-choices button').allTextContents()).toEqual(buttons);
         await shot(page, `job-${job}`);
         expect(await page.evaluate(() => fm.filters.wears)).toEqual([]);
         await button(sheet(page), 'Back to camera').click();
@@ -317,6 +322,7 @@ test('words the server refuses at once', async ({ page }) => {
 test('its stages, and stopping it: the question first, from the line and from the sheet', async ({ page }) => {
     await confirmed(page);
     await open(page, '&filterjob=pieces&filtermatch=0');
+    await aged(page, 0);
     await create(page);
     await expect(bar(page).getByText('Making your filter…')).toBeVisible();
     await button(bar(page), 'Stop making filter').click();
@@ -332,15 +338,21 @@ test('its stages, and stopping it: the question first, from the line and from th
     await page.evaluate(() => { fm.open(); });
     await expect(sheet(page).getByRole('heading', { name: 'Sketching your filter' })).toBeVisible();
     await expect(sheet(page).getByText('Keep using your camera while we sketch your idea.')).toBeVisible();
+    // Its circle in the lens row: the idea's name, the colors it will have, and the line's progress.
+    expect(await page.evaluate(() => fm.filters.circles.at(-1))).toEqual({ progress: 0.12, name: 'Neon cat ears', thumbnail: null, colors: ['#F3B38B', '#9C5A2A'] });
     await shot(page, 'job-sketching');
+    await aged(page, 3_000);
     await expect(sheet(page).getByRole('heading', { name: 'The glow is on' })).toBeVisible({ timeout: 10_000 });
     await expect(sheet(page).getByText('0/2')).toBeVisible();
+    expect(await page.evaluate(() => fm.filters.circles.at(-1).progress)).toBe(0.5);
     await shot(page, 'job-glow');
+    await aged(page, 6_000);
     await expect(sheet(page).getByRole('heading', { name: 'The first piece is on' })).toBeVisible({ timeout: 10_000 });
     await shot(page, 'job-pieces');
     await button(sheet(page), 'Stop making').click();
     await button(question, 'Stop').click();
     await expect(sheet(page).getByRole('textbox', { name: 'What should your filter do?' })).toHaveValue('Neon cat ears');
+    expect(await page.evaluate(() => fm.filters.circles.at(-1))).toBe(null);
     await expect(sheet(page).getByText('3 tries left today')).toBeVisible();
     expect(await calls(page, 'cancelJob')).toHaveLength(1);
     await button(sheet(page), 'Close').click();
@@ -487,10 +499,86 @@ test('your own filter: its name, Explore, and deleting it, each with its words',
     const problem = page.getByRole('dialog', { name: 'Something went wrong' });
     await expect(problem.getByText('Couldn\'t delete the filter. Try again.')).toBeVisible();
     await button(problem, 'Cancel').click();
-    await page.evaluate(() => { fm.server.fails = null; fm.menu(); });
+    await page.evaluate(() => { delete fm.server.fail.remove; fm.menu(); });
     await button(page.getByRole('dialog', { name: 'Sour horns' }), 'Delete filter').click();
     await button(question, 'Delete filter').click();
     await expect.poll(() => page.evaluate(() => fm.deleted)).toBe(true);
+});
+
+test('through the chat camera\'s own way in: made, picked up, shared with its Explore switch, and held', async ({ page }) => {
+    await confirmed(page);
+    await camera(page, '&filterjob=pieces&filtermatch=0');
+    await page.evaluate(async () => {
+        const { createCameraFilters } = await import('/app/filters/index.js');
+        const chatAPI = { user: { id: fm.context.userId }, chats: async () => [], conversations: async () => ({ items: [] }) };
+        window.mine = createCameraFilters({
+            host: fm.context.host, camera: () => fm.context.camera, api: chatAPI, userId: () => fm.context.userId, demoMode: true,
+            getConfig: () => ({ enable_web_make_a_filter: true, camera_filter_create_enabled: true, camera_filter_directory_enabled: true }),
+            toast: fm.context.toast, haptic: fm.context.haptic, isOpen: () => true,
+        });
+        mine.explore();
+    });
+    // Explore's own styles are on the page too, and change nothing here.
+    const explore = page.getByRole('dialog', { name: 'Explore' });
+    await expect(explore).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(explore).toBeHidden();
+    await aged(page, 0);
+    await page.evaluate(() => { mine.make(); });
+    await expect(sheet(page)).toBeVisible();
+    await settled(page);
+    expect(Math.round((await sheet(page).boundingBox()).height)).toBe(480);
+    await create(page);
+    await expect(bar(page).getByText('Making your filter…')).toBeVisible();
+    await button(bar(page), 'Stop making filter').click();
+    const stop = page.getByRole('dialog', { name: 'Stop making this filter?' });
+    await expect(stop).toBeVisible();
+    await button(stop, 'Keep making').click();
+    await aged(page, 12_000);
+    await onFace(page);
+    await button(bar(page), 'Share').click();
+    const share = page.getByRole('dialog', { name: 'Send to friends' });
+    await expect(share).toBeVisible();
+    await expect(share.getByRole('switch', { name: 'Show in Explore' })).toBeVisible();
+    await shot(page, 'share-with-friends');
+    await share.getByRole('switch', { name: 'Show in Explore' }).click();
+    await expect.poll(async () => (await calls(page, 'shareToExplore')).length).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(share).toBeHidden();
+    await page.evaluate(() => { mine.captured(); });
+    await expect(bar(page).getByText('Take a pic with it')).toBeHidden();
+    await page.evaluate(() => { mine.held(fm.filters.worn); });
+    const menu = page.getByRole('dialog', { name: 'Neon cat ears' });
+    // Held: Explore is a line of the menu, so its share has no switch.
+    await expect(menu.getByRole('button', { name: 'Hide from Explore' })).toBeVisible();
+    await button(menu, 'Share filter').click();
+    await expect(share).toBeVisible();
+    await expect(share.getByRole('switch')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(share).toBeHidden();
+    await page.evaluate(() => { mine.held(fm.filters.worn); });
+    await expect(menu.getByRole('button', { name: 'Rename' })).toBeVisible();
+    await button(menu, 'Rename').click();
+    await expect(page.getByRole('dialog', { name: 'Rename filter' })).toBeVisible();
+    await shot(page, 'rename-after-explore');
+});
+
+test('the camera\'s own tile and lens row: a circle while it is made, gone once it is on', async ({ page }) => {
+    await camera(page, '&filterjob=pieces&filterlook=sticker&filtermatch=0');
+    const row = page.locator('.lens-carousel'), circle = row.locator('[data-lens-making]');
+    await aged(page, 3_000);
+    await button(row, 'Make a Filter').click();
+    await button(sheet(page), 'Use example picture').click();
+    await button(sheet(page), 'Turn into a filter').click();
+    await expect(bar(page).getByText('Making your filter…')).toBeVisible();
+    await expect(circle).toHaveAccessibleName('Photo idea');
+    await expect(circle.locator('img')).toBeVisible();
+    await expect(circle.locator('.lens-making-ring circle').last()).toHaveAttribute('stroke-dasharray', '0.5 2');
+    await shot(page, 'making-circle');
+    await aged(page, 12_000);
+    await onFace(page);
+    await expect(circle).toHaveCount(0);
+    await shot(page, 'made-in-row');
 });
 
 test('dark', async ({ page }) => {
@@ -505,6 +593,7 @@ test('dark', async ({ page }) => {
     await shot(page, 'dark-crop');
     await page.keyboard.press('Escape');
     await button(sheet(page), 'Remove picture').click();
+    await aged(page, 3_000);
     await create(page);
     const ready = page.getByRole('dialog', { name: 'Ready now' });
     await expect(ready).toBeVisible();

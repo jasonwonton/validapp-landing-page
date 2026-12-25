@@ -6,12 +6,12 @@
 //             pieces (its stages, one a second) | stuck (never done) | undrawable (a kind this browser can't draw)
 //   &filterlook=none | slow | refused | person | mask | sticker | background | filter    what a picture would become (a hat to wear)
 //   &filterlost=1     the first start's answer is lost on the way back
-//   &filterfail=rename | remove | share    that call fails
 //   &filtermatch=0    no "Ready now" filters
 //   &filtermany=N     N more filters in Explore, and &filterpage=N how many a page holds
 //   &filterfail=browse,yours    these calls fail; __demoFilters.fail says how, by name:
 //                               { shareToExplore: { status: 422, message: "…" } }, until it is deleted
 // window.__demoFilters.offline = true: no call gets through.
+// window.__demoFilters.age = N: every job is N milliseconds old, until it is null again.
 // Jobs and tries are kept in sessionStorage, so a reload finds them.
 // Drawings are "demo:<name>" addresses that demo-art.js paints.
 import { DailyLimitReached } from "./api.js";
@@ -101,9 +101,9 @@ function demo() {
         rows: [...filters(), ...more(Number(query.get("filtermany")) || 0)], jobs: new Map(before?.jobs), calls: [], god, limit, next: 50,
         remaining: before?.remaining ?? Math.min(limit, query.has("filtertries") ? Number(query.get("filtertries")) : limit),
         pageSize: Number(query.get("filterpage")) || Infinity,
-        fail: Object.fromEntries((query.get("filterfail") || "").split(",").filter((name) => name && !["rename", "remove", "share"].includes(name)).map((name) => [name, {}])),
+        fail: Object.fromEntries((query.get("filterfail") || "").split(",").filter(Boolean).map((name) => [name, {}])),
         outcome: query.get("filterjob") || "ready", matches: query.get("filtermatch") !== "0",
-        look: query.get("filterlook") || "wear", lost: query.get("filterlost") === "1" && !before, fails: query.get("filterfail"), offline: false,
+        look: query.get("filterlook") || "wear", lost: query.get("filterlost") === "1" && !before, offline: false, age: null,
     };
     for (const n of [3, 4]) Object.assign(state.rows[n - 1], { mine: true });
     if (typeof window !== "undefined") window.__demoFilters = state;
@@ -121,7 +121,6 @@ export function demoFiltersAPI() {
         const failure = server.fail[name];
         if (failure) throw refusal(failure.message || "Service unavailable", failure.status || 503);
     };
-    const failing = (name) => { if (server.fails === name) throw refusal("Something went wrong. Please try again.", 500); };
     /** One page of rows. As on the server, what a browser can't draw is left out after the page is cut: a page can be short, or empty with more behind it. */
     const cut = (rows, offset) => ({
         filters: rows.slice(offset, offset + server.pageSize).map(read).filter((row) => wearable(row.filter)),
@@ -161,7 +160,7 @@ export function demoFiltersAPI() {
             const job = server.jobs.get(jobId), outcome = server.outcome;
             if (!job) throw refusal("Filter generation was not found.", 404);
             const open = { status: "running", filter: null, progress: null, error: null, refusalKind: null, refusalReason: null };
-            const age = Date.now() - job.startedAt;
+            const age = server.age ?? Date.now() - job.startedAt;
             if (outcome === "pieces" && age < 12_000) {
                 if (age < 3_000) return { ...open, status: "queued" };
                 return { ...open, progress: { recipe: true, approved: age < 6_000 ? 0 : age < 9_000 ? 1 : 2, total: 2 } };
@@ -183,7 +182,7 @@ export function demoFiltersAPI() {
         },
         async cancelJob(jobId) { await log("cancelJob", jobId); server.jobs.delete(jobId); server.remaining += 1; keep(); return "cancelled"; },
         async recordTryOn(jobId, durationMs) { await log("recordTryOn", { jobId, durationMs }); },
-        async rename(filter, name) { await log("rename", name); failing("rename"); const row = find(filter.id); row.filter.name = row.filter.recipe.name = name; return read(row).filter; },
+        async rename(filter, name) { await log("rename", name); const row = find(filter.id); row.filter.name = row.filter.recipe.name = name; return read(row).filter; },
         async mine() { await log("mine"); return server.rows.filter((row) => row.mine).map((row) => read(row).filter); },
         async shared(token) {
             await log("shared", token);
@@ -193,7 +192,7 @@ export function demoFiltersAPI() {
             if (!wearable(filter)) throw refusal("Update the app to use this filter.", 409);
             return filter;
         },
-        async remove(filterId) { await log("remove", filterId); failing("remove"); server.rows = server.rows.filter((row) => row.filter.id !== filterId); },
+        async remove(filterId) { await log("remove", filterId); server.rows = server.rows.filter((row) => row.filter.id !== filterId); },
         async event(filterId, kind, where) { await log("event", { filterId, kind, where }); },
         async browse({ tab = "popular", category, search, offset = 0 } = {}) {
             await log("browse", { tab, category, search, offset });
@@ -208,7 +207,7 @@ export function demoFiltersAPI() {
         async matches(prompt) { await log("matches", prompt); return server.matches ? server.rows.slice(0, 2).map(read) : []; },
         async yours({ offset = 0 } = {}) { await log("yours", { offset }); return cut(server.rows.filter((row) => row.mine), offset); },
         async shareState(filterId) { await log("shareState", filterId); const row = find(filterId); return { state: row.state, shareable: true, wears: row.wears, posts: row.posts }; },
-        async shareToExplore(filterId) { await log("shareToExplore", filterId); failing("share"); const row = find(filterId); row.state = "listed"; return { state: "listed", shareable: true, wears: row.wears, posts: row.posts }; },
+        async shareToExplore(filterId) { await log("shareToExplore", filterId); const row = find(filterId); row.state = "listed"; return { state: "listed", shareable: true, wears: row.wears, posts: row.posts }; },
         async unshare(filterId) { await log("unshare", filterId); find(filterId).state = "none"; return { state: "none", shareable: true }; },
     };
 }

@@ -10,7 +10,7 @@ export const READY_MS = 2_000;
 
 /** Two rows for a two-way question: Keep making is the "no", so no Cancel. */
 export const askToStop = async () => await actionSheet({
-    title: "Stop making this filter?", message: "It won't be saved.", className: "filter-keep-first has-no-cancel",
+    title: "Stop making this filter?", message: "It won't be saved.", className: "maker-keep-first has-no-cancel",
     actions: [{ value: "keep", label: "Keep making" }, { value: "stop", label: "Stop", destructive: true }],
 }) === "stop";
 
@@ -19,12 +19,12 @@ export function createBar({ onRetry, onStop, onOpen, onShare, onMakeAnother }) {
     let shown = null, timer = null, parts = null;
 
     function making() {
-        const title = el("span", { class: "filter-bar-title", role: "status" }), fill = el("i"), line = el("span", { class: "filter-bar-line", "aria-hidden": "true" }, fill);
-        const retry = el("span", { class: "filter-pill", text: "Retry", hidden: true, "aria-hidden": "true" });
-        const main = el("button", { class: "filter-bar-main", on: { click: onRetry } }, el("span", { class: "filter-bar-words" }, title, line), retry);
-        const stop = el("button", { class: "filter-bar-stop", icon: "close", "aria-label": "Stop making filter", on: { click: onStop } });
+        const title = el("span", { class: "maker-bar-title", role: "status" }), fill = el("i"), line = el("span", { class: "maker-bar-line", "aria-hidden": "true" }, fill);
+        const retry = el("span", { class: "maker-pill", text: "Retry", hidden: true, "aria-hidden": "true" });
+        const main = el("button", { class: "maker-bar-main", on: { click: onRetry } }, el("span", { class: "maker-bar-words" }, title, line), retry);
+        const stop = el("button", { class: "maker-bar-stop", icon: "close", "aria-label": "Stop making filter", on: { click: onStop } });
         parts = { title, fill, line, retry, main, stop };
-        root.replaceChildren(el("div", { class: "filter-bar" }, main, stop));
+        root.replaceChildren(el("div", { class: "maker-bar" }, main, stop));
     }
     function say(text) { if (parts.title.textContent !== text) parts.title.textContent = text; }
     function clear() {
@@ -69,9 +69,9 @@ export function createBar({ onRetry, onStop, onOpen, onShare, onMakeAnother }) {
             timer = setTimeout(() => {
                 clear();
                 shown = "prompt";
-                root.append(el("div", { class: "filter-prompt" }, el("span", { class: "filter-prompt-words", icon: "camera" }, el("span", { text: "Take a pic with it" })),
-                    el("button", { class: "filter-prompt-pill", on: { click: onShare } }, el("span", { class: "filter-pill", text: "Share" })),
-                    el("button", { class: "filter-prompt-pill", on: { click: onMakeAnother } }, el("span", { class: "filter-pill", text: "Make another" }))));
+                root.append(el("div", { class: "maker-prompt" }, el("span", { class: "maker-prompt-words", icon: "camera" }, el("span", { text: "Take a pic with it" })),
+                    el("button", { class: "maker-prompt-pill", on: { click: onShare } }, el("span", { class: "maker-pill", text: "Share" })),
+                    el("button", { class: "maker-prompt-pill", on: { click: onMakeAnother } }, el("span", { class: "maker-pill", text: "Make another" }))));
             }, READY_MS);
         },
         clear,
