@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { chromeLink } from "../../app/contacts/chrome.js";
-import { messagesLink } from "../../app/contacts/invite.js";
+import { contactMessage, inviteByText, messagesLink } from "../../app/contacts/invite.js";
 import { COPY, addPicks, friendsOnValid, pendingRows, readSettings, showsSwitch, sortPicks } from "../../app/contacts/model.js";
 import { uploadContacts } from "../../app/contacts/upload.js";
 import { noteMarkup } from "../../app/contacts/view.js";
@@ -84,6 +84,45 @@ test("an upload tries a busy server once more, and stops for an account that lef
 test("Invite opens Messages to one person with only the link", () => {
     assert.equal(messagesLink("+1 (415) 555-0111", "https://validapp.lol/invite/demo"), "sms:+14155550111?&body=https%3A%2F%2Fvalidapp.lol%2Finvite%2Fdemo");
     assert.equal(messagesLink(null, "x"), "sms:?&body=x");
+});
+
+test("an invite from Contacts says who it is from, once, before the link; without a name it is only the link", () => {
+    assert.equal(contactMessage(" Maya "), "It's Maya! Join me on Valid:");
+    for (const name of ["", "  ", null, undefined]) assert.equal(contactMessage(name), "");
+});
+
+/** The address as the browser hands it on (new URL is the browsers' own parser), read the two ways phones read it. */
+const readers = {
+    // iPhone: the address is split first, then the text is decoded.
+    apple: (href) => decodeURIComponent(new URL(href).search.split("&").find((part) => part.startsWith("body=")).slice(5)),
+    // Android's Messages: all of it is decoded, then split, then the text is decoded again as a form's.
+    android(href) {
+        const all = decodeURIComponent(new URL(href).href.slice("sms:".length));
+        const part = all.slice(all.indexOf("?") + 1).split("&").find((item) => item.startsWith("body="));
+        return decodeURIComponent(part.slice(5).replaceAll("+", " "));
+    },
+};
+
+test("the whole name and a working link arrive, however the phone reads the address", async () => {
+    const link = "https://validapp.lol/invite/tok_-1";
+    const names = [["Maya"], ["D'Arcy"], ["Zoë 🌸"], ["👩🏽‍🚀"], ["Mary Ann"], ["Mo & Jo", "Mo ＆ Jo"], ["100% Kit", "100％ Kit"], ["A+", "A＋"], ["body=#?"]];
+    for (const phone of ["apple", "android"]) {
+        const text = async (from) => {
+            globalThis.window = {};
+            const host = { [phone]: true, demoMode: true, createTrackedInvite: async () => ({ share_url: link, sent() {} }) };
+            try {
+                await (await inviteByText(host, { phone: "4155550111", from })).opened;
+                return window.__validOpenedMessages;
+            } finally { delete globalThis.window; }
+        };
+        for (const [name, onAndroid = name] of names) {
+            const [href, ...more] = await text(name);
+            assert.equal(more.length, 0);
+            assert.ok(href.startsWith("sms:+14155550111?&body="));
+            assert.equal(readers[phone](href), `It's ${phone === "android" ? onAndroid : name}! Join me on Valid: ${link}`);
+        }
+        for (const name of ["  ", undefined]) assert.deepEqual(await text(name), [messagesLink("4155550111", link)]);
+    }
 });
 
 test("Open in Chrome keeps the page, the invite and a waiting link, and falls back to the store", () => {

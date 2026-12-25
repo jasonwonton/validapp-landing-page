@@ -1,6 +1,17 @@
 // An Invite that opens Messages to one person with the tracked link filled in
-// (iOS InviteService: the message is just the link). The person sends it;
-// nothing is ever sent from here.
+// (iOS InviteService). From Contacts it says who it is from first; every other
+// invite is just the link. The person sends it; nothing is ever sent from here.
+
+/** InviteService.contactMessage(from:), the words before the link. No first name: only the link goes. */
+export const contactMessage = (firstName) => {
+    const name = String(firstName ?? "").trim();
+    return name && `It's ${name}! Join me on Valid:`;
+};
+
+// Android's Messages decodes the whole address before it looks for the text, so
+// even an encoded & in a name ends the message there, without the link, and a %
+// or + is decoded twice. Their full-width twins look the same and arrive.
+const forAndroid = (words) => words.replace(/[&%+]/g, (mark) => String.fromCharCode(mark.charCodeAt(0) + 0xFEE0));
 
 /** The one form iPhone and Android both read. */
 export const messagesLink = (phone, text) => `sms:${phone ? `+1${String(phone).replace(/\D/g, "").slice(-10)}` : ""}?&body=${encodeURIComponent(text)}`;
@@ -33,15 +44,18 @@ export function openMessages({ demoMode }, phone, text, signal) {
  * Creates the invite and opens Messages. Answers a promise that says whether
  * Messages opened; only then is the invite recorded as sent, to that number
  * (as the iPhone does), so a friend who joins is credited. Without a number
- * the person picks who gets it in Messages.
- * @param {{ createTrackedInvite: Function, apple: boolean, demoMode?: boolean }} host
+ * the person picks who gets it in Messages. `from`, on an invite from Contacts,
+ * is the signed-in person's own first name.
+ * @param {{ createTrackedInvite: Function, apple: boolean, android?: boolean, demoMode?: boolean }} host
  */
-export async function inviteByText(host, { phone, surface = "contact_row", godMode = false, current = () => true, signal }) {
+export async function inviteByText(host, { phone, from, surface = "contact_row", godMode = false, current = () => true, signal }) {
     const invite = await host.createTrackedInvite(host.apple ? "imessage" : "other", godMode ? { godMode, surface } : { surface });
     if (!current()) return { opened: Promise.resolve(false) };
     if (!invite?.share_url) throw new Error("Couldn't create your invite link. Please try again.");
+    const words = contactMessage(from);
+    const text = words ? `${host.android ? forAndroid(words) : words} ${invite.share_url}` : invite.share_url;
     return {
-        opened: openMessages(host, phone, invite.share_url, signal).then((took) => {
+        opened: openMessages(host, phone, text, signal).then((took) => {
             if (took) void invite.sent(phone ? [phone] : []);
             return took;
         }),

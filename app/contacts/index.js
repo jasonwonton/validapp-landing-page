@@ -35,6 +35,7 @@ const refusalOf = (error) => limitOf(error) || (error?.status === 403 && typeof 
  * @param {() => object} host.getAPI
  * @param {boolean} host.demoMode
  * @param {() => string|null} host.userId
+ * @param {() => string|undefined} host.firstName the signed-in person's own, for the text to someone they invite
  * @param {() => (() => boolean)} host.scope whether the same account is still signed in
  * @param {() => object} host.config
  * @param {() => boolean} host.pickerSupported
@@ -277,7 +278,7 @@ export function createContacts(host) {
         }
         button.disabled = true;
         try {
-            const { opened } = await inviteByText(host, { phone, current });
+            const { opened } = await inviteByText(host, { phone, from: host.firstName(), current });
             button.disabled = false;
             if (await opened) invited();
         } catch (error) {
@@ -321,7 +322,7 @@ export function createContacts(host) {
     }
 
     /** Messages to one person picked on the Contacts screen, with a link of their own. */
-    const text = (phone, attempt) => inviteByText(host, { phone, ...attempt });
+    const text = (phone, attempt) => inviteByText(host, { phone, from: host.firstName(), ...attempt });
 
     const screen = createContactsScreen(host, { settings, invite, text, isBlocked, reward, contactCard });
 

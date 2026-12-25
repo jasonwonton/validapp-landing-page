@@ -18,6 +18,9 @@ async function openContacts(page) {
     return screen;
 }
 
+/** The message in an address, as this browser hands it on. */
+const textOf = (link) => decodeURIComponent(new URL(link).search.split("&body=")[1]);
+
 test("Choose Friends: names at once, then Add and Invite, and everyone is in the app without a reload", async ({ page }) => {
     await signIn(page, "web");
     const screen = await openContacts(page);
@@ -43,12 +46,13 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
     await row("Lena Ortiz").getByRole("button", { name: /^Add/ }).click();
     await expect(row("Lena Ortiz")).toContainText("Requested");
 
-    // Messages to that person with the tracked link; the person sends it.
+    // Messages to that person, from Jules, with the tracked link; the person sends it.
     await row("Zara Novak").getByRole("button", { name: "Invite Zara Novak" }).click();
     await expect(row("Zara Novak")).toContainText("Invited");
     const opened = await page.evaluate(() => window.__validOpenedMessages);
     expect(opened).toHaveLength(1);
-    expect(opened[0]).toMatch(/^sms:\+14155550123\?&body=https%3A%2F%2Fvalidapp\.lol%2Finvite%2F/);
+    expect(opened[0]).toMatch(/^sms:\+14155550123\?&body=/);
+    expect(textOf(opened[0])).toMatch(/^It's Jules! Join me on Valid: https:\/\/validapp\.lol\/invite\/[\w-]+$/);
     await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(1);
 
     await sheet.getByRole("button", { name: "Done" }).click();
@@ -133,10 +137,32 @@ test("Contacts: pick several, then Messages for one person at a time, each with 
     await expect(screen.getByRole("button", { name: "Choose More Friends" })).toBeVisible();
     await expect(screen.getByText("Invited")).toHaveCount(3);
     const opened = await messages(page);
-    expect(opened.map((link) => link.match(/^sms:\+1(\d{10})\?&body=https%3A%2F%2Fvalidapp\.lol%2Finvite%2F[\w-]+$/)?.[1])).toEqual(["4155550123", "4155550125", "4155550124"]);
+    expect(opened.map((link) => link.match(/^sms:\+1(\d{10})\?&body=/)?.[1])).toEqual(["4155550123", "4155550125", "4155550124"]);
+    // Who it is from, never who it is to.
+    for (const link of opened) expect(textOf(link)).toMatch(/^It's Jules! Join me on Valid: https:\/\/validapp\.lol\/invite\/[\w-]+$/);
     expect(new Set(opened.map((link) => link.split("body=")[1])).size).toBe(3);
     await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(3);
 });
+
+for (const [name, words] of [["  Mo & D'Arcy 🌸 ", "It's Mo ＆ D'Arcy 🌸! Join me on Valid: "], [" ", ""]]) {
+    test(`Contacts: the text is ${words ? "from them, whatever is in their name" : "only the link without a first name"}`, async ({ page }) => {
+        await actAs(page, CHROME_PHONE);
+        await page.goto("/app/?demo=1&signin=1&recap=off&webcontacts=web");
+        await page.evaluate(async (first_name) => {
+            const { DemoAPI } = await import("/app/demo-api.js");
+            const { getProfile } = DemoAPI.prototype;
+            DemoAPI.prototype.getProfile = async function (id) { return { ...(await getProfile.call(this, id)), ...(id === this.user.id && { first_name }) }; };
+        }, name);
+        await page.getByRole("button", { name: "Sign in", exact: true }).click();
+        const screen = await chooseThree(page);
+        await screen.getByRole("checkbox", { name: "Mila Fontaine" }).click();
+        await screen.getByRole("button", { name: "Invite 1" }).click();
+        await expect.poll(async () => (await messages(page)).length).toBe(1);
+        const text = textOf((await messages(page))[0]);
+        expect(text.replace(/https:\/\/validapp\.lol\/invite\/[\w-]+$/, "")).toBe(words);
+        expect(text).toMatch(/https:/);
+    });
+}
 
 test("Contacts: without a number to text there is nothing to pick, and Invite stays", async ({ page }) => {
     await actAs(page, CHROME_PHONE);
