@@ -13,7 +13,11 @@
 // #2409 is deployed), ingestfail (the conversion fails media_unreadable),
 // soundfail (a sound's bytes can't be read), soundgone (409 sound_unavailable
 // on create), soundsearchfail (searching sounds answers 503), nosounds (no
-// sound anywhere).
+// sound anywhere), late (your own grid has a new post only from its third read),
+// lost (the post is made, but its answer never arrives).
+// `window.__validForYouPostHealed = true` ends putfail, limit and lost.
+
+import { usePostDemo } from "./setup-demo.js";
 
 const FIXTURES = "/tests/fixtures/for-you";
 const MAIN = "d4000000-0000-4000-8000-000000000001";
@@ -69,6 +73,18 @@ export function createPostDemo({ getUserId }) {
     const sessions = new Map();
     const ingests = new Map();
     const tones = new Map();
+    const pictures = new Map();
+    const reads = new Map();
+    // Your own grid's list (setup-demo.js), newest first.
+    usePostDemo((identityId, { counting = false } = {}) => posts.filter((post) => {
+        if (post.identity !== identityId) return false;
+        if (!counting) reads.set(post.id, (reads.get(post.id) || 0) + 1);
+        return !cases.has("late") || reads.get(post.id) > 2;
+    }).reverse().map((post) => ({
+        id: post.id, kind: post.kind, caption: post.caption, audience: post.audience,
+        counts: { views: 0, likes: 0, comments: 0, shares: 0, tries: 0, saves: 0 },
+        media: pictures.get(post.id).map((url) => ({ url, thumbnail_url: url, content_type: "image/jpeg", width: 1080, height: 1920, variants: [], request_headers: {} })),
+    })));
     const ingestStatus = (ingest) => ({
         ingest_id: ingest.ingest_id, purpose: "profile_post", media_kind: "video", view_once: false, state: ingest.state,
         segments: ingest.segment ? [ingest.segment] : [], failure_code: ingest.failure_code ?? null, failure_message: ingest.failure_message ?? null,
@@ -193,7 +209,7 @@ export function createPostDemo({ getUserId }) {
         if ((match = p.match(/\/posting-identities\/([^/]+)\/posts$/)) && method === "POST") {
             creates += 1;
             if (cases.has("flaky") && creates === 1) throw error(503, "Valid is temporarily unavailable. Please try again in a moment.");
-            if (cases.has("limit")) {
+            if (cases.has("limit") && !window.__validForYouPostHealed) {
                 const resets = new Date(Date.now() + 3 * 3600_000);
                 throw Object.assign(error(429, { code: "posts_rate_limited", message: "You've reached today's post limit.", resets_at: resets.toISOString() }), { retryAfterSeconds: 3 * 3600 });
             }
@@ -207,6 +223,8 @@ export function createPostDemo({ getUserId }) {
             if (body.kind === "video" && body.media_asset_ids.some((id) => sessions.get(id)?.contentType !== "video/mp4")) throw error(422, { code: "media_invalid" });
             if (!known) posts.push({ id: body.post_id, identity: identity.id, kind: body.kind, media: body.media_asset_ids.length, caption: body.caption, audience, comments_from: body.comments_from ?? null,
                 texts: body.text_overlays?.length || 0, sound_id: body.sound_id ?? null });
+            if (!known) pictures.set(body.post_id, body.media_asset_ids.map((id) => sessions.get(id)?.picture || null));
+            if (cases.has("lost") && !window.__validForYouPostHealed) throw error(0, null, "Check your connection.");
             return { id: body.post_id, kind: body.kind, caption: body.caption, audience, owner: { user_id: identity.id, identity_kind: "alt", username: identity.username, is_mine: true }, media: [] };
         }
         throw error(404, { message: "Not found" });
@@ -216,7 +234,7 @@ export function createPostDemo({ getUserId }) {
         requests.push({ method: "PUT", path: session.upload_url, body: null });
         await delay(cases.has("slowput") ? 4000 : 30);
         if (signal?.aborted) throw Object.assign(error(0, null, "The media upload was cancelled."), { cancelled: true });
-        if (cases.has("putfail")) throw error(0, null, "The media could not be uploaded. Check your connection.");
+        if (cases.has("putfail") && !window.__validForYouPostHealed) throw error(0, null, "The media could not be uploaded. Check your connection.");
         const head = new Uint8Array(await blob.slice(0, 65536).arrayBuffer());
         // An EXIF block ("Exif\0\0" in an APP1 segment) anywhere in the head.
         const exif = head.some((byte, at) => byte === 0x45 && head[at + 1] === 0x78 && head[at + 2] === 0x69 && head[at + 3] === 0x66 && head[at + 4] === 0 && head[at + 5] === 0);
@@ -233,6 +251,7 @@ export function createPostDemo({ getUserId }) {
         const kept = sessions.get(id);
         uploads.push({ session: id, thumbnail: thumb, type: blob.type, size: blob.size, jpeg: head[0] === 0xff && head[1] === 0xd8, exif, contentType: session.required_headers?.["Content-Type"] });
         if (kept && blob.size !== (thumb ? kept.thumbSize : kept.size)) throw error(400, { code: "size_mismatch" });
+        if (kept && blob.type.startsWith("image/")) kept.picture = URL.createObjectURL(blob);
         onProgress?.(1);
     }
 

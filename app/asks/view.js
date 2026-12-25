@@ -1,7 +1,7 @@
 // Ask Me Received / Sent and Hidden askers: markup only. Every string comes
 // from model.js COPY; every value passes through `escapeHTML`.
 
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { COPY, SEGMENTS, sentDetail, sentRow } from "./model.js";
 
 /**
@@ -40,7 +40,7 @@ export function sentRowMarkup(item, { escapeHTML, avatarMarkup, relativeTime }) 
         + `<span class="anonymous-row-copy">${title}`
         + `<button class="ask-sent-open" type="button" data-ask-sent="${id}"><span class="anonymous-row-message">${escapeHTML(row.text)}</span>`
         + `<span class="anonymous-row-meta"><span>${escapeHTML(row.caption)}</span><time>${escapeHTML(relativeTime(row.timestamp))}</time></span></button></span>`
-        + `<button class="ask-sent-chevron anonymous-row-state" type="button" data-ask-sent="${id}" aria-label="${COPY.openMessage}">›</button>`
+        + `<button class="ask-sent-chevron anonymous-row-state" type="button" data-ask-sent="${id}" aria-label="${COPY.openMessage}">${uiIcon("next")}</button>`
         + `</article>`;
 }
 

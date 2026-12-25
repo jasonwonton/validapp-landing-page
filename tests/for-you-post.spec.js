@@ -988,7 +988,12 @@ test("Drafts: opening from the profile preserves a video reply's target", async 
     await nextFromClips(page);
     await expect(page.locator("[data-fy-step-caption]")).toHaveAttribute("aria-label", "Caption, reply");
     await page.locator("[data-fy-step-post]").click();
-    await expect(page.locator(".fy-post-status")).toContainText("Posted to For You", { timeout: 20_000 });
+    // Back on the grid it was posted from: its own tile says it, not the pill.
+    const own = page.locator(".fy-profile-screen .fy-grid > .fy-tile").first();
+    await expect(own).toHaveAccessibleName("Posting…");
+    await expect(own.locator("img")).toHaveCount(1);
+    await expect(own).toHaveAccessibleName(/^Post by @/, { timeout: 20_000 });
+    await expect(page.locator(".fy-post-status")).toHaveCount(0);
     const create = (await demo(page)).requests.find((request) => request.method === "POST" && request.path.endsWith("/posts"));
     expect(create.body).toMatchObject({ kind: "video", reply_to_comment_id: "c-1" });
     await expect(tile).toHaveCount(0);

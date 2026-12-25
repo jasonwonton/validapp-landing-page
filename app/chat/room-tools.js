@@ -1,12 +1,12 @@
 // Room interactions that are not needed to paint a chat, loaded when a room
 // opens: the swipe-to-reveal time lane, voice players and the report flow.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { setRuntimeStyles, clearRuntimeStyles } from "../runtime-style.js";
 import { confirmSheet } from "../ui-dialogs.js";
 import { SAFETY_FLOWS_UNAVAILABLE } from "../safety/person-safety.js";
 import { userMessage } from "../user-message.js";
 import { voiceBars, voicePath } from "./voice-interaction.js";
-import { HOLD_MS } from "./message-lift.js";
+import { HOLD_MS, hideReplyArrow, showReplyArrow } from "./message-lift.js";
 
 const VOICE_SPEEDS = [1, 1.5, 2];
 
@@ -44,7 +44,10 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
         if (!g) return;
         clearTimeout(g.timer);
         g.row?.classList.remove("is-save-hold", "is-replying");
-        if (g.mode === "reply") clearRuntimeStyles(g.row, "--chat-reply-offset");
+        if (g.mode === "reply") {
+            clearRuntimeStyles(g.row, "--chat-reply-offset");
+            hideReplyArrow(g.row);
+        }
         if (g.mode === "time") reveal(0, !reduceMotion());
         if (g.mode) suppressClickUntil = performance.now() + 200;
     }
@@ -73,7 +76,8 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
         const previous = allowed && tap?.id === row.dataset.messageId ? tap : null;
         cancelTap();
         const g = gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, row, actions, allowed, previous, start: performance.now() };
-        if (target !== timeline || g.x <= 24) return;
+        // Beside a reply's short bubble is still its row, which is as wide as the quote above it.
+        if ((target !== timeline && !target.matches("[data-message-id]:has(> .chat-reply-preview)")) || g.x <= 24) return;
         // Bind the blank side to the original row before incoming messages
         // shift the timeline. A hold never retargets a different person.
         const beside = [...timeline.querySelectorAll(":scope > [data-message-id]")].find(el => {
@@ -91,6 +95,7 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
             g.actions = hold;
             g.timer = setTimeout(finish, 800);
             beside.classList.add("is-save-hold");
+            window.ValidPreferences?.haptic?.("selection");
         }, press);
     });
     timeline.addEventListener("pointermove", event => {
@@ -113,7 +118,11 @@ export function bindTimelineGestures(timeline, { width = 86, actionsFor }) {
             } else g.mode = "time";
             try { timeline.setPointerCapture(event.pointerId); } catch (_) { /* Already released. */ }
         }
-        if (g.mode === "reply") setRuntimeStyles(g.row, { "--chat-reply-offset": Math.min(Math.max(0, dx * .72), 68) + "px" });
+        if (g.mode === "reply") {
+            const offset = Math.min(Math.max(0, dx * .72), 68);
+            showReplyArrow(g.row, offset);
+            setRuntimeStyles(g.row, { "--chat-reply-offset": offset + "px" });
+        }
         if (g.mode === "time") reveal(Math.min(width, Math.max(0, -dx)), false);
     });
     timeline.addEventListener("pointerup", event => {
@@ -298,7 +307,7 @@ export async function reportChatFlow({ api, viewerId, photosEnabled = false, cha
     if (!await flows.reportChat({ api, viewerId, chatName, photosEnabled, submit, userMessage })) return false;
     haptic?.("success");
     const leaving = await confirmSheet({
-        title: "Report submitted",
+        title: "Report submitted", card: true,
         message: `Your report about ${chatName} was sent for review. Would you also like to leave ${isGroup ? "this group" : "this chat"}?`,
         confirmLabel: isGroup ? "Leave Group" : "Leave & Delete",
         cancelLabel: "Stay",

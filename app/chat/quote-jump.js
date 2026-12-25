@@ -106,6 +106,7 @@ export function createQuoteJumps({ timeline, states, scope, busy, has, cursor, f
         const outcome = await find(own);
         if (search !== own) return;
         if (own.scope !== scope()) return end(own);
+        if (outcome === "unavailable") window.ValidPreferences?.haptic?.("warning");
         if (outcome !== "found") return end(own, outcome);
         search = null;
         states.delete(id);

@@ -5,6 +5,7 @@
 // a post that is gone or private says so (ForYouPostMissing). The words are
 // the iPhone's.
 
+import { uiIcon } from "../ui-icons-more.js";
 import { COPY } from "./model.js";
 import { ICONS, esc } from "./view.js";
 import { createPostPlayer } from "./controller.js";
@@ -21,7 +22,7 @@ export const POST_ROUTE_COPY = Object.freeze({
     unavailableTitle: "This post isn't available",
 });
 
-const ICON_EYE_SLASH = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5.5c4.6 0 8.3 3.3 9.5 6.5-.5 1.3-1.4 2.6-2.6 3.8M6.2 7.3C4.5 8.5 3.2 10.2 2.5 12c1.2 3.2 4.9 6.5 9.5 6.5 1.6 0 3.1-.4 4.4-1.1" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 4l16 16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+const ICON_EYE_SLASH = uiIcon("eye-slash", "fy-icon");
 
 /** The state for a failed read: `{ title, detail, icon, retry }`. */
 export function postMissing(error) {

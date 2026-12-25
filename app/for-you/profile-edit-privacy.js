@@ -4,6 +4,7 @@ import { forYouConfig, forYouUserId } from "./profile-gate.js";
 import { ICONS, esc } from "./view.js";
 import { noticeMarkup } from "./setup.js";
 import { EDIT_COPY } from "./profile-edit-model.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 const messageRows = [
     ["everyone", "Everyone", "Anyone on For You can send you up to 3 messages as a request."],
@@ -23,7 +24,7 @@ function options(rows, current, busy) {
     return rows.map(([key, title, detail]) => `<button type="button" class="fy-privacy-option" data-haptic="selection" data-pick="${key}"
         aria-pressed="${current === key}" ${busy ? "disabled" : ""}>
         <span>${esc(title)}<small>${esc(detail)}</small></span>
-        <i aria-hidden="true">${current === key ? ICONS.check : ""}</i>
+        <i aria-hidden="true">${uiIcon(current === key ? "checkmark-circle-filled" : "circle-outline")}</i>
     </button>`).join("");
 }
 

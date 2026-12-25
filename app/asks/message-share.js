@@ -1,7 +1,7 @@
 // Sharing an opened Ask Me message (iOS AnonymousQuestionDetailView's share bar and
 // AskInboxModel): the link for the Story's Link Sticker, its notices, the count of
 // shares, and "Copy my Ask Me link". app.js draws the picture and hands it over.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 const LINK_COPIED = "Your Ask Me link is copied — paste it as a Link Sticker.";
 const LINK_COPIED_INSTAGRAM = "Link copied — go back to Instagram and paste it as a Link Sticker.";

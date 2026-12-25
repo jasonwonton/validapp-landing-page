@@ -6,7 +6,7 @@
 //   const choice = await openSendTo({ api, userId, config, mode: "capture", startsWithStory: true });
 //   if (choice) queue(choice.story, choice.tags, choice.chatIds);
 import { schoolPeople } from "../classmate-directory.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from "../media-url.js";
 import { escapeChatHTML as escapeHTML, isGroupChatSummary, normalizeChat, safeMediaURL, streakAtRisk, streakBroken, streakTimeLeft } from "../chat/models.js";
 import { streakLabelMarkup } from "../chat/inbox-status.js";
@@ -206,7 +206,7 @@ export function openSendTo({
             </div>
             <footer class="send-to-bar">
                 <p class="send-to-summary" hidden></p>
-                <button type="button" class="send-to-send" data-send-to-confirm disabled><span class="send-to-send-title"></span><span class="send-to-send-disc" aria-hidden="true">${uiIcon("send")}</span></button>
+                <button type="button" class="send-to-send" data-haptic="manual" data-send-to-confirm disabled><span class="send-to-send-title"></span><span class="send-to-send-disc" aria-hidden="true">${uiIcon("send")}</span></button>
                 <p class="send-to-caption" hidden></p>
             </footer>
         </div>`;
@@ -301,7 +301,7 @@ export function openSendTo({
         let rows = "";
         if (last.length) {
             const chats = chatById();
-            rows += groupRow("last", "Same as last time", lastTimeSubtitle(last.map((chatId) => chats.get(chatId).display_name)), "clock", allSelected(last));
+            rows += groupRow("last", "Same as last time", lastTimeSubtitle(last.map((chatId) => chats.get(chatId).display_name)), "clock-back", allSelected(last));
         }
         if (all.length > 1) {
             const on = allSelected(all);
@@ -355,7 +355,7 @@ export function openSendTo({
         const slot = $(".send-to-story-slot");
         if (memento || !allowsStory) { slot.innerHTML = ""; return; }
         const tags = state.tags.length;
-        slot.innerHTML = `<button type="button" class="send-to-row send-to-story ${state.story ? "selected" : ""}" data-send-to-story aria-pressed="${state.story}" aria-label="My Story" aria-description="${state.story ? "Selected" : "Not selected"}"><span class="send-to-avatar send-to-story-icon" aria-hidden="true">${uiIcon("circle-dashed")}</span><span class="send-to-row-copy"><strong>My Story</strong><small>Your school sees it for 24 hours</small></span>${mark(state.story)}</button>${state.story ? `<button type="button" class="send-to-tag-row" data-send-to-tags${state.loading || state.peopleFailed ? " disabled" : ""}>${uiIcon("person-badge-plus")}<span>${tags ? `Tagged ${tags}` : "Tag classmates"}</span>${uiIcon("next")}</button>` : ""}`;
+        slot.innerHTML = `<button type="button" class="send-to-row send-to-story ${state.story ? "selected" : ""}" data-send-to-story aria-pressed="${state.story}" aria-label="My Story" aria-description="${state.story ? "Selected" : "Not selected"}"><span class="send-to-avatar send-to-story-icon" aria-hidden="true">${uiIcon("circle-dashed")}</span><span class="send-to-row-copy"><strong>My Story</strong><small>Your school sees it for 24 hours</small></span>${mark(state.story)}</button>${state.story ? `<button type="button" class="send-to-tag-row" data-send-to-tags${state.loading || state.peopleFailed ? " disabled" : ""}>${uiIcon("person-circle-plus")}<span>${tags ? `Tagged ${tags}` : "Tag classmates"}</span>${uiIcon("next")}</button>` : ""}`;
     }
 
     function renderList() {

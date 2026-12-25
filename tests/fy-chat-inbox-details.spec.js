@@ -43,7 +43,7 @@ test("For You inbox keeps verification, unread details and time visible on narro
     await expect(first.locator("em")).toHaveText("99+");
     await expect(first.locator(".dm-row")).toHaveAccessibleName(/135 unread/);
     await expect(first.locator("[data-row-menu]")).toHaveAccessibleDescription("@leo_on_keys");
-    await expect(first.locator(".dm-row > svg")).toBeVisible();
+    await expect(first.locator(".dm-muted svg")).toBeVisible();
     await expect(rows.nth(1).locator(".dm-request-tag")).toHaveText("Request");
     await expect(rows.nth(1).locator('[aria-label="You can’t message right now"]')).toBeVisible();
     await expect(rows.nth(1).locator('time, [aria-label="School email verified"]')).toHaveCount(0);

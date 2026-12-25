@@ -1,6 +1,7 @@
 // Fetches the camera reader (about 9 MB, once) into the browser's own cache before it is
 // needed, so a game starts soon after the tap. Before a tap it is a guess, so it stays out
 // of the way: never with data saver on, on a slow line, or while the page is still loading.
+import { cameraGamesOn } from './compat.js';
 import { downloadPackage } from './package.js';
 import { BODY_MODEL, FACE_MODEL, HAND_MODEL, PROGRAM, READER } from './reader-files.js';
 import { TRACKER_URL } from './tracker-asset.js';
@@ -49,7 +50,7 @@ const quiet = () => new Promise(resolve => {
 
 /** A guess at what the player taps next: the reader these games need, one file at a time, then the first few games. */
 export async function loadAhead(releases) {
-    if (slowLine()) return;
+    if (!cameraGamesOn() || slowLine()) return;
     await quiet();
     try {
         for (const url of new Set(releases.flatMap(release => readerFiles(watching(release))))) await get(url, true);

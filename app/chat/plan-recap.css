@@ -6,10 +6,10 @@
     font: inherit; color: var(--ink); cursor: pointer;
 }
 .chat-recap-card i { grid-row: span 2; display: grid; place-items: center; height: 52px; border-radius: 50%; background: var(--white); font: normal 34px/1 sans-serif; }
-.chat-recap-card strong, .plan-recap header strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 1rem; line-height: 1.2; overflow-wrap: anywhere; }
+.chat-recap-card strong, .plan-recap header strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-block: .2em .05em; margin-block: -.2em -.05em; font-size: 1rem; overflow-wrap: anywhere; }
 .chat-recap-card small { grid-column: 2; display: flex; align-items: center; gap: 5px; color: var(--dark-teal); font-size: .875rem; }
 .chat-recap-card > svg { grid-area: 1/3/3; color: var(--muted); }
-.chat-recap-card svg { width: 17px; height: 17px; }
+.chat-recap-card svg { width: 17.5px; height: 17.5px; --weight: 6.4; }
 dialog.plan-recap {
     position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none;
     margin: 0; border: 0; padding: 0; border-radius: 0; background: #000; color: white;
@@ -21,10 +21,10 @@ dialog.plan-recap {
 .plan-recap footer { justify-content: space-between; padding-bottom: calc(12px + var(--safe-bottom, 0px)); }
 .plan-recap button { color: white; border: none; border-radius: 24px; padding: 0 12px; min-height: 44px; min-width: 44px; font: inherit; background: #252525; cursor: pointer; }
 .plan-recap button:disabled { opacity: .36; }
-.plan-recap button svg { width: 20px; height: 20px; vertical-align: middle; }
+.plan-recap button svg { width: 25px; height: 25px; vertical-align: middle; }
 .plan-recap section { display: grid; place-items: center; position: relative; min-height: 0; touch-action: pan-y pinch-zoom; user-select: none; }
 .plan-recap section img { width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; -webkit-user-drag: none; }
-.plan-recap section [data-swap] { position: absolute; bottom: 12px; background: #000b; }
+.plan-recap section [data-swap] { position: absolute; bottom: 12px; display: inline-flex; align-items: center; gap: 8px; background: #000b; }
 .plan-recap [role=status] { margin: auto; position: relative; padding: 12px; background: #000b; }
 .plan-recap [role=status]:empty { display: none; }
 .plan-recap footer div { flex: 1; overflow-wrap: anywhere; }

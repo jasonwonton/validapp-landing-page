@@ -1,5 +1,5 @@
 import { mediaImageMarkup } from "../media-url.js";
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { userMessage } from "../user-message.js";
 import { compactChatTime, displayMember, escapeChatHTML as esc, safeMediaURL } from "./models.js";
 

@@ -91,10 +91,10 @@ test("the feed pages in, plays with sound as on the iPhone, and every call carri
     await expect(page.locator(".fy-layer [data-fy-mode=for-you]")).toHaveAttribute("aria-pressed", "true");
     await expect.poll(async () => page.locator("video.fy-video").first().evaluate((video) => !video.paused && !video.muted)).toBe(true);
     await expect(page.locator(".fy-sound-hint:visible")).toHaveCount(0);
-    // At most three video elements, however far the viewer goes.
+    // At most four video elements (POOL_SIZE in player.js), however far the viewer goes.
     await swipeTo(page, 3);
     await expect.poll(async () => (await debug(page)).posts.length).toBe(12);
-    expect(await page.locator("video").count()).toBeLessThanOrEqual(3);
+    expect(await page.locator("video").count()).toBeLessThanOrEqual(4);
     const { requests } = await debug(page);
     const pages = requests.filter((request) => request.path.includes("/for-you?"));
     expect(pages[0].path).toContain("ring=for_you");
@@ -549,7 +549,7 @@ test("the header row: a slot each side of the switch; with all three buttons in 
     await expect.poll(async () => Math.abs((await page.locator(".fy-switch-host .fy-mode-switch").boundingBox()).x - after.x)).toBeLessThan(1.5);
 });
 
-test("double-tap to like gives one medium pulse, never a generic pair or a watch-only like pulse", async ({ page }) => {
+test("double-tap to like gives one light pulse at the pop, never a generic pair or a watch-only like pulse", async ({ page }) => {
     await page.addInitScript(() => {
         Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android test browser" });
         window.pulses = [];
@@ -561,7 +561,8 @@ test("double-tap to like gives one medium pulse, never a generic pair or a watch
         await page.waitForTimeout(100);
         await page.evaluate(() => { window.pulses = []; });
         await post.locator("[data-fy-tap]").dblclick();
-        expect(await page.evaluate(() => window.pulses)).toEqual(mode === "1" ? [[22]] : []);
+        await page.waitForTimeout(200);
+        expect(await page.evaluate(() => window.pulses)).toEqual(mode === "1" ? [[15]] : []);
     }
 });
 

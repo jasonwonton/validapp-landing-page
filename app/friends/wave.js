@@ -11,6 +11,7 @@
 // the pointer or focus is on it (the iPhone keeps it 30 s under VoiceOver;
 // a browser can't tell a screen reader is on), and an Add made from the
 // keyboard puts focus on Wave so it can be reached at all.
+import { uiIcon } from "../ui-icons-more.js";
 
 export const WAVE = "\u{1F44B}";
 export const WAVE_COPY = Object.freeze({
@@ -56,8 +57,8 @@ export function waveAnnouncement(nudge) {
 export const waveLabel = (nudge) => (nudge.request.firstName ? `Wave at ${nudge.request.firstName}` : "Wave");
 export const showsWave = (nudge) => nudge.request.canWave && nudge.phase !== "waved";
 
-const ICON_CHECK = '<svg class="wave-toast-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="m7.5 12.3 3 3 6-6.3" fill="none" stroke="var(--white)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const ICON_WARNING = '<svg class="wave-toast-icon warning" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 6.8v6.4" stroke="var(--white)" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="17" r="1.5" fill="var(--white)"/></svg>';
+const ICON_CHECK = uiIcon("checkmark-circle-filled", "wave-toast-icon");
+const ICON_WARNING = uiIcon("alert-circle-filled", "wave-toast-icon warning");
 
 function escapeText(value) {
     return String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);

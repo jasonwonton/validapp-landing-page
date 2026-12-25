@@ -1,47 +1,51 @@
 // For You markup. Behaviour hooks are `data-fy-*` attributes only; classes
 // are presentation and may change freely.
 
+import { photoBlank, photoOf } from "./photos.js";
 import {
     COPY, followBadge, formatShort, isVideoPost, likeCount, likedByLine, ownerLine, relationTag, spokenCount,
 } from "./model.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 export const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 
-const svg = (body, viewBox = "0 0 24 24") => `<svg class="fy-icon" viewBox="${viewBox}" aria-hidden="true" focusable="false">${body}</svg>`;
+const shared = (name) => uiIcon(name, "fy-icon");
+// The app's one icon family (ui-icons.js). Each note names the iPhone's symbol.
 export const ICONS = {
-    repost: svg('<path d="M4 11V9a3 3 0 0 1 3-3h11m0 0-3-3m3 3-3 3M20 13v2a3 3 0 0 1-3 3H6m0 0 3 3m-3-3 3-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'),
-    heart: svg('<path d="M12 21.2 10.6 20C5.4 15.3 2 12.2 2 8.4 2 5.3 4.4 3 7.4 3c1.7 0 3.4.8 4.6 2.1C13.2 3.8 14.9 3 16.6 3 19.6 3 22 5.3 22 8.4c0 3.8-3.4 6.9-8.6 11.6L12 21.2Z" fill="currentColor"/>'),
-    comment: svg('<path d="M12 3c5.5 0 9.5 3.6 9.5 8.2 0 4.6-4 8.2-9.5 8.2-1 0-2-.1-2.9-.4L4 21l1.3-4.2C3.5 15.3 2.5 13.4 2.5 11.2 2.5 6.6 6.5 3 12 3Z" fill="currentColor"/><circle cx="7.8" cy="11.2" r="1.3" fill="#000" opacity=".55"/><circle cx="12" cy="11.2" r="1.3" fill="#000" opacity=".55"/><circle cx="16.2" cy="11.2" r="1.3" fill="#000" opacity=".55"/>'),
-    // SF Symbol arrowshape.turn.up.right.fill (ForYouRail.swift's Share).
-    share: svg('<path d="M13.5 4.5v4C6.8 9 3.5 13.2 3 19.5c2.2-3.3 5.3-4.8 10.5-4.8v4.3L21 11.8l-7.5-7.3Z" fill="currentColor"/>'),
-    more: svg('<circle cx="5" cy="12" r="2.1" fill="currentColor"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/><circle cx="19" cy="12" r="2.1" fill="currentColor"/>'),
-    play: svg('<path d="M7 4.5v15l12.5-7.5L7 4.5Z" fill="currentColor"/>'),
-    muted: svg('<path d="M3 9.5h3.8L11.5 5v14l-4.7-4.5H3v-5Z" fill="currentColor"/><path d="m15.5 9.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>'),
-    plus: svg('<path d="M12 6v12M6 12h12" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/>'),
-    check: svg('<path d="m6.5 12.5 3.5 3.5 7.5-8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
-    person: svg('<circle cx="12" cy="12" r="11" fill="currentColor" opacity=".35"/><circle cx="12" cy="9.5" r="4" fill="currentColor"/><path d="M4.8 19.2c1.6-3 4.1-4.4 7.2-4.4s5.6 1.4 7.2 4.4" fill="currentColor"/>'),
-    close: svg('<path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/>'),
-    back: svg('<path d="M15 5 8 12l7 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
-    eye: svg('<path d="M12 5.5c4.6 0 8.3 3.3 9.5 6.5-1.2 3.2-4.9 6.5-9.5 6.5S3.7 15.2 2.5 12C3.7 8.8 7.4 5.5 12 5.5Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/>'),
-    flag: svg('<path d="M5 21V4m0 0h11l-2 4 2 4H5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
-    heartSlash: svg('<path d="M12 20.5 10.6 19.3C5.6 14.8 2.5 12 2.5 8.4 2.5 5.6 4.7 3.5 7.4 3.5c1.7 0 3.4.8 4.6 2.1 1.2-1.3 2.9-2.1 4.6-2.1 2.7 0 4.9 2.1 4.9 4.9 0 3.6-3.1 6.4-8.1 10.9L12 20.5Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 3.5 20 20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
-    hand: svg('<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v5c0 4.4-3.1 8-7.5 8-3 0-4.8-1.4-6.3-3.6L3.4 13a1.6 1.6 0 0 1 2.6-1.8L8 14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
-    grid: svg('<path d="M3 3h5v5H3zM9.5 3h5v5h-5zM16 3h5v5h-5zM3 9.5h5v5H3zM9.5 9.5h5v5h-5zM16 9.5h5v5h-5zM3 16h5v5H3zM9.5 16h5v5h-5zM16 16h5v5h-5z" fill="currentColor"/>'),
-    stack: svg('<rect x="7" y="7" width="13" height="13" rx="2.5" fill="currentColor"/><path d="M4 16V6.5A2.5 2.5 0 0 1 6.5 4H16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>'),
-    // SF Symbol music.note (ForYouCarouselParts.swift).
-    music: svg('<path d="M11 17.2a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM11 17.2V3.5c.5 3.4 6 3.9 6 8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
-    // CreatorBadge.swift: SF Symbol checkmark.seal.fill.
-    seal: svg('<path d="M12 2.2l2.3 1.7 2.8-.3 1.1 2.6 2.6 1.1-.3 2.8 1.7 2.3-1.7 2.3.3 2.8-2.6 1.1-1.1 2.6-2.8-.3L12 21.8l-2.3-1.7-2.8.3-1.1-2.6-2.6-1.1.3-2.8L1.8 12l1.7-2.3-.3-2.8 2.6-1.1 1.1-2.6 2.8.3L12 2.2Z" fill="currentColor"/><path d="m8 12.2 2.7 2.7L16.2 9.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
-    // SF Symbols bell / bell.fill (ForYouPostBellButton).
-    bell: svg('<path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.6L4.8 15.4c-.4.7.1 1.6.9 1.6h12.6c.8 0 1.3-.9.9-1.6l-1.7-2.8V9A5.5 5.5 0 0 0 12 3.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9.8 19.3a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
-    bellFill: svg('<path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.6L4.8 15.4c-.4.7.1 1.6.9 1.6h12.6c.8 0 1.3-.9.9-1.6l-1.7-2.8V9A5.5 5.5 0 0 0 12 3.5Z" fill="currentColor"/><path d="M9.8 19.3a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
-    // SF Symbol wifi.exclamationmark (ProfileLoadErrorCard).
-    wifiOff: svg('<path d="M3 9.5a13 13 0 0 1 18 0M6.2 12.8a8.5 8.5 0 0 1 11.6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 15v3.2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21" r="1.3" fill="currentColor"/>'),
-    // SF Symbol clock.arrow.circlepath (Watch history, Recent).
-    clock: svg('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.8h3.8M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
-    search: svg('<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'),
-    personMinus: svg('<circle cx="10" cy="8.5" r="4" fill="currentColor"/><path d="M3 20c1.2-3.4 3.8-5.2 7-5.2s5.8 1.8 7 5.2" fill="currentColor"/><path d="M16.5 10h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
-    lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="currentColor" stroke-width="2.2" fill="none"/>'),
+    // arrow.2.squarepath, ellipsis.bubble.fill and arrowshape.turn.up.right.fill (ForYouRail.swift).
+    repost: shared("repost"),
+    heart: shared("heart-filled"),
+    comment: shared("bubble-dots"),
+    share: shared("share"),
+    more: shared("more"),
+    play: shared("play"),
+    muted: shared("speaker-off"),
+    plus: shared("plus"),
+    check: shared("check"),
+    person: shared("person-circle-filled"),
+    close: shared("close"),
+    back: shared("back"),
+    eye: shared("eye"),
+    flag: shared("flag"),
+    heartSlash: shared("heart-slash"),
+    hand: shared("hand"),
+    handFilled: shared("hand-filled"),
+    grid: shared("grid"),
+    stack: shared("stack"),
+    // music.note (ForYouCarouselParts.swift).
+    music: shared("music"),
+    // checkmark.seal.fill (CreatorBadge.swift).
+    seal: shared("seal-check"),
+    // bell and bell.fill (ForYouPostBellButton).
+    bell: shared("bell"),
+    bellFill: shared("bell-filled"),
+    // wifi.exclamationmark (ProfileLoadErrorCard).
+    wifiOff: shared("wifi-alert"),
+    // clock.arrow.circlepath (Watch history, Recent).
+    clock: shared("clock-back"),
+    search: shared("search"),
+    personMinus: shared("person-badge-minus"),
+    lock: shared("lock-filled"),
 };
 
 // CreatorBadgeMark is the same fixed blue on surfaces and over media.
@@ -55,13 +59,15 @@ export function onAvatarError({ target }) {
     if (target.matches("img[data-fy-avatar]") && target.complete && !target.naturalWidth) target.outerHTML = ICONS.person;
 }
 
-export function avatarMarkup(owner, { size = "rail", className = "" } = {}) {
-    const url = owner?.avatar_url || owner?.profile_picture_url;
-    const inner = url
-        ? `<img data-fy-avatar class="fy-avatar-image" src="${esc(url)}" alt="" decoding="async" loading="lazy" width="96" height="96" referrerpolicy="no-referrer">`
-        : ICONS.person;
-    return `<span class="fy-avatar fy-avatar-${size} ${className}" aria-hidden="true">${inner}</span>`;
+/** Someone's photo, which photos.js draws, or the person icon. */
+export function photoMarkup(owner, attributes) {
+    const photo = photoOf(owner);
+    return photo ? `<valid-photo ${attributes} aria-hidden="true" ${photo.name}="${esc(photo.value)}"></valid-photo>`
+        : `<span ${attributes} aria-hidden="true">${ICONS.person}</span>`;
 }
+photoBlank(ICONS.person);
+
+export const avatarMarkup = (owner, { size = "rail", className = "" } = {}) => photoMarkup(owner, `class="fy-avatar fy-avatar-${size} ${className}"`);
 
 /**
  * ForYouCaptionText / ForYouTextLinks: each stored #tag bold and tappable (its
@@ -97,7 +103,7 @@ export function railLikeMarkup(post, { watchOnly = false } = {}) {
     const liked = Boolean(post.liked_by_me);
     const count = likeCount(post);
     const label = watchOnly ? COPY.likes : liked ? COPY.unlike : COPY.like;
-    return `<button class="fy-rail-button fy-like${liked ? " is-liked" : ""}" type="button" data-fy-action="like" aria-pressed="${liked}" aria-label="${label}" aria-description="${esc(spokenCount(count, "like"))}"${watchOnly ? " disabled" : ""}>${ICONS.heart}<span class="fy-rail-count" data-fy-like-count>${formatShort(count)}</span></button>`;
+    return `<button class="fy-rail-button fy-like${liked ? " is-liked" : ""}" type="button" data-fy-action="like" data-haptic="manual" aria-pressed="${liked}" aria-label="${label}" aria-description="${esc(spokenCount(count, "like"))}"${watchOnly ? " disabled" : ""}>${ICONS.heart}<span class="fy-rail-count"><span data-fy-like-count>${formatShort(count)}</span></span></button>`;
 }
 
 export function followBadgeMarkup(post) {
@@ -194,7 +200,7 @@ export function postPageMarkup(post, { watchOnlyLine = null, canFollow = true, d
                 <span data-fy-progress></span>
                 <div class="fy-seek-time" aria-hidden="true"><small></small><b></b></div>
             </div>` : ""}
-        <span class="fy-burst" data-fy-burst aria-hidden="true">${ICONS.heart}</span>
+        <span class="fy-burst" data-fy-burst aria-hidden="true"></span>
     </article>`;
 }
 
@@ -207,7 +213,7 @@ export function stateMarkup(state, { watchOnly = false } = {}) {
     const button = failed || state === "pending" ? COPY.tryAgain : COPY.refresh;
     return `<div class="fy-state fy-state-card" role="status">
         <div class="fy-empty-card">
-            <span class="fy-empty-icon" aria-hidden="true">${failed ? "!" : ICONS.play}</span>
+            <span class="fy-empty-icon" aria-hidden="true">${failed ? ICONS.wifiOff : shared("play-box-line")}</span>
             <h2>${esc(title)}</h2>
             <p>${esc(message)}</p>
             <button class="fy-state-button" type="button" data-fy-action="reload">${esc(button)}</button>
@@ -227,14 +233,14 @@ export function feedCardMarkup(kind) {
         <button type="button" data-fy-continue hidden></button>
     </section>`;
     const caughtUp = kind === "caught-up";
-    const star = svg('<path fill="currentColor" d="m12 1.7 3.16 6.42 7.08 1.02-5.12 5 1.2 7.04L12 17.85l-6.33 3.33 1.21-7.04-5.12-5 7.08-1.02Z"/>');
+    const star = shared("star-filled");
     return `<section class="fy-page fy-feed-card" data-fy-card="${kind}">
         <div class="fy-feed-message">
             ${caughtUp ? ICONS.seal : star}
             <h2>${caughtUp ? "You're all caught up 🎉" : "You've seen everything new"}</h2>
             <p>${caughtUp ? "You've seen what's new from your school and friends. Here's what's popular on Valid." : "Here are some favorites while you wait."}</p>
         </div>
-        <button type="button" data-fy-continue>Keep watching</button>
+        <button type="button" data-fy-continue>${shared("chevron-up")}Keep watching</button>
     </section>`;
 }
 
@@ -243,7 +249,7 @@ export function endPageMarkup({ failed = false, hasMore = false, loading = false
     const message = failed ? COPY.failedMessage : hasMore ? COPY.pendingMessage : COPY.endMessage;
     return `<section class="fy-page fy-end" data-fy-end aria-label="${esc(title)}">
         <div class="fy-end-inner">
-            <span class="fy-end-icon" aria-hidden="true">${failed ? "!" : ICONS.check}</span>
+            <span class="fy-end-icon" aria-hidden="true">${failed ? ICONS.wifiOff : shared("checkmark-circle")}</span>
             <h2>${esc(title)}</h2>
             <p>${esc(message)}</p>
             ${loading ? `<span class="fy-spinner" role="status" aria-label="${COPY.loadingMore}"></span>`

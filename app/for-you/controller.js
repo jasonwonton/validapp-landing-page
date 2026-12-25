@@ -9,16 +9,19 @@ import { isWebOff, linkExpiry, needsMediaKey } from "./contract.js";
 import { VideoMeasure, WatchSession } from "./measure.js";
 import { COPY, canFollow, followBadge, formatShort, friendsLiked, isAltOwner, isVideoPost, likeCount, ownerLine, spokenCount, watchOnlyLine } from "./model.js";
 import { carouselSound } from "./carousel-sound.js";
+import { likeHeart, likeTick, popHeart, rollCount } from "./heart-motion.js";
 import { playbackControls } from "./playback-controls.js";
 import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
 import { followersOnlySheet, friendsLikedSheet } from "./sheets.js";
 import { reactionNotice } from "./reposts.js";
-import { endPageMarkup, followBadgeMarkup, friendsLikedMarkup, onAvatarError } from "./view.js";
+import { endPageMarkup, followBadgeMarkup, friendsLikedMarkup } from "./view.js";
 import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { readCards } from "./api.js";
+import { photoAnswered, photoDoubted, photosFor } from "./photos.js";
 import { accessUntil, announce, isCovered, keepAsking, needsAccess, onReplyAccess, renewReply, replyNow } from "./reply-access.js";
 import { showToast } from "../toast.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { errorCode, hasForYouProfile } from "./setup-model.js";
 
 const TICK_MS = 250;
@@ -59,6 +62,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let keptClipsAt = 0;
     const pauses = new WeakSet();
     let lastTap = null;
+    let ownLike = null;
     let tickTimer = null;
     let lastTick = 0;
     const refreshing = new Map();
@@ -72,7 +76,6 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     const { signal } = lifetime;
     let reads = new AbortController();
 
-    root.addEventListener("error", onAvatarError, { capture: true, signal });
     const likers = post => friendsLiked(post, api.userId(), hooks.friendBlocked);
     const pager = createPager({
         root, feedCards,
@@ -109,6 +112,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (caption) clampObserver.observe(caption);
         },
     });
+
+    photosFor(root, { active: pager.activePost, posts: () => posts, api, gone: id => hooks.removePost(id), signal });
 
     const playback = playbackControls({
         root, pager, signal, sample,
@@ -292,7 +297,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             for (const target of wanted) {
                 if (viewer !== api.userId() || !posts.includes(target)) continue;
                 const post = fresh.get(target.id);
-                if (!post) { hooks.removePost(target.id); continue; }
+                if (!post) { photoDoubted(target.owner); hooks.removePost(target.id); continue; }
                 if (needsMediaKey(post)) {
                     mediaKeys.hand(post, recover);
                     await mediaKeys.ready();
@@ -301,7 +306,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 if (needsAccess(target) || needsAccess(post)) renewReply(target, post);
                 else {
                     target.media = post.media;
-                    if (post.owner?.avatar_url) target.owner = { ...target.owner, avatar_url: post.owner.avatar_url };
+                    photoAnswered(post.owner, target);
                 }
                 if (!sessions.has(target.id) && post.recommendation) target.recommendation = post.recommendation;
                 if (mediaKeys.known.has(target.id)) mediaKeys.known.set(target.id, now());
@@ -320,9 +325,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
 
     /**
      * A clip already here plays without the media host's say, so once that is
-     * over a minute old (the host itself takes that long to notice that a post
-     * is gone) our API is asked: as the finger starts towards it, one swipe
-     * ahead, or as it comes up. Gone, or its creator blocked: it leaves
+     * over a minute old our API is asked: as the finger starts towards it, one
+     * swipe ahead, or as it comes up. Gone, or its creator blocked: it leaves
      * (refreshPosts). Watching on asks nobody, and a video reply has its own
      * minute (reply-access.js).
      */
@@ -508,6 +512,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const pill = page?.querySelector("[data-fy-pill]");
         if (!pill) return;
         pill.textContent = text || "";
+        if (text) pill.insertAdjacentHTML("afterbegin", uiIcon("refresh-circle-filled", "fy-icon"));
         pill.hidden = !text;
     }
 
@@ -648,6 +653,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     function handleTap(event, page, post) {
         const at = now();
         if (lastTap && lastTap.postId === post.id && at - lastTap.at < DOUBLE_TAP_MS) {
+            // Every quick tap after the like is one more heart, nothing else.
+            const more = lastTap.hearts;
             clearTimeout(lastTap.commit);
             if (lastTap.action === "paused" || lastTap.action === "playing") {
                 if (current?.music) current.music.toggle();
@@ -658,9 +665,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             }
             lastTap = null;
             if (watchOnlyLine(selection())) return;
-            window.ValidPreferences?.haptic?.("medium");
+            lastTap = { postId: post.id, at, hearts: true };
             burst(page, event);
+            if (more) return;
+            likeTick();
             if (!post.liked_by_me) void likeAsProfile(post);
+            else likeHeart(page.querySelector("[data-fy-action=like] .fy-icon"), true, { was: "var(--heart-pink)" });
             return;
         }
         let action = null;
@@ -692,14 +702,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     function burst(page, event) {
-        const heart = page.querySelector("[data-fy-burst]");
-        if (!heart) return;
         const box = page.getBoundingClientRect();
         const x = (event.clientX || box.left + box.width / 2) - box.left;
         const y = (event.clientY || box.top + box.height / 2) - box.top;
-        heart.classList.remove("is-bursting");
-        setRuntimeStyles(heart, { "--fy-burst-x": `${Math.round(x)}px`, "--fy-burst-y": `${Math.round(y)}px` });
-        requestAnimationFrame(() => heart.classList.add("is-bursting"));
+        popHeart(page.querySelector("[data-fy-burst]"), x, y);
     }
 
     // ---- actions -------------------------------------------------------------------
@@ -799,7 +805,9 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         const viewer = api.userId();
         const session = like && measured(post) ? sessionFor(post) : null;
         const confirmed = () => { if (session) record(session.event("like", now())); };
-        return hooks.hearts.toggle(post, like, confirmed, async error => {
+        // Only the viewer's own tap plays: the store paints before it returns.
+        ownLike = post.id;
+        const write = hooks.hearts.toggle(post, like, confirmed, async error => {
             if (isWebOff(error)) return hooks.turnOff();
             if (signal.aborted || !showing || current !== showing || current.post !== post) return;
             const restriction = error?.status === 403 && errorCode(error);
@@ -842,6 +850,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 }
             }
         });
+        ownLike = null;
+        return write;
     }
 
     /** A like needs a For You profile (ForYouProfileGate.act): setup first when there is none. */
@@ -863,6 +873,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             heartNotice.controller.abort();
             heartNotice = null;
         }
+        const played = ownLike === post.id;
+        ownLike = null;
         const button = pager.page(post.id)?.querySelector("[data-fy-action=like]");
         if (!button) return;
         // A reply can arrive between pointerdown and pointerup on Undo.
@@ -874,7 +886,12 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         button.setAttribute("aria-label", button.disabled ? COPY.likes : liked ? COPY.unlike : COPY.like);
         button.setAttribute("aria-pressed", String(liked));
         button.setAttribute("aria-description", spokenCount(count, "like"));
-        button.querySelector("[data-fy-like-count]").textContent = formatShort(count);
+        const shownCount = button.querySelector("[data-fy-like-count]");
+        const was = shownCount.textContent;
+        shownCount.textContent = formatShort(count);
+        if (!played) return;
+        likeHeart(button.querySelector(".fy-icon"), liked);
+        rollCount(shownCount, was, liked);
     }
 
     // owner.follow belongs to the identity selected when the page loaded.
@@ -1191,7 +1208,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (!press || press.action !== action || press.postId !== id || !press.sameSession()
                 || press.pressed !== control.getAttribute("aria-pressed") || press.retry !== control.repostRequest) return;
         }
-        if (action === "like") return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
+        if (action === "like") {
+            likeTick();
+            return void (post.liked_by_me ? toggleLike(post, false) : likeAsProfile(post));
+        }
         if (action === "repost" || action === "retry-repost") {
             const retry = action === "retry-repost" ? event.target.closest("button").repostRequest : undefined;
             // A stale Retry click can never become a fresh repost as another actor.
