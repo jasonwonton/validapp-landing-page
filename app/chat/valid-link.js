@@ -25,7 +25,7 @@ export function chatTarget(href) {
         if (codes.length > 1 || (codes.length && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(codes[0]))) return null;
         return { kind: "quiz", value: codes[0] || null };
     }
-    const match = /^\/(post|v|profile|u|poll|p|tbh|t|ask|a|add)\/([A-Za-z0-9_.-]+)\/?$/.exec(url.pathname);
+    const match = /^\/(post|v|profile|u|poll|p|tbh|t|ask|a|add|race)\/([A-Za-z0-9_.-]+)\/?$/.exec(url.pathname);
     if (!match) return null;
     const [, path, value] = match;
     const s = url.searchParams.get("s") || "";
@@ -49,9 +49,10 @@ export function createLinkHandler({ api, chatDestinations, getForYou, showToast,
     const { state, asks, addLinks, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow } = chatDestinations;
     const failure = () => showToast("Couldn't open that link");
     let lastTap, run = 0;
-    async function open(target, current, owner) {
+    async function open(target, current, owner, chat) {
         const { kind, value, shareToken } = target;
         if (kind === "quiz") return chatDestinations.showSchoolQuiz("home", value, current);
+        if (kind === "race") return chatDestinations.showRace(value, chat, current);
         if (kind === "ask" || kind === "add") {
             const module = await (kind === "ask" ? asks() : addLinks());
             if (!current()) return;
@@ -110,7 +111,7 @@ export function createLinkHandler({ api, chatDestinations, getForYou, showToast,
         lastTap = tap;
         closeMessageActions();
         softHaptic();
-        void open(target, tap.current, owner).catch(() => {
+        void open(target, tap.current, owner, startRoom).catch(() => {
             if (tap.current()) failure();
         }).finally(() => { if (lastTap === tap) lastTap = null; });
         return true;

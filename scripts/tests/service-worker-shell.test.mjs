@@ -36,6 +36,7 @@ const NETWORK_ONLY_DYNAMIC_IMPORTS = new Map([
     ["filters/demo.js", "localhost-only demo filters; never used in production"],
     ["weekly-game/bests.js", "the challenges row in Explore's filters comes from the server"],
     ["demo-api.js", "localhost-only demo fixtures; never used in production"],
+    ["race/link.js", "a race link opens the race game, which needs the network"],
     ["weekly-game/index.js", "the weekly game needs the live release, CDN package and camera"],
     ["weekly-game/compat.js", "checked only after the live weekly release was fetched"],
     ["weekly-game/web-game.js", "loaded by the weekly game"],

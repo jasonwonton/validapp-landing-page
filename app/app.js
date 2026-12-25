@@ -499,7 +499,23 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
     } catch (_) { /* Feed remains usable if the optional game request fails. */ }
 }
 
-async function openWeeklyGame({ release = null, launch = false } = {}) {
+/** A race's link (race/link.js). `room`: the chat it was in. */
+async function showRace(id, room = null, stillHere = () => true) {
+    const sameAccount = accountScope();
+    const current = () => sameAccount() && stillHere();
+    const { openRace } = await import('./race/link.js');
+    if (!current()) return;
+    await openRace({
+        current,
+        find: async (fresh) => {
+            if (fresh) await refreshWeeklyGame();
+            return [weeklyGameState.featured?.release, ...weeklyGameState.slots.map((slot) => slot.release)].find((release) => release?.game_id === 'late-bell');
+        },
+        play: (release) => openWeeklyGame({ release, race: { id, room } }),
+    });
+}
+
+async function openWeeklyGame({ release = null, launch = false, race = null } = {}) {
     if (weeklyGameOpening || !api.user?.id) return;
     const userId = api.user.id;
     weeklyGameOpening = true;
@@ -507,10 +523,10 @@ async function openWeeklyGame({ release = null, launch = false } = {}) {
         const { createWeeklyGame } = await import('./weekly-game/index.js');
         if (api.user?.id !== userId) return;
         // Closing a game refreshes its rank on the Inbox row.
-        weeklyGame ||= createWeeklyGame({ api, getProfilePhoto: () => state.profile?.profile_picture_url, onClose: () => { void refreshWeeklyGame({ forceRanks: true }); },
+        weeklyGame ||= createWeeklyGame({ api, getProfilePhoto: () => state.profile?.profile_picture_url, getConfig: () => state.config, onClose: () => { void refreshWeeklyGame({ forceRanks: true }); },
             cameraGames: cameraGamesOn,
             sending: sendGameVideo });
-        await weeklyGame.open({ release, launch });
+        await weeklyGame.open({ release, launch, race });
     } catch (error) { showToast(userMessage(error, 'Could not open the weekly game.')); }
     finally { weeklyGameOpening = false; }
 }
@@ -4303,9 +4319,9 @@ function addLinks() {
 }
 if (new URLSearchParams(location.search).has("add")) void addLinks().catch(() => null);
 
-// Shared links (routes/deep-links.js): ?poll= ?tbh= ?profile= ?post=[&s=] ?filter= are taken
+// Shared links (routes/deep-links.js): ?poll= ?tbh= ?profile= ?post=[&s=] ?filter= ?race= are taken
 // out of the URL at once, kept for a day, and opened for the account signed in now or next.
-const SHARED_LINK_PARAMS = ["poll", "tbh", "profile", "post", "filter"];
+const SHARED_LINK_PARAMS = ["poll", "tbh", "profile", "post", "filter", "race"];
 let sharedLinksPromise = null;
 const sharedLinks = () => (sharedLinksPromise ||= import("./routes/deep-links.js").catch((error) => {
     sharedLinksPromise = null;
@@ -4349,6 +4365,7 @@ async function openPendingSharedLink() {
         openForYouPost: (postId) => openForYouFromLink("for_you_post", { post_id: postId }, userId),
         openForYouProfile: (identityId) => openForYouFromLink("for_you_profile", { identity_id: identityId }, userId),
         openFilter: state.config?.enable_web_make_a_filter === true ? (token) => openCamera({ filter: { token } }) : null,
+        openRace: showRace,
     });
     if (outcome !== "retry" && api?.user?.id === userId) forgetSharedLink();
 }
@@ -10937,7 +10954,7 @@ function chatsRouteContext() {
         onUnreadChange: (count) => { state.chatsCountUnread = true; renderChatUnreadBadge(count); },
         notifications: chatNotificationBridge,
         demoMode, contactsHost, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
-        chatDestinations: { state, asks, addLinks, showSchoolQuiz, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow },
+        chatDestinations: { state, asks, addLinks, showSchoolQuiz, showRace, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow },
         getForYou: () => forYouPromise, memories,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
         isBlocked: repeatPartnerBlocked, ensureBlocks: loadBlockedPeople,

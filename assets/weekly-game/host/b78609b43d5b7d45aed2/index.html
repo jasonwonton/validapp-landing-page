@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-w8ACgwX0c7HrT5Nqdyqb6ZW3H6hGsJ8+1LVNobpzlUw=' blob:; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Game</title></head><body><div id="game"></div><script>(()=>{
+if(parent===self||self.origin!=='null')return;
+const bridge='valid-race',token=location.hash.slice(1),send=m=>parent.postMessage({bridge,token,...m},'*');
+const failed=()=>send({host:'failed'});
+window.webkit={messageHandlers:{six7Game:{postMessage:m=>send({game:m})}}};
+let open=false;
+addEventListener('message',async({source,data:m})=>{
+if(source!==parent||m?.bridge!==bridge||m.token!==token)return;
+try{
+if(m.do==='open'){
+if(open)return;open=true;
+window.SIX7_ASSETS=m.assets;
+const style=document.createElement('style');style.textContent=m.style;document.head.append(style);
+const script=document.createElement('script');script.onerror=failed;script.src=URL.createObjectURL(new Blob([m.script],{type:'text/javascript'}));document.body.append(script);
+}else if(m.do==='card'){
+let image=null;try{image=await window.Six7Game.shareCard(m.with);}catch{}
+send({host:'card',id:m.id,image});
+}else if(['start','pause','hear'].includes(m.do))window.Six7Game[m.do](m.with);
+}catch{failed();}
+});
+send({host:'ready'});
+})();</script></body></html>

@@ -16,6 +16,7 @@ const FACES = {
     tbh: { eyebrow: "TBH", title: "Someone got a TBH", emoji: "💌" },
     ask: { eyebrow: "Ask Me", title: "Send an anonymous message on Valid", emoji: "💬" },
     add: { eyebrow: "Main profile", title: "Add me on my main", emoji: "👋" },
+    race: { eyebrow: "Race", title: "Race me live", emoji: "🏁", action: "Race" },
 };
 
 let stylesheet;
@@ -92,7 +93,7 @@ function linkFace(kind, data, api) {
     const image = loaded && !off ? safeMediaURL(data.image_url, api) : "";
     const style = loaded ? data.image_style : "emoji";
     const emoji = (loaded && data.emoji) || face.emoji;
-    const action = loaded && data.action || "Open in Valid";
+    const action = loaded && data.action || face.action || "Open in Valid";
     const copy = { eyebrow: face.eyebrow, title, detail, waiting: data === undefined };
     const label = [face.eyebrow, title, detail].filter(Boolean).join(". ");
     if (kind === "add") return { label, ...personFace({ ...copy, off, action, photo: image ? picture(image) : esc(loaded && data.initial || emoji) }) };

@@ -18,6 +18,9 @@ security notes out of code, documents and commit messages.
 - `scripts/build-static.mjs` and `scripts/bundle-app.mjs` package `app/` into `dist/`,
   which is what people get. Each release has its own folder in `dist/app/_static/`.
 
+- `race-game/index.html` is one finished file, made in the games repository folder. Never edit
+  it here. A new one goes to `race-game/` and `dist/race-game/`.
+
 To look at the app, run `python3 -m http.server 4173` and open
 `http://127.0.0.1:4173/app/?demo=1`.
 

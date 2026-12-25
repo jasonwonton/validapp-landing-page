@@ -7,6 +7,7 @@
 //   ?post=<uuid>[&s=] validapp.lol/v|post/<id>      → the For You post (s = the share's token)
 //   ?filter=<token>   validapp.lol/f|filter/<token> → kept for the camera's filters (CameraFilterDeepLinkStore),
 //                                                    and worn there at once where Make a Filter is on (filters/link.js)
+//   ?race=<uuid>      validapp.lol/race/<id>        → the race game, straight in that race (race/link.js)
 // A link is read once and taken out of the URL at once. A signed-out visitor's
 // link waits (a day at most) and opens for the account that signs in next; a
 // sign-out forgets it, so it never opens for a later account on this browser.
@@ -14,7 +15,7 @@
 
 export const PENDING_KEY = "valid:sharedLink.pending.v1";
 export const PENDING_LIFETIME_MS = 24 * 60 * 60 * 1000;
-export const LINK_PARAMS = Object.freeze(["poll", "tbh", "profile", "post", "filter", "s"]);
+export const LINK_PARAMS = Object.freeze(["poll", "tbh", "profile", "post", "filter", "race", "s"]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // PollDeepLinkTarget / TbhDeepLinkTarget take any path segment; the web keeps to URL-safe tokens.
@@ -36,13 +37,14 @@ export function linkFromSearch(search) {
         return { kind: "post", value: value("post").toLowerCase(), ...(shareToken ? { shareToken } : {}) };
     }
     if (UUID.test(value("profile"))) return { kind: "profile", value: value("profile").toLowerCase() };
+    if (UUID.test(value("race"))) return { kind: "race", value: value("race").toLowerCase() };
     return null;
 }
 
 /** Whether the query names any link parameter (valid or not): it is taken out either way. */
 export function hasLinkParams(search) {
     const params = new URLSearchParams(search || "");
-    return ["poll", "tbh", "profile", "post", "filter"].some((name) => params.has(name));
+    return ["poll", "tbh", "profile", "post", "filter", "race"].some((name) => params.has(name));
 }
 
 /** The query without the link's parameters. */
@@ -108,10 +110,11 @@ export function rememberFilterShare(storage, userId, token) {
  * @param {(identityId: string) => (boolean|Promise<boolean>)} [context.openForYouProfile]
  * @param {(token: string) => (void|Promise<void>)} [context.openFilter] opens the camera wearing it (only where
  *   Make a Filter is on); without it the link is kept, and nothing opens
+ * @param {(race: string) => Promise<void>} [context.openRace]
  * @param {Storage} [context.storage]
  * @returns {Promise<"opened"|"gone"|"retry">} opened; gone (no such link, or nothing to open it with); retry (a failed read: kept for the next sign-in or start)
  */
-export async function openLink(link, { api, userId, route, openForYouPost, openForYouProfile, openFilter, storage }) {
+export async function openLink(link, { api, userId, route, openForYouPost, openForYouProfile, openFilter, openRace, storage }) {
     const owner = userId();
     if (!link || !owner) return "retry";
     const stillOwner = () => userId() === owner;
@@ -141,6 +144,7 @@ export async function openLink(link, { api, userId, route, openForYouPost, openF
             if (link.shareToken) void api.reportPostShareOpen?.(link.shareToken, link.value)?.catch?.(() => null);
             return (await openForYouPost?.(link.value, link.shareToken)) ? "opened" : "gone";
         }
+        if (link.kind === "race") { await openRace?.(link.value); return "opened"; }
         if (link.kind === "profile") return (await openForYouProfile?.(link.value)) ? "opened" : "gone";
     } catch (error) {
         // RootModel logs it and keeps the link; a link the server doesn't know (400/404) is gone.

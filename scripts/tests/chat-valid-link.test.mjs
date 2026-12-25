@@ -67,6 +67,14 @@ test("Smartest School opens only canonical quiz links and one valid challenge co
     }
 });
 
+test("a race opens only by its own id", () => {
+    assert.deepEqual(chatTarget(site + "/race/" + uuid + "?post=" + uuid), { kind: "race", value: uuid });
+    assert.deepEqual(chatTarget(site + "/race/" + uuid.toUpperCase() + "/"), { kind: "race", value: uuid });
+    for (const href of [site + "/race", site + "/race/", site + "/race/" + compact, site + "/race/mine", site + "/race/" + uuid + "/more", "https://evil.example/race/" + uuid]) {
+        assert.equal(chatTarget(href), null, href);
+    }
+});
+
 test("bare quiz links require a valid card and never match inside another host or email", () => {
     for (const text of ["evil.validapp.lol/quiz", "mail@validapp.lol/quiz", "x-validapp.lol/quiz", "validapp.lol/quiz/extra", "validapp.lol/quiz?c=bad"]) {
         assert.equal(linkifyChatText(text, renderLinkCard), text);

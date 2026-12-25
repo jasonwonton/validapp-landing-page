@@ -1,0 +1,42 @@
+/* The race game's screen, on the app's aqua (EasterEggWebGameView, GameEndingBar). Sizes are the iPhone's x 1.25 on the web's own scale. */
+.race-game { height: 100dvh; background: var(--aqua); color: var(--ink); overflow: hidden; }
+.race-game[open] { display: flex; flex-direction: column; gap: 12px; }
+.race-game .weekly-game-header { flex: none; padding: calc(4px + env(safe-area-inset-top)) 16px 0; border: 0; background: none; color: var(--ink); }
+.race-game .weekly-game-header button { width: 44px; min-height: 44px; padding: 0; color: var(--ink); }
+.race-game .weekly-game-header strong { overflow: hidden; font-size: 18px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.race-stage { position: relative; flex: 1 1 0; min-height: 0; margin: 0 16px; overflow: hidden; border: 2px solid var(--outline); border-radius: 24px; background: var(--aqua); }
+.race-game:not(:has([data-bar]:not([hidden]))) .race-stage { margin-bottom: calc(16px + env(safe-area-inset-bottom)); }
+.race-frame, .race-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
+.race-cover { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 18px; padding: 28px; background: var(--aqua); text-align: center; }
+.race-cover p { margin: 0; font-size: 20px; }
+.race-cover small { color: var(--muted); font-size: 16px; font-variant-numeric: tabular-nums; }
+.race-cover progress { width: min(230px, 100%); height: 4px; border: 0; border-radius: 2px; background: color-mix(in srgb, var(--ink) 12%, transparent); overflow: hidden; }
+.race-cover progress::-webkit-progress-bar { background: none; }
+.race-cover progress::-webkit-progress-value { background: var(--ink); }
+.race-art .weekly-game-art-image { width: 80px; height: 80px; border-radius: 18px; object-fit: cover; }
+.race-game .race-text-button { min-height: 44px; padding: 6px 12px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; }
+.race-bar { flex: none; display: grid; gap: 10px; padding: 0 16px calc(8px + env(safe-area-inset-bottom)); }
+.race-score { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 44px; }
+.race-score h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--ink); font-size: 24px; font-weight: 400; }
+.race-apps { display: flex; gap: 4px; }
+.race-apps button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 2px; border: 0; background: none; cursor: pointer; }
+.race-apps img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+.race-apps [data-app="snapchat"] img { padding: 1px; background: #fffc00; object-fit: contain; }
+.race-apps [data-app="tiktok"] img { border: 1px solid var(--outline); background: #000; }
+.race-apps [aria-busy] img { opacity: .25; }
+.race-apps [aria-busy]::after { content: ""; position: absolute; width: 18px; height: 18px; border: 2.5px solid var(--ink); border-right-color: transparent; border-radius: 50%; animation: race-turn .75s linear infinite; }
+@keyframes race-turn { to { transform: rotate(1turn); } }
+.race-note { margin: 0; color: var(--muted); font-size: 14px; }
+.race-note.is-error { color: var(--danger-text); }
+.race-game .race-big { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 60px; font-size: 23px; }
+.race-faces { display: flex; }
+.race-faces img { width: 34px; height: 34px; border: 1.5px solid #000; border-radius: 50%; background: #fff; object-fit: cover; }
+.race-faces img + img { margin-left: -9px; }
+.race-quiet { display: flex; gap: 12px; padding-right: 3px; }
+.race-game .race-quiet button { min-height: 46px; padding: 6px 12px; font-family: inherit; font-size: 17px; }
+@media (min-width: 650px) { .race-game { height: calc(100dvh - 40px); } }
+/* A race's link while it looks for the race, and when it's over (RaceInviteScreen). */
+.race-invite { height: 100dvh; background: var(--aqua); color: var(--ink); }
+.race-invite[open] { display: grid; align-content: center; justify-items: stretch; gap: 18px; padding: 28px; }
+.race-invite p { display: grid; place-items: center; min-height: 34px; margin: 0; font-size: 28px; text-align: center; }
+.race-spinner { width: 28px; height: 28px; border: 3px solid var(--ink); border-right-color: transparent; border-radius: 50%; animation: race-turn .75s linear infinite; }
