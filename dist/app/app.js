@@ -458,8 +458,8 @@ async function refreshWeeklyGameRanks(generation, { force = false } = {}) {
     }
 }
 
-/** The web's own switch for the camera games (weekly-game/compat.js). A server that doesn't send it means on. */
-const cameraGamesOn = () => state.config?.web_camera_games_enabled !== false;
+/** The camera games are off in this version, whatever the server's switch says (weekly-game/compat.js). */
+const cameraGamesOn = () => false;
 
 async function refreshWeeklyGame({ forceRanks = false } = {}) {
     if (!api.user?.id || !api.getWeeklyGame) { resetWeeklyGameEntry(); return; }
