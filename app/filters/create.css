@@ -1,0 +1,202 @@
+/* Make a Filter (CameraFilterCreateView and its sheets; the numbers are
+   CameraFilterSheetLayout's: margin 20, gutter 12, group 16, 8 between related
+   things, 4 between a thing and its line, actions 52 high). */
+:is(.filter-create, .filter-sheet) :is(h2, h3, p) { margin: 0; font-weight: 400; overflow-wrap: anywhere; }
+:is(.filter-create, .filter-sheet) p { font-size: 16px; }
+:is(.filter-create, .filter-sheet) .filter-title { color: inherit; font-size: 24px; line-height: 1; }
+:is(.filter-create, .filter-sheet) .filter-title.is-small { font-size: 18px; }
+:is(.filter-create, .filter-sheet) .filter-line { font-size: 14px; }
+:is(.filter-create, .filter-sheet) .filter-count { font-size: 12px; }
+:is(.filter-create, .filter-sheet, .filter-return) [hidden], .filter-return[hidden] { display: none !important; }
+:is(.filter-create, .filter-sheet) :is(h2, h3):focus { outline: none; }
+
+/* The sheet over the live camera, half its height at rest. */
+.ui-sheet.filter-create { position: fixed; z-index: 20; inset: auto 0 0; display: none; flex-direction: column; width: min(520px, 100%); height: min(max(50dvh, 480px), 100dvh - 12px); max-height: calc(100dvh - 12px - env(safe-area-inset-top)); margin: 0 auto; border: 0; border-radius: 28px 28px 0 0; background: var(--white); color: var(--ink); box-shadow: none; overflow: clip; translate: 0 var(--sheet-drag, 0px); transition: height .3s cubic-bezier(.2,.8,.2,1); }
+.ui-sheet.filter-create[open] { display: flex; animation: filter-create-up .3s cubic-bezier(.2,.8,.2,1); }
+.ui-sheet.filter-create.is-typing { height: calc(100dvh - 12px - env(safe-area-inset-top)); }
+.ui-sheet.filter-create.is-fitted { height: auto; }
+@keyframes filter-create-up { from { translate: 0 100%; } }
+.filter-create-header { position: relative; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-height: 58px; padding: 14px 20px 0; touch-action: none; }
+.filter-create-header::before { content: ""; position: absolute; top: 5px; left: calc(50% - 18px); width: 36px; height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.filter-create-header > * { grid-area: 1 / 1; }
+.filter-create .filter-create-title { justify-self: center; font-size: 17px; line-height: 1; white-space: nowrap; }
+.filter-create-close { z-index: 1; justify-self: start; min-height: 44px; padding: 0 8px; margin-left: -8px; border: 0; background: none; color: var(--ink); font-size: 17px; cursor: pointer; }
+.filter-create-body { flex: 1 1 auto; min-height: 0; display: grid; align-content: start; gap: 12px; padding: 8px 20px 16px; overflow: hidden auto; overscroll-behavior: contain; }
+.is-fitted > .filter-create-body { gap: 16px; padding-bottom: calc(16px + var(--safe-bottom)); }
+.filter-create-footer { flex: none; padding: 8px 20px calc(8px + var(--safe-bottom)); background: var(--white); }
+.filter-create-control { display: grid; gap: 8px; }
+/* No keyboard on screen: Create sits under the idea, not past an empty gap. */
+@media (pointer: fine) { .filter-create.is-typing > .filter-create-body { flex-grow: 0; } }
+
+/* Buttons. */
+.filter-action { width: calc(100% - 3px); min-height: 52px; margin: 0 3px 4px 0; padding: 7px 15px; border: var(--action-edge); border-radius: 26px; background: var(--peach); box-shadow: var(--action-drop); color: var(--on-peach); font-size: 18px; text-align: center; cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
+.filter-action:not(:disabled):active { transform: translate(2px, 3px); box-shadow: 1px 1px 0 #000; }
+.filter-action:disabled { border-color: color-mix(in srgb, var(--disabled-text) 40%, transparent); background: var(--disabled); box-shadow: none; color: var(--disabled-text); cursor: not-allowed; }
+.filter-action.is-flat { width: 100%; margin: 0; padding: 8px 16px; border: 2px solid var(--outline); background: var(--white); box-shadow: none; color: var(--ink); }
+.filter-action.is-flat:not(:disabled):active { transform: scale(.98); }
+.filter-action.is-fitted { width: auto; padding-inline: 11px; white-space: nowrap; }
+.filter-action[aria-busy="true"] { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.is-softened { opacity: .45; }
+.filter-quiet { justify-self: center; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--dark-teal); font-size: 16px; text-align: center; cursor: pointer; }
+.filter-quiet.is-small { font-size: 14px; }
+.filter-quiet:disabled { opacity: .5; }
+.filter-spinner { flex: none; width: 20px; height: 20px; border: 2.5px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; color: var(--dark-teal); animation: filter-spin .9s linear infinite; }
+@keyframes filter-spin { to { rotate: 1turn; } }
+.filter-back { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--dark-teal); cursor: pointer; }
+.filter-back .ui-icon { width: 21.25px; height: 21.25px; }
+.filter-back-title { display: flex; align-items: center; gap: 8px; }
+.filter-back-title.is-after { justify-content: space-between; }
+.filter-back-title.is-after .filter-back .ui-icon { width: 25px; height: 25px; }
+
+/* Use a photo. */
+.filter-pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 92px; padding: 16px; border: 2px solid var(--control-border); border-radius: 20px; background: var(--aqua); color: var(--dark-teal); text-align: start; cursor: pointer; }
+.filter-pick-mark { flex: none; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: var(--white); }
+.filter-pick-mark > .ui-icon { width: 32.5px; height: 32.5px; --weight: 10.5; }
+.filter-pick-words { display: grid; gap: 4px; }
+
+/* Use your picture?, and what it becomes. */
+.filter-card { display: grid; gap: 12px; padding: 16px; border: 2px solid var(--control-border); border-radius: 22px; background: color-mix(in srgb, var(--aqua) 45%, transparent); }
+.filter-card-top { display: flex; align-items: flex-start; gap: 12px; }
+.filter-card-words { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.filter-thumb-holder { position: relative; flex: none; width: 96px; height: 96px; }
+.filter-thumb { display: block; width: 96px; height: 96px; padding: 0; border: 2px solid var(--control-border); border-radius: 16px; background: var(--white); overflow: hidden; cursor: pointer; }
+.filter-thumb:disabled { cursor: default; }
+.filter-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.filter-thumb.is-whole { padding: 6px; cursor: default; }
+.filter-thumb.is-whole img { object-fit: contain; }
+.filter-thumb-remove { position: absolute; top: -14px; right: -14px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; }
+.filter-thumb-remove > span { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(0,0,0,.75); }
+.filter-thumb-remove .ui-icon { width: 16.25px; height: 16.25px; --weight: 12; }
+.filter-thumb-kind { position: absolute; right: -8px; bottom: -8px; display: grid; place-items: center; width: 30px; height: 30px; border: 2px solid var(--white); border-radius: 50%; background: var(--peach); color: var(--on-peach); }
+.filter-thumb-kind .ui-icon { width: 17.5px; height: 17.5px; --weight: 12; }
+/* Side by side when both fit on one line, else one under the other. */
+.filter-card-buttons { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.filter-card-buttons .filter-action { flex: 1 0 auto; width: auto; white-space: nowrap; }
+.filter-card-buttons .filter-action:not(.is-flat) { flex-grow: 100; }
+.filter-card-buttons .filter-action.is-flat { padding-inline: 12px; }
+.filter-checking { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.filter-checking .filter-quiet { width: auto; }
+.filter-making-now, .filter-creating { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+:is(.filter-create, .filter-sheet) .filter-creating { gap: 8px; min-height: 52px; font-size: 15px; }
+.filter-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.filter-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1.5px solid var(--control-border); border-radius: 999px; background: var(--white); color: var(--dark-teal); font-size: 12px; cursor: pointer; }
+.filter-chip > span { display: grid; }
+.filter-chip .ui-icon { width: 15px; height: 15px; }
+
+/* The starters and the idea. */
+.filter-starters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.filter-starter { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 58px; padding: 0; border: 2px solid var(--control-border); border-radius: 14px; background: var(--aqua); color: var(--dark-teal); font-size: 15px; cursor: pointer; }
+.filter-starter img { display: block; width: auto; max-width: 100%; height: 25px; object-fit: contain; }
+.filter-idea-row { display: grid; justify-items: end; gap: 4px; }
+.filter-idea { display: block; width: 100%; min-height: calc(2lh + 28px); max-height: calc(5lh + 28px); padding: 12px; border: 2px solid var(--ink); border-radius: 12px; background: transparent; color: var(--ink); font-size: 16px; resize: none; field-sizing: content; }
+.filter-idea:focus-visible { outline-offset: 0; }
+.filter-counter { font-size: 12px; }
+.filter-detail-open { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--dark-teal); font-size: 16px; cursor: pointer; }
+.filter-detail-open > :last-child { display: grid; rotate: -90deg; transition: rotate .2s ease; }
+.filter-detail-open .ui-icon { width: 17.5px; height: 17.5px; }
+.filter-detail.is-open .filter-detail-open > :last-child { rotate: 0deg; }
+.filter-detail-more { display: none; gap: 4px; }
+.filter-detail.is-open .filter-detail-more { display: grid; justify-items: center; }
+.filter-detail-field { width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 16px; }
+:is(.filter-create, .filter-sheet) .filter-problem { color: var(--streak); font-size: 13px; }
+
+/* While it is made, refused, or not finished. */
+.filter-said { display: grid; gap: 8px; }
+.filter-choices { display: grid; gap: 4px; justify-items: stretch; }
+.filter-choices .filter-count { padding-bottom: 4px; }
+.filter-stages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding-top: 8px; font-size: 16px; }
+.filter-stages > div { display: grid; align-content: start; gap: 4px; }
+.filter-stages i { height: 5px; border-radius: 999px; background: var(--disabled); }
+.filter-stages .is-on i { background: var(--dark-teal); }
+
+/* The small sheets. */
+.ui-sheet.filter-sheet { border-radius: 28px; background: var(--white); }
+.ui-sheet.filter-sheet > .filter-sheet-content { gap: 16px; padding: 24px 20px calc(16px + var(--safe-bottom)); }
+.filter-note { display: flex; align-items: center; gap: 8px; }
+:is(.filter-create, .filter-sheet) .filter-note { font-size: 14px; }
+.filter-note .ui-icon { flex: none; width: 17.5px; height: 17.5px; }
+.filter-centered { text-align: center; }
+.ui-sheet.filter-consent > .filter-sheet-content { grid-template-rows: auto 1fr; align-items: start; gap: 8px; min-height: calc(50dvh - 8px); padding: 16px 16px calc(16px + var(--safe-bottom)); }
+.filter-match-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.filter-match { display: flex; align-items: center; gap: 12px; padding: 8px; border: 2px solid var(--control-border); border-radius: 20px; background: var(--modal-fill); }
+.filter-plate { flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: var(--aqua); }
+.filter-plate img { width: 100%; height: 100%; padding: 8px; object-fit: contain; }
+.filter-colors { width: 58%; aspect-ratio: 1; border-radius: 50%; }
+.filter-match-art { width: 64px; height: 64px; }
+.filter-match-words { flex: 1; min-width: 0; display: grid; justify-items: start; gap: 4px; }
+.filter-match-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; }
+.filter-match-wears { padding: 4px 8px; border-radius: 999px; background: color-mix(in srgb, var(--dark-teal) 12%, transparent); color: var(--dark-teal); font-size: 12px; white-space: nowrap; }
+
+/* The crop, full height. */
+.ui-sheet.filter-crop { width: min(520px, 100%); height: calc(100dvh - 12px - env(safe-area-inset-top)); max-height: none; margin: auto auto 0; border-radius: 28px 28px 0 0; }
+.ui-sheet.filter-crop > .filter-sheet-content { height: 100%; grid-template-rows: auto auto minmax(0, 1fr); align-items: start; gap: 8px; padding: 12px 20px calc(8px + var(--safe-bottom)); }
+.filter-crop-box { display: grid; justify-items: center; }
+.filter-crop-picture { position: relative; display: block; width: var(--side, 100%); height: var(--side, auto); aspect-ratio: 1; border-radius: 16px; background: var(--aqua); touch-action: none; cursor: grab; }
+.filter-crop-picture:active { cursor: grabbing; }
+/* The thirds, over the picture. */
+.filter-crop-box { --thirds: transparent calc(33.33% - .5px), rgba(255,255,255,.85) 0 calc(33.33% + .5px), transparent 0 calc(66.67% - .5px), rgba(255,255,255,.85) 0 calc(66.67% + .5px), transparent 0; }
+.filter-crop-box > *, .filter-crop-box::after { grid-area: 1 / 1; }
+.filter-crop-box::after { content: ""; z-index: 1; width: var(--side, 100%); height: var(--side, 100%); border-radius: 16px; background: linear-gradient(90deg, var(--thirds)), linear-gradient(var(--thirds)); pointer-events: none; }
+.filter-crop-steps { display: grid; grid-template-columns: repeat(6, 1fr); }
+.filter-crop-steps button { display: grid; place-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--dark-teal); cursor: pointer; }
+.filter-crop-steps .ui-icon { width: 25px; height: 25px; }
+.filter-minus { width: 17px; height: 2.4px; border-radius: 2px; background: currentColor; }
+.filter-crop-change { display: inline-flex; align-items: center; gap: 8px; justify-self: start; width: auto; }
+.filter-crop-change .ui-icon { width: 20px; height: 20px; }
+
+/* Its share screen, its name. */
+.filter-share-title { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.filter-share-title .filter-back { margin-right: -12px; color: var(--ink); }
+.ui-sheet.filter-share > .filter-sheet-content { gap: 12px; padding-top: 16px; }
+.filter-share-card { display: flex; align-items: center; gap: 12px; padding: 8px; border: 2px solid var(--control-border); border-radius: 20px; background: var(--modal-fill); }
+.filter-share-card > div { min-width: 0; display: grid; gap: 4px; }
+.filter-share-art { width: 72px; height: 72px; }
+.filter-share-kind { color: var(--muted); font-size: 14px; }
+.filter-share-name { font-size: 18px; overflow-wrap: anywhere; }
+:is(.filter-create, .filter-sheet) .filter-share-said, :is(.filter-create, .filter-sheet) .filter-explore-note { color: var(--muted); font-size: 13px; }
+.filter-explore-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.filter-explore-row > div { display: grid; justify-items: start; gap: 4px; }
+.filter-explore-title { font-size: 16px; }
+.filter-switch { flex: none; display: flex; align-items: center; width: 51px; height: 31px; padding: 2px; border: 0; border-radius: 999px; background: var(--disabled); cursor: pointer; transition: background-color .2s ease; }
+.filter-switch i { width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.2); transition: translate .2s ease; }
+.filter-switch[aria-checked="true"] { background: var(--dark-teal); }
+.filter-switch[aria-checked="true"] i { translate: 20px 0; }
+.ui-sheet.filter-rename > .filter-sheet-content { gap: 10px; padding: 20px 20px calc(16px + var(--safe-bottom)); }
+.filter-rename textarea { width: 100%; min-height: calc(1lh + 24px); max-height: calc(3lh + 24px); padding: 10px; border: 2px solid var(--ink); border-radius: 12px; background: transparent; color: var(--ink); font-size: 16px; resize: none; field-sizing: content; }
+.filter-rename .filter-action { margin-top: 6px; }
+
+/* "Keep making" and "Keep filter": the no, in peach, first. */
+.filter-keep-first li:first-child .safety-action-row { width: calc(100% - 3px); margin: 0 3px 4px 0; border: var(--action-edge); border-radius: 28px; background: var(--peach); box-shadow: var(--action-drop); color: var(--on-peach); }
+.filter-keep-first.has-no-cancel .safety-action-cancel { display: none; }
+
+/* Over the camera, just above the lenses. */
+.filter-return { position: absolute; z-index: 6; left: 0; right: 0; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 116px + 96px + var(--camera-mode-lift, 0px)); display: grid; justify-items: center; padding: 0 16px; color: #fff; pointer-events: none; }
+.filter-return > * { pointer-events: auto; animation: filter-return-in .2s ease-out; }
+/* The zoom moves up for it, and it steps away while a clip records. */
+.chat-sheet.is-capturing :has(> .filter-return:not([hidden]) > *) :is(.live-camera-zoom, .live-camera-zoom-stops, .live-camera-wide) { translate: 0 -56px; }
+:is(.is-recording, :has(> .is-recording)) > .filter-return { visibility: hidden; }
+@keyframes filter-return-in { from { opacity: 0; } }
+.filter-bar { display: flex; align-items: center; gap: 6px; width: min(100%, 488px); padding-right: 4px; border-radius: 16px; background: rgba(0,0,0,.72); }
+.filter-bar-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 0 10px 16px; border: 0; background: none; color: #fff; font-size: 15px; text-align: start; }
+.filter-bar-main:not(:disabled) { cursor: pointer; }
+.filter-bar-main:last-child { padding-right: 12px; }
+.filter-bar-words { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.filter-bar-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filter-bar-line { height: 3px; border-radius: 999px; background: rgba(255,255,255,.25); overflow: hidden; }
+.filter-bar-line i { display: block; width: 4%; height: 100%; border-radius: 999px; background: #ffb15e; transition: width .8s ease-out; }
+.filter-bar-line.is-ready i { transition-duration: .4s; }
+.filter-bar-line.is-hidden { opacity: 0; }
+.filter-bar-stop { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; }
+.filter-bar-stop .ui-icon { width: 17.5px; height: 17.5px; --weight: 12; }
+.filter-pill { display: grid; place-items: center; min-height: 32px; padding: 0 12px; border-radius: 999px; background: rgba(255,255,255,.18); font-size: 15px; white-space: nowrap; }
+.filter-prompt { display: flex; align-items: center; gap: 8px; width: min(100%, 488px); padding: 0 6px 0 16px; border-radius: 16px; background: rgba(0,0,0,.6); }
+.filter-prompt-words { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.filter-prompt-words > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filter-prompt-words .ui-icon { flex: none; width: 18.75px; height: 18.75px; }
+.filter-prompt-pill { flex: none; display: grid; place-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; }
+.filter-return-badge { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(0,0,0,.8); color: #fff; font-size: 16px; cursor: pointer; }
+.filter-return-badge .ui-icon { width: 20px; height: 20px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .ui-sheet.filter-create, .ui-sheet.filter-create[open], .filter-bar-line i, .filter-return > * { animation: none; transition: none; }
+}
