@@ -29,7 +29,7 @@ test('every kind this browser says it draws is one it puts on', () => {
         skin_tint: { semantic_effects: [{ target: 'face_skin', operation: 'tint', color: '#22CC66', amount: .6 }] },
         smooth_skin: glow('smoothing'), big_eyes: glow('eye_enlargement'), cheeks: glow('cheek_fullness'),
         behind_person: { asset_parts: [part({ occlusion_mode: 'behind_person' })] },
-        background_gradient: { background_style: 'gradient' }, background_soft_blur: { background_style: 'soft_blur' }, background_posterized: { background_style: 'posterized' },
+        background_gradient: { background_style: 'gradient' }, background_soft_blur: { background_style: 'soft_blur' }, background_posterized: { background_style: 'posterized' }, outline: { outline_enabled: true, outline_color: '#FFB15E', outline_width: .03 },
     };
     assert.deepEqual(Object.keys(recipes).sort(), [...DRAWS].sort());
     for (const [kind, recipe] of Object.entries(recipes)) {
@@ -43,7 +43,7 @@ test('a filter with anything this browser cannot draw is never offered half draw
     const refused = {
         drawn_effect: { asset_parts: [part(), part({ drawn_effect: 'rainbow_mouth' })] }, illustrated_iris: { asset_parts: [part({ fit_surface: 'illustrated_iris' })] },
         behind_hair: { asset_parts: [part({ occlusion_mode: 'behind_hair' })] }, hair_or_body: { semantic_effects: [{ target: 'hair', operation: 'tint' }] },
-        background_photo: { background_style: 'photo' }, outline: { outline_enabled: true }, built_into_iphone: { renderer_kind: 'dog' },
+        background_photo: { background_style: 'photo' }, built_into_iphone: { renderer_kind: 'dog' },
         jaw: { face_treatment: 'glow_up', face_treatment_options: { smoothing: .2, jaw_slim: .1 } },
     };
     for (const [kind, recipe] of Object.entries(refused)) { assert.ok(!DRAWS.includes(kind), kind); assert.equal(why(recipe), kind); }

@@ -136,7 +136,7 @@ test('a filter that needs a face draws nothing without one, and one this browser
 });
 
 /** In the page: draws `value` live until the person is found (or `wait` ms), then answers with what changed at each spot, before and after. */
-const live = (value, { photo = 'solo', wait = 15000, weak = false } = {}) => `(async () => {
+const live = (value, { photo = 'solo', wait = 15000, weak = false, reach = false } = {}) => `(async () => {
     const { createLensEngine } = await import('/app/lenses/engine.js');
     const { lensFor } = await import('/app/filters/model.js');
     const { change, filter, plain, still } = window.bench;
@@ -147,10 +147,10 @@ const live = (value, { photo = 'solo', wait = 15000, weak = false } = {}) => `(a
     const shot = mirrored => { const ctx = plain(mirrored); engine.render(ctx, 720, 960, { mirrored, timestamp: performance.now() }); return ctx; };
     const first = worn ? shot(false) : null;
     let ctx = first, looked = 0;
-    while (worn && performance.now() - start < ${wait}) { ctx = shot(false); await new Promise(resolve => setTimeout(resolve, 40)); if (change(ctx, false, { x: 40, y: 60 }) > 12 && ++looked > 30) break; }
+    while (worn && performance.now() - start < ${wait}) { ctx = shot(false); await new Promise(resolve => setTimeout(resolve, 40)); if (change(ctx, false, { x: 40, y: 60 }) > 12 && ++looked > 30) break; if (${reach} && change(ctx, false, { x: 186, y: 400 }) > 12 && ++looked > 30) break; }
     const photo = plain(false); if (worn) engine.render(photo, 720, 960, { timestamp: performance.now(), analyze: false });
     const mirror = plain(true); if (worn) engine.render(mirror, 720, 960, { mirrored: true, timestamp: performance.now(), analyze: false });
-    const spots = { corner: { x: 40, y: 60 }, besideNeck: { x: 130, y: 640 }, face: { x: 360, y: 520 }, chest: { x: 360, y: 900 }, one: { x: 180, y: 580 }, other: { x: 540, y: 560 }, between: { x: 400, y: 100 } };
+    const spots = { corner: { x: 40, y: 60 }, besideNeck: { x: 130, y: 640 }, face: { x: 360, y: 520 }, chest: { x: 360, y: 900 }, one: { x: 180, y: 580 }, other: { x: 540, y: 560 }, between: { x: 400, y: 100 }, besideHead: { x: 186, y: 400 } };
     const read = (one, mirrored = false) => one && Object.fromEntries(Object.entries(spots).map(([name, { x, y }]) => [name, Math.round(change(one, mirrored, { x: mirrored ? 720 - x : x, y }) * 10) / 10]));
     const out = { worn, first: read(first), then: read(ctx), photo: read(photo), mirror: read(mirror, true), picture: photo.canvas.toDataURL('image/jpeg', .85) };
     engine.destroy();
@@ -159,6 +159,7 @@ const live = (value, { photo = 'solo', wait = 15000, weak = false } = {}) => `(a
 const bareColours = `{ ...filter(4).recipe, saturation: 1, contrast: 1, brightness: 0, bloom_intensity: 0, vignette_intensity: 0, wash_opacity: 0 }`;
 const backdrop = `filter => ({ id: 'f1000000-0000-4000-8000-000000000081', recipe: { ...${bareColours}, background_style: 'gradient', background_color: '#FF2F9A', background_secondary_color: '#22E0FF', background_opacity: 1 } })`;
 const behind = `filter => ({ id: 'f1000000-0000-4000-8000-000000000082', artURL: 'demo:cat-face', recipe: { ...${bareColours}, asset_status: 'generated', asset_parts: [{ ...filter(3).recipe.asset_parts[0], anchor: 'screen', scale: 2, y_offset: 0, atlas_width: 1, rotation_mode: 'upright', occlusion_mode: 'behind_person' }] } })`;
+const outline = `filter => ({ id: 'f1000000-0000-4000-8000-000000000083', recipe: { ...${bareColours}, saturation: 1.1, outline_enabled: true, outline_color: '#FFB15E', outline_width: 0.05 } })`;
 const keep = (name, url) => { mkdirSync(SHOTS, { recursive: true }); writeFileSync(`${SHOTS}/${name}.jpg`, Buffer.from(url.split(',')[1], 'base64')); };
 
 test('a coloured background and a part behind the person leave the person alone, in the photo and mirrored too', async ({ page }) => {
@@ -175,6 +176,13 @@ test('a coloured background and a part behind the person leave the person alone,
             expect(one.face, name).toBeLessThan(6); expect(one.chest, name).toBeLessThan(6);
         }
     }
+});
+
+test('an outline is a band around the person, not on them and not far from them', async ({ page }) => {
+    await bench(page);
+    const { then, mirror, picture } = await page.evaluate(live(outline, { reach: true }));
+    keep('outline', picture);
+    for (const one of [then, mirror]) { expect(one.besideHead).toBeGreaterThan(12); expect(one.corner).toBeLessThan(6); expect(one.face).toBeLessThan(8); }
 });
 
 test('two people are both in front of a background', async ({ page }) => {

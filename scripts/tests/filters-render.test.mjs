@@ -198,6 +198,7 @@ test('what a filter needs is worked out from what it is made of', () => {
     const wall = { background_style: 'gradient', background_color: '#112233', background_secondary_color: '#445566', background_opacity: .4 };
     assert.deepEqual(needs({ ...wall, brightness: .1 }), { picture: true, person: true, face: true, mostlyBehind: false });
     assert.equal(needs(wall).mostlyBehind, true);
+    assert.deepEqual(needs({ outline_enabled: true, outline_color: '#FFB15E', outline_width: .03, contrast: 1.1 }), { picture: true, person: true, face: true, mostlyBehind: false });
     // Its base, or all it has, behind the person: without a mask there is nothing left of it.
     const behind = part({ occlusion_mode: 'behind_person' }), front = part();
     assert.equal(needs({ asset_parts: [behind] }).mostlyBehind, true);

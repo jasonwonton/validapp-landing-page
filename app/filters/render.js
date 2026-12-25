@@ -40,18 +40,19 @@ export function plan(recipe) {
     };
     const tint = tintOf(recipe), layer = wornLayer(recipe), behind = flat.filter(isBehind), whole = !parts.length && recipe.asset_status === "generated";
     const symbols = [["sticker_kind", "sticker_count"], ["particle_kind", "particle_count"]].some(([kind, count]) => recipe[count] > 0 && recipe[kind] !== "none");
+    const rim = recipe.outline_enabled ? { color: linearColor(recipe.outline_color), width: recipe.outline_width ?? 0 } : null;
     const inFront = parts.length > behind.length || whole || symbols || graded || tint || options;
     return {
-        grade, wall, layer, behind, painted: flat.filter(onSkin), front: flat.filter((part) => !isBehind(part) && !onSkin(part)),
+        grade, wall, rim, layer, behind, painted: flat.filter(onSkin), front: flat.filter((part) => !isBehind(part) && !onSkin(part)),
         tint: tint && { color: linearColor(tint.color), amount: tint.amount ?? 1, foundation: tint.opaque_foundation ? 1 : 0 },
         glow: options && { smoothing: toLinear(options.smoothing ?? .18), eyes: options.eye_enlargement ?? 0, cheeks: options.cheek_fullness ?? 0, fitted: options.expression_fitted_cheeks === true },
         whole, everyFace: recipe.tracks_every_face === true,
         /** Needs the whole picture drawn, not only art over it. */
-        picture: Boolean(graded || tint || options || layer || wall || behind.length),
+        picture: Boolean(graded || tint || options || layer || wall || rim || behind.length),
         /** Needs to know where the person is; without that, a filter that is mostly behind them is not shown at all. */
-        person: Boolean(wall || behind.length), mostlyBehind: behind.some((part) => part.kind === "base") || Boolean(behind.length && behind.length === parts.length || wall && !inFront),
+        person: Boolean(wall || rim || behind.length), mostlyBehind: behind.some((part) => part.kind === "base") || Boolean(behind.length && behind.length === parts.length || (wall || rim) && !inFront),
         /** Needs to know where the face is: colours and drifting particles don't. (A background: how many people are in front.) */
-        face: Boolean(wall || behind.length || tint || options || layer || recipe.sticker_count > 0 && recipe.sticker_kind !== "none" || flat.some((part) => !["screen", "body"].includes(part.anchor)) || whole),
+        face: Boolean(wall || rim || behind.length || tint || options || layer || recipe.sticker_count > 0 && recipe.sticker_kind !== "none" || flat.some((part) => !["screen", "body"].includes(part.anchor)) || whole),
         /** Evens the skin itself, so the camera's own smoothing stays off (CameraSkinPassPolicy); not when it was asked to smooth. */
         treatsFace: Boolean(options && !(options.smoothing > 0)),
     };
@@ -178,7 +179,7 @@ export function createRecipeRenderer({ recipe, art = null, person = null } = {})
         const mask = person?.mask(time, { crop, video, mirrored, still: !preview, main }) ?? null;
         if (preview) person?.look?.(video, time);
         const shown = {
-            grade: wants.grade, wall: wants.wall, person: mask, tint: tintAt(faces[0], size, mirrored), glow: glowAt(faces),
+            grade: wants.grade, wall: wants.wall, rim: wants.rim, person: mask, tint: tintAt(faces[0], size, mirrored), glow: glowAt(faces),
             behind: mask && wants.behind.length ? drawBehind(faces, size, time) : null, worn: null,
         };
         const layer = warp?.place(made, faces[0].eyes, { mirror: mirrored, time: preview ? time : null, now: time });
