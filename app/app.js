@@ -157,9 +157,10 @@ function syncForYou() {
     });
 }
 // Queued watch events, an unfinished For You profile (handle and bio), what was searched and
-// tagged, and the contacts invited: the account's own, so none stays after a sign-out.
+// tagged, the contacts invited, and a filter still being made: the account's own, so none stays
+// after a sign-out.
 const LEAVES_WITH_ACCOUNT = ["valid:forYou.outbox.", "valid:forYou.pendingProfile:", "valid:forYou.postIngestCaps.",
-    "valid:forYou.recentSearches.", "valid:forYou.recentTags.", "valid:play:suggested-invites:"];
+    "valid:forYou.recentSearches.", "valid:forYou.recentTags.", "valid:play:suggested-invites:", "valid:filters.making."];
 function forgetForYouOutboxes() {
     try {
         for (const key of Object.keys(localStorage)) if (LEAVES_WITH_ACCOUNT.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
@@ -167,7 +168,8 @@ function forgetForYouOutboxes() {
     // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
     // stopped first, so none writes itself back, then deleted.
     window.dispatchEvent(new Event("valid:for-you-posts-forget"));
-    return deleteLocalDatabase("valid-for-you-posts");
+    // A filter being made keeps its picture in one of its own (filters/create-store.js).
+    return Promise.all(["valid-for-you-posts", "valid-filters"].map(deleteLocalDatabase));
 }
 function deleteLocalDatabase(name) {
     return new Promise((resolve) => {

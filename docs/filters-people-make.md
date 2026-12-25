@@ -14,10 +14,11 @@ it loads on demand and stays hidden unless the server's /config says
 | `app/filters/model.js` | a saved filter, what this browser can draw, `lensFor(filter)` |
 | `app/filters/demo.js`, `demo-art.js` | the demo's pretend server and drawings (`?filters=1`) |
 | `app/filters/art.js`, `render.js`, `head-warp.js` | reading a drawing and putting it on the face |
-| `app/filters/create.js`, `create.css`, `job.js`, `tries.js`, `picture.js` | Make a Filter |
+| `app/filters/create.js`, `create.css`, `create-*.js`, `job.js`, `tries.js`, `picture.js` | Make a Filter: its sheet, its questions, the bar over the camera, what is kept of an unfinished one |
 | `app/filters/index.js` | what the chat camera opens and counts, for the account signed in; the only file `chat/index.js` loads |
 | `app/filters/explore.js`, `explore.css`, `page.js`, `yours.js` | Explore, a filter's page, Yours |
-| `app/filters/share.js`, `link.js`, `usage.js` | sending a filter to chats, a filter's link, how filters are used |
+| `app/filters/share.js`, `story-card.js`, `link.js`, `usage.js` | sending a filter, or a photo taken with one, to chats; its card for a story; its link; how filters are used |
+| `app/filters/photo-actions.js` | the review of a photo taken with a made filter |
 
 ## How the parts meet
 

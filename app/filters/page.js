@@ -303,7 +303,7 @@ export function rowsSheet(host, step, { cancel = "Cancel" } = {}) {
             closing = sheet.close();
         };
         const show = ({ title, message, rows }) => sheet.dialog.replaceChildren(make("div", { className: "safety-action-content" }, [
-            make("header", { className: "safety-action-header" }, [make("h2", { id, tabindex: "-1", text: title, "data-first-focus": true }), message && make("p", { className: "safety-action-message", text: message })]),
+            make("div", { className: "safety-action-header" }, [make("h2", { id, tabindex: "-1", text: title, "data-first-focus": true }), message && make("p", { className: "safety-action-message", text: message })]),
             make("ul", { className: "safety-action-list", role: "list" }, rows.map((row) => make("li", {}, [make("button", {
                 className: row.role === "primary" ? "primary-button filter-row-primary" : `safety-action-row${row.role === "destructive" ? " is-destructive" : ""}`,
                 onclick: () => choose(row),
@@ -320,7 +320,7 @@ export function sheetHeader({ id, title = "", onclose, onback }) {
         ? { className: "filter-header-back", icon: "back", "aria-label": "Back", onclick: onback }
         : { className: "filter-header-button", text: COPY.close, onclick: onclose });
     const trailing = make("span", { className: "filter-header-trailing" });
-    return { element: make("header", { className: "filter-header" }, [leading, title && make("h2", { id, text: title }), trailing]), trailing };
+    return { element: make("div", { className: "filter-header" }, [leading, title && make("h2", { id, text: title }), trailing]), trailing };
 }
 
 // MARK: Wearing one

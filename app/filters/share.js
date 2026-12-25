@@ -109,7 +109,7 @@ function openShare(context, { host = context.host, filter, extra = null, photo =
 
     // The parts that stay while others change.
     const heading = make("h2", { id: "filter-share-title", tabindex: "-1" }), leave = make("button", { onclick: () => { if (state.view === "options" && api) show(state.before || "friends"); else void sheet.close(); } });
-    const header = make("header", { className: "filter-share-header" }, [heading, leave]);
+    const header = make("div", { className: "filter-share-header" }, [heading, leave]);
     const card = make("div", { className: "filter-share-card" }, [photo ? photoPlate() : thumbnail(filter, { art: true }), make("span", {}, [make("small", { text: words.kind }), make("strong", { text: photo ? words.name : filter.name })])]);
     const message = make("p", { className: "filter-share-message", role: "status" });
     const chosenRow = make("div", { className: "filter-share-chosen" }), results = make("div", { className: "filter-share-list" });
