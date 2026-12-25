@@ -1010,8 +1010,8 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                     maxDimension: 3840,
                     haptic: cameraHaptic,
                     onCapture: async ([bitmap]) => { showChatMediaReview(); await prepareSelectedChatMedia(bitmap); },
-                    // The same switch as the app's Explore, and the web's own for its camera games.
-                    onExplore: getConfig()?.camera_filter_directory_enabled === true && getConfig().web_camera_games_enabled !== false ? exploreChallenges : null,
+                    // Explore holds only the camera games, which are off in this version.
+                    onExplore: null,
                     onFallback: ({ failed }) => {
                         phoneCameraSince = failed ? Date.now() : 0;
                         void openLibrary();

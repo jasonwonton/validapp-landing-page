@@ -1,0 +1,2 @@
+var n=null,i=null,a=0,u=e=>!i&&n?.userId===e?n.settings:null;async function r(e,t){await i;let l=a,s=await e.getTextSettings(t);return l!==a?r(e,t):(n={userId:t,settings:s},s)}async function x(e,t,l){a+=1;let s=e.setTextSettings(t,l),o=i=s.then(()=>null,()=>null);try{let g=await s,c=n?.userId===t?n.settings:null;return n={userId:t,settings:{...c,...g,..."pick_texts"in l&&{ask_pick_texts:!1}}},n.settings}finally{i===o&&(i=null)}}export{u as a,r as b,x as c};
+//# sourceMappingURL=chunk-TFHDAEIQ.js.map
