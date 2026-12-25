@@ -50,6 +50,8 @@ test("saved records become what they are", () => {
     assert.deepEqual(kinds({ kind: "chat_media", content_type: "audio/webm;codecs=opus" }), ["voiceNote"]);
     assert.deepEqual(kinds({ kind: "story", content_type: "image/jpeg" }), ["storyPost"]);
     assert.deepEqual(kinds({ kind: "chat_photo_group", photos: [{}, {}, {}], caption: { body: "hi" } }), ["photo", "photo", "photo", "message"]);
+    // Videos among them; what already went on its own is not unsent.
+    assert.deepEqual(kinds({ kind: "chat_photo_group", photos: [{ kind: "photo", sent: true }, { kind: "video" }, { kind: "photo" }] }), ["video", "photo"]);
     assert.deepEqual(mediaItems({ kind: "memento", chat_id: "liam", chat_ids: ["liam", "maya"] }, true)[0].chatIds, ["liam", "maya"]);
     // A paste still being saved is not a send yet.
     assert.deepEqual(kinds({ kind: "pending_paste", content_type: "image/jpeg" }), []);

@@ -58,7 +58,7 @@ export function noteByline(note) {
     return `from ${note.author_first_name || "a classmate"}${initial ? ` ${initial}.` : ""}`;
 }
 
-const counted = (count, noun) => `${count.toLocaleString()} new ${noun}${count === 1 ? "" : "s"}`;
+const counted = (count, noun) => `${count.toLocaleString("en-US")} new ${noun}${count === 1 ? "" : "s"}`;
 const chevronRow = (attribute, title, icon = "") => `<button type="button" class="profile-link-row" ${attribute}>${icon}<span>${title}</span>${CHEVRON}</button>`;
 
 export function createProfilePage(app) {
@@ -244,7 +244,7 @@ export function createProfilePage(app) {
         // A failed inbox read says nothing, never "No TBHs yet".
         const read = !app.tbhEnabled() || state.tbhLoaded > 1;
         const tbhs = note ? noteMarkup(note) : !read && own.tbhsAsked ? "" : !read ? '<div class="known-loading" role="status">Loading...</div>'
-            : `<div class="known-empty"><strong>No TBHs yet</strong>${app.tbhEnabled() ? chevronRow("data-known-request-tbh", `Request a TBH · ${app.tbhCost().toLocaleString()} aura`) : ""}</div>`;
+            : `<div class="known-empty"><strong>No TBHs yet</strong>${app.tbhEnabled() ? chevronRow("data-known-request-tbh", `Request a TBH · ${app.tbhCost().toLocaleString("en-US")} aura`) : ""}</div>`;
         const html = `<h3>Known for</h3>${polls}${tbhs ? `<h4>TBHs</h4>${tbhs}` : ""}${chevronRow("data-known-all", "See all")}`;
         const drawn = draw(host, html, html + JSON.stringify(tiles.map((item) => [item.question_id || item.id, item.question_text, item.image_url, item.vote_count])));
         if (drawn && tiles.length) renderPolls(host.querySelector(".known-tiles"), tiles);

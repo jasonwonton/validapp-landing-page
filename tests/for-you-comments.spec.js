@@ -312,9 +312,9 @@ test("This might be hurtful: Edit keeps the words; Post anyway posts it, held, a
     await expect(held).toContainText("Only you can see this");
     const posts = (await commentRequests(page)).filter((request) => request.method === "POST");
     expect(posts.map((request) => request.body.nudge_response)).toEqual([undefined, "edited", "posted_anyway"]);
-    await held.getByRole("button", { name: "Ask for a review" }).click();
-    await expect(held).toContainText("Only you can see this · Review requested");
-    await expect(sheet.locator("[data-c-toast]")).toContainText("Review requested");
+    await held.getByRole("button", { name: "Ask to check again" }).click();
+    await expect(held).toContainText("Only you can see this · Checking again");
+    await expect(sheet.locator("[data-c-toast]")).toContainText("Checking again");
     await expect(sheet.locator("[data-c-toast]")).toContainText("If it's within the rules, everyone will see it again.");
 });
 
@@ -684,6 +684,19 @@ test("GIFs: the picker in the list's place, trending then a search; a tap sends 
     await expect(picker).toBeHidden();
     await expect.poll(async () => (await commentRequests(page)).find((request) => request.method === "POST" && request.body?.gif_id)?.body.gif_id).toBe("gif1");
     await expect(sheet.locator(".fy-c-row").first().locator("video[data-c-gif]")).toBeVisible();
+});
+
+test("GIFs: Done while the search has the keyboard closes the picker without an error", async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await openWithMedia(page, { count: 1 });
+    const sheet = sheetOf(page);
+    await sheet.getByRole("button", { name: "Add a GIF" }).click();
+    const picker = sheet.locator("[data-c-gif-picker]");
+    await picker.getByRole("searchbox", { name: "Search GIPHY" }).fill("wow");
+    await picker.locator("[data-c-gif-done]").evaluate((button) => button.click());
+    await expect(picker).toBeHidden();
+    expect(errors).toEqual([]);
 });
 
 test("a GIF refused: the iPhone's line under the composer; off for the account hides the button", async ({ page }) => {

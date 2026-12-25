@@ -145,6 +145,35 @@ test.describe("app update prompt", () => {
         }
     });
 
+    test("a sheet that closes and leaves the page in one step leaves the card behind", async ({ page }) => {
+        const fixture = await updateFixture(), errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        try {
+            await fixture.writeVersion(CURRENT_VERSION);
+            await signIn(page, fixture.origin);
+            await page.goto(`${fixture.origin}/app/`);
+            await waitForController(page);
+            await fixture.writeVersion(NEXT_VERSION);
+            await installWaiting(page);
+            const updateButton = page.locator("#applyAppUpdate");
+            await expect(updateButton).toBeVisible();
+
+            for (let round = 0; round < 2; round += 1) {
+                await page.evaluate(() => { const sheet = document.createElement("dialog"); sheet.id = "passingSheet"; document.body.append(sheet); sheet.showModal(); });
+                await expect(page.locator("#passingSheet #appUpdatePrompt")).toBeVisible();
+                await page.evaluate(() => { const sheet = document.querySelector("#passingSheet"); sheet.close(); sheet.remove(); });
+                await expect(updateButton).toBeVisible();
+                await expect.poll(() => hitTestUpdateButton(page)).toMatchObject({ hitsButton: true, onScreen: true });
+            }
+            expect(errors).toEqual([]);
+
+            await updateButton.click();
+            await expect.poll(() => version(page)).toBe(NEXT_VERSION);
+        } finally {
+            await fixture.close();
+        }
+    });
+
     test("returning to an open app finds a new version and shows the card without reloading", async ({ page }) => {
         const fixture = await updateFixture();
         try {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { request } from "node:http";
 import { after, before, test } from "node:test";
 
@@ -143,6 +144,22 @@ test("Make your own game opens on both paths, with its own rules, and every file
         if (/js$/.test(name)) assert.equal(file.headers.get("content-type"), "text/javascript; charset=utf-8", `${name}: a browser runs it only with this type`);
         assert.equal(createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest("hex"), sum, `${name} has changed: build the SDK again`);
     }
+});
+
+test("the race game is one file with its own rules, and only a link leads to it", async () => {
+    for (const path of ["/race-game", "/race-game/", "/race-game/index.html"]) {
+        const page = await fetch(origin + path);
+        assert.equal(page.status, 200);
+        assert.equal(page.headers.get("x-frame-options"), "DENY");
+        assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+        const html = await page.text();
+        assert.match(html, /http-equiv="Content-Security-Policy" content="default-src 'none'[^"]*connect-src 'none'/, "it asks no server for anything");
+        assert.match(html, /<meta name="robots" content="noindex,nofollow">/);
+        assert.doesNotMatch(html.split("<script>")[0], /(?:src|href)="(?!data:|#)/, "nothing to fetch beside it");
+    }
+    const made = await readFile(new URL("../../race-game/index.html", import.meta.url));
+    if (!process.env.VALID_DIST) assert.ok(made.equals(await readFile(new URL("../../dist/race-game/index.html", import.meta.url))), "copy race-game/index.html to dist/race-game/ too");
+    for (const file of ["index.html", "sitemap.xml", "robots.txt"]) assert.doesNotMatch(await readFile(new URL(`../../${file}`, import.meta.url), "utf8"), /race-game/);
 });
 
 test("shared links hand off to the route protected by the existing app headers", async () => {

@@ -21,10 +21,12 @@ if (process.env.VALID_BUILD_SKIP_GENERATORS !== "1") {
     await import('./weekly-game/build-tracker.mjs');
     await import('./weekly-game/build-web-host.mjs');
     await import('./weekly-game/build-camera-host.mjs');
+    await import('./weekly-game/build-race-host.mjs');
     await import('./lenses/build-face-tracker.mjs');
+    await import('./lenses/build-person-finder.mjs');
     await import('./stickers/build-subject-worker.mjs');
 }
-const staticDirectories = [".well-known", "app", "assets", "make", "quiz"];
+const staticDirectories = [".well-known", "app", "assets", "make", "quiz", "race-game"];
 const staticFiles = [
     "founding-creators.html",
     "_headers",

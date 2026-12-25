@@ -43,6 +43,8 @@ async function room(page, server = {}) {
         return { status: 201, rows };
     };
     const pictureOf = (asset) => {
+        if (server.clips?.[asset]) return { kind: "video", body: null, photo_group_id: undefined, photo_index: undefined, photo_count: undefined, preview_hash: null, photo_image_url: null,
+            photo_thumbnail_url: null, video_url: null, video_state: "processing", video_thumbnail_url: `/storage/${asset}/thumbnail`, video_duration_ms: server.clips[asset] };
         const upload = [...server.uploads.values()].find((item) => item.id === asset);
         return { kind: "photo", body: null, photo_group_id: undefined, photo_index: undefined, photo_count: undefined, preview_hash: upload.body.preview_hash || null,
             photo_image_url: `/storage/${asset}/photo`, photo_thumbnail_url: upload.body.thumbnail_size_bytes ? `/storage/${asset}/thumbnail` : null };
@@ -107,6 +109,28 @@ async function room(page, server = {}) {
             await server.beforeAnswer?.(rows);
             return json(route, status, { items: rows });
         }
+        // ChatMediaMessagesCreateRequest: a long video is one item with several parts, and only those carry clip_* fields.
+        if (name === "/room/media-messages") {
+            const { status, rows } = server.create(body.items.flatMap(({ parts }, index) => parts.map((part, clip) => ({ ...pictureOf(part.media_asset_id), client_request_id: part.client_request_id,
+                photo_group_id: body.photo_group_id, photo_index: index, photo_count: body.items.length, reply_to_message_id: index || clip ? null : body.reply_to_message_id,
+                ...(parts.length > 1 && { clip_group_id: parts[0].client_request_id, clip_index: clip, clip_count: parts.length }) }))));
+            await server.beforeAnswer?.(rows);
+            return json(route, status, { items: rows });
+        }
+        // docs/web-media-contract.md: 25 s come back as two clips.
+        const ingest = /^\/media-ingests(?:\/([^/]+))?(\/finalize)?$/.exec(name);
+        if (ingest) {
+            server.ingests ||= new Map();
+            if (method === "POST" && !ingest[1]) server.ingests.set(id(7000 + server.ingests.size), body);
+            const known = ingest[1] || [...server.ingests.keys()].at(-1), asked = server.ingests.get(known), count = Math.ceil(asked.duration_ms / 15_000);
+            const segments = Array.from({ length: count }, (_, index) => ({ media_asset_id: id(Number(known.slice(0, 8)) * 10 + index), content_type: "video/mp4", duration_ms: asked.duration_ms / count, size_bytes: 1000 }));
+            if (ingest[1] && !ingest[2]) for (const segment of segments) (server.clips ||= {})[segment.media_asset_id] = segment.duration_ms;
+            return json(route, method === "POST" && !ingest[1] ? 201 : 200, {
+                ingest_id: known, client_request_id: asked.client_request_id, failure_code: null, failure_message: null, poll_after_ms: 100,
+                ...(!ingest[1] ? { state: "upload_pending", upload_url: `${url.origin}/storage/${known}/video`, upload_method: "PUT", required_headers: { "Content-Type": "video/webm" }, already_uploaded: false, segments: [] }
+                    : ingest[2] ? { state: "processing", segments: [] } : { state: "ready", segments }),
+            });
+        }
         if (name === "/room/messages") {
             const { status, rows } = server.create([{ ...(body.media_asset_id ? pictureOf(body.media_asset_id) : { kind: "text", body: body.body }), client_request_id: body.client_request_id }]);
             // Everyone in the chat hears of each message, its sender too.
@@ -135,9 +159,9 @@ const event = (page, type, extra = {}) => page.evaluate((data) => window.stream.
     actor_user_id: NOAH, read_through_sequence: null, sent_at: new Date().toISOString(), ...extra,
 });
 /** One event for a whole block, at its last photo. */
-const created = (page, last) => event(page, "message_created", {
+const created = (page, last, extra = {}) => event(page, "message_created", {
     room_sequence: last.room_sequence, message_id: last.id, message_kind: last.kind, view_once: false, actor_user_id: last.sender_user_id,
-    photo_group_id: last.photo_group_id, photo_index: last.photo_index, photo_count: last.photo_count,
+    photo_group_id: last.photo_group_id, photo_index: last.photo_index, photo_count: last.photo_count, ...extra,
 });
 
 const strip = (page) => page.locator(".chat-group-strip li");
@@ -224,18 +248,19 @@ test("a block that arrives live is one message, and so are a reaction to it and 
     await expect(page.getByText("Message removed")).toHaveCount(1);
 });
 
-test("photos and videos in one message all show, before the web can group them", async ({ page }) => {
+test("photos and videos in one message are one block, whatever this account may send itself", async ({ page }) => {
     const server = await room(page);
-    // What chat_media_groups_enabled will send: a video among them has the block's photo_* fields too.
+    // What chat_media_groups_enabled sends: a video among them has the block's photo_* fields too.
     const mixed = received(3, 4, (index) => (index === 1 ? {
         kind: "video", photo_image_url: null, photo_thumbnail_url: null, video_url: "/tests/fixtures/for-you/clip1-480.mp4", video_thumbnail_url: "/tests/fixtures/for-you/clip1-poster.jpg",
         video_state: "ready", video_duration_ms: 4000,
     } : {}));
-    server.config = { chat_media_groups_enabled: true };
     server.messages.push(...mixed);
     await created(page, mixed.at(-1));
-    await expect(page.locator(".chat-group-block.tiles-3 .chat-group-tile")).toHaveCount(3);
-    await expect(page.locator(`[data-message-id="${mixed[1].id}"] .chat-video-play`)).toHaveCount(1);
+    const block = page.locator(`[data-list-key="photos:${id(9)}"]`);
+    await expect(block.locator(".chat-group-tile")).toHaveCount(4);
+    await expect(block.getByRole("button", { name: "Video 2 of 4" }).locator(".chat-group-length")).toHaveText("0:04");
+    await expect(page.locator(".chat-message-media.video")).toHaveCount(0);
     await expect(page.getByText("Update Valid to see this message")).toHaveCount(0);
     server.messages = server.messages.map((item) => (item.photo_group_id === id(9)
         ? message(item.room_sequence, { kind: "tombstone", status: "deleted_by_author", photo_group_id: id(9), photo_index: item.photo_index, photo_count: 4 }) : item));
@@ -325,4 +350,75 @@ test("too many messages waits as long as the server asks; a refusal waits for th
     expect(posts[2]).toEqual(posts[0]);
     // Uploaded once for all three tries.
     expect(server.puts).toHaveLength(4);
+});
+
+const clip = path.join(here, "fixtures/for-you/post/clip.webm");
+/** Each video picked says it is this long. */
+const lasting = (page, seconds) => page.evaluate((value) => Object.defineProperty(HTMLVideoElement.prototype, "duration", { configurable: true, get: () => value }), seconds);
+async function pickMix(page, files) {
+    await page.locator("[data-open-chat-media]").click();
+    await page.locator(".chat-media-file-input").setInputFiles(files);
+    await expect(strip(page)).toHaveCount(files.length);
+    await expect(send(page)).toBeEnabled();
+}
+
+test("photos and videos go in one request, and its answer and its live event make one block", async ({ page }) => {
+    const server = await room(page, { config: { chat_media_groups_enabled: true, enable_web_media_ingest: true } });
+    server.beforeAnswer = async (rows) => { await created(page, rows.at(-1), { block_message_count: rows.length }); await expect.poll(() => asked(server, "GET /room/messages").filter((request) => request.query.after_sequence === "2").length).toBeGreaterThan(0); };
+    await lasting(page, 25);
+    await pickMix(page, [photo(1), clip, photo(2)]);
+    await page.locator(".chat-composer textarea").fill("from today");
+    await send(page).click();
+    await expect.poll(() => asked(server, "POST /room/messages").length).toBe(1);
+
+    const [post, ...more] = asked(server, "POST /room/media-messages");
+    expect(more).toHaveLength(0);
+    expect(asked(server, "POST /room/photo-messages")).toHaveLength(0);
+    expect(Object.keys(post.body).sort()).toEqual(["items", "photo_group_id", "reply_to_message_id", "timezone"]);
+    expect(post.body).toMatchObject({ photo_group_id: expect.stringMatching(UUID), reply_to_message_id: null, timezone: expect.stringMatching(/^.{1,64}$/) });
+    expect(post.body.items.map((item) => [Object.keys(item), item.parts.length])).toEqual([[["parts"], 1], [["parts"], 2], [["parts"], 1]]);
+    const parts = post.body.items.flatMap((item) => item.parts);
+    for (const part of parts) expect(part).toEqual({ media_asset_id: expect.stringMatching(UUID), client_request_id: expect.stringMatching(UUID) });
+    expect(new Set(parts.flatMap(Object.values)).size).toBe(8);
+    expect(asked(server, "POST /media-ingests").map((request) => request.body)).toEqual([{ purpose: "chat", content_type: "video/webm", size_bytes: 14509, view_once: false, client_request_id: expect.stringMatching(UUID), duration_ms: 25_000 }]);
+
+    // One row of three, its long video whole and still being made ready for browsers.
+    await expect(page.locator(".chat-message.mine.sent")).toHaveCount(2);
+    await expect(page.locator(".chat-message.mine")).toHaveCount(2);
+    const row = page.locator(".chat-message.mine").first();
+    await expect(row.locator(".chat-group-tile")).toHaveCount(3);
+    await expect(row.getByRole("button", { name: "Video 2 of 3" })).toHaveAttribute("aria-description", "Processing…");
+    await expect(row.locator(".chat-group-length")).toHaveText("0:25");
+    await expect.poll(() => saved(page)).toEqual([]);
+});
+
+test("a lost answer is asked for again with the same request, and nothing is there twice", async ({ page }) => {
+    const answers = [[504, { detail: "Gateway Timeout" }]];
+    const server = await room(page, { config: { chat_media_groups_enabled: true, enable_web_media_ingest: true }, refuse: (name) => (name === "POST /room/media-messages" ? answers.shift() : null) });
+    await pickMix(page, [photo(1), clip]);
+    await send(page).click();
+    await expect(retry(page)).toHaveCount(1);
+    await retry(page).click();
+    await expect.poll(() => asked(server, "POST /room/media-messages").length).toBe(2);
+    const [first, second] = asked(server, "POST /room/media-messages");
+    expect(second.body).toEqual(first.body);
+    await expect(retry(page)).toHaveCount(0);
+    await expect(page.locator(".chat-message.mine.sent .chat-group-tile")).toHaveCount(2);
+    expect(asked(server, "POST /media-ingests")).toHaveLength(1);
+});
+
+test("where the server takes only photos together, each video is its own message, once", async ({ page }) => {
+    const server = await room(page, { config: { enable_web_media_ingest: true } });
+    await lasting(page, 25);
+    await pickMix(page, [clip, photo(1), photo(2), clip]);
+    await send(page).click();
+    // Everyone in the chat hears of each, and those events can come before the answers.
+    await expect.poll(() => server.messages.length, { timeout: 15_000 }).toBe(8);
+    expect(asked(server, "POST /room/media-messages")).toHaveLength(0);
+    expect(server.messages.slice(2).map((row) => row.kind)).toEqual(["video", "video", "photo", "photo", "video", "video"]);
+    await expect(page.locator(".chat-message.mine.sent")).toHaveCount(5);
+    await expect(page.locator(".chat-message.mine")).toHaveCount(5);
+    const drawn = await page.locator(".chat-message.mine").evaluateAll((rows) => rows.map((row) => row.querySelector(".chat-group-block") ? "photos" : row.querySelector(".chat-message-media.video") ? "video" : "?"));
+    expect(drawn).toEqual(["video", "video", "photos", "video", "video"]);
+    await expect.poll(() => saved(page)).toEqual([]);
 });

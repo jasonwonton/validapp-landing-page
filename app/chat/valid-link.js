@@ -25,7 +25,7 @@ export function chatTarget(href) {
         if (codes.length > 1 || (codes.length && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(codes[0]))) return null;
         return { kind: "quiz", value: codes[0] || null };
     }
-    const match = /^\/(post|v|profile|u|poll|p|tbh|t|ask|a|add)\/([A-Za-z0-9_.-]+)\/?$/.exec(url.pathname);
+    const match = /^\/(post|v|profile|u|poll|p|tbh|t|ask|a|add|race)\/([A-Za-z0-9_.-]+)\/?$/.exec(url.pathname);
     if (!match) return null;
     const [, path, value] = match;
     const s = url.searchParams.get("s") || "";
@@ -39,19 +39,26 @@ export function chatTarget(href) {
             && !linkUsername(value))) return null;
         return { kind: "ask", value, ...(/^[A-Za-z0-9_-]{6,32}$/.test(s) ? { shareToken: s } : {}) };
     }
+    if (path === "race") return linkFromSearch([["race", value], ...url.searchParams.getAll("game").map(game => ["game", game])]);
     const kind = ({ v: "post", u: "profile", p: "poll", t: "tbh" })[path] || path;
     return linkFromSearch({ [kind]: kind === "post" || kind === "profile" ? expandId(value) : value, s });
 }
 
 // Chat opens above the current room. It must not put a route into the
 // browser's pending sign-in queue or replay a tap on a different account.
-export function createLinkHandler({ api, chatDestinations, getForYou, showToast, softHaptic, closeMessageActions, room, visit, generation }) {
+export function createLinkHandler({ api, chatDestinations, getForYou, showToast, softHaptic, closeMessageActions, room, visit, generation, refreshCard }) {
     const { state, asks, addLinks, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow } = chatDestinations;
     const failure = () => showToast("Couldn't open that link");
     let lastTap, run = 0;
-    async function open(target, current, owner) {
+    async function open(target, current, owner, chat) {
         const { kind, value, shareToken } = target;
-        if (kind === "quiz") return chatDestinations.showSchoolQuiz("home", value, current);
+        if (kind === "quiz") {
+            const dialog = await chatDestinations.showSchoolQuiz("home", value, current, value && chat);
+            // The card shows the scores once this one is in.
+            if (value) dialog?.addEventListener("close", () => refreshCard?.(kind, value), { once: true });
+            return;
+        }
+        if (kind === "race") return chatDestinations.showRace(value, { game: target.game, room: chat, stillHere: current });
         if (kind === "ask" || kind === "add") {
             const module = await (kind === "ask" ? asks() : addLinks());
             if (!current()) return;
@@ -110,19 +117,20 @@ export function createLinkHandler({ api, chatDestinations, getForYou, showToast,
         lastTap = tap;
         closeMessageActions();
         softHaptic();
-        void open(target, tap.current, owner).catch(() => {
+        void open(target, tap.current, owner, startRoom).catch(() => {
             if (tap.current()) failure();
         }).finally(() => { if (lastTap === tap) lastTap = null; });
         return true;
     };
 }
 
+// The quiz itself. A challenge has a card of its own.
 const QUIZ_CARD = [uiIcon("gamecontroller"), "Smartest School", "Open in Valid"];
 export function renderLinkCard(href) {
     const target = chatTarget(href);
     if (!target) return "";
     // Its own card, filled by link-cards.js once the row is on screen.
-    if (target.kind !== "quiz") {
+    if (target.kind !== "quiz" || target.value) {
         const shape = target.kind === "post" ? "post" : ["profile", "add"].includes(target.kind) ? "person" : "link";
         return `<span class="chat-link-card ${shape}" data-link-card="${target.kind}" data-link-value="${target.value}"></span>`;
     }

@@ -48,7 +48,7 @@ test("production CSP permits only Cloudflare's Turnstile script and frame host",
     expect(sources("frame-src")).toEqual(challenge);
     expect(sources("connect-src")).toEqual([
         "'self'", 'https://stories.validappcdn.com', 'https://9472d27fa2e1a3762bd91728bb7d9437.r2.cloudflarestorage.com',
-        'https://api.six7.lol', 'https://api.validappcdn.com', 'https://validappcdn.com', 'https://six7.lol', 'wss://livekit.six7.lol',
+        'https://api.six7.lol', 'https://api.validappcdn.com', 'https://validappcdn.com', 'https://six7.lol', 'wss://live.validappcdn.com', 'wss://livekit.six7.lol',
         'wss://livekit-staging-150-136-43-223.sslip.io', 'wss://livekit-prod-150-136-43-223.sslip.io',
     ].sort());
 });

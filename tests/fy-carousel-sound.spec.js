@@ -283,6 +283,7 @@ test("closing the friends list never replays a playing or manually paused soundt
     const post = await fromSoundPage(page, soundPage(page));
     // Keep the natural loop outside the two dismissals.
     await page.evaluate(() => { track.playbackRate = .25; });
+    await post.locator("[data-fy-caption-text]").tap();
     for (const paused of [false, true]) {
         if (paused) await tap(post);
         const before = await page.evaluate(() => attempts);

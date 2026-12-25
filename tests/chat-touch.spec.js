@@ -26,6 +26,8 @@ async function open(page, kind = "") {
     await page.getByRole("button", { name: /^sign in$/i }).click();
     await expect(bubble(page, "msg-n4")).toBeVisible();
     await page.evaluate(async path => { await import(path); }, modulePath("chat/room-tools.js"));
+    // A finished build has its own copy of that file, so give the app's a moment to arrive too.
+    await page.waitForTimeout(250);
 }
 
 async function drag(target, dx, dy = 1, x = 110, end = "pointerup") {
@@ -104,6 +106,23 @@ test("single tap saves and unsaves, a double tap only hearts", async ({ page }) 
     await expect(row(page, "msg-n3").locator(".has-own-reaction")).toBeVisible();
     await page.waitForTimeout(420);
     expect(await page.evaluate(() => window.saves)).toEqual([["chat-noah", "msg-n3", true], ["chat-noah", "msg-n3", false]]);
+});
+
+test("a finger on the message menu's hidden button taps or holds the message; other ways in still open the menu", async ({ page }) => {
+    test.skip(!test.info().project.use.hasTouch, "Needs a finger");
+    await open(page);
+    const menu = row(page, "msg-n3").locator("[data-message-menu]"), actions = row(page, "msg-n3").locator(".chat-message-actions");
+    await menu.tap();
+    await expect(row(page, "msg-n3").locator(".chat-saved-label")).toBeVisible({ timeout: 2000 });
+    await expect(actions).not.toHaveAttribute("open");
+    await menu.dispatchEvent("pointerdown", { pointerType: "touch", isPrimary: true, button: 0, pointerId: 88 });
+    await expect(actions).toHaveAttribute("open");
+    await menu.dispatchEvent("pointerup", { pointerType: "touch", isPrimary: true, button: 0, pointerId: 88 });
+    await page.keyboard.press("Escape");
+    await expect(actions).not.toHaveAttribute("open");
+    // A screen reader's press is a click with no pointer behind it.
+    await menu.evaluate(button => button.click());
+    await expect(actions).toHaveAttribute("open");
 });
 
 test("a tap next to a link or leaving before the tap resolves never saves", async ({ page }) => {

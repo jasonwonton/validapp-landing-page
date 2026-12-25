@@ -2,8 +2,8 @@
 //
 // Reads our own public game lists, copies each package byte for byte into
 // assets/weekly-game/packages/, records it in published.json, then builds its
-// sandbox page. It also writes the Challenges list the web camera shows (the CDN sends no
-// CORS headers, so the page can't read it). A new game needs this command and a web release, and no code.
+// sandbox page. It also writes the Challenges list the web camera shows until our server
+// has answered with its own (docs/web-challenges.md). A new game doesn't wait for this command.
 // `--check` changes nothing: it fails when a published game is missing here.
 import { readFile, writeFile, mkdir, access } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -30,10 +30,11 @@ async function download(url, limit) {
 
 const known = JSON.parse(await readFile(lockURL, 'utf8').catch(() => '[]')), row = [], games = new Map(known.map(g => [g.sha256, g])), added = [], skipped = [];
 for (const list of LISTS) {
-    for (const { game_id: game, title, bundle, release, tile } of JSON.parse(await download(list, 2_000_000)).games) {
+    for (const { game_id: game, title, bundle, release, tile, board } of JSON.parse(await download(list, 2_000_000)).games) {
         if (list === LISTS[0] && CARRIED.includes(release?.camera_mode)) row.push({
             title, dare: tile?.dare || title, uses: ['voice', 'face', 'hands'].includes(tile?.uses) ? tile.uses : null,
             sheet: tile?.sheet_url && ours(tile.sheet_url) ? { url: tile.sheet_url, columns: tile.columns, rows: tile.rows, frames: tile.frames, fps: tile.fps } : null,
+            board: board > 1 ? board : undefined, // A game whose rules changed has a new leaderboard; the first one goes unsaid.
             // Nothing on the server knows a challenge's id, so its package's hash stands in.
             release: { ...release, id: bundle.sha256, game_id: game, title, bundle: { url: bundle.url, sha256: bundle.sha256, byte_size: bundle.byte_size } },
         });

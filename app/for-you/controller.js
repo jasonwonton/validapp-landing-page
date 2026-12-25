@@ -15,7 +15,7 @@ import { createPager } from "./player.js";
 import { shareSheet } from "./share.js";
 import { followersOnlySheet, friendsLikedSheet } from "./sheets.js";
 import { reactionNotice } from "./reposts.js";
-import { endPageMarkup, followBadgeMarkup, friendsLikedMarkup } from "./view.js";
+import { captionMarkup, endPageMarkup, followBadgeMarkup, shownMadeWith } from "./view.js";
 import { profileRequired, requireForYouProfile } from "./profile-gate.js";
 import { readCards } from "./api.js";
 import { photoAnswered, photoDoubted, photosFor } from "./photos.js";
@@ -77,16 +77,21 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     let reads = new AbortController();
 
     const likers = post => friendsLiked(post, api.userId(), hooks.friendBlocked);
+    const madeWith = post => shownMadeWith(post, hooks.config?.(), hooks.wearFilter?.());
     const pager = createPager({
         root, feedCards,
         soundOn: () => sound.on,
         isShown: () => shown && !covered && !document.hidden,
         mayPlay,
-        pageOptions: post => ({ likes: likers(post), watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true, covered: isCovered(post) }),
+        pageOptions: post => ({ likes: likers(post), madeWith: madeWith(post), watchOnlyLine: watchOnlyLine(selection()), canFollow: canFollow(selection()), discover: hooks.discoverOn === true, covered: isCovered(post) }),
         onActive: ({ post, previous }) => {
             if (!shown) return;
             void recheck([post]);
-            if (previous && previous.id !== post?.id) endShowing({ pagedAway: true });
+            if (previous && previous.id !== post?.id) {
+                endShowing({ pagedAway: true });
+                // Only a post swiped away closes its caption, not one under a sheet.
+                setCaption(pager.page(previous.id), false);
+            }
             if (place?.post !== post) place = null;
             if (post && current?.post.id !== post.id) beginShowing(post);
             void askAgain(true);
@@ -108,6 +113,7 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
             if (post === current?.post) current.music?.paint();
             paintRepost(post, hooks.reposts.preview(post.id), page);
             if (post.reply_to || post.reply_to_comment) void paintReplySource(page, post);
+            if (page.querySelector("[data-fy-challenge]")) void paintChallenge(page, post);
             const caption = page.querySelector("[data-fy-caption]");
             if (caption) clampObserver.observe(caption);
         },
@@ -968,6 +974,30 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         });
     }
 
+    // A video made in one of the camera's challenges: "Play: ..." opens it.
+    async function paintChallenge(page, post) {
+        const markup = await import("./challenge-tag.js").then(({ challengeTagMarkup }) => challengeTagMarkup(post, hooks.config?.(), hooks.gamesAPI?.())).catch(() => "");
+        const slot = pager.page(post.id) === page && page.querySelector("[data-fy-challenge]");
+        if (signal.aborted || !slot || !markup) return;
+        slot.innerHTML = markup;
+        slot.hidden = false;
+    }
+
+    async function openChallenge(post) {
+        if (!shown || sheetsOpen || current?.post !== post) return;
+        await withSheet(() => underScreen(async () => {
+            const { playChallenge } = await import("./challenge-tag.js");
+            await playChallenge(post, { api: hooks.gamesAPI?.(), config: hooks.config?.(), send: hooks.sendGameVideo?.() });
+        }));
+    }
+
+    // "Made with ...": the camera with that filter on. The post stays stopped until `wearFilter` settles.
+    async function wearFilter(post) {
+        const wear = hooks.wearFilter?.();
+        if (!wear || !shown || sheetsOpen || current?.post !== post) return;
+        await withSheet(() => underScreen(() => wear({ id: post.made_with.filter_id, name: post.made_with.name })));
+    }
+
     // Only a full screen interrupts a photo's music. Resuming on dismissal
     // of the friends sheet would re-arm the timeout on an audible track.
     async function withCover(open, active) {
@@ -1153,29 +1183,31 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (choice === "report") await withSheet(() => hooks.report(post));
     }
 
-    function toggleCaption(page, post) {
-        const caption = page.querySelector("[data-fy-caption]");
-        if (!caption) return;
-        const open = !caption.classList.contains("is-open");
-        if (open && !caption.classList.contains("is-clamped")) return;
+    /** Opens or closes a post's caption; false when nothing changed. */
+    function setCaption(page, open) {
+        const caption = page?.querySelector("[data-fy-caption]");
+        const toggle = caption?.querySelector("[data-fy-action=caption]");
+        if (!toggle || open === caption.classList.contains("is-open") || open && toggle.hidden) return false;
         caption.classList.toggle("is-open", open);
-        const toggle = caption.querySelector("[data-fy-action=caption]");
-        toggle.textContent = open ? COPY.less : COPY.more;
+        caption.querySelector("[data-fy-caption-text]").scrollTop = 0;
         toggle.setAttribute("aria-label", open ? COPY.collapseCaption : COPY.showCaption);
-        if (open && current?.post.id === post.id) current.session?.captionOpened();
+        return true;
     }
 
-    // Captions clamp at three lines; "more" shows only when one is cut off,
-    // measured once per page before it reaches the screen, never mid-swipe.
+    function toggleCaption(page, post) {
+        const open = !page.querySelector("[data-fy-caption]").classList.contains("is-open");
+        if (setCaption(page, open) && open && current?.post.id === post.id) current.session?.captionOpened();
+    }
+
+    // A caption is one line; without anything else behind it, it opens only
+    // when it is cut off, measured once per page before it reaches the screen,
+    // never mid-swipe.
     const clampObserver = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
-            clampObserver.unobserve(entry.target);
-            const text = entry.target.querySelector("[data-fy-caption-text]");
-            const clamped = Boolean(text) && text.scrollHeight > text.clientHeight + 1;
-            entry.target.classList.toggle("is-clamped", clamped);
-            const toggle = entry.target.querySelector("[data-fy-action=caption]");
-            if (toggle) toggle.hidden = !clamped;
+        for (const { isIntersecting, target } of entries) {
+            if (!isIntersecting) continue;
+            clampObserver.unobserve(target);
+            const text = target.querySelector("[data-fy-caption-text]");
+            if (text.scrollHeight > text.clientHeight + 1) target.querySelector("[data-fy-action=caption]").hidden = false;
         }
     }, { root, rootMargin: "100% 0px" });
 
@@ -1226,6 +1258,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
         if (action === "follow") return void followFromPost(post);
         if (action === "friends-liked") return void openPerson(post);
         if (action === "comments") return void openComments(post);
+        if (action === "challenge") return void openChallenge(post);
+        if (action === "made-with") return void wearFilter(post);
         if (action === "share") return void openShare(post);
         if (action === "options") return void openPostOptions(post);
         if (action === "sound" && post.sound?.id) return void openSound(post);
@@ -1336,7 +1370,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
                 const post = posts.find(item => item.id === id);
                 if (!post?.liked_by_friends?.some(person => person && hooks.friendBlocked(person.user_id))) continue;
                 if (current?.post.id === id) current.friendsSheet?.close();
-                row.outerHTML = friendsLikedMarkup(likers(post));
+                const caption = row.closest("[data-fy-caption]");
+                caption.outerHTML = captionMarkup(post, { tags: hooks.discoverOn === true, likes: likers(post), madeWith: madeWith(post), open: caption.classList.contains("is-open") });
+                const redrawn = pager.page(id).querySelector("[data-fy-caption]");
+                if (redrawn) clampObserver.observe(redrawn);
             }
         },
         /** A follow changed for this profile: redraw the rail badges. */

@@ -12,9 +12,9 @@ import { viewOncePresentation } from './view-once.js';
 import { bindOpenedTimes, createRoomClock, openedStatusMarkup, quoteAuthor, quoteMarkup, readStatusMarkup, senderAvatarMarkup, sendingStatusMarkup, withViewOnceReceipts } from "./message-status.js";
 import { presenceLabel } from "./presence.js";
 import { reconcileKeyedElements } from "../keyed-list.js";
-import { ingestEnabled, ingestSegmentCount, photoPipeline, prepareChatMedia, prepareMementoImages } from "./media.js";
+import { ingestEnabled, ingestSegmentCount, isVideoFile, photoPipeline, prepareChatMedia, prepareMementoImages } from "./media.js";
 import { bindPhotoPaste } from './photo-paste.js';
-import { displayRow, groupMarkup, groupOf, groupStatusMarkup, photoGroupsEnabled, reactedPhoto, reactionTarget, roomRows, rowFor, rowKey, rowSequence } from './photo-groups.js';
+import { clipsOf, displayRow, groupMarkup, groupOf, groupStatusMarkup, isGroupVideo, photoGroupsEnabled, reactedPhoto, reactionTarget, roomRows, rowFor, rowKey, rowSequence } from './photo-groups.js';
 import { createPhotoStickers } from './photo-stickers.js';
 import { bindVoiceGesture, createVoiceWaveform, voicePath, voicePlaceholder, voiceWaveMarkup, VOICE_GLYPH, VOICE_LOCKED_HINT } from './voice-interaction.js';
 import {
@@ -107,7 +107,7 @@ function localLedgerDate(date = new Date()) {
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 
-export function createChatsView({ chatDestinations, demoMode, contactsHost, memories, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, offerAdds = null, openProfile = null, safety = null }) {
+export function createChatsView({ chatDestinations, demoMode, contactsHost, memories, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, offerAdds = null, openProfile = null, openForYouProfile = null, openGodMode = null, safety = null }) {
     const feedback = (kind) => (haptic || globalThis.ValidPreferences?.haptic)?.(kind);
     const attentionPriority = chat => chatAttentionPriority(chat, {
         dailyLedgerEnabled: dailyLedgerEnabled(),
@@ -125,7 +125,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     realtime.subscribe((event) => { if (activation) void handleRealtimeEvent(event); });
     let lastListLoad = 0;
     let activation = null;
-    let linkHandler, linkCard, storyCard;
+    let linkHandler, linkCard, linkCards, storyCard;
     let selectedMementoFile = null;
     let selectedMementoSecondaryFile = null;
     let selectedMementoSourceFile = null;
@@ -978,20 +978,67 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     // Challenges use the camera themselves, so this one lets go of it until they close.
     async function exploreChallenges() {
         const token = chatCameraToken;
-        const { openChallenges } = await import('../weekly-game/challenges.js');
+        const { openChallenges, loadChallenges } = await import('../weekly-game/challenges.js');
+        await loadChallenges(api);
         // Gone, already open, or a photo was taken while this loaded.
         if (token !== chatCameraToken || !$('[data-chat-media-dialog]').open) return;
         chatCameraToken++;
         chatCamera?.close();
         openChallenges({
             onClose: () => { if ($('[data-chat-media-dialog]').open) void startChatCamera(); },
-            // A finished round is reviewed and sent like any other video. Without the ingest only a short MP4 can be.
-            onVideo: ingestEnabled(getConfig()) ? async ({ file, durationMs, poster, game }) => {
-                if (!$('[data-chat-media-dialog]').open) return;
-                await prepareSelectedChatMedia(file, { durationMsHint: durationMs, poster });
-                if (selectedChatMedia) selectedChatMedia.cameraChallenge = { game };
-            } : null,
+            onVideo: challengeVideo(),
+            boards: challengeBoards(),
         });
+    }
+    const challengeBoards = () => getConfig()?.challenge_leaderboards_enabled === true ? api : null;
+    // A finished round is reviewed and sent like any other video. Without the ingest only a short MP4 can be.
+    const challengeVideo = () => ingestEnabled(getConfig()) ? async ({ file, durationMs, poster, game }) => {
+        if (!$('[data-chat-media-dialog]').open) return;
+        await prepareSelectedChatMedia(file, { durationMsHint: durationMs, poster });
+        if (selectedChatMedia) selectedChatMedia.cameraChallenge = { game };
+    } : null;
+    // Filters people make (filters/index.js), behind the server's switch.
+    let madeFilters = null, waitingFilter = null;
+    const madeFiltersOn = () => getConfig()?.enable_web_make_a_filter === true;
+    const loadMadeFilters = () => madeFilters ||= import('../filters/index.js').then(({ createCameraFilters }) => createCameraFilters({
+        host: $('[data-chat-camera]'), camera: () => chatCamera, api, userId, getConfig, demoMode, haptic: feedback,
+        toast: (words) => showToast?.(words), openProfile: openForYouProfile, openGodMode,
+        isOpen: () => $('[data-chat-media-dialog]').open,
+        challenges: getConfig().web_camera_games_enabled === false ? null : {
+            lend: () => { chatCameraToken++; chatCamera?.close(); },
+            giveBack: () => { if ($('[data-chat-media-dialog]').open) void startChatCamera(); },
+            onVideo: challengeVideo(),
+            boards: challengeBoards(),
+        },
+    })).catch((error) => { madeFilters = null; throw error; });
+    const madeFilter = (action) => () => void loadMadeFilters().then(action).catch((error) => showToast?.(userMessage(error)));
+    const wornFilter = () => chatCamera?.filters?.worn || null;
+    // A photo taken with one in the shoot-first camera has its own controls in the review.
+    let filterPhoto = null, photoControls = null;
+    const loadPhotoControls = () => import('../filters/photo-actions.js').then((module) => (photoControls = module));
+    function endFilterPhoto() { filterPhoto?.destroy(); filterPhoto = null; }
+    async function showFilterPhoto(filter, current) {
+        const { photoActions } = photoControls || await loadPhotoControls();
+        if (!current()) return;
+        filterPhoto = photoActions({ saved: chatMediaSaved, retake: () => void startChatCamera(), save: () => void saveChatMedia(), send: () => void sendFilterPhoto(filter), post: () => void sendShootFirst() });
+        filterPhoto.setWorking(true);
+        $('.chat-media-editor').append(filterPhoto.element);
+    }
+    /** What was just taken keeps the made filter it was taken with: it goes with a For You post, and its use is counted. */
+    async function takeWith(filter, prepare, { photo = false } = {}) {
+        const work = prepare(), generation = chatMediaPreparationGeneration, current = () => generation === chatMediaPreparationGeneration;
+        const controls = photo && filter && shootFirst && !shootFirst.forYou && getConfig().camera_filter_create_enabled === true ? showFilterPhoto(filter, current).catch(() => {}) : null;
+        await work;
+        if (!filter || !current()) return;
+        if (selectedChatMedia) selectedChatMedia.cameraFilterId = filter.id;
+        await controls;
+        if (!current()) return;
+        if (!selectedChatMedia) return endFilterPhoto();
+        filterPhoto?.setWorking(false);
+        void loadMadeFilters().then((filters) => filters.captured()).catch(() => {});
+    }
+    function countFilterUse(media, places) {
+        if (media?.cameraFilterId && places.length) void loadMadeFilters().then((filters) => filters.used(media.cameraFilterId, { video: media.kind === 'video', places })).catch(() => {});
     }
     async function startChatCamera() {
         if (chatMediaPublishing) return;
@@ -1009,9 +1056,12 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                     initialFacing: 'user',
                     maxDimension: 3840,
                     haptic: cameraHaptic,
-                    onCapture: async ([bitmap]) => { showChatMediaReview(); await prepareSelectedChatMedia(bitmap); },
+                    onCapture: ([bitmap]) => takeWith(wornFilter(), () => { showChatMediaReview(); return prepareSelectedChatMedia(bitmap); }, { photo: true }),
                     // The same switch as the app's Explore, and the web's own for its camera games.
-                    onExplore: getConfig()?.camera_filter_directory_enabled === true && getConfig().web_camera_games_enabled !== false ? exploreChallenges : null,
+                    onExplore: getConfig()?.camera_filter_directory_enabled !== true ? null
+                        : madeFiltersOn() ? madeFilter((filters) => filters.explore()) : getConfig().web_camera_games_enabled !== false ? exploreChallenges : null,
+                    onMakeFilter: madeFiltersOn() && getConfig().camera_filter_create_enabled === true ? madeFilter((filters) => filters.make()) : null,
+                    onMadeFilter: madeFiltersOn() ? { held: (filter) => madeFilter((filters) => filters.held(filter))(), share: (filter) => madeFilter((filters) => filters.share(filter))() } : null,
                     onFallback: ({ failed }) => {
                         phoneCameraSince = failed ? Date.now() : 0;
                         void openLibrary();
@@ -1021,7 +1071,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                         limitFor: (mimeType) => ingestEnabled(getConfig())
                             ? Number(getConfig()?.web_media_ingest_video_max_duration_ms) || 60_000
                             : mimeType.startsWith('video/mp4') ? 15_000 : 0,
-                        onRecorded: ({ file, durationMs, poster }) => { showChatMediaReview(); void prepareSelectedChatMedia(file, { durationMsHint: durationMs, poster }); },
+                        onRecorded: ({ file, durationMs, poster }) => void takeWith(wornFilter(), () => { showChatMediaReview(); return prepareSelectedChatMedia(file, { durationMsHint: durationMs, poster }); }),
                     },
                 });
             }
@@ -1036,6 +1086,13 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         if (token !== chatCameraToken || !$('[data-chat-media-dialog]').open) return releaseStreamRequest(streamRequest);
         phoneCameraSince = 0;
         chatCamera.open({ stream: streamRequest });
+        if (madeFiltersOn()) {
+            const waiting = waitingFilter;
+            waitingFilter = null;
+            void loadMadeFilters().then((filters) => filters.opened(waiting)).catch(() => {});
+            // Ready before a photo is taken, so its review starts with them.
+            if (shootFirst) void loadPhotoControls().catch(() => {});
+        }
         memoriesPage = await memories?.() || null;
         void memoriesPage?.paintCameraButton($('[data-chat-camera] [data-camera-library]')).catch(() => null);
     }
@@ -1719,12 +1776,13 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         if (chatDestinations && !linkHandler) {
             void Promise.all([import("./valid-link.js"), import("./link-cards.js")]).then(async ([{ createLinkHandler, renderLinkCard }, cards]) => {
                 await cards.ensureCardStyles();
-                if (!linkCard) cards.createLinkCards({ api, timeline: roomTimeline, forYou: () => chatDestinations.forYouMayShow() ? getForYou() : null });
+                if (!linkCard) linkCards = cards.createLinkCards({ api, timeline: roomTimeline, room: () => store.state.activeChatId, forYou: () => chatDestinations.forYouMayShow() ? getForYou() : null });
                 linkCard = renderLinkCard;
                 storyCard = cards.storyCardMarkup;
                 linkHandler ||= createLinkHandler({
                     api, chatDestinations, getForYou, showToast, softHaptic, closeMessageActions,
                     room: () => store.state.activeChatId, visit: () => activation, generation: () => roomGeneration,
+                    refreshCard: (kind, value) => linkCards.refresh(kind, value),
                 });
             }).catch(() => {}); // Ordinary anchors still work when offline.
         }
@@ -3136,10 +3194,10 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         queueVideoRefresh(key, refresh);
     }
 
-    async function openProcessingVideo(message) {
+    async function openProcessingVideo(message, openId = message.id) {
         const chatId = store.state.activeChatId;
         const updated = applyVideoMessage(chatId, message, await fetchVideoMessage(chatId, message));
-        if (updated && videoPlaybackState(updated) === "ready") return openPersistentChatMedia(updated.id);
+        if (updated && videoPlaybackState(updated) === "ready") return openPersistentChatMedia(openId);
         if (updated) return void showToast?.(VIDEO_UNAVAILABLE_MESSAGE);
         showToast?.(VIDEO_PROCESSING_MESSAGE);
         // A refresh that already gave up starts over now someone is waiting.
@@ -5186,10 +5244,11 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
 
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
-    // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null, video = null } = {}) {
+    // with My Story ticked in Send to. `forYou`: opened for a hashtag challenge,
+    // so what is taken starts as a For You post with its caption (forYouEntry).
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null, filter = null, video = null, forYou = video?.forYou || null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
-        const context = { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent, day1, inviteNumbers };
+        const context = { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent, day1, inviteNumbers, forYou };
         document.activeElement?.blur();
         renderCameraFriends(!startsWithStory);
         if (mode === "memento") {
@@ -5202,6 +5261,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         } else {
             shootFirst = context;
             mementoFromTab = null;
+            waitingFilter = filter;
             if (voiceMode) resetChatMediaComposer();
             renderCameraModeBars("snap");
             $(".chat-media-file-input").accept = ingestEnabled(getConfig()) ? "image/*,video/*" : "image/*,video/mp4";
@@ -5209,7 +5269,11 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             $("[data-chat-media-dialog]").classList.add("is-shoot-first");
             $("[data-chat-media-dialog]").showModal();
             // A finished game: straight to the review, and Retake is the camera.
-            if (video) { void prepareSelectedChatMedia(video.file, { durationMsHint: video.durationMs, poster: video.poster }); return true; }
+            if (video) {
+                void prepareSelectedChatMedia(video.file, { durationMsHint: video.durationMs, poster: video.poster })
+                    .then(() => { if (video.challenge && selectedChatMedia) selectedChatMedia.cameraChallenge = { game: video.challenge }; });
+                return true;
+            }
             void startChatCamera();
             $('[data-chat-camera]').focus({ preventScroll: true });
         }
@@ -5372,9 +5436,10 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const copied = import("../media-save.js").then(({ saveFiles }) => saveFiles([file], { video: media.kind === "video" }))
             .catch((error) => { failed ||= error?.name !== "AbortError"; return false; });
         const saved = await page?.then((vault) => vault?.keep(media, isCurrent)).catch(() => false) || await copied;
-        if (!isCurrent() || (saved && page)) return;
+        if (!isCurrent() || (saved && page)) return saved;
         mark(saved);
         if (failed && !saved) status.textContent = "Couldn't save this. Try again.";
+        return saved;
     }
 
     async function saveMemento() {
@@ -5448,6 +5513,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         button.querySelector('small').textContent = chatMediaSaved ? 'Saved' : 'Save';
         button.setAttribute('aria-label', chatMediaSaved ? 'Saved' : 'Save');
         button.disabled = chatMediaSaved || !selectedChatMedia || selectedChatMedia.kind === 'audio' || chatMediaPublishing;
+        filterPhoto?.setSaved(chatMediaSaved);
     }
 
     // A copy with the edits on screen, as it would be sent.
@@ -5467,10 +5533,11 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             const overlay = reviewEditor?.textOverlay();
             const textOverlays = (overlay?.overlays || (overlay ? [overlay] : [])).map(({ text, x, y }) => ({ text, x, y }));
             const contentType = media.ingest ? media.contentType : file.type;
-            await saveCapture({ ...media, file, contentType, textOverlays }, `valid-${Date.now()}.${extension}`, {
+            const saved = await saveCapture({ ...media, file, contentType, textOverlays }, `valid-${Date.now()}.${extension}`, {
                 isCurrent: () => media === selectedChatMedia, status: $('.chat-media-status'),
                 mark(saved) { chatMediaSaved = saved; renderChatMediaSave(); if (saved) feedback('success'); },
             });
+            if (saved) countFilterUse(media, ['saved']);
         } catch (error) {
             $(".chat-media-status").textContent = userMessage(error, "Couldn't save that.");
         }
@@ -5752,9 +5819,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     async function selectChatMedia(event) {
         const files = [...event.target.files || []], file = files[0];
         if (file) memoriesPage?.close();
-        // Several photos, or more for the ones already picked, wait above the
-        // keyboard. A single one opens in the editor.
-        if (event.target.multiple && !shootFirst && (files.length > 1 || (file && photoGroups?.active()))) {
+        // Several photos and videos, or a photo for the ones already picked, wait
+        // above the keyboard. A single one opens in the editor.
+        if (event.target.multiple && !shootFirst && (files.length > 1 || (file && photoGroups?.active() && !isVideoFile(file)))) {
             const current = groupScope(), groups = await loadPhotoGroups();
             if (!current()) return;
             if (groups) {
@@ -5935,21 +6002,21 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         button.querySelector('.send-pill-title').textContent = working ? "Sending…" : "Send";
         $$('[data-retake-chat-photo], [data-record-voice], [data-chat-view-once], [data-photo-sound], [data-send-to-chip], [data-save-chat-media]').forEach(control => { control.disabled = working; });
         if (!working) renderChatMediaSave();
+        filterPhoto?.setWorking(working);
     }
 
     // Post to For You (CaptureSendSheet): the same flattened file chats get;
     // the camera's text is not carried there, as on the iPhone.
     function forYouMediaOf(payload, media) {
         if (!["photo", "video"].includes(payload?.kind) || !payload.file) return null;
-        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null, cameraChallenge: media?.cameraChallenge || null, sound: media?.sound || null };
+        return { blob: payload.file, kind: payload.kind, durationMs: payload.durationMs, poster: payload.thumbnail || null, cameraFilterId: media?.cameraFilterId || null, cameraChallenge: media?.cameraChallenge || null, sound: media?.sound || null, start: shootFirst?.forYou || null };
     }
 
     // Shoot-first "Send" (CameraFirstFlowView): pick in Send to, queue every
     // destination, close the camera. Chats open once or keep it, as ①/∞ says.
-    async function sendShootFirst() {
-        const context = shootFirst;
-        const media = selectedChatMedia;
-        if (!context || !media || chatMediaPublishing) return;
+    /** The photo or video as it is sent; null once it isn't the one on screen, or couldn't be made (said in the review). */
+    async function shootFirstPayload(context, media) {
+        if (!context || !media || chatMediaPublishing) return null;
         chatMediaPublishing = true;
         setChatMediaWorking(true);
         let payload;
@@ -5960,7 +6027,12 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         }
         chatMediaPublishing = false;
         setChatMediaWorking(false);
-        if (!payload || media !== selectedChatMedia || shootFirst !== context) return;
+        return payload && media === selectedChatMedia && shootFirst === context ? payload : null;
+    }
+    async function sendShootFirst() {
+        const context = shootFirst, media = selectedChatMedia;
+        const payload = await shootFirstPayload(context, media);
+        if (!payload) return;
         const { openSendTo } = await loadSendTo();
         const choice = await openSendTo({
             api, userId: userId(), config: getConfig(), mode: "capture", chatsViewOnce: chatViewOnce, showsChatsCaption: true,
@@ -5968,11 +6040,25 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             forYouMedia: forYouMediaOf(payload, media),
         });
         if (!choice || media !== selectedChatMedia || shootFirst !== context) return;
+        await queueShootFirst(media, payload, choice);
+    }
+    /** Send photo, after a photo taken with a made filter: friends only (filters/share.js); Post it is Send to. */
+    async function sendFilterPhoto(filter) {
+        const context = shootFirst, media = selectedChatMedia;
+        const payload = await shootFirstPayload(context, media);
+        if (!payload) return;
+        madeFilter((filters) => filters.photoShare({
+            host: $('.chat-media-editor'), photo: { blob: payload.file, thumbnail: payload.thumbnail }, filter,
+            send: ({ chatIds }) => { if (media === selectedChatMedia && shootFirst === context && !chatMediaPublishing) void queueShootFirst(media, payload, { chatIds, story: false, tags: [] }); },
+        }))();
+    }
+    async function queueShootFirst(media, payload, choice) {
         chatMediaPublishing = true;
         setChatMediaWorking(true);
         const { queueCapture, queueFailureMessage } = await loadCaptureQueue();
         const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.story && reviewEditor ? reviewEditor.storyTags(choice.tags) : choice.tags, chatIds: choice.chatIds, viewOnce: chatViewOnce, showToast });
         chatMediaPublishing = false;
+        countFilterUse(media, [choice.chatIds.length && !failed.chats && 'chat', choice.story && !failed.story && 'story', choice.forYou && 'post'].filter(Boolean));
         if (failed.story || failed.chats) {
             const { alertSheet } = await import("../ui-dialogs.js");
             await alertSheet({ title: "Couldn't send", message: queueFailureMessage(failed), confirmLabel: "Close" });
@@ -6005,14 +6091,17 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         });
         if (!choice || media !== selectedChatMedia || store.state.activeChatId !== chat.id) return;
         const others = choice.chatIds.filter(chatId => String(chatId) !== String(chat.id));
+        const places = choice.forYou ? ['post'] : [];
         if (choice.story || others.length) {
             const { queueCapture } = await loadCaptureQueue();
             const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.story && reviewEditor ? reviewEditor.storyTags(choice.tags) : choice.tags, chatIds: others, viewOnce: chatViewOnce, showToast });
+            if (choice.story && !failed.story) places.push('story');
             if (failed.story || failed.chats) {
                 showToast?.(failed.story && failed.chats ? "This didn't send to your other chats or Story. It still sent here."
                     : failed.story ? "This wasn't added to your Story. It still sent here." : "This didn't send to your other chats. It still sent here.");
             }
         }
+        countFilterUse(media, places);
         await publishChatMedia();
     }
 
@@ -6055,6 +6144,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                 : "This media could not be saved for a safe retry. Free some device storage and try again.";
             return;
         }
+        countFilterUse(media, ['chat']);
         chatMediaUploadRequestId = chatMediaSendRequestId = null;
         chatMediaPublishing = false;
         chatMediaEncoded = null;
@@ -6158,6 +6248,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         voiceMode = false;
         photoStickerMode = false;
         photoStickers.reset();
+        endFilterPhoto();
         chatCameraToken++;
         chatCamera?.close();
         $('[data-chat-media-dialog]').classList.remove('is-capturing');
@@ -6188,12 +6279,12 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     const viewerImage = () => $("[data-chat-media-viewer] img:not(.chat-viewer-placeholder)");
 
     function syncPhotoPages() {
-        if (viewerSave?.kind === "photo") void viewerGestures?.then(gestures => gestures?.syncPages());
+        if (viewerSave?.pages) void viewerGestures?.then(gestures => gestures?.syncPages());
     }
     window.addEventListener("valid:blocked-people-updated", syncPhotoPages);
 
     function readPhotoRoom() {
-        if (viewerSave?.kind !== "photo") return null;
+        if (!viewerSave?.pages) return null;
         const { id, current } = viewerSave;
         const chatId = store.state.activeChatId;
         const chat = store.state.detail?.chat || store.state.chats.find(item => item.id === chatId);
@@ -6251,6 +6342,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const video = dialog.querySelector("video");
         const still = dialog.querySelector(".chat-viewer-placeholder");
         const target = kind === "video" ? video : image;
+        video.onended = video.onerror = null;
+        // From a block's video to the photo beside it: its sound stops with it.
+        if (kind !== "video" && video.hasAttribute("src")) { video.pause(); video.removeAttribute("src"); video.load(); }
         image.hidden = kind === "video";
         video.hidden = kind !== "video";
         image.removeAttribute("src");
@@ -6472,7 +6566,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         video.pause();
         video.controls = true;
         video.loop = false;
-        video.onended = null;
+        video.onended = video.onerror = null;
         video.removeAttribute("src");
         video.removeAttribute("poster");
         video.load();
@@ -6577,7 +6671,13 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         softHaptic?.();
         try {
             const { saveToPhone } = await import("./save-to-phone.js");
-            const saved = await saveToPhone({ api, find, refresh: () => refreshMessageMedia(find(), source.current, { again: true }) });
+            let saved = false;
+            // A block's long video is several files, one after the other.
+            for (const { id } of clipsOf(store.messages(), source.id)) {
+                const find = () => store.messages().find(item => item.id === id);
+                saved = await saveToPhone({ api, find, refresh: () => refreshMessageMedia(find(), source.current, { again: true }) });
+                if (!saved) break;
+            }
             source.copy = saved ? "saved" : null;
             if (saved) feedback("success");
         } catch (_) {
@@ -6590,10 +6690,29 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         if (viewerSave === source) syncViewerSave();
     }
 
+    // A block's long video plays its clips as one, then starts over.
+    function playClips(ids, current) {
+        const video = $("[data-chat-media-viewer] video");
+        let at = 0;
+        const clip = () => store.messages().find(item => item.id === ids[at]);
+        const play = () => {
+            const url = safeMediaURL(clip()?.video_url, api);
+            if (!url) return;
+            video.poster = safeMediaURL(clip().video_thumbnail_url, api) || "";
+            video.src = url;
+            void video.play().catch(() => null);
+        };
+        video.loop = false;
+        video.onended = () => { if (current()) { at = (at + 1) % ids.length; play(); } };
+        // Its link ran out while the clips before it played.
+        video.onerror = async () => { if (current() && clip() && await refreshMessageMedia(clip(), current)) play(); };
+    }
+
     async function openPersistentChatMedia(messageId, { retried = false, paged = false } = {}) {
         let message = store.messages().find((item) => item.id === messageId);
         const viewer = userId(), revision = api.sessionRevision, chatId = store.state.activeChatId;
-        if (message?.kind === "photo" && canSaveMessage(message) && message.sender_user_id !== viewer) {
+        const isPage = message?.kind === "photo" || isGroupVideo(message), clips = clipsOf(store.messages(), messageId);
+        if (isPage && canSaveMessage(message) && message.sender_user_id !== viewer) {
             const sender = message.sender_user_id;
             // The shared block check also returns true while the first read is pending.
             if (isBlocked(viewer, sender) && !paged && !retried) {
@@ -6610,8 +6729,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             }
         }
         if (!message || message.view_once || message.status !== "active" || !historyVisible(message)) return;
-        const videoState = videoPlaybackState(message);
-        if (videoState === "processing") return void openProcessingVideo(message);
+        const waiting = clips.find(clip => videoPlaybackState(clip) !== "ready") || message;
+        const videoState = videoPlaybackState(waiting);
+        if (videoState === "processing") return void openProcessingVideo(waiting, messageId);
         if (videoState === "unavailable") return void showToast?.(VIDEO_UNAVAILABLE_MESSAGE);
         const isStory = message.kind === "story";
         // On iOS a shared Story opens in the Story viewer at that person's run:
@@ -6627,21 +6747,22 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             && revision === api.sessionRevision && chatId === store.state.activeChatId && activation?.isCurrent();
         if (url && ["photo", "video"].includes(message.kind) && message.chat_id === chatId && canSaveMessage(message)) {
             viewedMessageId = messageId;
-            viewerSave = { id: messageId, kind, current, ready: false };
+            viewerSave = { id: messageId, kind, current, ready: false, pages: isPage };
             $("[data-viewer-save]").hidden = $("[data-viewer-phone]").hidden = true;
             $("[data-viewer-save-error]").hidden = true;
-            if (kind === "photo" && message.sender_user_id === viewer && !paged && !retried) void ensureBlocks?.();
+            if (isPage && message.sender_user_id === viewer && !paged && !retried) void ensureBlocks?.();
         }
         void showMediaViewer(url, { kind, label: isStory ? `${message.story_owner_first_name || "Student"} · Story` : `${message.sender_first_name || "Student"} · ${kind}`, overlay, poster, placeholder })
             .then(() => {
                 if (viewerSave?.current !== current) return;
                 viewerSave.ready = true;
                 syncViewerSave();
+                if (clips.length > 1) playClips(clips.map(clip => clip.id), current);
             })
             .catch(async (error) => {
                 if (url && !current()) return;
                 // A dismissed viewer must never reopen on a late signed URL.
-                if (error.mediaFailed && !retried && await refreshMessageMedia(message, current) && current()) return openPersistentChatMedia(messageId, { retried: true, paged });
+                if (error.mediaFailed && !retried && (await Promise.all(clips.map(clip => refreshMessageMedia(clip, current)))).some(Boolean) && current()) return openPersistentChatMedia(messageId, { retried: true, paged });
                 if (url && !current()) return;
                 if (paged) closeMediaViewer();
                 showToast?.(userMessage(error, "That media could not be opened."));
@@ -7121,7 +7242,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             const chatId = store.state.activeChatId, photos = groupOf(store.messages(), messageId);
             const updated = await api.unsendChatMessage(userId(), chatId, messageId);
             // The server takes the whole block with any one of its photos.
-            for (const photo of photos) if (photo.id !== messageId) store.updateMessage(chatId, { ...photo, kind: "tombstone", status: updated.status, body: null, photo_image_url: null, photo_thumbnail_url: null, preview_hash: null });
+            for (const photo of photos) if (photo.id !== messageId) store.updateMessage(chatId, { ...photo, kind: "tombstone", status: updated.status, body: null, photo_image_url: null, photo_thumbnail_url: null, preview_hash: null, video_url: null, video_thumbnail_url: null, video_state: null });
             store.updateMessage(chatId, updated);
             renderMessages(false);
         } catch (error) { showToast?.(userMessage(error, "Could not unsend that message.")); }
@@ -7656,7 +7777,9 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             }
             if (linkHandler?.(event, link)) return;
         }
-        const target = event.target.closest("button, a[data-open-chat], [data-view-memento]");
+        let target = event.target.closest("button, a[data-open-chat], [data-view-memento]");
+        // A finger over a message's hidden menu button tapped the message (message-lift.js).
+        if (event.pointerType === "touch" && target?.matches("[data-message-menu]")) target = null;
         if (!target) {
             if (!event.target.closest(".chat-message-actions")) closeMessageActions();
             // A failed message's own bubble retries it, not just the line under it.

@@ -1,24 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { CHALLENGES } from '../app/weekly-game/challenges-list.js';
+import { pretendReader } from './fixtures/pretend-reader.js';
 
 test.use({ serviceWorkers: 'block', launchOptions: async ({ browserName }, use) => use(browserName === 'chromium' ? { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } : {}) });
 
-// A resting face and one hand, as the reader reports them.
-async function pretendReader(page) {
-    await page.route('https://validappcdn.com/**', route => route.abort());
-    await page.addInitScript(() => {
-        const Native = window.Worker; window.readers = 0;
-        const points = () => { const p = new Float32Array(956).fill(.5), tall = 9 / 16, put = (i, x, y) => { p[i * 2] = x; p[i * 2 + 1] = y; }, eye = (ids, at) => ids.forEach((id, k) => { const a = k / 16 * Math.PI * 2; put(id, at - Math.cos(a) * .04, .4 + Math.sin(a) * .012 * tall); }); eye([33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246], .42); eye([362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398], .58); put(10, .5, .4 - .12 * tall); put(2, .5, .4 + .12 * tall); put(1, .5, .4 + .09 * tall); return p; };
-        window.Worker = class {
-            constructor(url, options) { if (!String(url).includes('/assets/weekly-game/tracker-')) return new Native(url, options); window.readers++; }
-            postMessage(data) { if (this.closed) return; if (data.type === 'init') { this.asks = data; setTimeout(() => this.onmessage?.({ data: { type: 'ready' } }), 0); return; } data.image.close(); const x = .5 + .3 * Math.sin(data.timestamp / 200); setTimeout(() => { if (!this.closed) this.onmessage?.({ data: { type: 'sample', timestamp: data.timestamp, pair: null, hands: this.asks.hands ? [x, .5] : [], face: this.asks.face ? { points: points(), jaw: 0 } : undefined } }); }, 4); }
-            terminate() { this.closed = true; }
-        };
-        window.streams = []; window.asked = []; const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-        navigator.mediaDevices.getUserMedia = async c => { window.asked.push(c); const s = await original(c); window.streams.push(s); return s; };
-    });
-}
 async function player(page) {
+    await page.route('https://validappcdn.com/**', route => route.abort());
     await pretendReader(page);
     await page.goto('/app/?signin=1');
     await page.evaluate(async () => { const { openChallenges } = await import('/app/weekly-game/challenges.js'); window.closes = 0; window.challenges = openChallenges({ onClose: () => { window.closes++; } }); });
@@ -48,8 +35,8 @@ test('a hand challenge opens on its camera, plays, and keeps your best on this p
     await game.locator('[data-start]').click(); await expect(game.locator('[data-count]')).toHaveText(/[1-3]/);
     await expect(game.getByRole('button', { name: 'End round' })).toBeVisible({ timeout: 10_000 }); await expect(game.locator('[data-time]')).toHaveText(/^\d+s$/);
     await expect(game.locator('[data-result]')).toBeVisible({ timeout: 40_000 }); await expect(game.locator('[data-final-score]')).toHaveText(/^Best \d/);
-    await expect(game).not.toContainText('PRACTICE'); await expect(game.locator('.weekly-game-result-actions button')).toHaveText(['Done', 'Play again']); await released(page);
-    const best = await game.locator('[data-final-score]').textContent(); await game.getByRole('button', { name: 'Done' }).click();
+    await expect(game).not.toContainText('PRACTICE'); await expect(game.locator('[data-result] .weekly-game-pair button')).toHaveText(['Play again', 'Share']); await released(page);
+    const best = await game.locator('[data-final-score]').textContent(); await game.getByRole('button', { name: 'Close game' }).click();
     if (best !== 'Best 0') await expect(page.locator('[data-challenge="arm-sprint"] small')).toHaveText(best);
 });
 
@@ -73,7 +60,7 @@ for (const [id, wrists] of [
     await expect(game.locator('[data-start]')).toBeEnabled({ timeout: 15_000 }); await game.locator('[data-start]').click();
     await expect(game.locator('[data-result]')).toBeVisible({ timeout: 45_000 }); await expect(game.locator('[data-final-score]')).toHaveText(/^Best [1-9]/);
     await expect(game).not.toContainText('PRACTICE'); await released(page); const best = await game.locator('[data-final-score]').textContent();
-    await game.getByRole('button', { name: 'Done' }).click(); await expect(page.locator(`[data-challenge="${id}"] small`)).toHaveText(best);
+    await game.getByRole('button', { name: 'Close game' }).click(); await expect(page.locator(`[data-challenge="${id}"] small`)).toHaveText(best);
 });
 
 test('every picture in the list opens its game, ready to start', async ({ page, browserName }) => {
@@ -214,7 +201,7 @@ test('a finished challenge is sent like any other video', async ({ page, browser
     const dialog = page.locator('[data-chat-media-dialog]'); await dialog.getByRole('button', { name: 'Explore' }).click({ timeout: 20_000 });
     await page.locator('[data-challenge="arm-sprint"]').click(); const game = page.getByRole('dialog', { name: 'Weekly game' });
     await expect(game.locator('[data-start]')).toBeEnabled({ timeout: 15_000 }); await game.locator('[data-start]').click();
-    await expect(game.locator('[data-result]')).toBeVisible({ timeout: 50_000 }); await game.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(game.locator('[data-result]')).toBeVisible({ timeout: 50_000 }); await game.getByRole('button', { name: 'Share', exact: true }).click(); await game.getByRole('button', { name: 'Send', exact: true }).click();
     // The camera's own review, with nothing left over it and no camera left on.
     await expect(game).toHaveCount(0); await expect(page.getByRole('dialog', { name: 'Challenges' })).toHaveCount(0);
     await expect(dialog.getByLabel('Video preview')).toBeVisible({ timeout: 15_000 }); await expect(dialog.locator('.review-duration')).toHaveText(/^1\d\.\ds$/); await released(page);

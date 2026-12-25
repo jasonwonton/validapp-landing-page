@@ -58,7 +58,7 @@ test("the iPhone's words", () => {
     assert.equal(deleteMessage(0), "");
     assert.equal(deleteMessage(1), "Its reply goes with it.");
     assert.equal(deleteMessage(4), "Its 4 replies go with it.");
-    assert.equal(reviewLine("requested"), "Only you can see this · Review requested");
+    assert.equal(reviewLine("requested"), "Only you can see this · Checking again");
     assert.equal(graphemeCount("👍🏽ok"), 3);
 });
 

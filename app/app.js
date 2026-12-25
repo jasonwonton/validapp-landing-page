@@ -20,7 +20,7 @@ import { PERSON_SAFETY_COPY, SAFETY_FLOWS_UNAVAILABLE, confirmBlock, confirmUnbl
 import { showToast } from "./toast.js";
 import { isContentRefusal, userMessage } from "./user-message.js";
 import { signedOutNotice } from "./session-recovery.js";
-import { isSchoolSearch, isZip, matchingSchools, memberCountText, schoolInitials, schoolName, schoolPlace, schoolQuery } from "./signup/schools.js";
+import { isSchoolSearch, isZip, looksLikeCollege, matchingSchools, memberCountText, schoolInitials, schoolName, schoolPlace, schoolQuery } from "./signup/schools.js";
 import { answerPayload, buildChoicePool, canStartPlay, contactUploadPayload, playFriendsVoteFields, selectPlayChoices } from "./play-choices.js";
 import { ANONYMOUS_SUBMITTER_NAME, AUTHOR_ANONYMITY_HINT, feedQuestionAttribution, playQuestionAttribution } from "./question-attribution.js";
 import { cameraTabHint, createMementoDay } from "./camera/memento-day.js";
@@ -136,6 +136,9 @@ function syncForYou() {
         getSchoolName: () => state.profile?.school_name || null,
         openFriend: (userId, friend) => classmateOnTop(() => openFeedRowProfile(userId, friend)),
         friendBlocked: id => state.blockedPeopleAccount === api?.user?.id && state.playBlockedUserIds.includes(id),
+        sendGameVideo: () => sendGameVideo(),
+        // "Made with <filter>": the camera with it on. Settles when the camera has closed, so the post stays stopped under it.
+        wearFilter: ({ id }) => new Promise((closed) => { void openCamera({ filter: { id }, onClosed: closed }).then((opened) => opened || closed(), closed); }),
         switchHost: $("#feedPanel"),
         feedUnread: () => state.feedUnread,
         feedPageChanged: () => { renderTabBadges(); if (state.activePanel === "feed" && state.feedItems.length) renderFeed(); },
@@ -154,9 +157,10 @@ function syncForYou() {
     });
 }
 // Queued watch events, an unfinished For You profile (handle and bio), what was searched and
-// tagged, and the contacts invited: the account's own, so none stays after a sign-out.
+// tagged, the contacts invited, a filter still being made and a challenge's score still to send: the account's own, so none stays
+// after a sign-out.
 const LEAVES_WITH_ACCOUNT = ["valid:forYou.outbox.", "valid:forYou.pendingProfile:", "valid:forYou.postIngestCaps.",
-    "valid:forYou.recentSearches.", "valid:forYou.recentTags.", "valid:play:suggested-invites:"];
+    "valid:forYou.recentSearches.", "valid:forYou.recentTags.", "valid:play:suggested-invites:", "valid:filters.making.", "valid:challenge-scores."];
 function forgetForYouOutboxes() {
     try {
         for (const key of Object.keys(localStorage)) if (LEAVES_WITH_ACCOUNT.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
@@ -164,7 +168,8 @@ function forgetForYouOutboxes() {
     // Posts to For You still waiting to go (for-you/post-queue.js) are the account's too:
     // stopped first, so none writes itself back, then deleted.
     window.dispatchEvent(new Event("valid:for-you-posts-forget"));
-    return deleteLocalDatabase("valid-for-you-posts");
+    // A filter being made keeps its picture in one of its own (filters/create-store.js).
+    return Promise.all(["valid-for-you-posts", "valid-filters"].map(deleteLocalDatabase));
 }
 function deleteLocalDatabase(name) {
     return new Promise((resolve) => {
@@ -240,11 +245,11 @@ let presenceLifecycle = null;
 let callListenerStarted = false;
 let quizDialog = null;
 let quizSignupClaim = null;
-async function showSchoolQuiz(destination = 'home', challenge = null, stillHere = () => true) {
+async function showSchoolQuiz(destination = 'home', challenge = null, stillHere = () => true, room = null) {
     if (!api.user?.id) return;
     if (quizDialog?.open) {
         // A result alert may replace any screen except a match that is starting or on the clock.
-        if (destination !== 'results' || quizDialog.querySelector('.sq-clock,.sq-matchup,[data-action=cancel]')) return;
+        if (destination !== 'results' || quizDialog.querySelector('.sq-clock,.sq-matchup:not(.sq-start),[data-action=cancel]')) return;
         quizDialog.close();
     }
     const sameAccount = accountScope();
@@ -254,7 +259,7 @@ async function showSchoolQuiz(destination = 'home', challenge = null, stillHere 
         if (quizSignupClaim) await quizSignupClaim;
         if (current()) await claimGuestElo(api);
         if (current() && !quizDialog?.open) {
-            quizDialog = openQuiz({api, destination, challenge, profile:openFeedRowProfile});
+            return quizDialog = openQuiz({api, destination, challenge, room, profile:openFeedRowProfile, me:()=>state.profile, config:()=>state.config});
         }
     } catch { if (current()) showToast('Could not open Smartest School.'); }
 }
@@ -460,6 +465,8 @@ async function refreshWeeklyGameRanks(generation, { force = false } = {}) {
 
 /** The web's own switch for the camera games (weekly-game/compat.js). A server that doesn't send it means on. */
 const cameraGamesOn = () => state.config?.web_camera_games_enabled !== false;
+// A finished round goes to the camera's own review, then Send to. Chats takes web videos only through the ingest.
+const sendGameVideo = () => cameraGamesOn() && (chatsOn() || storiesOn()) && state.config?.enable_web_media_ingest === true ? (video, onClosed) => openCamera({ video, onClosed }) : null;
 
 async function refreshWeeklyGame({ forceRanks = false } = {}) {
     if (!api.user?.id || !api.getWeeklyGame) { resetWeeklyGameEntry(); return; }
@@ -492,7 +499,23 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
     } catch (_) { /* Feed remains usable if the optional game request fails. */ }
 }
 
-async function openWeeklyGame({ release = null, launch = false } = {}) {
+/** A race's link (race/link.js). `room`: the chat it was in. `game`: whose race it is, when the link names one. */
+async function showRace(id, { game = 'late-bell', room = null, stillHere = () => true } = {}) {
+    const sameAccount = accountScope();
+    const current = () => sameAccount() && stillHere();
+    const { openRace } = await import('./race/link.js');
+    if (!current()) return;
+    await openRace({
+        current,
+        find: async (fresh) => {
+            if (fresh) await refreshWeeklyGame();
+            return [weeklyGameState.featured?.release, ...weeklyGameState.slots.map((slot) => slot.release)].find((release) => release?.runtime === 'web-v1' && release.game_id === game);
+        },
+        play: (release) => openWeeklyGame({ release, race: { id, room } }),
+    });
+}
+
+async function openWeeklyGame({ release = null, launch = false, race = null } = {}) {
     if (weeklyGameOpening || !api.user?.id) return;
     const userId = api.user.id;
     weeklyGameOpening = true;
@@ -500,11 +523,10 @@ async function openWeeklyGame({ release = null, launch = false } = {}) {
         const { createWeeklyGame } = await import('./weekly-game/index.js');
         if (api.user?.id !== userId) return;
         // Closing a game refreshes its rank on the Inbox row.
-        weeklyGame ||= createWeeklyGame({ api, getProfilePhoto: () => state.profile?.profile_picture_url, onClose: () => { void refreshWeeklyGame({ forceRanks: true }); },
+        weeklyGame ||= createWeeklyGame({ api, getProfilePhoto: () => state.profile?.profile_picture_url, getUsername: () => state.profile?.username, getConfig: () => state.config, onClose: () => { void refreshWeeklyGame({ forceRanks: true }); },
             cameraGames: cameraGamesOn,
-            // A finished round goes to the camera's own review, then Send to. Chats takes web videos only through the ingest.
-            sending: () => cameraGamesOn() && (chatsOn() || storiesOn()) && state.config?.enable_web_media_ingest === true ? (video) => void openCamera({ video }) : null });
-        await weeklyGame.open({ release, launch });
+            sending: sendGameVideo });
+        await weeklyGame.open({ release, launch, race });
     } catch (error) { showToast(userMessage(error, 'Could not open the weekly game.')); }
     finally { weeklyGameOpening = false; }
 }
@@ -608,6 +630,7 @@ const state = {
     profileInvites: { contacts: null, ranked: [], invited: new Set() },
     playPool: [],
     playChoiceHistory: [],
+    playRoundAt: 0,
     // Whom this account blocked: Play's pool and, until the server hides
     // them itself, the feed's rows (hidesBlockedFeedRow).
     playBlockedUserIds: [],
@@ -1708,8 +1731,8 @@ async function showSignedIn() {
     startFirstFeedPage();
     // Their code comes down while the account's answers do, so neither holds the first Feed back.
     void preloadRoute("feed").catch(() => null);
-    const presenceCode = chatPresence ? null : import("./chat/presence.js");
-    presenceCode?.catch(() => null);
+    // Without it nobody shows as active; Chats and the tabs still come.
+    const presenceCode = chatPresence ? null : import("./chat/presence.js").catch(() => null);
     const deferredAccountState = Promise.all([
         api.getAnonymousAskAccess(api.user.id).catch(() => null),
         api.getAnonymousAskSafetyNotices(api.user.id).catch(() => []),
@@ -1746,9 +1769,9 @@ async function showSignedIn() {
         void feedView?.refreshStories?.();
         const chatsEnabled = config.enable_chats === true && config.enable_web_chats === true;
         if (chatsEnabled && !chatPresence) {
-            const { createChatPresence, bindPresenceLifecycle } = await (presenceCode || import("./chat/presence.js"));
-            chatPresence = createChatPresence({ api });
-            presenceLifecycle = bindPresenceLifecycle(chatPresence);
+            const presence = await presenceCode;
+            chatPresence = presence?.createChatPresence({ api }) || null;
+            presenceLifecycle = chatPresence && presence.bindPresenceLifecycle(chatPresence);
         }
         presenceLifecycle?.setUser(chatsEnabled ? api.user.id : null);
         // Incoming calls ring from any tab, not only after Chats has been opened.
@@ -1895,7 +1918,7 @@ function openChatFromElsewhere(chatId) {
 }
 
 // What a tapped push's link can carry besides its tab and chat (six7 app/services/web_push.py).
-const PUSH_LINK_PARAMS = ["notification", "open", "r", "bell", "notice_id", "tbh_request_id", "tbh_response_id", "question_answer_id",
+const PUSH_LINK_PARAMS = ["notification", "open", "made", "r", "bell", "notice_id", "tbh_request_id", "tbh_response_id", "question_answer_id",
     "submission_id", "streak_warning_id", "feedback_id", "activity_id", "comment_id", "root_comment_id", "boost_type", "target_user_id",
     "anonymous_question_id", "anonymous_answer_id", "identity_id", "post_id", "for_you_chat_id", "plan_id"];
 
@@ -1961,7 +1984,7 @@ async function handleNotificationRoute() {
         } else {
             const boostType = params.get("boost_type") === "targeted" ? "targeted" : "global";
             const message = notification === "aura_gifted"
-                ? `Your aura balance is up to date: ${Number(state.profile?.aura_points || 0).toLocaleString()} aura.`
+                ? `Your aura balance is up to date: ${Number(state.profile?.aura_points || 0).toLocaleString("en-US")} aura.`
                 : notification === "target_voted"
                     ? "Your targeted boost worked. Current boost status is shown below."
                     : `Your ${boostType} boost ended. Current boost status is shown below.`;
@@ -2265,8 +2288,8 @@ async function refreshBanner({ force = false } = {}) {
 function renderProfileHeader() {
     const profile = state.profile;
     if (!profile) return;
-    $("#auraCount").textContent = Number(profile.aura_points || 0).toLocaleString();
-    $("#playStreakCount").textContent = Math.max(0, Number(profile.current_streak || 0)).toLocaleString();
+    $("#auraCount").textContent = Number(profile.aura_points || 0).toLocaleString("en-US");
+    $("#playStreakCount").textContent = Math.max(0, Number(profile.current_streak || 0)).toLocaleString("en-US");
     const multiplier = Math.max(1, Number(profile.streak_multiplier || 1));
     const multiplierElement = $("#playStreakMultiplier");
     multiplierElement.textContent = `(${multiplier.toFixed(1)}x)`;
@@ -2310,7 +2333,7 @@ function renderProfilePolls(container, questions, emptyMessage) {
         const pollKey = `${question.question_id || question.id || index}`;
         return `<button class="profile-poll-row" type="button" data-top-poll="${escapeHTML(pollKey)}" aria-label="Open poll: ${escapeHTML(question.question_text)}">
             <div class="profile-poll-art">${tiles ? `<b class="known-rank" aria-hidden="true">#${index + 1}</b>` : ""}${publicImageMarkup(question.image_url) || `<span>${tiles ? escapeHTML(Array.from(question.question_text?.trim() || "?")[0].toUpperCase()) : index + 1}</span>`}</div>
-            <div class="profile-poll-copy"><strong>${escapeHTML(question.question_text)}</strong><span>${uiIcon("heart-filled")} ${Number(question.vote_count || 0).toLocaleString()}${tiles ? "" : " votes"}</span></div>
+            <div class="profile-poll-copy"><strong>${escapeHTML(question.question_text)}</strong><span>${uiIcon("heart-filled")} ${Number(question.vote_count || 0).toLocaleString("en-US")}${tiles ? "" : " votes"}</span></div>
             <span class="profile-poll-chevron" aria-hidden="true">${uiIcon("next")}</span>
         </button>`;
     }).join("");
@@ -2482,8 +2505,8 @@ function renderProfilePanel() {
             <span class="profile-information-chevron" aria-hidden="true">${uiIcon("next")}</span>
         </button>`}
         <div class="profile-stats-grid">
-            <div class="profile-stat-card" data-profile-stat="aura"><strong><img loading="lazy" decoding="async" class="profile-aura-icon" src="../assets/app/aura.webp" alt="">${Number(profile.aura_points || 0).toLocaleString()}</strong><span>Aura</span></div>
-            <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart-filled")}</span>${Number(profile.vote_count || 0).toLocaleString()}</strong><span>${redesigned ? "Picks" : "Votes Received"}</span></div>
+            <div class="profile-stat-card" data-profile-stat="aura"><strong><img loading="lazy" decoding="async" class="profile-aura-icon" src="../assets/app/aura.webp" alt="">${Number(profile.aura_points || 0).toLocaleString("en-US")}</strong><span>Aura</span></div>
+            <div class="profile-stat-card"><strong><span class="heart">${uiIcon("heart-filled")}</span>${Number(profile.vote_count || 0).toLocaleString("en-US")}</strong><span>${redesigned ? "Picks" : "Votes Received"}</span></div>
             ${redesigned && friendsMayShow() ? `<button type="button" class="profile-stat-card" data-profile-friends><strong>${uiIcon("person-2-fill")}<span>–</span></strong><span>Friends</span></button>` : ""}
         </div>
     </article>`;
@@ -2491,7 +2514,7 @@ function renderProfilePanel() {
     if (refocusAura) focusProfileNotification(card.querySelector("[data-profile-stat='aura']"));
     if (redesigned && friendsMayShow() && state.activePanel === "profile") {
         void friends().then((people) => card.isConnected ? people.count() : null).then((count) => {
-            if (card.isConnected && Number.isFinite(count)) card.querySelector("[data-profile-friends] strong span").textContent = count.toLocaleString();
+            if (card.isConnected && Number.isFinite(count)) card.querySelector("[data-profile-friends] strong span").textContent = count.toLocaleString("en-US");
         }).catch(() => null);
     }
     if (redesigned && forYouMayShow() && state.activePanel === "profile") {
@@ -2605,7 +2628,7 @@ function renderSchoolCard() {
     const activeClassmates = Number(state.activeClassmatesThisWeek);
     // SettingsView+Sections.communityHeader: shown from 5 active classmates.
     const activeClassmatesLabel = Number.isFinite(activeClassmates) && activeClassmates >= 5
-        ? `<small>• ${activeClassmates.toLocaleString()} classmate${activeClassmates === 1 ? "" : "s"} active this week</small>`
+        ? `<small>• ${activeClassmates.toLocaleString("en-US")} classmate${activeClassmates === 1 ? "" : "s"} active this week</small>`
         : "";
     // Locked until the account votes (then until enough classmates join): the
     // strip blurs under "Vote to unlock" / "More classmates needed".
@@ -2632,8 +2655,8 @@ function renderSchoolCard() {
         .slice(0, 20);
     const compact = profileRedesign();
     const activity = [
-        !locked && classmates.length > 1 && `${classmates.length.toLocaleString()} classmates on Valid`,
-        activeClassmatesLabel && `${activeClassmates.toLocaleString()} active this week`,
+        !locked && classmates.length > 1 && `${classmates.length.toLocaleString("en-US")} classmates on Valid`,
+        activeClassmatesLabel && `${activeClassmates.toLocaleString("en-US")} active this week`,
     ].filter(Boolean).join(" · ");
     container.innerHTML = `<article class="school-card">
         <div class="school-card-heading"><strong>School</strong>${compact ? (activity ? `<small>${activity}</small>` : "") : activeClassmatesLabel}</div>
@@ -2641,12 +2664,12 @@ function renderSchoolCard() {
         ${compact ? "" : "<p>Spotlight on classmates with the most votes this week.</p>"}
         ${ranked.length ? `<div class="school-leaderboard-wrap ${locked ? "locked" : ""}"><div class="school-leaderboard" role="list" aria-label="Classmates ranked by weekly votes" ${locked ? 'inert aria-hidden="true"' : ""}>${ranked.map((classmate, index) => {
             const isCurrentUser = String(classmate.user_id) === String(state.profile?.user_id);
-            return `<button class="school-rank-card" type="button" role="listitem" ${isCurrentUser ? `disabled aria-current="true"` : `data-school-classmate="${escapeHTML(classmate.user_id)}"`} aria-label="#${index + 1} ${escapeHTML(displayName(classmate))}, ${Number(classmate.weekly_vote_count || 0).toLocaleString()} votes this week">
+            return `<button class="school-rank-card" type="button" role="listitem" ${isCurrentUser ? `disabled aria-current="true"` : `data-school-classmate="${escapeHTML(classmate.user_id)}"`} aria-label="#${index + 1} ${escapeHTML(displayName(classmate))}, ${Number(classmate.weekly_vote_count || 0).toLocaleString("en-US")} votes this week">
                 <span class="school-rank-number">#${index + 1}</span>
                 ${avatarMarkup(classmate, "school-rank-avatar")}
                 <strong>${escapeHTML(compact ? (isCurrentUser ? "You" : classmate.first_name || displayName(classmate))
                     : isCurrentUser ? `${displayName(classmate)} (You)` : displayName(classmate))}</strong>
-                <small><span aria-hidden="true">${uiIcon("heart-filled")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString()} <em>this week</em></small>
+                <small><span aria-hidden="true">${uiIcon("heart-filled")}</span> ${Number(classmate.weekly_vote_count || 0).toLocaleString("en-US")} <em>this week</em></small>
             </button>`;
         }).join("")}</div>${lockOverlay}</div>` : locked
             ? `<div class="school-leaderboard-wrap locked"><div class="school-placeholder-strip" aria-hidden="true">${"<span><i></i><b></b><em></em></span>".repeat(3)}</div>${lockOverlay}</div>`
@@ -2817,7 +2840,7 @@ async function textRewardLink(phone, surface, current, visible) {
     return "";
 }
 
-// Profile, Earn, Play and Contacts share one status. Order successful reads,
+// Profile, Earn and Play share one status. Order successful reads,
 // not counts: a newer result can legitimately remove an ineligible signup.
 let inviteRead = 0, appliedInviteRead = 0;
 async function refreshInviteStatus(visible) {
@@ -2836,7 +2859,6 @@ async function refreshInviteStatus(visible) {
     }
     if ($("#godModeEarnChooserDialog").open) renderGodModeEarnChooser();
     if ($("#earnGodModeDialog").open) renderEarnGodModeProgress();
-    void contactsPromise?.then((contacts) => contacts.renderReward()).catch(() => null);
     return true;
 }
 
@@ -3044,6 +3066,7 @@ function activityInbox() {
         openChat: openChatFromElsewhere,
         openInboxFilter: openFeedInboxFilter,
         openPokes: () => void pokes().then((module) => module.open()).catch(() => null),
+        openFilter: ({ filter_id: id }) => state.config?.enable_web_make_a_filter === true && void openCamera({ filter: { id, mine: true } }),
         showChats: () => { if (state.activePanel !== "chats") switchPanel("chats"); },
         notificationReach: () => ({
             permission: notificationPermissionState() === "allowed" && Notification.permission === "granted" ? "allowed" : "off",
@@ -3658,7 +3681,9 @@ function godModeBenefitHeading(headline = "See who likes you with") {
     return `<h2><span>${headline}</span> <span class="god-mode-pitch-brand"><img decoding="async" width="40" height="40" src="../assets/app/crown.webp" alt="">God Mode</span></h2>`;
 }
 
-function renderGodModePitch() {
+// `filters` (Make a Filter ran out of tries: what it says, and the free tries) leads with its card and
+// puts that line above; elsewhere the card is last, while Make a Filter is on for the account.
+function renderGodModePitch(filters = null) {
     const weeklyReveals = godModeRevealsPerWeek();
     // GodModeBenefit.offered: Memify's card last while the server offers it.
     const memify = Boolean(godModeMemify?.memifyOffered(api.user?.id));
@@ -3668,20 +3693,31 @@ function renderGodModePitch() {
     const content = $("#godModePitchTemplate").content.cloneNode(true);
     for (const count of content.querySelectorAll("[data-weekly-reveals]")) count.textContent = weeklyReveals;
     if (!memify) for (const node of content.querySelectorAll("[data-needs-memify]")) node.remove();
+    if (!filters && !(state.config?.enable_web_make_a_filter === true && state.config?.camera_filter_create_enabled === true)) {
+        for (const node of content.querySelectorAll("[data-needs-filters]")) node.remove();
+    } else content.querySelector("[data-free-tries]").textContent = filters?.freeTries || 3;
     for (const card of content.querySelectorAll(".god-mode-benefit-card")) card.insertAdjacentHTML("afterbegin", godModeBenefitHeading(card.dataset.headline));
+    if (filters) {
+        const said = document.createElement("div");
+        said.className = "god-mode-context";
+        said.append(...[filters.message, filters.detail].map((words) => Object.assign(document.createElement("p"), { textContent: words })));
+        const carousel = content.querySelector(".god-mode-benefit-carousel");
+        carousel.before(said);
+        carousel.prepend(carousel.querySelector("[data-needs-filters]"));
+    }
     $("#godModePitchBody").replaceChildren(content);
     renderGodModePitchActions(state.godModeBilling?.userId !== api.user?.id);
     $(".god-mode-benefit-carousel")?.addEventListener("scroll", syncGodModeCarouselDots, { passive: true });
 }
 
-function openGodModePitch() {
+function openGodModePitch(said = null) {
     if (hasActiveGodMode()) {
         renderGodModeCard();
         showToast("God Mode is already active");
         return;
     }
     state.godModePlan = "yearly";
-    renderGodModePitch();
+    renderGodModePitch(said?.message ? said : null);
     const dialog = $("#godModePitchDialog");
     if (!dialog.open) dialog.showModal();
     refreshEarnStatus(dialog);
@@ -3850,13 +3886,14 @@ function openEarnGodModeDialog() {
 
 // InviteFriendsView's rows on the invite page: the contacts Play's invite list
 // shows, each with an Invite whose friend counts toward God Mode.
-let earnInvited = new Set();
+let earnInvited = new Set(), earnSeveral = null;
 function renderEarnContacts({ loading = false } = {}) {
     const contacts = invitablePlayContacts();
     $("#earnInviteContacts").innerHTML = contacts.length ? playInviteListMarkup(contacts)
         : loading ? '<span class="play-spinner" role="status" aria-label="Loading"></span>'
             : `<div class="play-invite-empty">${playInviteEmptyMarkup()}</div>`;
     earnInvited.forEach(markEarnInvited);
+    earnSeveral?.draw();
 }
 
 function markEarnInvited(key) {
@@ -3880,6 +3917,19 @@ function openInviteFriendsDialog(surface = "god_mode_earn") {
     const dialog = mountUIRoot($("#earnGodModeDialog"));
     dialog.dataset.surface = surface;
     earnInvited = new Set();
+    const visit = new AbortController();
+    dialog.addEventListener("close", () => visit.abort(), { once: true });
+    earnSeveral = severalInvites({
+        sheet: surface, godMode: true, root: dialog, place: () => dialog, signal: visit.signal,
+        shown: () => dialog.open, rows: () => invitablePlayContacts().filter((contact) => !earnInvited.has(playContactKey(contact))),
+        invited(people) {
+            for (const contact of people) {
+                markEarnInvited(playContactKey(contact));
+                if (contact.invite_suggested) recordPlayInvited(contact);
+            }
+            void refreshInviteStatus();
+        },
+    });
     void loadEarnContacts();
     dialog.querySelector(".earn-god-mode-actions").inert = false;
     dialog.querySelector("[data-share-god-mode-invite][aria-busy]")?.removeAttribute("aria-busy");
@@ -3922,6 +3972,7 @@ async function shareGodModeInvite(button, channel, contact = null) {
         if (current() && visible()) status.textContent = receipt || "";
         if (contact && receipt !== undefined && current()) {
             markEarnInvited(playContactKey(contact));
+            earnSeveral?.draw();
             if (contact.invite_suggested) recordPlayInvited(contact);
         }
     } catch (error) {
@@ -3980,16 +4031,16 @@ function renderAuraPurchases() {
         const ariaLabel = active
             ? label
             : insufficient
-            ? `${label}. Need ${(cost - aura).toLocaleString()} more aura`
+            ? `${label}. Need ${(cost - aura).toLocaleString("en-US")} more aura`
             : label;
-        return `<button class="aura-price-button ${insufficient ? "insufficient" : ""}" type="button" data-buy-aura="${kind}" aria-label="${escapeHTML(ariaLabel)}" ${active || insufficient ? "disabled" : ""}>${active ? "Active" : `<span>${cost.toLocaleString()}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</button>`;
+        return `<button class="aura-price-button ${insufficient ? "insufficient" : ""}" type="button" data-buy-aura="${kind}" aria-label="${escapeHTML(ariaLabel)}" ${active || insufficient ? "disabled" : ""}>${active ? "Active" : `<span>${cost.toLocaleString("en-US")}</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="aura">`}</button>`;
     };
     // SettingsView+InviteAndPurchases.perksSection's titles and subtitles.
     const boostedShort = profileRedesign() && !globalBoost && aura < globalCost;
-    container.innerHTML = `<article class="purchase-row ${boostedShort ? "boost-shortfall" : ""}"><span><strong>Get boosted</strong>${boostedShort ? `<small>You need ${(globalCost - aura).toLocaleString()} more aura</small>` : ""}<small>Guaranteed to find out what your classmates think of you \u{1F4AC}</small></span>${boostedShort ? '<button type="button" class="play-to-earn" data-school-unlock="vote">Play to earn it</button>' : purchaseButton("global", globalCost, globalBoost ? "Global boost active" : `Get boosted for ${globalCost.toLocaleString()} aura`, Boolean(globalBoost))}</article>
-        <article class="purchase-row"><span><strong>Target a classmate</strong><small>They won't know who targeted them \u{1F92B}</small></span>${purchaseButton("targeted", targetedCost, `Target a classmate for ${targetedCost.toLocaleString()} aura`)}</article>
-        ${tbhRequestsEnabled() ? `<article class="purchase-row"><span><strong>Request a TBH</strong><small>Ask a classmate for their honest take on you.</small></span>${purchaseButton("tbh", tbhCost, `Request a TBH for ${tbhCost.toLocaleString()} aura`)}</article>` : ""}
-        <article class="purchase-row"><span><strong>Submit a school question</strong><small>Anonymously create a poll that your school will answer.</small></span>${purchaseButton("question", questionCost, `Submit a school question for ${questionCost.toLocaleString()} aura`)}</article>`;
+    container.innerHTML = `<article class="purchase-row ${boostedShort ? "boost-shortfall" : ""}"><span><strong>Get boosted</strong>${boostedShort ? `<small>You need ${(globalCost - aura).toLocaleString("en-US")} more aura</small>` : ""}<small>Guaranteed to find out what your classmates think of you \u{1F4AC}</small></span>${boostedShort ? '<button type="button" class="play-to-earn" data-school-unlock="vote">Play to earn it</button>' : purchaseButton("global", globalCost, globalBoost ? "Global boost active" : `Get boosted for ${globalCost.toLocaleString("en-US")} aura`, Boolean(globalBoost))}</article>
+        <article class="purchase-row"><span><strong>Target a classmate</strong><small>They won't know who targeted them \u{1F92B}</small></span>${purchaseButton("targeted", targetedCost, `Target a classmate for ${targetedCost.toLocaleString("en-US")} aura`)}</article>
+        ${tbhRequestsEnabled() ? `<article class="purchase-row"><span><strong>Request a TBH</strong><small>Ask a classmate for their honest take on you.</small></span>${purchaseButton("tbh", tbhCost, `Request a TBH for ${tbhCost.toLocaleString("en-US")} aura`)}</article>` : ""}
+        <article class="purchase-row"><span><strong>Submit a school question</strong><small>Anonymously create a poll that your school will answer.</small></span>${purchaseButton("question", questionCost, `Submit a school question for ${questionCost.toLocaleString("en-US")} aura`)}</article>`;
 }
 
 function classmatePickerRowMarkup(classmate, { dataAttribute, trailingMarkup = "", disabled = false, extraClass = "" } = {}) {
@@ -4026,7 +4077,7 @@ function openTopPoll(pollKey, polls) {
     $("#pollSummaryBody").innerHTML = `<article class="poll-summary-card">
         ${artwork ? `<div class="profile-poll-art">${artwork}</div>` : ""}
         <h3>${escapeHTML(question.question_text)}</h3>
-        <span class="poll-summary-votes"><span aria-hidden="true">${uiIcon("heart-filled")}</span><strong>${Number(question.vote_count || 0).toLocaleString()} votes</strong></span>
+        <span class="poll-summary-votes"><span aria-hidden="true">${uiIcon("heart-filled")}</span><strong>${Number(question.vote_count || 0).toLocaleString("en-US")} votes</strong></span>
         <button class="primary-button" type="button" data-share-top-poll>Share poll</button>
     </article>`;
     $("#pollSummaryDialog").showModal();
@@ -4041,7 +4092,7 @@ function closeTopPoll() {
 async function shareTopPoll() {
     const question = state.selectedTopPoll;
     if (!question) return;
-    const text = `${question.question_text}\n${Number(question.vote_count || 0).toLocaleString()} votes on Valid`;
+    const text = `${question.question_text}\n${Number(question.vote_count || 0).toLocaleString("en-US")} votes on Valid`;
     try {
         if (navigator.share) await navigator.share({ title: "A poll on Valid", text, url: "https://validapp.lol/app/" });
         else {
@@ -4060,13 +4111,13 @@ function openAuraSpend(kind, target = null) {
         ? Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST))
         : auraCost(kind);
     const aura = Math.max(0, Number(state.profile?.aura_points || 0));
-    if (aura < cost) return showToast(`You need ${cost.toLocaleString()} aura.`);
+    if (aura < cost) return showToast(`You need ${cost.toLocaleString("en-US")} aura.`);
     const details = kind === "tbh"
         ? [`Request a TBH from ${target.first_name}?`, "They'll see that you requested it. If they answer, your name and their TBH will be public in School for classmates to see and react to. Their name stays private."]
         : kind === "global"
         ? ["Get Boosted", "Jump to the top of your classmates' polls for 5 days or until you get voted 10 times."]
         : kind === "reveal"
-            ? ["Reveal who sent this?", `Spend ${cost.toLocaleString()} aura to see who voted for you.`]
+            ? ["Reveal who sent this?", `Spend ${cost.toLocaleString("en-US")} aura to see who voted for you.`]
             : kind === "nominate"
             ? [`Nominate ${displayName(target.candidate)}?`, "They'll see they got nominated for this poll. Your name stays private."]
             : [`Target ${target.first_name}`, `Jump to the top of ${target.first_name}'s polls ${targetedBoostDuration()}.`];
@@ -4079,12 +4130,12 @@ function openAuraSpend(kind, target = null) {
     spendIcon.closest(".aura-spend-icon").classList.toggle("profile", Boolean(targetImage));
     $("#auraSpendTitle").textContent = details[0];
     $("#auraSpendMessage").textContent = details[1];
-    $("#auraSpendCost").textContent = `${cost.toLocaleString()} aura`;
-    $("#auraSpendRemaining").textContent = `${Math.max(0, aura - cost).toLocaleString()} aura`;
+    $("#auraSpendCost").textContent = `${cost.toLocaleString("en-US")} aura`;
+    $("#auraSpendRemaining").textContent = `${Math.max(0, aura - cost).toLocaleString("en-US")} aura`;
     const confirmButton = $("#confirmAuraSpend");
     confirmButton.dataset.haptic = kind === "nominate" ? "medium" : "light";
-    confirmButton.dataset.label = `Spend ${cost.toLocaleString()} aura`;
-    confirmButton.innerHTML = `<span>Spend ${cost.toLocaleString()} aura</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">`;
+    confirmButton.dataset.label = `Spend ${cost.toLocaleString("en-US")} aura`;
+    confirmButton.innerHTML = `<span>Spend ${cost.toLocaleString("en-US")} aura</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">`;
     $("#auraSpendStatus").textContent = "";
     $("#auraSpendDialog").showModal();
 }
@@ -4137,7 +4188,7 @@ async function confirmAuraSpend() {
                 : state.pendingAuraPurchase.kind === "reveal"
                 ? Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST))
                 : auraCost(state.pendingAuraPurchase.kind);
-            button.innerHTML = `<span>Spend ${cost.toLocaleString()} aura</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">`;
+            button.innerHTML = `<span>Spend ${cost.toLocaleString("en-US")} aura</span><img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt="">`;
         }
     }
 }
@@ -4283,9 +4334,9 @@ function addLinks() {
 }
 if (new URLSearchParams(location.search).has("add")) void addLinks().catch(() => null);
 
-// Shared links (routes/deep-links.js): ?poll= ?tbh= ?profile= ?post=[&s=] ?filter= are taken
+// Shared links (routes/deep-links.js): ?poll= ?tbh= ?profile= ?post=[&s=] ?filter= ?race=[&game=] are taken
 // out of the URL at once, kept for a day, and opened for the account signed in now or next.
-const SHARED_LINK_PARAMS = ["poll", "tbh", "profile", "post", "filter"];
+const SHARED_LINK_PARAMS = ["poll", "tbh", "profile", "post", "filter", "race"];
 let sharedLinksPromise = null;
 const sharedLinks = () => (sharedLinksPromise ||= import("./routes/deep-links.js").catch((error) => {
     sharedLinksPromise = null;
@@ -4297,6 +4348,7 @@ const arrivingSharedLink = (() => {
     const search = location.search;
     for (const name of SHARED_LINK_PARAMS) params.delete(name);
     if (new URLSearchParams(search).has("post")) params.delete("s");
+    if (new URLSearchParams(search).has("race")) params.delete("game");
     history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
     return sharedLinks().then((links) => {
         const link = links.linkFromSearch(search);
@@ -4328,6 +4380,8 @@ async function openPendingSharedLink() {
         route: routeToAppURL,
         openForYouPost: (postId) => openForYouFromLink("for_you_post", { post_id: postId }, userId),
         openForYouProfile: (identityId) => openForYouFromLink("for_you_profile", { identity_id: identityId }, userId),
+        openFilter: state.config?.enable_web_make_a_filter === true ? (token) => openCamera({ filter: { token } }) : null,
+        openRace: showRace,
     });
     if (outcome !== "retry" && api?.user?.id === userId) forgetSharedLink();
 }
@@ -4371,7 +4425,7 @@ function renderClassmateProfile() {
     const schoolLine = profile.school_name || null;
     // A feed row's name and photo until the profile answers: no stand-in handle or counts.
     const loading = profile.rowPreview === true;
-    const stat = (value) => redesigned ? (!loading && Number.isFinite(value) ? value.toLocaleString() : "–") : loading ? "" : Number(value || 0).toLocaleString();
+    const stat = (value) => redesigned ? (!loading && Number.isFinite(value) ? value.toLocaleString("en-US") : "–") : loading ? "" : Number(value || 0).toLocaleString("en-US");
     const streak = redesigned && Math.max(0, Number(profile.current_streak || 0));
     const token = !blocked && state.selectedClassmateAskTarget?.public_token;
     const askURL = token && "../a/" + encodeURIComponent(token);
@@ -4404,7 +4458,7 @@ function renderClassmateProfile() {
                 ${token ? `<a class="classmate-ask-button" href="${askURL}"><span class="ask-question" aria-hidden="true">?</span>
                     <strong>Ask anonymously</strong><small>A question for ${firstName}</small><span>0 aura</span><small>${firstName} won’t see your name.</small></a>` : ""}
                 ${offerTbh ? `<button type="button" data-classmate-tbh><img alt="" decoding="async" src="../assets/app/aura.webp">
-                    <strong>Request a TBH</strong><small>An honest note about you</small><span>${tbhAuraCost().toLocaleString()} aura</span><small>${firstName} sees your name</small></button>` : ""}
+                    <strong>Request a TBH</strong><small>An honest note about you</small><span>${tbhAuraCost().toLocaleString("en-US")} aura</span><small>${firstName} sees your name</small></button>` : ""}
             </div>
         </div>` : ""}`;
     if (state.selectedClassmateTopQuestionsWeekly === null) {
@@ -5252,12 +5306,15 @@ function showAuthBrowserHelp(error, signup) {
 // Where a phone makes a new account: Android in Chrome, an iPhone in the app
 // (Jason, 12-24). Null: here. Log in stays, and a sign-up under way goes on.
 function signupElsewhere() {
+    // The app needs iOS 18.2: an older iPhone has only the web. (An iPad can say it is a Mac, with no version.)
+    // The quiz's Join Valid follows the same rule (quiz/game.js).
+    if (isAppleTouchDevice()) {
+        const [, major, minor] = navigator.userAgent.match(/ OS (\d+)_(\d+)/) || [];
+        return Number(major) * 100 + Number(minor) < 1802 ? null : "app";
+    }
     // A Smartest School score played as a guest is held by this tab alone: leaving would lose it.
     try { if (sessionStorage.getItem("valid:quiz-claim")) return null; } catch (_) { /* Nothing held. */ }
-    if (!isAppleTouchDevice()) return otherAndroidBrowser() ? "chrome" : null;
-    // The app needs iOS 18.2: an older iPhone has only the web. (An iPad can say it is a Mac, with no version.)
-    const [, major, minor] = navigator.userAgent.match(/ OS (\d+)_(\d+)/) || [];
-    return Number(major) * 100 + Number(minor) < 1802 ? null : "app";
+    return otherAndroidBrowser() ? "chrome" : null;
 }
 
 function renderSignupElsewhere() {
@@ -5719,11 +5776,20 @@ function openAddSchoolSheet() {
     $("#addSchoolMinGrade").value = "9";
     $("#addSchoolMaxGrade").value = "12";
     $("#addSchoolStatus").textContent = "";
+    syncAddSchoolKind();
     $("#addSchoolFields").classList.remove("hidden");
     $("#addSchoolDone").classList.add("hidden");
     state.signupAddedSchool = null;
     $("#addSchoolDialog").showModal();
     requestAnimationFrame(() => $(query && !/^\d{5}$/.test(query) ? "#addSchoolCity" : "#addSchoolName").focus({ preventScroll: true }));
+}
+
+// SchoolRequestView.swift: a name that says college has no grade range; the
+// server lists it as one, and the next step asks for the graduation year.
+function syncAddSchoolKind() {
+    const college = looksLikeCollege($("#addSchoolName").value);
+    $("#addSchoolGrades").classList.toggle("hidden", college);
+    $("#addSchoolCollege").classList.toggle("hidden", !college);
 }
 
 function syncAddSchoolGrades(changed) {
@@ -5922,7 +5988,7 @@ function renderSignupVoteBanner() {
     const banner = $("#signupVoteBanner");
     banner.classList.toggle("hidden", count < 1);
     banner.innerHTML = count > 0
-        ? `You've been voted for <strong>${count.toLocaleString()}</strong> ${count === 1 ? "time" : "times"} already! \u{1F389}`
+        ? `You've been voted for <strong>${count.toLocaleString("en-US")}</strong> ${count === 1 ? "time" : "times"} already! \u{1F389}`
         : "";
 }
 
@@ -7071,8 +7137,8 @@ async function revealQuestionSubmitter(button) {
     if (remaining <= 0 && Number(state.profile?.aura_points || 0) < cost) return void alertSheet({ title: "Couldn't reveal this question", message: "You need another reveal or more aura to do that." });
     if (!await confirmSheet({
         title: "Reveal who made this question?", card: true,
-        message: remaining > 0 ? freeRevealConfirmationMessage(remaining) : `Spend ${cost.toLocaleString()} aura to reveal the classmate who submitted it.`,
-        confirmLabel: remaining > 0 ? "Use 1 Reveal" : `Spend ${cost.toLocaleString()} aura`,
+        message: remaining > 0 ? freeRevealConfirmationMessage(remaining) : `Spend ${cost.toLocaleString("en-US")} aura to reveal the classmate who submitted it.`,
+        confirmLabel: remaining > 0 ? "Use 1 Reveal" : `Spend ${cost.toLocaleString("en-US")} aura`,
     })) return;
     button.disabled = true;
     try {
@@ -7311,7 +7377,7 @@ async function revealFeedSender() {
     const auraCost = Math.max(0, Number(state.config?.full_reveal_aura_cost ?? DEFAULT_FULL_REVEAL_AURA_COST));
     if (remaining === 0) {
         if (Number(state.profile?.aura_points || 0) < auraCost) {
-            $("#feedDetailStatus").textContent = `You need ${auraCost.toLocaleString()} aura for another reveal.`;
+            $("#feedDetailStatus").textContent = `You need ${auraCost.toLocaleString("en-US")} aura for another reveal.`;
             return;
         }
         openAuraSpend("reveal", item);
@@ -8265,7 +8331,7 @@ function animateAuraChange(amount, sourceElement = null) {
         const flight = document.createElement("span");
         flight.className = "aura-flight";
         if (sourceElement.closest("#playCard")) flight.dataset.auraSource = "play";
-        flight.innerHTML = `<img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt=""><strong>+${Number(amount).toLocaleString()}</strong>`;
+        flight.innerHTML = `<img loading="lazy" decoding="async" src="../assets/app/aura.webp" alt=""><strong>+${Number(amount).toLocaleString("en-US")}</strong>`;
         setRuntimeStyles(flight, {
             left: `${source.left + source.width / 2}px`,
             top: `${source.top + source.height / 2}px`,
@@ -8301,7 +8367,7 @@ function showStreakCelebration(streak, multiplier) {
     const milestone = [7, 14, 30, 50, 100].includes(Number(streak));
     $("#streakCelebrationFire").innerHTML = uiIcon("fire").repeat(milestone ? 3 : 1);
     $("#streakCelebrationFire").classList.toggle("milestone", milestone);
-    $("#streakCelebrationTitle").textContent = `${Number(streak).toLocaleString()} Day Streak!`;
+    $("#streakCelebrationTitle").textContent = `${Number(streak).toLocaleString("en-US")} Day Streak!`;
     const multiplierLabel = $("#streakCelebrationMultiplier");
     multiplierLabel.textContent = Number(multiplier) > 1 ? `${Number(multiplier).toFixed(1)}x Aura Bonus!` : "";
     multiplierLabel.classList.toggle("hidden", Number(multiplier) <= 1);
@@ -8563,7 +8629,7 @@ function renderInviteUnlock() {
     const friend = suggestedPlayFriend();
     if (friend) {
         const name = playContactFirstName(friend);
-        return `${divider}<p class="play-invite-headline">${escapeHTML(name)} has ${Math.max(0, Number(friend.vote_count || 0)).toLocaleString()} votes waiting</p>
+        return `${divider}<p class="play-invite-headline">${escapeHTML(name)} has ${Math.max(0, Number(friend.vote_count || 0)).toLocaleString("en-US")} votes waiting</p>
             ${playLockedButton({ label: `Invite ${name} to unlock`, icon: playInviteIcon(), attributes: `data-invite-suggested="${escapeHTML(playContactKey(friend))}"` })}
             <p class="play-invite-meta"><button class="play-invite-other" type="button" data-invite-unlock>Choose someone else</button><span>· ${remaining} left today</span></p>`;
     }
@@ -8643,7 +8709,7 @@ function renderLockedPlay() {
         ${playChatsEnabled() ? playLockedButton({ label: "Send a memento", icon: '<img src="../assets/app/memento-camera.webp" width="32" height="32" decoding="async" alt="">', attributes: "data-play-memento" }) : ""}
         <div class="play-submit-question">
             ${playLockedButton({ label: "Submit a school question", icon: '<img src="../assets/app/pencil-clipboard.webp" width="32" height="32" decoding="async" alt="">', attributes: "data-open-question", disabled: !canSubmit })}
-            <p class="play-invite-meta">${canSubmit ? `Create a poll for your school for ${cost.toLocaleString()} aura.` : `Costs ${cost.toLocaleString()} aura · you need ${(cost - aura).toLocaleString()} more`}</p>
+            <p class="play-invite-meta">${canSubmit ? `Create a poll for your school for ${cost.toLocaleString("en-US")} aura.` : `Costs ${cost.toLocaleString("en-US")} aura · you need ${(cost - aura).toLocaleString("en-US")} more`}</p>
         </div>
     </article>`;
     playEndCard?.mount($("#playLockArt"));
@@ -8812,6 +8878,28 @@ function playInviteRowMarkup(contact) {
 const playInviteListMarkup = (contacts, more = true) => `<ul class="play-invite-list" aria-label="Contacts to invite">${contacts.map(playInviteRowMarkup).join("")}</ul>${more ? playChooseMarkup("secondary-button play-invite-choose", "Choose More Friends") : ""}`;
 const playChooseMarkup = (className, label) => `<button class="${className}" type="button" data-choose-friends>${label}</button>`;
 const playInviteEmptyMarkup = () => `<span class="play-invite-empty-icon" aria-hidden="true">${uiIcon("person-2-fill")}</span><strong>No contacts to invite</strong><p>Invite your friends to join Valid!</p>${playChooseMarkup("primary-button", "Choose Friends")}`;
+// The invite sheets where several friends can be picked at once, by the surface
+// their invites come from. "god_mode_earn" and "profile_invite" are the God Mode ones.
+const SEVERAL_INVITES = new Set(["play_lock", "play_congrats", "play_midround", "feed", "main_tab"]);
+
+/** Several at once in a sheet of Invite rows (contacts/pick-list.js), as soon as this tab has one of their numbers. */
+function severalInvites({ sheet, rows, ...options }) {
+    const list = () => rows().map((contact) => ({ ...contact, id: playContactKey(contact).toLowerCase(), name: cleanDisplayName(contact.name) }));
+    let made = null, making = false;
+    return {
+        /** After the rows are drawn, or one of them was invited. */
+        draw() {
+            if (made) return made.draw();
+            if (making || !SEVERAL_INVITES.has(sheet) || !rows().some(invitePhone)) return;
+            making = true;
+            void contacts().then((flow) => flow.pickList({ surface: () => sheet, ...options, rows: list }))
+                .then((pickList) => { made = pickList; }).catch(() => null).finally(() => { making = false; });
+        },
+        /** Somebody is still picked. */
+        waiting: () => Boolean(made?.waiting().length),
+    };
+}
+
 const playInvitedMark = () => Object.assign(document.createElement("span"), { className: "play-invite-row-done", textContent: "Invited" });
 
 // InviteFriendsView: "Unlock More Polls" from the lock screen, "Invite
@@ -8827,7 +8915,29 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
     dialog.className = "ui-sheet play-invite-dialog";
     dialog.setAttribute("aria-labelledby", "playInviteTitle");
     const snapchat = `<div class="play-invite-snapchat"><img src="../assets/app/snapchat-logo.webp" width="40" height="40" decoding="async" alt=""><span><strong>Share on Snapchat</strong><small>Invite your friends to join</small></span><button type="button" data-play-invite-snapchat>Share</button></div>`;
-    const sent = new Set();
+    const sent = new Set(), visit = new AbortController();
+    const surfaceOf = (contact) => contact?.votes_label ? `${surface}_votes` : surface;
+    const markInvited = (key) => {
+        sent.add(key);
+        dialog.querySelector(`[data-play-invite-contact="${CSS.escape(key)}"]`)?.replaceWith(playInvitedMark());
+    };
+    const several = severalInvites({
+        sheet: surface, surface: surfaceOf, root: dialog, place: () => dialog.querySelector(".play-invite-sheet"), signal: visit.signal,
+        shown: () => dialog.open && available(), rows: () => contacts.filter((contact) => !sent.has(playContactKey(contact))),
+        invited(people) {
+            for (const contact of people) markInvited(playContactKey(contact));
+            for (const contact of people) success(contact);
+        },
+    });
+    let succeeded = false;
+    const success = (contact = null) => {
+        if (!available()) return;
+        if (contact?.invite_suggested) recordPlayInvited(contact);
+        if (!unlock) return;
+        succeeded = true;
+        // Whoever else is picked is still to be invited.
+        if (!several.waiting()) dialog.close();
+    };
     const draw = () => { dialog.innerHTML = `<div class="play-invite-sheet">
         <div class="play-invite-toolbar"><span class="ui-sheet-grabber" aria-hidden="true"></span><button class="play-invite-done" type="button" data-play-invite-done>${mode === "midround" ? "Not now" : "Done"}</button></div>
         <header class="play-invite-header"><div><img src="../assets/app/letter_aligned.webp" width="96" height="96" decoding="async" alt=""><h2 id="playInviteTitle">${unlock ? "Unlock More Polls" : "Invite Friends"}</h2></div><p>${unlock ? "Invite one friend to earn an unlock for your next poll set." : "Valid is more fun when there are more classmates"}</p></header>
@@ -8835,21 +8945,14 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
             ? `<div class="play-invite-scroll">${snapchat}${playInviteListMarkup(contacts, mode !== "midround")}</div>`
             : `<div class="play-invite-empty">${playInviteEmptyMarkup()}<button class="play-invite-snapchat-button" type="button" data-play-invite-snapchat><img src="../assets/app/snapchat-logo.webp" width="28" height="28" decoding="async" alt="">Share on Snapchat</button><button class="play-invite-messages-button" type="button" data-play-invite-messages>${uiIcon("message-fill")}Invite via Messages</button></div>`}
     </div>`;
-        for (const key of sent) dialog.querySelector(`[data-play-invite-contact="${CSS.escape(key)}"]`)?.replaceWith(playInvitedMark());
+        sent.forEach(markInvited);
+        several.draw();
     };
     draw();
     // Friends picked over this sheet join it.
     const redraw = () => { contacts = invitablePlayContacts(); draw(); };
     if (mode !== "midround") window.addEventListener("valid:contacts-changed", redraw);
     return new Promise((resolve) => {
-        let succeeded = false;
-        const success = (contact = null) => {
-            if (!available()) return;
-            if (contact?.invite_suggested) recordPlayInvited(contact);
-            if (!unlock) return;
-            succeeded = true;
-            dialog.close();
-        };
         dialog.addEventListener("click", async (event) => {
             if (event.target === dialog) {
                 const box = dialog.getBoundingClientRect();
@@ -8864,13 +8967,14 @@ function openPlayInviteDialog({ mode = "unlock", available = () => true, contact
             const invite = event.target.closest("[data-play-invite-contact]");
             if (!invite) return;
             const contact = contacts.find((item) => playContactKey(item) === invite.dataset.playInviteContact);
-            if (!await share("web", invite, contact?.votes_label ? `${surface}_votes` : surface, contact)) return;
-            sent.add(invite.dataset.playInviteContact);
-            dialog.querySelector(`[data-play-invite-contact="${CSS.escape(invite.dataset.playInviteContact)}"]`)?.replaceWith(playInvitedMark());
+            if (!await share("web", invite, surfaceOf(contact), contact)) return;
+            markInvited(invite.dataset.playInviteContact);
+            several.draw();
             success(contact);
         });
         dialog.addEventListener("close", () => {
             window.removeEventListener("valid:contacts-changed", redraw);
+            visit.abort();
             dialog.remove();
             resolve(succeeded);
             if (succeeded) void handlePlayInviteSuccess();
@@ -8929,7 +9033,7 @@ function renderPlayCongrats() {
             <img class="play-congrats-aura" decoding="async" src="../assets/app/aura.webp" width="150" height="150" alt="">
             ${godMode ? '<img class="play-congrats-crown" decoding="async" src="../assets/app/crown.webp" width="60" height="60" alt=""><img class="play-congrats-two-x" decoding="async" src="../assets/app/two-x.webp" width="80" height="80" alt="2x">' : ""}
         </div>
-        <p>you just earned ${Number(state.playAuraEarned).toLocaleString()} aura</p>
+        <p>you just earned ${Number(state.playAuraEarned).toLocaleString("en-US")} aura</p>
         <div class="play-congrats-actions">
             <button class="primary-button" type="button" data-finish-play>w aura</button>
             ${game ? `<button class="play-congrats-game" type="button" data-play-congrats-game>${weeklyGameArtMarkup(game.release, 32)}<span>Play ${escapeHTML(game.release.title || "Game of the Week")}</span>${uiIcon("arrow-right")}</button>` : ""}
@@ -9066,8 +9170,21 @@ async function resumeFirstPlay(roster, current) {
     await loadPlay(roster);
 }
 
+// PlayRoundStore: a question day starts at 8 AM, and a round left half
+// finished is taken up again only on its own day, within 6 hours.
+const playDay = (at) => new Date(at - 8 * 3_600_000).toDateString();
+function dropOldPlayRound() {
+    if (!state.questions.length || state.playComplete || state.playTransition) return;
+    const now = Date.now(), at = state.playRoundAt;
+    if (now - at <= 6 * 3_600_000 && playDay(now) === playDay(at)) return;
+    state.questions = [];
+    state.questionIndex = 0;
+    state.skipsUsedInSet = 0;
+}
+
 async function loadPlay(roster) {
     if (pollsOff(api.user?.id)) return renderPollsOff();
+    dropOldPlayRound();
     if (state.questions.length || state.playLocked) return renderPlay();
     // One request chain at a time: a timer, an invite and a return to the
     // page can all ask for the next set at once.
@@ -9131,6 +9248,7 @@ async function loadPlaySet(roster) {
         const questionBatch = await api.getPlayQuestions(api.user.id);
         if (!current()) return;
         state.questions = (questionBatch.questions || []).filter((question) => !waiting.has(String(question.id)));
+        state.playRoundAt = Date.now();
         state.playChoiceHistory = [];
         $("#playStatus").textContent = "";
         renderPlay();
@@ -9243,7 +9361,7 @@ function nominateClassmate(candidateId) {
     openAuraSpend("nominate", { candidate, question });
     // PlayGameView+Overlays: "This will cost N aura points." and a "Nominate" button.
     if ($("#auraSpendDialog").open && state.pendingAuraPurchase?.kind === "nominate") {
-        $("#auraSpendMessage").textContent = `This will cost ${cost.toLocaleString()} aura points.`;
+        $("#auraSpendMessage").textContent = `This will cost ${cost.toLocaleString("en-US")} aura points.`;
         const confirm = $("#confirmAuraSpend");
         confirm.dataset.label = "Nominate";
         confirm.innerHTML = "<span>Nominate</span>";
@@ -9397,7 +9515,7 @@ async function askPlayTextQuestion(question, current) {
 async function promptVoteInvite(question, { name, votes }) {
     const accepted = await confirmSheet({
         title: `Invite ${name}?`, card: true,
-        message: votes ? `They have ${votes.toLocaleString()} votes waiting on Valid.` : "Valid is more fun with more people! :)",
+        message: votes ? `They have ${votes.toLocaleString("en-US")} votes waiting on Valid.` : "Valid is more fun with more people! :)",
         confirmLabel: "Invite",
         cancelLabel: "Cancel",
     });
@@ -9535,7 +9653,7 @@ async function revealPlayQuestionSubmitter(button) {
     const left = Math.max(0, remaining - 1);
     if (!await confirmSheet(remaining > 0
         ? { title: "Reveal who made this question?", card: true, message: `This uses 1 of your weekly reveals. You will have ${left} ${left === 1 ? "reveal" : "reveals"} left.`, confirmLabel: "Use 1 Reveal" }
-        : { title: "Reveal who made this question?", card: true, message: `Spend ${cost.toLocaleString()} aura to reveal the classmate who submitted it.`, confirmLabel: `Spend ${cost.toLocaleString()} aura` })) return;
+        : { title: "Reveal who made this question?", card: true, message: `Spend ${cost.toLocaleString("en-US")} aura to reveal the classmate who submitted it.`, confirmLabel: `Spend ${cost.toLocaleString("en-US")} aura` })) return;
     button.disabled = true;
     try {
         const result = await api.revealQuestionSubmitter(api.user.id, question.id);
@@ -10552,7 +10670,7 @@ const contactsHost = {
     blockedIds: () => state.playBlockedUserIds || [], assetURL: (path) => api.assetURL(path),
     openScreen: (screen) => openDetailScreen(screen), closeScreen: (screen, options) => closeDetailScreen(screen, options),
     openProfile: (person) => openClassmateProfile(person.user_id, person),
-    createTrackedInvite, inviteStatus: () => state.inviteStatus, refreshInviteStatus,
+    createTrackedInvite, refreshInviteStatus,
     shareInvite: ({ surface, button }) => sharePlayInvite({ surface, button, available: accountScope() }),
     invited: (contact) => { if (contact.invite_suggested) recordPlayInvited(contact); },
     showToast, userMessage,
@@ -10890,13 +11008,14 @@ function chatsRouteContext() {
         onUnreadChange: (count) => { state.chatsCountUnread = true; renderChatUnreadBadge(count); },
         notifications: chatNotificationBridge,
         demoMode, contactsHost, openChatFromElsewhere, openDetailScreen, closeDetailScreen,
-        chatDestinations: { state, asks, addLinks, showSchoolQuiz, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow },
+        chatDestinations: { state, asks, addLinks, showSchoolQuiz, showRace, tbhRequestsEnabled, openTbhDetail, openFeedDetail, prepareFeedView, forYouMayShow, commitFeedItems, hidesBlockedFeedRow },
         getForYou: () => forYouPromise, memories,
         onChatsLoaded: (chats) => mementoDay.setChats(chats),
         isBlocked: repeatPartnerBlocked, ensureBlocks: loadBlockedPeople,
         // Chats → Requests: the Friends store's add requests beside the invitations.
         getFriends: () => (friendsMayShow() ? friends() : null), offerAdds,
         openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
+        openForYouProfile: (identityId) => openForYouFromLink("for_you_profile", { identity_id: identityId }, api.user?.id), openGodMode: openGodModePitch,
         onPlay: async () => {
             if (!state.profile?.school_id) return showToast('Join a school to play the Game of the Week.');
             await openWeeklyGame({ launch: true });
@@ -10965,7 +11084,7 @@ function preloadCameraRoute() {
     return preloadRoute("chats").then((route) => (chatsRouteModule = route));
 }
 
-async function openCamera({ startsWithStory = false, day1 = null, video = null } = {}) {
+async function openCamera({ startsWithStory = false, day1 = null, video = null, filter = null, onClosed = null } = {}) {
     if (!api.user?.id || !(chatsOn() || storiesOn())) return false;
     const status = mementosOn() ? mementoDay.status() : null;
     // CameraTabState.opening: no answer yet counts as due. The day-one step
@@ -10976,8 +11095,9 @@ async function openCamera({ startsWithStory = false, day1 = null, video = null }
     if (!route) { showToast("The camera needs a connection to load. Try again."); return false; }
     const view = route.ensureView(chatsRouteContext());
     return view.openCaptureFlow({
-        mode: mementoAvailable ? "memento" : "snap",
-        startsWithStory, mementoAvailable, day1, video,
+        // A filter to put on needs the camera that has them; today's Memento stays one tap away.
+        mode: mementoAvailable && !filter ? "memento" : "snap",
+        startsWithStory, mementoAvailable, day1, video, filter,
         inviteNumbers: contactNumbers,
         postedChatIds: () => mementoDay.postedChatIds(),
         mementoDay: () => mementoDay.status(),
@@ -10986,6 +11106,7 @@ async function openCamera({ startsWithStory = false, day1 = null, video = null }
             void refreshMementoDay({ force: true });
             void feedView?.refreshStories?.();
             void day1?.closed();
+            onClosed?.();
         },
     });
 }
@@ -11049,13 +11170,20 @@ function activatePanelRoute(panel, tabTap, chats) {
     });
 }
 
+let chatsRetried = false;
 function showChatsRetry() {
     const root = $("#chatsRoot");
     if (root.querySelector("[data-route-retry-card]")) return;
     const card = $("#chatsRetryTemplate").content.firstElementChild.cloneNode(true);
     card.querySelector("button").onclick = () => {
         card.remove();
-        void activatePanelRoute("chats");
+        // A second try that fails too: the browser remembers a file that
+        // failed until the page loads again.
+        const again = chatsRetried;
+        chatsRetried = true;
+        void activatePanelRoute("chats").then(() => {
+            if (again && failedPanelRoutes.has("chats") && navigator.onLine) location.reload();
+        });
     };
     root.prepend(card);
 }
@@ -11398,8 +11526,17 @@ let appUpdateRetryTimers = [];
 let appUserInteracted = false;
 const watchedAppUpdateWorkers = new WeakSet();
 
+// A pop-up that closes and leaves the page in one step takes the card in it
+// along. The card is kept here, and goes back on the page when it is needed.
+let appUpdateCardKept = null;
+function appUpdateCard() {
+    appUpdateCardKept ||= $("#appUpdatePrompt");
+    if (appUpdateCardKept && !appUpdateCardKept.isConnected) document.body.append(appUpdateCardKept);
+    return appUpdateCardKept;
+}
+
 function appUpdatePromptVisible() {
-    return !$("#appUpdatePrompt").classList.contains("hidden");
+    return !appUpdateCard().classList.contains("hidden");
 }
 
 function topmostModalDialog() {
@@ -11421,7 +11558,7 @@ function topmostModalDialog() {
 
 function placeAppUpdatePrompt() {
     appUpdatePlacementQueued = false;
-    const prompt = $("#appUpdatePrompt");
+    const prompt = appUpdateCard();
     if (!prompt || !appUpdatePromptVisible()) return;
     const host = topmostModalDialog() || document.body;
     if (prompt.parentElement !== host) host.append(prompt);
@@ -11454,7 +11591,7 @@ function watchModalDialogsForAppUpdate() {
     document.addEventListener("close", () => {
         if (appUpdatePromptVisible()) placeAppUpdatePrompt();
     }, true);
-    const prompt = $("#appUpdatePrompt");
+    const prompt = appUpdateCard();
     // Keep sheet drag and backdrop-dismiss handlers on the host dialog from
     // treating a tap on the card as a tap on the sheet or its backdrop.
     for (const type of ["pointerdown", "click"]) {
@@ -11471,7 +11608,7 @@ function setAppUpdateButton(mode) {
 }
 
 function hideAppUpdatePrompt() {
-    const prompt = $("#appUpdatePrompt");
+    const prompt = appUpdateCard();
     try { if (prompt.matches(":popover-open")) prompt.hidePopover(); } catch (_) { /* Not a popover. */ }
     prompt.classList.add("hidden");
     prompt.classList.remove("in-dialog");
@@ -11487,8 +11624,9 @@ function showAppUpdatePrompt(worker) {
         worker.postMessage({ type: "SKIP_WAITING" });
         return;
     }
+    const prompt = appUpdateCard();
     setAppUpdateButton("idle");
-    $("#appUpdatePrompt").classList.remove("hidden");
+    prompt.classList.remove("hidden");
     placeAppUpdatePrompt();
 }
 
@@ -12425,6 +12563,7 @@ function bindEvents() {
         if (event.target.closest("[data-signup-add-school]")) openAddSchoolSheet();
     });
     $("#addSchoolForm").addEventListener("submit", submitAddSchool);
+    $("#addSchoolName").addEventListener("input", syncAddSchoolKind);
     $("#addSchoolMinGrade").addEventListener("change", (event) => syncAddSchoolGrades(event.currentTarget));
     $("#addSchoolMaxGrade").addEventListener("change", (event) => syncAddSchoolGrades(event.currentTarget));
     $("#addSchoolZip").addEventListener("input", (event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "").slice(0, 5); });

@@ -146,15 +146,14 @@ for (const delayed of ["opening Earn", "previous share"]) test(`a late count fro
     await expect(tracker(page)).toContainText("2 of 5 friends");
 });
 
-for (const source of ["pitch", "Contacts", "Play"]) test(`a delayed ${source} count cannot overwrite a later Earn result`, async ({ page }) => {
+// Contacts no longer asks for the count: its invite rewards card is gone.
+for (const source of ["pitch", "Play"]) test(`a delayed ${source} count cannot overwrite a later Earn result`, async ({ page }) => {
     await setup(page);
     await page.evaluate(() => { invites.joined = 2; invites.delay = true; });
     if (source === "Play") await page.getByRole("button", { name: "Play", exact: true }).click();
-    if (source === "Contacts") await page.locator("#findContactsButton").click();
     if (source === "pitch") await page.locator("#godModeCard button").click();
     await page.waitForFunction(() => !!invites.release);
     if (source === "Play") await profile(page);
-    if (source === "Contacts") await page.locator("#contactsScreen").getByRole("button", { name: "Back" }).click();
     await page.evaluate(() => { invites.joined = 3; });
     if (source !== "pitch") await page.locator("#godModeCard button").click();
     await page.locator("[data-earn-god-mode]").click();

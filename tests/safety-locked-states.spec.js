@@ -45,7 +45,7 @@ test("a read-only account sees its notice at launch, closed only by I understand
     const notice = page.getByRole("dialog", { name: "Your account is read-only" });
     await expect(notice).toContainText("You can still read.");
     await expect(notice.getByText(/returns/)).toHaveCount(0);
-    await expect(notice.getByRole("button", { name: "Ask for a review" })).toHaveCount(0);
+    await expect(notice.getByRole("button", { name: "Ask to check again" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(notice).toBeVisible();
     await notice.getByRole("button", { name: "I understand" }).click();
@@ -57,9 +57,9 @@ test("a comment pause says when it ends and offers one review", async ({ page })
     await signIn(page, "&commentnotice=pause");
     const notice = page.getByRole("dialog", { name: "Commenting paused" });
     await expect(notice.getByText(/^Commenting returns .+\.$/)).toBeVisible();
-    await notice.getByRole("button", { name: "Ask for a review" }).click();
+    await notice.getByRole("button", { name: "Ask to check again" }).click();
     await expect(notice.getByText("Thanks. If the pause was a mistake, it'll end early.")).toBeVisible();
-    await expect(notice.getByRole("button", { name: "Ask for a review" })).toHaveCount(0);
+    await expect(notice.getByRole("button", { name: "Ask to check again" })).toHaveCount(0);
     await notice.getByRole("button", { name: "I understand" }).click();
     await expect(notice).toBeHidden();
 });

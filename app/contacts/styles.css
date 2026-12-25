@@ -1,7 +1,5 @@
 /* Contacts on the web: the Choose Friends sheet, Settings > Contacts and the Chrome card. */
 
-.contacts-sheet .invite-reward-card .eyebrow, .contacts-screen .invite-reward-card .eyebrow { color: var(--muted); }
-
 /* MARK: The sheet */
 .ui-sheet.contacts-sheet { width: min(480px, calc(100% - 32px)); }
 .contacts-ask { display: grid; justify-items: center; gap: 14px; padding: 28px 20px 12px; text-align: center; }
@@ -13,7 +11,6 @@
 .contacts-ask > .contacts-note { width: 100%; padding: 12px 14px; border: 2px solid var(--outline); border-radius: 20px; background: var(--aqua); font-size: 15px; }
 .contacts-note a { padding: 12px 0; color: inherit; white-space: nowrap; }
 .contacts-ask > .primary-button, .contacts-ask > .secondary-button { margin-top: 4px; }
-.contacts-ask > .invite-reward-card { width: 100%; text-align: left; }
 .contacts-quiet { min-height: 48px; padding: 0 20px; color: var(--muted); font-size: 17px; text-decoration: none; }
 .contacts-ask > small { margin-top: -4px; color: var(--muted); font-size: 15px; }
 .contacts-chrome-link { display: flex; align-items: center; justify-content: center; text-decoration: none; }
@@ -81,6 +78,39 @@ button.contacts-person { min-height: 48px; cursor: pointer; }
     .contacts-row .friends-pill .ui-icon { display: none; }
 }
 
+/* MARK: Valid texts the people picked */
+.contacts-send .ui-sheet-content { gap: 12px; }
+.contacts-send h2:focus { outline: none; }
+/* Two or two hundred names: the words and Send stay in view. */
+.contacts-who { max-height: min(118px, 24dvh); overflow-y: auto; overscroll-behavior: contain; font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+.contacts-who:has(button) { max-height: min(172px, 28dvh); }
+.contacts-who[data-scrolls] { padding-bottom: 20px; mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+.contacts-who p { margin: 0; }
+.contacts-who ul { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; list-style: none; }
+.contacts-who li { min-width: 0; max-width: 100%; }
+.contacts-who button { min-width: 48px; min-height: 44px; padding: 5px 14px; border: 2px solid var(--outline); border-radius: 22px; background: var(--modal-fill); color: var(--ink); font: inherit; font-size: 16px; overflow-wrap: anywhere; cursor: pointer; }
+.contacts-who button[aria-pressed="true"] { border-color: #000; background: var(--peach); color: var(--on-peach); }
+.contacts-send-line { margin: 0; color: var(--muted); font-size: 16px; }
+.contacts-send-words { display: grid; gap: 6px; }
+.contacts-text { min-height: 94px; display: grid; align-content: center; margin: 0; padding: 12px 16px; border: 2px solid var(--outline); border-radius: 18px; background: var(--modal-fill); font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+.contacts-text .contacts-spinner { justify-self: center; color: var(--muted); }
+.contacts-send .contacts-inline-error { margin: 0; text-align: center; }
+.contacts-send .contacts-inline-error:empty { display: none; }
+.contacts-send .ui-sheet-confirm[aria-busy="true"] { opacity: var(--button-disabled-opacity); cursor: progress; }
+.contacts-not-texted { max-width: 528px; margin: 0 auto 8px; color: var(--muted); font-size: 15px; text-align: center; text-wrap: balance; }
+
+/* MARK: Picking in another list (pick-list.js): a circle before the name, and all of the row but its Invite is the target. While somebody is picked, that Invite is out of sight and keeps its place, so no row moves. */
+.play-invite-row:has(> .contacts-list-pick) { position: relative; }
+.play-invite-row:has(> [aria-checked="true"]) { border-color: var(--peach); }
+.contacts-list-pick { width: 28px; min-height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.contacts-list-pick::after { content: ""; position: absolute; inset: 0; }
+.contacts-list-pick ~ .play-invite-row-button { z-index: 1; }
+.play-invite-list:has([aria-checked="true"]) .contacts-list-pick ~ .play-invite-row-button { visibility: hidden; }
+.contacts-list-pick ~ .play-invite-copy small { row-gap: 2px; }
+.play-invite-sheet > .contacts-bar { background: var(--white); }
+@media (max-width: 359px) { .contacts-list-pick + .play-invite-avatar { display: none; } }
+.earn-god-mode-dialog > .contacts-bar { position: sticky; z-index: 2; bottom: 0; }
+
 /* MARK: The Friends page's row */
 .contacts-find { width: 100%; min-height: 68px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 8px 14px 8px 12px; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .contacts-find .contacts-face { background: var(--peach); color: var(--on-peach); }
@@ -110,8 +140,7 @@ p.contacts-empty { display: flex; align-items: center; justify-content: center; 
 .contacts-empty > .ui-icon { width: 50px; height: 50px; color: var(--dark-teal); --weight: 6.4; }
 .contacts-empty strong { font-size: 22px; font-weight: 400; }
 .contacts-empty p { max-width: 340px; margin: 0; font-size: 17px; }
-.contacts-empty .primary-button, .contacts-empty .invite-reward-card { width: min(100%, 340px); text-align: center; }
-.contacts-empty .primary-button { margin-top: 6px; }
+.contacts-empty .primary-button { width: min(100%, 340px); margin-top: 6px; text-align: center; }
 
 /* MARK: "Valid works best in Chrome" */
 .chrome-card { width: min(100%, 420px); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; padding: 10px 12px 10px 16px; border: 2px solid var(--outline); border-radius: 18px; background: var(--white); color: var(--ink); text-align: start; }

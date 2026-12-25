@@ -205,6 +205,25 @@ for (const [name, votes] of [
     });
 }
 
+test("Contacts: most mutuals first, then votes, then by name, and nothing about rewards", async ({ page }) => {
+    await signIn(page, "web");
+    await page.evaluate(() => {
+        const people = [["Luke Moreau"], ["Noor Haddad", 1, 9, true], ["Mei Tanaka", 3, 5], ["Jalen Brooks", 3, 7], ["Ava Lindqvist"]];
+        window.__demoPickedContacts = people.map(([name], index) => ({ name: [name], tel: [`415555013${index}`] }));
+        window.__demoContactCounts = Object.fromEntries(people.map(([name, recommendation_strength = 0, vote_count = 0, invite_suggested = false]) => [name, { recommendation_strength, vote_count, invite_suggested }]));
+    });
+    const screen = await openContacts(page);
+    await expect(screen.getByRole("button", { name: "Choose Friends" })).toBeVisible();
+    await expect(screen).not.toContainText(/reward|aura|unlock/i);
+    await screen.getByRole("button", { name: "Choose Friends" }).click();
+    const sheet = page.locator("#contactsSheet");
+    await sheet.getByRole("button", { name: "Choose Friends" }).click();
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect(screen.getByRole("listitem").locator(".contacts-copy strong")).toHaveText(["Jalen Brooks", "Mei Tanaka", "Noor Haddad", "Ava Lindqvist", "Luke Moreau"]);
+    await expect(screen.getByRole("listitem").first()).toContainText("3 mutuals · 7 votes");
+    await expect(screen).not.toContainText(/reward|aura|unlock/i);
+});
+
 test("a contact's own Invite says the votes when Contacts has read them already", async ({ page }) => {
     const screen = await chooseThreeAs(page, { votes: () => ({ votes_waiting: [{ phone_number: "a4a1a5a5a5a5a0a1a2a3".padStart(64, "0"), voters: 2 }] }) });
     await expect.poll(() => page.evaluate(() => window.__votesAnswered)).toBe(true);
@@ -496,10 +515,17 @@ test("an iPhone too old for the app signs up here", async ({ page }) => {
     await page.goto("/app/?demo=1&signup=1");
     await signsUpHere(page);
 });
-for (const [name, browser] of [["Samsung Internet", BROWSERS[0][2]], ["an iPhone", IPHONE("18_6")]]) {
+const heldScore = { "valid:quiz-claim": JSON.stringify({ key: "a".repeat(64) }) };
+for (const [name, browser] of [["Samsung Internet", BROWSERS[0][2]], ["an iPhone too old for the app", IPHONE("18_1")]]) {
     test(`a Smartest School score waiting in this tab is not left behind: ${name}`, async ({ page }) => {
-        await actAs(page, browser, { "valid:quiz-claim": JSON.stringify({ key: "a".repeat(64) }) });
+        await actAs(page, browser, heldScore);
         await page.goto("/app/?demo=1&signup=1&quiz=rankings");
         await signsUpHere(page);
     });
 }
+test("a Smartest School score does not keep an iPhone from the app", async ({ page }) => {
+    await actAs(page, IPHONE("18_6"), heldScore);
+    await page.goto("/app/?demo=1&signup=1&quiz=rankings");
+    await expect(elsewhere(page).getByRole("link", { name: "Download on the App Store" })).toHaveAttribute("href", APP_STORE);
+    await expect(page.locator("#signupAgeWheel")).toBeHidden();
+});

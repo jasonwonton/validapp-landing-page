@@ -64,6 +64,21 @@ const schoolMark = (id) => id === CREATORS[1].id && /[?&]fyschool=1/.test(locati
 // ?fyphotos=8: every carousel has eight photos, each with its own address.
 const LONG_CAROUSEL = Number(new URLSearchParams(globalThis.location?.search).get("fyphotos")) || 0;
 
+// ?fycaption=none: nobody wrote a caption, so a post's music or likes stand in.
+const NO_CAPTIONS = /[?&]fycaption=none/.test(globalThis.location?.search || "");
+
+// ?fymadewith=Golden Hour: posts 5 (friends liked it) and 6 (music) were made with that filter
+// (Golden hour of filters/demo.js, so with ?filters=1 the camera puts it on).
+const MADE_WITH = new URLSearchParams(globalThis.location?.search).get("fymadewith");
+// ?fychallenge=hand-ninja: post 6 was made in that challenge.
+const CHALLENGE = new URLSearchParams(globalThis.location?.search).get("fychallenge");
+// This week's hashtag challenges. ?fytaggame=<game_id>: #skate's is that live game.
+const CHALLENGES = {
+    skate: { id: "f1000000-0000-4000-8000-000000000001", slug: "kickflip", title: "Kickflip week", emoji: "🛹", tag: "skate", color: "#ffb15e", posts_count: 128, school_posts_count: 9,
+        description: "Land it, miss it, post it anyway.", game_id: new URLSearchParams(globalThis.location?.search).get("fytaggame") },
+    piano: { id: "f1000000-0000-4000-8000-000000000002", slug: "one-song", title: "One song", emoji: "🎹", tag: "piano", color: "#3d2f8f", description: "", posts_count: 340 },
+};
+
 function makePosts() {
     const posts = [];
     for (let n = 1; n <= 22; n += 1) {
@@ -80,7 +95,7 @@ function makePosts() {
             id: uuid(n),
             kind: carousel ? "carousel" : "video",
             audience: "everyone",
-            caption: CAPTIONS[n % CAPTIONS.length],
+            caption: NO_CAPTIONS ? "" : CAPTIONS[n % CAPTIONS.length],
             hashtags: (CAPTIONS[n % CAPTIONS.length].match(/#\w+/g) || []).map((tag) => tag.slice(1)),
             caption_mentions: CAPTIONS[n % CAPTIONS.length].includes("@maya.makes") ? [{ username: "maya.makes", identity_id: "a1000000-0000-4000-8000-000000000001" }] : [],
             created_at: new Date(Date.now() - n * 3_600_000).toISOString(),
@@ -99,6 +114,8 @@ function makePosts() {
             liked_by_friends_count: n === 5 ? 4 : 0,
             recommendation: { impression_id: `imp-${n}`, token: `demo-token-${n}`, source: "global", stage: "proven" },
             music_credit: n === 6 ? { title: "Golden Hour", artist: "JVKE" } : null,
+            ...(MADE_WITH && (n === 5 || n === 6) ? { made_with: { filter_id: "f1000000-0000-4000-8000-000000000004", name: MADE_WITH } } : {}),
+            ...(CHALLENGE && n === 6 ? { camera_challenge: { game: CHALLENGE } } : {}),
             sound: n % 3 === 1 ? { id: "e1000000-0000-4000-8000-000000000003", title: "Valid theme", source: "user", owner_username: null, start_ms: carousel ? 1000 : 0 } : null,
         });
     }
@@ -346,7 +363,7 @@ export function createDemoBackend({ getUserId }) {
             if (params.get("foryoudiscover") === "fail") throw error(503, "Try again");
             if (params.get("foryoudiscover") === "empty") return { challenges: [], trending_tags: [], sounds: [], trending_sounds: [], fresh_sounds: [] };
             return {
-                challenges: [{ id: "f1000000-0000-4000-8000-000000000001", slug: "kickflip", title: "Kickflip week", emoji: "🛹", tag: "skate", color: "#ffb15e", description: "", posts_count: 128, school_posts_count: 9 }],
+                challenges: [CHALLENGES.skate, CHALLENGES.piano],
                 trending_tags: [{ tag: "skate", posts_count: 12, trend: "up", scope: "school" }, { tag: "sunset", posts_count: 1, trend: "new", scope: "school" }, { tag: "piano", posts_count: 340, trend: null, scope: "everywhere" }],
                 sounds: sounds.slice(1), trending_sounds: sounds.slice(0, 1), fresh_sounds: [],
             };
@@ -385,7 +402,7 @@ export function createDemoBackend({ getUserId }) {
         }
         if ((match = p.match(/\/hashtags\/([^/]+)$/))) {
             const tag = decodeURIComponent(match[1]);
-            return { tag, posts_count: 3, school_posts_count: 0, challenge: tag === "skate" ? { id: "f1", slug: "kickflip", title: "Kickflip week", emoji: "🛹", tag, color: "#ffb15e", posts_count: 128 } : null };
+            return { tag, posts_count: 3, school_posts_count: 0, challenge: CHALLENGES[tag] || null };
         }
         if ((match = p.match(/\/sounds\/([^/]+)\/posts$/))) return { posts: visible().slice(0, 4).map((post) => structuredClone(post)), next_cursor: null };
         if ((match = p.match(/\/sounds\/([^/]+)$/))) {

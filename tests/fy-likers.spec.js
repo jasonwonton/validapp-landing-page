@@ -4,6 +4,8 @@ import { modulePath } from "./fixtures/app-modules.js";
 
 const pageFive = page => page.locator("[data-fy-pager] [data-fy-page]").nth(4);
 const opener = page => pageFive(page).getByRole("button", { name: /^Liked by / });
+// The friends' likes wait behind the caption's one line (fy-caption.spec.js).
+const openCaption = post => post.locator("[data-fy-caption-text]").click();
 const sheet = page => page.getByRole("dialog", { name: "Liked by your friends" });
 const block = (page, personId, viewerId = "demo-user") => page.evaluate(detail =>
     dispatchEvent(new CustomEvent("valid:block-change", { detail })), { personId, viewerId, blocked: true });
@@ -16,6 +18,7 @@ async function open(page, theme = "light") {
     await expect(pageFive(page)).toBeAttached();
     await scrollToFeedPost(page, 4);
     await expect(pageFive(page)).toBeInViewport({ ratio: 0.98 });
+    await openCaption(pageFive(page));
     await expect(opener(page)).toBeVisible({ timeout: 1500 });
 }
 
@@ -73,6 +76,7 @@ test("a block closes the list and filters portraits through paging and sign-out"
     await scrollToFeedPost(page, 0);
     await expect(pageFive(page).locator(".fy-info")).toHaveCount(0);
     await scrollToFeedPost(page, 4);
+    await openCaption(pageFive(page));
     await opener(page).click();
     await expect(sheet(page)).not.toContainText("Maya");
     await page.evaluate(() => window.dispatchEvent(new Event("valid:session-expired")));
@@ -83,6 +87,7 @@ test("a block closes the list and filters portraits through paging and sign-out"
 const route = page => page.locator(".fy-post-route:not(.hidden)");
 async function linkedPost(page) {
     await page.evaluate(() => void window.__validForYou.openPost(window.__validForYou.debug().posts[4]));
+    await openCaption(route(page));
     await expect(route(page).locator(".fy-liked-by")).toBeVisible();
 }
 

@@ -660,6 +660,7 @@ export function createPostStep(flow, { model, back }) {
             // A video reply (ForYouReplyRecorderTarget): to a comment, or to a post.
             if (video && model.reply?.target === "comment" && model.reply.comment_id) body.reply_to_comment_id = model.reply.comment_id;
             if (video && model.reply?.target === "post" && model.reply.post_id) body.reply_to_post_id = model.reply.post_id;
+            if (model.challengeId) body.challenge_id = model.challengeId;
             await flow.post({ draftId: model.draftId, identityId: current.id, kind: video ? "video" : "carousel", media, body, pickedAudience: picked, setting });
             // Felt as Post hands it over; its upload is silent (ForYouRecorderPostScreen, ForYouCarouselPostScreen).
             window.ValidPreferences?.haptic?.("success");

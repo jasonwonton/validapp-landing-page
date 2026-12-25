@@ -103,7 +103,8 @@ test("day separators, swipe-left time reveal and dated long-press footer", async
     // The click that ends a swipe is swallowed; a later tap works normally.
     await page.waitForTimeout(400);
     await message.getByRole("button", { name: "Message actions" }).click();
-    await expect(page.locator(".chat-message-actions[open] .chat-action-time")).toContainText(/^Today at /);
+    // Yesterday, when this runs within an hour or so of midnight.
+    await expect(page.locator(".chat-message-actions[open] .chat-action-time")).toContainText(/^(Today|Yesterday) at /);
 });
 
 test("report uses the iOS categories sheet and then offers to leave", async ({ page }) => {

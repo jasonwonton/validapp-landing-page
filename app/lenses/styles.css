@@ -12,7 +12,10 @@
 .lens-gradient, .lens-circle::before, .lens-circle::after { position: absolute; border-radius: 50%; }
 .lens-gradient { width: 56px; height: 56px; }
 .lens-gradient.lens-explore { background: rgba(0, 0, 0, .55); }
+.lens-gradient.lens-make { background: var(--peach, #FFB15E); }
+.lens-carousel.has-make :is([data-lens-make], [data-lens-explore]) .lens-title { font-weight: 700; }
 .lens-circle .ui-icon { position: relative; width: 27.5px; height: 27.5px; }
+.lens-circle .lens-make + .ui-icon { width: 30px; height: 30px; color: #000; stroke-width: 11%; }
 .lens-circle img { position: relative; width: 54px; height: 54px; border-radius: 50%; object-fit: cover; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .22)); user-select: none; -webkit-user-drag: none; }
 .lens-original-mark { position: relative; width: 22px; height: 22px; border: 3px solid #fff; border-radius: 50%; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .28)); }
 /* 1 pt white rim on every circle, 3 pt 66 pt ring on the selection. */
@@ -22,6 +25,23 @@
 .lens-carousel-item:focus-visible { outline: none; }
 .lens-carousel-item:focus-visible .lens-circle::before { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .72), 0 0 0 3px rgba(255, 255, 255, .55); }
 .lens-carousel-item:disabled { cursor: default; }
+/* A filter someone made, and the one being made now: its whole picture, and a ring that fills from the top. */
+:is(.is-made, .is-making) .lens-circle img { box-sizing: border-box; padding: 4px; object-fit: contain; filter: none; }
+.lens-making-veil { position: absolute; width: 56px; height: 56px; border-radius: 50%; background: rgba(0, 0, 0, .35); }
+.is-making .lens-circle::before { content: none; }
+.is-making .lens-title { color: rgba(255, 255, 255, .8); }
+.lens-making-ring { position: absolute; width: 64px; height: 64px; fill: none; stroke: rgba(255, 255, 255, .25); stroke-width: 2.5; transform: rotate(-90deg); }
+.lens-making-ring circle:last-child { stroke: #fff; stroke-linecap: round; transition: stroke-dasharray .25s linear; }
+/* Just made: an orange ring, and a glow that comes twice. */
+.lens-carousel-item.is-just-made .lens-circle::after { content: ""; width: 66px; height: 66px; box-shadow: inset 0 0 0 3px var(--peach, #FFB15E); animation: lens-just-made .95s ease-in-out 2; }
+@keyframes lens-just-made { 47% { box-shadow: inset 0 0 0 3px var(--peach, #FFB15E), 0 0 9px 6px rgba(255, 177, 94, .45); } }
+/* The worn filter's Share, in the bar's slot across from the library. */
+.live-camera-worn { display: grid; border-radius: 22px; background: rgba(0, 0, 0, .55); }
+.live-camera-worn[hidden] { display: none; }
+.live-camera-controls .live-camera-worn button { min-width: 44px; width: 44px; height: 44px; background: transparent; }
+.live-camera-worn .ui-icon { width: 22.5px; height: 22.5px; }
+/* A made filter's tile answers to a hold: no picture menu, no selected text. */
+.lens-carousel-item.is-made { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 /* While the face model loads: lens circles dim, the lens waiting on it spins. */
 .lens-carousel.is-busy .lens-carousel-item:not([data-lens-id="original"]) img { opacity: .6; }
 .lens-spinner { display: none; position: absolute; width: 24px; height: 24px; border: 3px solid rgba(255, 255, 255, .35); border-top-color: #fff; border-radius: 50%; animation: lens-spin .8s linear infinite; }
@@ -31,4 +51,6 @@
 @media (prefers-reduced-motion: reduce) {
     .lens-circle { transition: none; }
     .lens-spinner { animation-duration: 2.4s; }
+    .lens-carousel-item.is-just-made .lens-circle::after { animation: none; }
+    .lens-making-ring circle:last-child { transition: none; }
 }

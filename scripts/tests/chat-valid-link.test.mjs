@@ -67,9 +67,29 @@ test("Smartest School opens only canonical quiz links and one valid challenge co
     }
 });
 
+test("a race opens only by its own id", () => {
+    assert.deepEqual(chatTarget(site + "/race/" + uuid + "?post=" + uuid), { kind: "race", value: uuid });
+    assert.deepEqual(chatTarget(site + "/race/" + uuid.toUpperCase() + "/"), { kind: "race", value: uuid });
+    for (const href of [site + "/race", site + "/race/", site + "/race/" + compact, site + "/race/mine", site + "/race/" + uuid + "/more", "https://evil.example/race/" + uuid]) {
+        assert.equal(chatTarget(href), null, href);
+    }
+});
+
+test("a race link may name its game; one that names none is Late Bell's, and a name that can't be a game opens no race", () => {
+    const link = site + "/race/" + uuid, longest = "a".repeat(60);
+    assert.deepEqual(chatTarget(link + "?game=hall-dash&s=x"), { kind: "race", value: uuid, game: "hall-dash" });
+    assert.deepEqual(chatTarget(link + "?game=" + longest), { kind: "race", value: uuid, game: longest });
+    assert.deepEqual(chatTarget(link + "?game=late-bell"), chatTarget(link));
+    for (const game of ["", "Hall-Dash", "-dash", "hall_dash", "hall dash", "../late-bell", "late-bell/live", "%0Ahall", "studio-abc", longest + "a", "hall-dash&game=late-bell"]) {
+        assert.equal(chatTarget(link + "?game=" + game), null, game);
+    }
+});
+
 test("bare quiz links require a valid card and never match inside another host or email", () => {
     for (const text of ["evil.validapp.lol/quiz", "mail@validapp.lol/quiz", "x-validapp.lol/quiz", "validapp.lol/quiz/extra", "validapp.lol/quiz?c=bad"]) {
         assert.equal(linkifyChatText(text, renderLinkCard), text);
     }
     assert.match(linkifyChatText("Play validapp.lol/quiz", renderLinkCard), /class="chat-valid-card"/);
+    assert.doesNotMatch(renderLinkCard(site + "/quiz/"), /data-link-card/);
+    assert.match(renderLinkCard(site + "/quiz/c/" + uuid), new RegExp(`class="chat-link-card link" data-link-card="quiz" data-link-value="${uuid}"`));
 });

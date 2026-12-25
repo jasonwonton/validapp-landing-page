@@ -229,6 +229,8 @@ export class ValidAPI {
             // Other 403s can contain handles or moderation details. Only the
             // dedicated header identifies a read-only account.
             failure.accountReadOnly = response.status === 403 && response.headers.get("X-Valid-Account-Suspension") === "read_only";
+            // What a refusal's headers say (filters/api.js: today's tries are used).
+            failure.header = (name) => response.headers.get(name);
             failure.fromJSON = contentType.includes("application/json");
             failure.confirmedSessionInvalid = sessionInvalid;
             failure.path = path;
@@ -269,6 +271,11 @@ export class ValidAPI {
         });
     }
 
+    /** Explore's challenges somebody has played in a browser. Empty: this website plays the ones it came with. */
+    getWebChallenges(options = {}) {
+        return this.request('/easter-egg/web-challenges', options);
+    }
+
     unlockWeeklyGame(options = {}) {
         return this.request('/easter-egg/unlock', { ...options, method: 'POST' });
     }
@@ -281,8 +288,9 @@ export class ValidAPI {
         return this.request(`/easter-egg/releases/${encodeURIComponent(releaseId)}/results`, { ...options, method: 'POST', body: JSON.stringify({ run_id: runId, evidence }) });
     }
 
-    getWeeklyGameLeaderboard(releaseId, options = {}) {
-        return this.request(`/easter-egg/releases/${encodeURIComponent(releaseId)}/leaderboard`, options);
+    /** `full`: the whole board, not only its top and this player. */
+    getWeeklyGameLeaderboard(releaseId, { full = false, ...options } = {}) {
+        return this.request(`/easter-egg/releases/${encodeURIComponent(releaseId)}/leaderboard${full ? '?full=true' : ''}`, options);
     }
 
     getPasskeyChallenge({ quietDiagnostics = false } = {}) {
@@ -524,7 +532,7 @@ export class ValidAPI {
         return this.request(`/users/${userId}/comment-moderation/notice`);
     }
 
-    /** A comment pause's one "Ask for a review" (409 not_paused / appeal_already_requested). */
+    /** A comment pause's one "Ask to check again" (409 not_paused / appeal_already_requested). */
     appealCommentModeration(userId) {
         return this.request(`/users/${userId}/comment-moderation/appeal`, { method: "POST", body: JSON.stringify({}) });
     }

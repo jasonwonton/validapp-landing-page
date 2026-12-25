@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { chromeLink } from "../../app/contacts/chrome.js";
 import { contactMessage, inviteByText, messagesLink } from "../../app/contacts/invite.js";
-import { COPY, addPicks, friendsOnValid, pendingRows, readSettings, showsSwitch, sortPicks } from "../../app/contacts/model.js";
+import { COPY, addPicks, byMutuals, friendsOnValid, pendingRows, readSettings, showsSwitch, sortPicks } from "../../app/contacts/model.js";
 import { uploadContacts } from "../../app/contacts/upload.js";
 import { noteMarkup } from "../../app/contacts/view.js";
 import { contactUploadPayload } from "../../app/play-choices.js";
@@ -35,6 +35,12 @@ test("everyone picked who isn't shown on Valid is one list, in the order picked,
     const silent = sortPicks({ people, hashes, rows: [], userId: "me" });
     assert.deepEqual([silent.onValid.length, silent.others.length], [0, 4]);
     assert.deepEqual(friendsOnValid(rows, { userId: "riley", isBlocked: () => false }).map((friend) => friend.id), ["blocked"]);
+});
+
+test("Not on Valid: most mutuals first, then votes, then by name, whoever is suggested", () => {
+    const row = (name, recommendation_strength, vote_count, invite_suggested = false) => ({ name, recommendation_strength, vote_count, invite_suggested });
+    const rows = [row("Luke", 0, 0), row("mei", 3, 5), row("Ava", 3, 5), row("Noor", 1, 40, true), row("Jalen", 3, 9), row("Omar", 0, 2), row("Ben"), row("Rosa", 12, 0)];
+    assert.deepEqual(rows.sort(byMutuals).map(({ name }) => name), ["Rosa", "Jalen", "Ava", "mei", "Noor", "Omar", "Ben", "Luke"]);
 });
 
 test("the switch shows only with contacts for it to show or hide, and stays once used", () => {
@@ -152,6 +158,8 @@ test("Open in Chrome keeps the page, the invite and a waiting link, and falls ba
     assert.deepEqual(Object.fromEntries(url.searchParams), { signup: "1", utm_source: "text", invite: "tok_1", post: "abc", s: "s1" });
     assert.equal(url.hash, "#hangout=plan1");
     assert.match(intent, /^#Intent;scheme=https;package=com\.android\.chrome;S\.browser_fallback_url=https%3A%2F%2Fplay\.google\.com%2F[^;]+;end$/);
+    const race = chromeLink({ href: "https://validapp.lol/app/", sharedLink: { kind: "race", value: "abc", game: "hall-dash" } });
+    assert.match(race, /^intent:\/\/validapp\.lol\/app\/\?race=abc&game=hall-dash#Intent;/);
     const signedIn = chromeLink({ href: "http://localhost:4000/app/?demo=1&tab=play", signedIn: true });
     assert.match(signedIn, /^intent:\/\/validapp\.lol\/app\/\?tab=play&signin=1#Intent;/);
 });

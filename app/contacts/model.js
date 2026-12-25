@@ -49,6 +49,14 @@ export const COPY = Object.freeze({
     cancel: "Cancel",
     switchFailed: "Couldn't save your change. Try again.",
     showMore: "Show more",
+    // Valid texts the people picked (valid-texts.js)
+    inviteMany: (count) => `Invite ${count} people?`,
+    // To one of them, when the words aren't the same for everybody.
+    willText: (name) => `Valid will text ${name ? name.trim().split(/\s+/)[0] : "them"} this:`,
+    morning: "They'll get it in the morning.",
+    send: "Send",
+    notSent: "Couldn't send. Try again.",
+    notTexted: (count) => `Couldn't text ${count === 1 ? "1 person" : `${count} people`}. Tap Invite to text them yourself.`,
     // The Chrome card
     chromeTitle: "Valid works best in Chrome",
 });
@@ -143,7 +151,7 @@ export function friendsOnValid(rows, { userId, isBlocked = () => false }) {
 }
 
 const count = (value) => Math.max(0, Math.floor(Number(value) || 0));
-const some = (value, word) => `${value.toLocaleString()} ${word}${value === 1 ? "" : "s"}`;
+const some = (value, word) => `${value.toLocaleString("en-US")} ${word}${value === 1 ? "" : "s"}`;
 
 /** ConnectionsView's row lines: "3 mutuals · 5 votes". */
 export function countsLine({ mutuals = 0, votes = 0 } = {}) {
@@ -151,6 +159,12 @@ export function countsLine({ mutuals = 0, votes = 0 } = {}) {
 }
 
 export const rowCounts = (row) => ({ mutuals: count(row?.recommendation_strength), votes: count(row?.vote_count) });
+
+/** The screen's Not on Valid: most mutuals first, then votes, then by name (iOS ContactsListViewModel). */
+export function byMutuals(first, second) {
+    const a = rowCounts(first), b = rowCounts(second);
+    return b.mutuals - a.mutuals || b.votes - a.votes || String(first.name).localeCompare(String(second.name), undefined, { sensitivity: "base" });
+}
 
 /**
  * GET/PUT contact-settings, or null (an older server: no switch). Off, a

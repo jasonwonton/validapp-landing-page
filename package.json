@@ -23,6 +23,8 @@
     "test:seo": "node --test scripts/tests/seo.test.mjs",
     "test:auth-recovery": "node --test scripts/tests/auth-route-policy.test.mjs scripts/tests/auth-route-recovery.test.mjs scripts/tests/session-recovery.test.mjs scripts/tests/installation-id.test.mjs",
     "games:sync": "node scripts/weekly-game/sync-games.mjs",
+    "games:play": "node scripts/weekly-game/play-game.mjs",
+    "games:try": "node scripts/weekly-game/try-game.mjs",
     "games:check": "node scripts/weekly-game/sync-games.mjs --check",
     "test:weekly-game": "node --test scripts/tests/weekly-game*.test.mjs && playwright test tests/weekly-game.spec.js tests/weekly-game-v2.spec.js tests/challenges.spec.js",
     "test:foundations": "node --test scripts/tests/media-url.test.mjs scripts/tests/user-message.test.mjs",
