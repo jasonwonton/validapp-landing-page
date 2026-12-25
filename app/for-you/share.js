@@ -10,7 +10,7 @@
 // with its coarse destination (POST /post-shares), never a recipient or text.
 //
 // A race sends its link on the same sheet (race/index.js, ForYouShareSubject.race):
-// "Invite", the account's chats, and nothing else.
+// "Invite", the account's chats, and the apps too once any browser can open the link.
 // A Smartest School score goes out on the same sheet (school-quiz.js): its own
 // title and line, chats and apps, and no post to save, hide or report.
 //
@@ -161,7 +161,8 @@ const appArt = (name) => `<img class="fy-share-app-art" src="../assets/app/${APP
  * @param {object} options
  * @param {object} [options.post] a post, or
  * @param {{ identityId: string, handle: string }} [options.profile] a For You profile (Share profile)
- * @param {{ url: string, first?: string|null }} [options.race] a race's link, and the chat that comes first, already picked
+ * @param {{ url: string, first?: string|null, web?: boolean }} [options.race] a race's link, the chat that comes
+ *   first, already picked, and whether the link may go to other apps
  * @param {{ url: string, text: string, first?: string, sent?: () => void }} [options.challenge]
  *   a quiz score: its link, the words that go with it outside Valid, and the chat that comes first, already picked
  * @param {object} options.api the For You API (chats, sendToChat, reportShares, linkStyle)
@@ -215,7 +216,7 @@ export async function shareSheet({ post = null, profile = null, race = null, cha
             </section>
             <hr class="fy-share-divider">` : ""}
             ${chatsEnabled ? `<div class="fy-share-chats" data-fy-chats></div>` : ""}
-            ${story || race ? "" : `<div class="fy-share-row" data-fy-apps>
+            ${story || (race && !race.web) ? "" : `<div class="fy-share-row" data-fy-apps>
                 ${copy}
                 ${apps}
             </div>`}

@@ -12,3 +12,14 @@ test('HTML and response CSP both allow every browser API recovery origin', () =>
     for (const origin of origins) assert.ok(policy.includes(origin), `${path} blocks ${origin}`);
   }
 });
+// A browser obeys both, so an address in only one of them is blocked.
+test('the app page and its response header allow the same addresses', () => {
+  const read = path => readFileSync(new URL(path, root), 'utf8');
+  const rules = policy => Object.fromEntries(policy.split(';').map(rule => rule.trim().split(/\s+/)).filter(([name]) => name).map(([name, ...values]) => [name, values.sort()]));
+  const page = rules(read('app/index.html').match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1]);
+  const header = rules(read('_headers').match(/^\/app\/\*\n(?:[ \t].*\n)*?[ \t]+Content-Security-Policy: (.+)$/m)[1]);
+  // A page can't say this one about itself.
+  assert.deepEqual(header['frame-ancestors'], ["'none'"]);
+  delete header['frame-ancestors'];
+  assert.deepEqual(page, header);
+});

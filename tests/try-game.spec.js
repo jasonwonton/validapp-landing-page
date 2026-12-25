@@ -82,7 +82,7 @@ for (const { file, release } of games) test(`${release.title} (${file.slice(-79,
 
     // Another round starts in the same frame. (Pressed from the page: once a picture is taken, this browser may send taps to the wrong place.)
     await page.screenshot({ path: `test-results/tried/${release.game_id}-1-over.png` });
-    await screen.locator("[data-again]:visible, [data-big]:visible").last().evaluate((button) => button.click());
+    await screen.locator("[data-quiet=again]:visible, [data-big]:visible").last().evaluate((button) => button.click());
     await expect(score).toBeHidden(); await expect(screen.getByRole("button", { name: "Pause game" })).toBeEnabled({ timeout: 15_000 });
     await expect(screen.locator("[data-failed]")).toBeHidden();
     expect(wrong).toEqual([]);

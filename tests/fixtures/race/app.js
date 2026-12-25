@@ -22,7 +22,8 @@ export const FRIENDS = { you: "Zoe", slips: true, map: 2, best: { 1: { version: 
 
 /**
  * @param {object} [server] what our server says: `live` (people may race), `home` (saved runs), `links` by id, `racers` in a
- *   room, `heads` (which photos this player may see; all of them unless named), `release`, `page` (the public page is on)
+ *   room, `heads` (which photos this player may see; all of them unless named), `release`, `page` (any browser can open a
+ *   link), `chat` (the one with whoever a slip is for), `before` (the server from before it knew that word)
  */
 export async function openApp(page, server = {}, { dark = false } = {}) {
     if (dark) await page.emulateMedia({ colorScheme: "dark" });
@@ -33,7 +34,6 @@ export async function openApp(page, server = {}, { dark = false } = {}) {
         const url = new URL(route.request().url());
         if (url.hostname !== "127.0.0.1") return route.abort();
         if (url.pathname.startsWith("/api/v1/media/")) { seen.push(url.pathname); return route.fulfill({ contentType: "image/png", body: PIXEL }); }
-        if (url.pathname.startsWith("/race/")) return route.fulfill({ status: server.page ? 200 : 404 });
         return route.continue();
     });
     await page.goto("/app/?demo=1&signin=1&recap=off");
@@ -60,7 +60,9 @@ export async function openApp(page, server = {}, { dark = false } = {}) {
                 if (op === "find") return said.home ?? refuse(404);
                 if (op === "join") return said.links?.[invite] ?? refuse(404);
                 const last = log.finished.at(-1);
-                return last?.against ? { invite: SLIP, map, steps: last.frames } : refuse(404);
+                if (body.chat && said.before) refuse(422);
+                // A slip for whoever was beaten, or, where any race can be a link, this very run.
+                return last && (last.against || said.home?.links) ? { invite: SLIP, map, steps: last.frames, ...(said.page && { web: true }), ...(body.chat && said.chat && { chat: said.chat }) } : refuse(404);
             },
         });
         navigator.canShare = () => true;

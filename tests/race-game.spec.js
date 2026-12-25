@@ -53,7 +53,7 @@ test("a friend you beat gets the slip in three taps", async ({ page }) => {
     await race(game, 2, 29);
     expect(await text(game, ".verdict")).toBe("You beat Noah!");
     await over(screen);
-    await expect(screen.locator("[data-again]")).toHaveText("Play again");
+    await expect(screen.locator("[data-quiet]:visible")).toHaveText(["Leaderboard", "Play again"]);
     await expect(screen.locator("[data-faces] img")).toHaveCount(1);
     await screen.getByRole("button", { name: "Send Noah the slip" }).click(); // 1
     const sheet = page.getByRole("dialog", { name: "Invite" });
@@ -64,6 +64,55 @@ test("a friend you beat gets the slip in three taps", async ({ page }) => {
     const { sent } = await said(page);
     expect(sent.map(({ body }) => body)).toEqual([link(SLIP)]);
     await expect(screen).toBeVisible();
+});
+
+test("the chat with whoever you beat comes first and ticked, and the game never hears of it", async ({ page }) => {
+    await openApp(page, { live: true, home: FRIENDS });
+    const { screen, game } = await play(page);
+    await race(game, 2, 29);
+    await over(screen);
+    const send = screen.getByRole("button", { name: "Send Noah the slip" }), sheet = page.getByRole("dialog", { name: "Invite" });
+    // Any chat but the first shows that it was moved.
+    await send.click();
+    const last = sheet.locator("[data-fy-chat]").last(), chat = await last.getAttribute("data-fy-chat"), name = await last.locator(".fy-share-chat-name").textContent();
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toHaveCount(0);
+    await page.evaluate((id) => { window.race.said.chat = id; }, chat);
+    await screen.locator("[data-quiet=again]").click();
+    await race(game, 2, 29);
+    await over(screen);
+    await send.click();
+    await expect(sheet.locator("[data-fy-chat]").first()).toHaveAttribute("aria-label", new RegExp(`^${name}.*, selected$`));
+    await sheet.locator("[data-fy-send]").click();
+    await expect(sheet).toHaveCount(0);
+    const { sent, asks } = await said(page);
+    expect(sent.map(({ chat, body }) => [chat, body])).toEqual([[chat, link(SLIP)]]);
+    expect(asks.filter(({ op }) => op === "open").map(({ chat }) => chat)).toEqual([true, true]);
+    expect((await game.evaluate(() => window.heard)).join()).not.toContain(chat);
+});
+
+test("any race can go to a friend, and to other apps once any browser can open its link", async ({ page }) => {
+    await openApp(page, { live: true, home: { ...FRIENDS, links: true }, page: true });
+    const { screen, game } = await play(page);
+    await race(game, 2, 45);
+    await over(screen);
+    await screen.getByRole("button", { name: "Race a friend" }).click();
+    const sheet = page.getByRole("dialog", { name: "Invite" });
+    await sheet.getByRole("button", { name: "Messages", exact: true }).scrollIntoViewIfNeeded();
+    await sheet.getByRole("button", { name: "Snapchat", exact: true }).click();
+    await expect.poll(async () => (await said(page)).shared.length).toBe(1);
+    // The link, and no words of ours.
+    expect((await said(page)).shared[0]).toMatchObject({ text: "", url: link(SLIP), files: [] });
+});
+
+test("a server from before the chat was asked for still makes the slip", async ({ page }) => {
+    await openApp(page, { live: true, home: FRIENDS, before: true });
+    const { screen, game } = await play(page);
+    await race(game, 2, 29);
+    await over(screen);
+    await screen.getByRole("button", { name: "Send Noah the slip" }).click();
+    await expect(page.getByRole("dialog", { name: "Invite" })).toBeVisible();
+    expect((await said(page)).asks.filter(({ op }) => op === "open").map(({ chat }) => chat)).toEqual([true, undefined]);
 });
 
 test("a slip in a chat: one tap to the slip, one more to race back, and the slip back is two", async ({ page }) => {
@@ -250,7 +299,7 @@ test.describe("whose name and face show", () => {
     });
     test("the picture that leaves Valid shows nobody else, and never says MY SCORE", async ({ page }) => {
         await page.addInitScript(() => { window.drawn = []; const write = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (words, ...rest) { window.drawn.push(words); return write.call(this, words, ...rest); }; });
-        await openApp(page, { live: true, home: FRIENDS, page: true });
+        await openApp(page, { live: true, home: { ...FRIENDS, links: true }, page: true });
         const { screen, game } = await play(page);
         await race(game, 2, 29);
         await over(screen);

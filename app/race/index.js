@@ -4,14 +4,14 @@ import { userMessage } from '../user-message.js';
 import { uiIcon } from '../ui-icons-more.js';
 import { gameArtMarkup } from '../weekly-game/home.js';
 import { shareResultFile, snapchatGlyph } from '../weekly-game/share.js';
-import { createBridge, readEnding } from './bridge.js';
+import { LEADERBOARD, UUID, createBridge, readEnding } from './bridge.js';
 import { HOST } from './files.js';
 import { GAME_ID, loadGame } from './load.js';
 import { smallPhoto } from './photo.js';
 import { ensureRaceStyles } from './styles.js';
 
 // A browser opens its share sheet only for five seconds after a tap.
-const BRIDGE = 'valid-race', STARTS = 15_000, CARD = 4000, LINK = 2500;
+const BRIDGE = 'valid-race', STARTS = 15_000, CARD = 8000;
 // The most a game may say at once: its evidence, or an `ending` with three faces of 60 KB (EasterEggWebGameController).
 const MOST = 128_000, MOST_LIVE = 200_000, MOST_CARD = 12_000_000;
 const COPY = {
@@ -21,7 +21,7 @@ const COPY = {
     save: 'Couldn’t save your score. Check your connection and retry.', saving: 'Saving score…', unsaved: 'Score not saved yet',
     chats: 'Couldn’t load chats. Try again', card: 'Something went wrong. Please try again.',
 };
-const PLAY_AGAIN = { text: 'Play again', faces: [], does: 'again', again: null };
+const PLAY_AGAIN = { text: 'Play again', faces: [], does: 'again', quiet: [LEADERBOARD] };
 const SITE = 'https://validapp.lol';
 export const raceLink = (id) => `${SITE}/race/${id}`;
 
@@ -68,16 +68,18 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getUsername 
         const note = $('[data-note]');
         note.textContent = is.error || is.note; note.hidden = !note.textContent; note.classList.toggle('is-error', Boolean(is.error));
         $('[data-save-again]').hidden = is.score !== null || is.saving;
-        const big = $('[data-big]'), again = $('[data-again]');
-        big.disabled = again.disabled = $('[data-leaderboard]').disabled = busy;
+        $('[data-big]').disabled = busy;
         $('[data-big-text]').textContent = is.restarting === 'big' ? 'Loading…' : ending.text;
         if (drawnFaces !== ending.faces) {
             drawnFaces = ending.faces;
             $('[data-faces]').replaceChildren(...drawnFaces.map(src => Object.assign(new Image(34, 34), { src, alt: '' })));
         }
         $('[data-faces]').hidden = !ending.faces.length;
-        again.hidden = !ending.again;
-        again.textContent = is.restarting === 'again' ? 'Loading…' : ending.again || '';
+        for (const [at, button] of [...$('[data-quiets]').children].entries()) {
+            const one = ending.quiet[at];
+            button.hidden = !one; button.disabled = busy; button.dataset.quiet = one?.does || '';
+            button.textContent = one && is.restarting === one.does ? 'Loading…' : one?.text || '';
+        }
     }
 
     function close(fromHistory = false) {
@@ -117,7 +119,7 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getUsername 
                 <p class="race-note" data-note role="status" hidden></p>
                 <button class="race-text-button" type="button" data-save-again hidden>Retry saving score</button>
                 <button class="primary-button race-big" type="button" data-big><span class="race-faces" data-faces hidden></span><span data-big-text></span></button>
-                <div class="race-quiet"><button class="secondary-button" type="button" data-leaderboard>Leaderboard</button><button class="secondary-button" type="button" data-again hidden></button></div>
+                <div class="race-quiet" data-quiets><button class="secondary-button" type="button" data-quiet></button><button class="secondary-button" type="button" data-quiet></button></div>
             </section>`;
         $('#race-title').textContent = release.title;
         document.body.append(dialog); dialog.showModal();
@@ -127,12 +129,12 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getUsername 
             const button = target.closest('button');
             if (!button || button.disabled) return;
             const { dataset } = button;
-            if ('back' in dataset || 'leave' in dataset || 'leaderboard' in dataset) close();
+            if ('back' in dataset || 'leave' in dataset) close();
             else if ('pause' in dataset) send('pause');
             else if ('retry' in dataset) void round('retry');
-            else if ('again' in dataset) void round('again');
             else if ('saveAgain' in dataset) void save();
-            else if ('big' in dataset) big();
+            else if ('big' in dataset) tapped((is.ending || PLAY_AGAIN).does, 'big');
+            else if ('quiet' in dataset) tapped(dataset.quiet);
             else if (dataset.app) void share(dataset.app);
         });
         window.addEventListener('message', hear); window.addEventListener('popstate', back); window.addEventListener('pagehide', gone);
@@ -185,7 +187,7 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getUsername 
         if (!dialog || asked !== session || !frame) return;
         if (run.live === true && GAME_ID.test(release.game_id)) bridge ||= createBridge({
             api, game: release.game_id, tell: told => send('hear', { with: told }), racing: racing => set({ racing }),
-            invite: id => void sendLink(raceLink(id)),
+            invite: (id, about) => void sendLink(raceLink(id), about),
         }); else { bridge?.end(); bridge = null; }
         send('start', { with: {
             protocol: 1, session, seed: run.seed, rules: release.rules, reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -237,47 +239,40 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getUsername 
             set({ saving: false, score });
         } catch { if (asked === session && !signal.aborted) set({ saving: false, error: COPY.save }); }
     }
-    function big() {
-        const { does } = is.ending || PLAY_AGAIN;
-        if (does === 'tap') send('hear', { with: { tapped: true } });
-        else void round('big', does === 'friends' ? 'friends' : null);
+    /** A button under the finished round, as the game named it. The game hears of a tap when what it does is for the game to say. */
+    function tapped(does, which = does) {
+        if (does === 'leaderboard') close();
+        else if (does === 'tap') send('hear', { with: { tapped: true, ...(which !== 'big' && { quiet: true }) } });
+        else void round(which, does === 'friends' ? 'friends' : null);
     }
 
     /** The slip, or a room to race in, to a chat. */
-    async function sendLink(url) {
+    async function sendLink(url, { chat, web = false } = {}) {
         try {
             const { sendToChats } = await import('./invite.js');
-            if (dialog) await sendToChats({ api, getConfig, url, first: race?.room });
+            if (dialog) await sendToChats({ api, getConfig, url, first: chat || race?.room, web });
         } catch { if (dialog) set({ note: '', error: COPY.chats }); }
     }
-    /** The picture the game draws of this round. It leaves Valid, so it shows nobody but the player. */
+    /** The picture the game draws of this round, and the id of its link when any browser can open one. The picture leaves Valid, so it shows nobody but the player. */
     const drawn = () => picture ||= new Promise((resolve) => {
         const id = crypto.randomUUID(), late = setTimeout(resolve, CARD, null);
         cards.set(id, image => { clearTimeout(late); resolve(image); });
-        send('card', { id, with: { score: is.score, title: release.title, hostBadge: true } });
-    }).then(async (image) => {
+        send('card', { id, with: { score: is.score, title: release.title, hostBadge: true, link: true } });
+    }).then(async (answer) => {
+        const { picture: image, race: id } = typeof answer?.picture === 'string' ? answer : { picture: answer };
         // false: it draws none.
         if (image !== false && (typeof image !== 'string' || image.length > MOST_CARD || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image))) throw Error('card');
         const { scorePicture } = await import('./poster.js');
-        return new File([await scorePicture({ image, title: release.title, score: is.score, username: getUsername() })], `${release.game_id}.png`, { type: 'image/png' });
+        const file = new File([await scorePicture({ image, title: release.title, score: is.score, username: getUsername() })], `${release.game_id}.png`, { type: 'image/png' });
+        return { file, text: UUID.test(id) ? raceLink(id.toLowerCase()) : '' };
     });
-    /** The link beside it, with no words of ours: this very race, once there is a slip for it and a page behind its address. */
-    async function link() {
-        if (!bridge || is.ending?.does !== 'tap') return '';
-        try {
-            const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(LINK)]);
-            const made = await api.request(`/${release.game_id}/live`, { method: 'POST', body: JSON.stringify({ op: 'open', map: evidence.run?.map }), signal });
-            if (!made?.invite || made.steps !== evidence.frames) return '';
-            const page = await fetch(`/race/${made.invite}`, { method: 'HEAD', credentials: 'omit', signal });
-            return page.ok ? raceLink(made.invite) : '';
-        } catch { return ''; }
-    }
     async function share(target) {
         const asked = session;
         set({ sharing: target, error: '', note: '' });
         let note = '', error = '';
         try {
-            const [file, text] = await Promise.all([drawn(), link()]);
+            // No words of ours go along, only the link.
+            const { file, text } = await drawn();
             if (asked !== session || !dialog) return;
             note = await shareResultFile(file, { target, title: release.title, text });
         } catch { picture = null; error = COPY.card; }
