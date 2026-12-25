@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
 import {verifyPackage,validateRelease} from '../../app/weekly-game/package.js';
-import {webPlayable,weeklyGameEntry,setCameraGames,MIRRORED_PACKAGES,CAMERA_MODES,SCRIPT_HASHES} from '../../app/weekly-game/compat.js';
+import {webPlayable,weeklyGameEntry,cameraGamesOn,setCameraGames,MIRRORED_PACKAGES,CAMERA_MODES,SCRIPT_HASHES} from '../../app/weekly-game/compat.js';
 import {CAMERA_HOSTS} from '../../app/weekly-game/camera-hosts.js';
 import {CHALLENGES} from '../../app/weekly-game/challenges-list.js';
 import {DEMO_RELEASE} from '../../app/weekly-game/demo-release.js';
@@ -27,7 +27,9 @@ test('the live Scuba Challenge (hand-package-v2) is mirrored, reviewed and playa
 });
 
 test('switched off, the web plays 67 Challenge and Scuba and points every other camera game to the iPhone app',t=>{
-    t.after(()=>setCameraGames(true));
+    // This version starts with them off.
+    assert.equal(cameraGamesOn(),false);
+    setCameraGames(true);t.after(()=>setCameraGames(true));
     const challenges=CHALLENGES.map(({release})=>release),on=challenges.filter(webPlayable).length;
     setCameraGames(false);
     for(const game of [DEMO_RELEASE,release])assert.equal(weeklyGameEntry(game),'play');

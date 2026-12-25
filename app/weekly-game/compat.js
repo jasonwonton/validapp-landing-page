@@ -21,7 +21,7 @@ export const TRACKING_PROFILES = ['responsive', 'balanced', 'hands'];
 // Off, the web plays the two camera games it played before Challenges, in Chrome, and never
 // fetches the hand model: 67 Challenge and Scuba, which follow the body's wrists.
 const FIRST_CAMERA_GAMES = new Set(['75eeb783b361dfbf063465a6b87aac862db76831d31aeab601488d2b2e8cfa46', '07f697bf8d256739aea52c94aacc0aa6ed25bf1356321952194bfc82bd822ca2']);
-let switchedOn = true;
+let switchedOn = false;
 export const setCameraGames = on => { switchedOn = on; };
 export const cameraGamesOn = () => switchedOn;
 const switchedOff = release => !switchedOn && (!FIRST_CAMERA_GAMES.has(release.bundle?.sha256)
