@@ -1,5 +1,6 @@
 // Settings > Contacts (iOS ConnectionsView): who isn't on Valid yet, to pick
-// and invite one after another (./picks.js), who is, with Add, the switch, and
+// and invite one after another (./picks.js) or by Valid all at once
+// (./valid-texts.js), who is, with Add, the switch, and
 // Choose More Friends. This tab only has the numbers picked in it, so anyone
 // else, and everyone on a computer, keeps an Invite of their own. With the
 // switch off the server gives a browser only the people picked in one, so
@@ -17,14 +18,15 @@ import {
 
 const PAGE = 50;
 
-export function createContactsScreen(host, { settings, invite, text, readVotes, isBlocked, contactCard }) {
+export function createContactsScreen(host, { settings, invite, text, readVotes, validTexts, isBlocked, contactCard }) {
     let screen = null, adds = null, visit = null;
     let view = fresh();
     let changes = 0; // of the switch: a list read before one is out of date
 
     function fresh() {
         // On Valid first when there is anyone there, until a tab is picked.
-        return { tab: null, limit: PAGE, loading: true, failed: false, settings: null, switchUsed: false, saving: false, switchFailed: false, invited: new Set(), votesReadFor: new Set() };
+        // notTexted: Valid couldn't text them, so they are texted from Messages.
+        return { tab: null, limit: PAGE, loading: true, failed: false, settings: null, switchUsed: false, saving: false, switchFailed: false, invited: new Set(), notTexted: new Set(), readFor: new Set() };
     }
 
     const isOpen = () => Boolean(screen && !screen.classList.contains("hidden"));
@@ -170,7 +172,7 @@ export function createContactsScreen(host, { settings, invite, text, readVotes, 
         if (action === "back") host.closeScreen(screen);
         else if (action === "choose") host.choose();
         else if (action === "invite-friends") void host.shareInvite({ surface: "contact_row", button: target });
-        else if (action === "invite-picked") void picks.next(notOnValid());
+        else if (action === "invite-picked") void invitePicked();
         else if (action === "stop-inviting") picks.stop();
         else if (action === "switch") void toggle();
         else if (action === "reload") void load();
@@ -181,6 +183,34 @@ export function createContactsScreen(host, { settings, invite, text, readVotes, 
             render();
             screen.querySelector(`[data-tab="${view.tab}"]`)?.focus({ preventScroll: true });
         }
+    }
+
+    /**
+     * Two or more: Valid texts them, when it can. Otherwise, for one, and for
+     * those it couldn't text, Messages opens for one person after another.
+     */
+    async function invitePicked() {
+        const people = picks.waiting(notOnValid()).filter(({ id }) => !view.notTexted.has(id));
+        if (picks.inviting || picks.busy || !validTexts.covers(people.map(({ id }) => id))) return picks.next(notOnValid());
+        const own = visit, seen = view, signedIn = host.scope();
+        const answer = await validTexts.ask(people, own.signal);
+        if (!answer || !signedIn()) return;
+        if (answer === "messages") {
+            // A browser opens Messages only for a tap: when this one is too long ago, the next does.
+            if (visit === own && navigator.userActivation?.isActive !== false) void picks.next(notOnValid());
+            return;
+        }
+        for (const person of people) {
+            if (!answer.sent.has(person.id)) seen.notTexted.add(person.id);
+            else {
+                seen.invited.add(person.id);
+                host.invited(person);
+            }
+        }
+        if (visit === own) picks.drop(answer.sent);
+        if (answer.morning && answer.sent.size) host.showToast(COPY.morning);
+        void host.refreshInviteStatus();
+        void validTexts.read();
     }
 
     // MARK: - Drawing
@@ -199,7 +229,7 @@ export function createContactsScreen(host, { settings, invite, text, readVotes, 
         const waiting = picks.waiting(others), invites = tab === "not-on" && waiting.length > 0;
         const bar = screen.querySelector("[data-contacts-bar]");
         bar.hidden = !(invites || (any && offersPicker()));
-        put("[data-contacts-bar]", bar.hidden ? "" : invites ? inviteBarMarkup({ waiting, inviting: picks.inviting, busy: picks.busy })
+        put("[data-contacts-bar]", bar.hidden ? "" : invites ? inviteBarMarkup({ waiting, inviting: picks.inviting, busy: picks.busy, notTexted: waiting.filter(({ id }) => view.notTexted.has(id)).length })
             // Friends chosen while everybody is being let go would go with them.
             : buttonMarkup.action("choose", "secondary-button", COPY.chooseMore, view.saving && !view.settings.enabled));
         put("[data-contacts-content]", loading ? loadingMarkup()
@@ -208,14 +238,16 @@ export function createContactsScreen(host, { settings, invite, text, readVotes, 
                     : tab === "on" ? onValidTab(friends) : notOnValidTab(others));
         for (const row of screen.querySelectorAll("[data-contacts-pick]")) row.setAttribute("aria-checked", picks.has(row.dataset.contactsPick));
         adds?.fill();
-        if (tab === "not-on" && !view.loading) readVotesAhead(others);
+        if (tab === "not-on" && !view.loading) readAhead(others);
     }
 
-    /** Their votes go in their text, so they are read once somebody new to text is on the tab. */
-    function readVotesAhead(others) {
-        const added = others.filter(({ id }) => picks.canText(id) && !view.votesReadFor.has(id));
-        for (const { id } of added) view.votesReadFor.add(id);
-        if (added.length) void readVotes();
+    /** Read once somebody new to text is on the tab, so no tap waits: their votes, for their text, and whether Valid may text them. */
+    function readAhead(others) {
+        const added = others.filter(({ id }) => picks.canText(id) && !view.readFor.has(id));
+        if (!added.length) return;
+        for (const { id } of added) view.readFor.add(id);
+        void readVotes();
+        void validTexts.read();
     }
 
     const drawn = new Map();

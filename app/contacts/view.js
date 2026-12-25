@@ -6,6 +6,7 @@
 //   the sheet        [data-contacts-action] choose | not-now | done | retry | invite-friends
 //   the screen       [data-contacts-action] back | choose | tab (data-tab) | switch | reload | more | invite-friends
 //                    invite-picked | stop-inviting
+//   Valid's text     [data-contacts-text] (an index) a name that shows its own words
 //   a friend's row   [data-add-slot] Add (friends/rows.js), [data-contacts-profile]
 //   anyone else's    [data-contacts-invite], or on the screen [data-contacts-pick] with a number to text
 
@@ -109,10 +110,20 @@ export function inviteRowMarkup({ id, name, invited = false, invites = true, lin
 /** Someone who can be texted from here: a circle to pick them. */
 export const pickRowMarkup = ({ id, name, lines = [] }) => rowMarkup({ key: id, name, lines, pick: true });
 
-/** "Invite 3"; once one of them has been to Messages, the next by name, and a way to stop. */
-export function inviteBarMarkup({ waiting, inviting, busy }) {
+/** "Invite 3"; once one of them has been to Messages, the next by name, and a way to stop. `notTexted`: how many of them Valid couldn't text. */
+export function inviteBarMarkup({ waiting, inviting, busy, notTexted = 0 }) {
     const label = `${COPY.invite} ${inviting ? waiting[0].name : waiting.length.toLocaleString()}`;
-    return `<div class="contacts-invite-bar">${inviting ? action("stop-inviting", "text-button contacts-quiet", COPY.notNow) : ""}<button class="primary-button" type="button" data-contacts-action="invite-picked"${busy ? ' aria-busy="true"' : ""}><span>${escapeHTML(label)}</span></button></div>`;
+    return `${notTexted ? `<p class="contacts-not-texted" id="contactsNotTexted">${escapeHTML(COPY.notTexted(notTexted))}</p>` : ""}<div class="contacts-invite-bar">${inviting ? action("stop-inviting", "text-button contacts-quiet", COPY.notNow) : ""}<button class="primary-button" type="button" data-contacts-action="invite-picked"${notTexted ? ' aria-describedby="contactsNotTexted"' : ""}${busy ? ' aria-busy="true"' : ""}><span>${escapeHTML(label)}</span></button></div>`;
+}
+
+/**
+ * Who gets Valid's own text (valid-texts.js). When the words aren't the same
+ * for everybody, each name is a button that shows theirs. `texts` is null until
+ * they are read.
+ */
+export function whoGetsItMarkup(people, texts) {
+    if (new Set(texts).size < 2) return `<p>${escapeHTML(new Intl.ListFormat("en").format(people.map(({ name }) => name)))}</p>`;
+    return `<ul>${people.map(({ name }, index) => `<li><button type="button" data-contacts-text="${index}">${escapeHTML(name)}</button></li>`).join("")}</ul>`;
 }
 
 export function sectionMarkup(title, rows) {
