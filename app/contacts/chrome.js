@@ -1,6 +1,6 @@
 // "Valid works best in Chrome", in every other Android browser: they have no
-// contact picker. A card, never a wall. Signed out it is part of the age
-// screen, under the sign-in sheet; signed in it shows once, by itself.
+// contact picker. Signed in, a card shows once, by itself. A new account is
+// made in Chrome (app.js signupElsewhere), with the same link.
 
 import { COPY } from "./model.js";
 import { ensureContactsStylesheet } from "./stylesheet.js";
@@ -51,7 +51,7 @@ function answer() {
     try { localStorage.setItem(ANSWERED_KEY, "1"); } catch (_) { /* Asked again after a reload. */ }
 }
 
-function card({ link, signedIn }) {
+function card({ link }) {
     const section = document.createElement("section");
     section.className = "chrome-card";
     section.setAttribute("aria-label", COPY.chromeTitle);
@@ -59,7 +59,7 @@ function card({ link, signedIn }) {
     const title = document.createElement("strong");
     title.textContent = COPY.chromeTitle;
     words.append(title);
-    if (signedIn) words.append(Object.assign(document.createElement("small"), { textContent: COPY.signInAgain }));
+    words.append(Object.assign(document.createElement("small"), { textContent: COPY.signInAgain }));
     const open = Object.assign(document.createElement("a"), { className: "primary-button", href: link(), textContent: COPY.openInChrome });
     // A shared link may have been put away after the card drew.
     open.addEventListener("click", () => { open.href = link(); });
@@ -67,15 +67,6 @@ function card({ link, signedIn }) {
     later.addEventListener("click", () => { answer(); section.remove(); });
     section.append(words, open, later);
     return section;
-}
-
-/** On the age screen, before anyone signs in or up. */
-export async function showSignedOutCard({ step, link }) {
-    if (answered() || step.querySelector(".chrome-card")) return;
-    // A school quiz played as a guest is held by this tab alone: leaving would lose it.
-    try { if (sessionStorage.getItem("valid:quiz-claim")) return; } catch (_) { /* Nothing held. */ }
-    await ensureContactsStylesheet();
-    if (!step.querySelector(".chrome-card")) step.prepend(card({ link, signedIn: false }));
 }
 
 /** Once for somebody signed in, at a quiet moment, over the tab bar; it goes with the next tab. */
@@ -88,7 +79,7 @@ export async function offerSignedInCard({ link, current, quiet }) {
         if (!current() || answered()) return;
         if (!quiet()) continue;
         answer();
-        const section = card({ link, signedIn: true });
+        const section = card({ link });
         section.classList.add("is-floating");
         document.body.append(section);
         document.getElementById("bottomNav").addEventListener("click", () => section.remove(), { once: true });

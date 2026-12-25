@@ -12,7 +12,7 @@
 .memento-days-title { display: grid; gap: 5px; padding-top: 16px; text-align: center; }
 .memento-days-title small { color: var(--muted); font-size: .75rem; letter-spacing: .15em; }
 .memento-days-title small:last-child { letter-spacing: normal; }
-.memento-days-title h2 { margin: 0; font-size: 1.5rem; font-weight: 400; line-height: 1.15; overflow-wrap: anywhere; }
+.memento-days-title h2 { margin: 0; font-size: 1.5rem; font-weight: 400; overflow-wrap: anywhere; }
 
 .memento-days-strip { display: flex; gap: 8px; overflow-x: auto; padding: 2px 1px; scrollbar-width: none; }
 .memento-days-strip::-webkit-scrollbar { display: none; }
@@ -20,15 +20,15 @@
 .memento-days-strip button.selected { border-width: 2px; background: var(--peach); color: var(--on-peach); }
 .memento-days-strip small { font-size: .625rem; line-height: 1; }
 .memento-days-strip strong { font-size: 1rem; font-weight: 400; line-height: 1; }
-.memento-days-strip span { font: 700 .5625rem/1 system-ui, sans-serif; }
+.memento-days-strip span { font-size: .5625rem; line-height: 1; }
 .memento-days-strip i { width: 4px; height: 11px; }
 
 .memento-days-page { display: grid; gap: 12px; padding: 12px; border: 2px solid var(--outline); border-radius: 22px; background: rgba(var(--surface-rgb),.78); }
 .memento-days-count { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .75rem; letter-spacing: .05em; }
 .memento-days-lock { display: inline-flex; align-items: center; gap: 4px; font-size: .625rem; letter-spacing: normal; text-align: right; }
-.memento-days-lock .ui-icon { width: 12px; height: 12px; fill: currentColor; }
-.memento-days-capture { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 18px; border: 2px solid var(--outline); border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 1.25rem; box-shadow: 0 3px 0 var(--outline); cursor: pointer; }
-.memento-days-capture:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--outline); }
+.memento-days-lock .ui-icon { width: 12.5px; height: 12.5px; --weight: 6.4; }
+.memento-days-capture { min-height: 56px; margin: 0 3px 4px 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 15px; border: var(--action-edge); border-radius: 28px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 20px; box-shadow: var(--action-drop); cursor: pointer; }
+.memento-days-capture:active { transform: translate(2px, 3px); box-shadow: 1px 1px 0 #000; }
 
 .memento-days-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .memento-days-tile { display: grid; grid-template-rows: 205px 54px; overflow: hidden; border: 1.5px solid var(--outline); border-radius: 16px; background: var(--white); }
@@ -38,7 +38,7 @@
 .memento-days-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .memento-days-media img.failed { opacity: .55; }
 .memento-days-placeholder { width: 100%; height: 100%; display: grid; place-items: center; align-content: center; gap: 8px; padding: 16px; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: center; }
-.memento-days-placeholder .ui-icon { width: 28px; height: 28px; stroke-width: 2.6; }
+.memento-days-placeholder .ui-icon { width: 27.5px; height: 27.5px; --weight: 13.2; }
 .memento-days-placeholder small { font-size: .625rem; }
 .memento-days-placeholder.take { color: var(--peach); cursor: pointer; }
 .memento-days-local { width: 100%; height: 100%; display: grid; }
@@ -50,14 +50,14 @@
 .memento-days-avatar.missing { box-shadow: inset 0 0 0 2px var(--peach); }
 .memento-days-avatar.missing img { padding: 2px; }
 .memento-days-avatar b { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; display: grid; place-items: center; border: 1.5px solid var(--white); border-radius: 50%; background: #e5484d; color: #000; }
-.memento-days-avatar b .ui-icon { width: 7px; height: 7px; stroke-width: 4; }
+.memento-days-avatar b .ui-icon { width: 7.5px; height: 7.5px; --weight: 13.2; }
 .memento-days-name { min-width: 0; flex: 1 1 auto; display: grid; gap: 1px; }
-.memento-days-name strong { overflow: hidden; font-size: .75rem; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
+.memento-days-name strong { overflow: hidden; overflow: clip visible; min-width: 0; font-size: .75rem; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
 .memento-days-name small { color: var(--dark-teal); font-size: .625rem; }
 .memento-days-send { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; margin-right: -6px; padding: 0; border: 2px solid var(--outline); border-radius: 50%; background: var(--peach); color: var(--on-peach); cursor: pointer; }
-.memento-days-send .ui-icon { width: 18px; height: 18px; }
+.memento-days-send .ui-icon { width: 21.25px; height: 21.25px; --weight: 6.4; }
 .memento-days-empty { min-height: 260px; display: grid; place-items: center; align-content: center; gap: 8px; padding: 20px; color: var(--muted); text-align: center; }
-.memento-days-empty .ui-icon { width: 40px; height: 40px; }
+.memento-days-empty .ui-icon { width: 50px; height: 50px; --weight: 6.4; }
 .memento-days-empty strong { color: var(--ink); font-size: 1.2rem; font-weight: 400; }
 .memento-days-empty p { margin: 0; font-size: .85rem; }
 .memento-days-spinner { width: 28px; height: 28px; border: 3px solid rgba(var(--surface-rgb),.6); border-top-color: var(--muted); border-radius: 50%; animation: memento-days-spin .9s linear infinite; }
@@ -71,12 +71,13 @@
 .memento-days-viewer header { display: flex; align-items: center; justify-content: space-between; padding: max(8px, env(safe-area-inset-top)) 16px 0; }
 .memento-days-viewer-count { height: 36px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; background: rgba(255,255,255,.14); font-size: .75rem; }
 .memento-days-viewer header button { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; cursor: pointer; }
+.memento-days-viewer header .ui-icon { width: 21.25px; height: 21.25px; --weight: 10.5; }
 .memento-days-pager { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; outline: none; }
 .memento-days-pager::-webkit-scrollbar { display: none; }
 .memento-days-pager figure { flex: 0 0 100%; min-width: 0; height: 100%; display: grid; place-items: center; margin: 0; padding: 12px 0; scroll-snap-align: center; scroll-snap-stop: always; }
 .memento-days-pager img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .memento-days-viewer-missing { display: grid; justify-items: center; gap: 8px; padding: 20px; text-align: center; }
-.memento-days-viewer-missing .ui-icon { width: 40px; height: 40px; }
+.memento-days-viewer-missing .ui-icon { width: 50px; height: 50px; --weight: 6.4; }
 .memento-days-viewer-missing button { background: rgba(255,255,255,.18); color: #fff; min-height: 44px; border: 0; padding: 0 24px; border-radius: 24px; font-size: 16px; }
 .memento-days-viewer-missing p { margin: 0; color: rgba(255,255,255,.7); font-size: .85rem; }
 .memento-days-viewer footer { display: flex; align-items: center; gap: 10px; padding: 14px 16px max(14px, env(safe-area-inset-bottom)); }
@@ -84,10 +85,10 @@
 .memento-days-viewer-avatar { flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: var(--peach); color: var(--on-peach); }
 .memento-days-viewer-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .memento-days-viewer-name { min-width: 0; flex: 1 1 auto; display: grid; gap: 2px; }
-.memento-days-viewer-name strong { overflow: hidden; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
-.memento-days-viewer-name small { overflow: hidden; color: rgba(255,255,255,.7); font-size: .75rem; white-space: nowrap; text-overflow: ellipsis; }
+.memento-days-viewer-name strong { overflow: hidden; overflow: clip visible; min-width: 0; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
+.memento-days-viewer-name small { overflow: hidden; overflow: clip visible; min-width: 0; color: rgba(255,255,255,.7); font-size: .75rem; white-space: nowrap; text-overflow: ellipsis; }
 .memento-days-viewer-send { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px; border: 2px solid #000; border-radius: 22px; background: var(--peach); color: var(--on-peach); font: inherit; cursor: pointer; }
-.memento-days-viewer-send .ui-icon { width: 18px; height: 18px; }
+.memento-days-viewer-send .ui-icon { width: 21.25px; height: 21.25px; --weight: 6.4; }
 
 @media (max-width: 470px) {
     .memento-days-sheet { width: 100%; max-width: 100%; height: calc(100dvh - max(12px, env(safe-area-inset-top))); max-height: calc(100dvh - max(12px, env(safe-area-inset-top))); margin: auto auto 0; border-radius: 24px 24px 0 0; }

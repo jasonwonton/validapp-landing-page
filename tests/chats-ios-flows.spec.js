@@ -50,7 +50,8 @@ test("inbox rows read like iOS: status line, CHAT badge, peach unread capsule, n
     await expect(row("Mateo Lee").locator(".inbox-glyph.photo.filled")).toHaveCount(1);
     // Spoken as a sentence, not glyphs.
     await expect(row("Noah Williams").getByRole("button").first()).toHaveAccessibleName(/Your message, opened/);
-    await expect(row("Weekend Crew").locator(".inbox-content-badge.chat")).toHaveText("CHAT");
+    // The iPhone's chat rows carry no CHAT tag (ChatInboxListRow: showsContentBadge false).
+    await expect(row("Weekend Crew").locator(".inbox-content-badge")).toHaveCount(0);
     const unread = row("Weekend Crew").locator(".chat-unread");
     await expect(unread).toHaveText("2");
     await expect(unread).toHaveCSS("background-color", "rgb(255, 177, 94)");

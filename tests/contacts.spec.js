@@ -18,6 +18,15 @@ async function openContacts(page) {
     return screen;
 }
 
+/** The message in an address, as this browser hands it on. */
+const textOf = (link) => decodeURIComponent(new URL(link).search.split("&body=")[1]);
+/** What it says before the link, which is always whole and last. */
+function wordsOf(link) {
+    const [, words, url] = textOf(link).match(/^(.*?)(https:\/\/validapp\.lol\/invite\/[\w-]+)$/) || [];
+    expect(url).toBeTruthy();
+    return words.trimEnd();
+}
+
 test("Choose Friends: names at once, then Add and Invite, and everyone is in the app without a reload", async ({ page }) => {
     await signIn(page, "web");
     const screen = await openContacts(page);
@@ -43,12 +52,14 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
     await row("Lena Ortiz").getByRole("button", { name: /^Add/ }).click();
     await expect(row("Lena Ortiz")).toContainText("Requested");
 
-    // Messages to that person with the tracked link; the person sends it.
+    // Messages to that person, from Jules, with the tracked link; the person sends it.
     await row("Zara Novak").getByRole("button", { name: "Invite Zara Novak" }).click();
     await expect(row("Zara Novak")).toContainText("Invited");
     const opened = await page.evaluate(() => window.__validOpenedMessages);
     expect(opened).toHaveLength(1);
-    expect(opened[0]).toMatch(/^sms:\+14155550123\?&body=https%3A%2F%2Fvalidapp\.lol%2Finvite%2F/);
+    expect(opened[0]).toMatch(/^sms:\+14155550123\?&body=/);
+    // Not on Valid hasn't been opened, so nobody's votes have been read: they aren't read for this.
+    expect(wordsOf(opened[0])).toBe("Jules at Westview High School invited you to Valid!");
     await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(1);
 
     await sheet.getByRole("button", { name: "Done" }).click();
@@ -78,6 +89,176 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
     await invited(0);
     // Signing out reloads to the sign-in screen: closing the page mid-way hangs the run.
     await page.waitForURL(/\/app\/\?signin=1$/);
+});
+
+/** Three friends who aren't on Valid, picked in this tab: Zara, Mila and Theo, in the list's order. */
+async function chooseThree(page) {
+    const screen = await openContacts(page);
+    await screen.getByRole("button", { name: /^Choose (More )?Friends$/ }).click();
+    const sheet = page.locator("#contactsSheet");
+    await sheet.getByRole("button", { name: "Choose Friends" }).click();
+    await expect(sheet.getByRole("heading", { name: "Friends on Valid (3)" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await screen.getByRole("tab", { name: /^Not on Valid/ }).click();
+    return screen;
+}
+const messages = (page) => page.evaluate(() => window.__validOpenedMessages || []);
+
+test("Contacts: pick several, then Messages for one person at a time, each with their own link", async ({ page }) => {
+    await actAs(page, CHROME_PHONE);
+    await signIn(page, "web");
+    const screen = await chooseThree(page);
+    const row = (name) => screen.getByRole("checkbox", { name });
+    await expect(screen.getByRole("checkbox")).toHaveCount(3);
+    await expect(screen.getByRole("button", { name: /^Invite/ })).toHaveCount(0);
+    // Anywhere on the row picks them, and again lets them go.
+    await screen.getByText("Theo Lindqvist").click();
+    await row("Mila Fontaine").click();
+    await row("Zara Novak").click();
+    await expect(row("Zara Novak")).toBeChecked();
+    await expect(screen.getByRole("button", { name: "Invite 3" })).toBeInViewport();
+    await row("Theo Lindqvist").click();
+    await row("Theo Lindqvist").click();
+    // The other tab and a new list change nothing.
+    await screen.getByRole("tab", { name: /^On Valid/ }).click();
+    await expect(screen.getByRole("button", { name: "Invite 3" })).toHaveCount(0);
+    await screen.getByRole("tab", { name: /^Not on Valid/ }).click();
+    await page.evaluate(() => window.dispatchEvent(new Event("valid:contacts-changed")));
+    await expect(screen.getByRole("checkbox", { checked: true })).toHaveCount(3);
+
+    await screen.getByRole("button", { name: "Invite 3" }).click();
+    const next = screen.getByRole("button", { name: "Invite Mila Fontaine" });
+    await expect(next).toBeVisible();
+    await expect(screen.getByRole("listitem").filter({ hasText: "Zara Novak" })).toContainText("Invited");
+    await expect(row("Zara Novak")).toHaveCount(0);
+    // Mila's opens only from a tap.
+    await page.waitForTimeout(400);
+    expect(await messages(page)).toHaveLength(1);
+    await next.click();
+    await expect(screen.getByRole("button", { name: "Invite Theo Lindqvist" })).toBeVisible();
+
+    // Stopped: whoever is left stays picked.
+    await screen.getByRole("button", { name: "Not now" }).click();
+    await expect(row("Theo Lindqvist")).toBeChecked();
+    await screen.getByRole("button", { name: "Invite 1" }).click();
+    await expect(screen.getByRole("button", { name: "Choose More Friends" })).toBeVisible();
+    await expect(screen.getByText("Invited")).toHaveCount(3);
+    const opened = await messages(page);
+    expect(opened.map((link) => link.match(/^sms:\+1(\d{10})\?&body=/)?.[1])).toEqual(["4155550123", "4155550125", "4155550124"]);
+    // Who it is from, never who it is to, and how many voted for them: not the row's own number (Zara's says 5).
+    expect(opened.map(wordsOf).sort()).toEqual([
+        "Jules at Westview High School invited you to Valid!",
+        "Jules at Westview High School invited you to Valid! You have 1 vote.",
+        "Jules at Westview High School invited you to Valid! You have 3 votes.",
+    ]);
+    expect(new Set(opened.map((link) => link.split("body=")[1])).size).toBe(3);
+    await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(3);
+});
+
+/** Contacts with the viewer's own profile and the votes the server answers (a function run in the page). */
+async function chooseThreeAs(page, { profile = {}, votes = () => ({ votes_waiting: [] }) } = {}) {
+    await actAs(page, CHROME_PHONE);
+    await page.goto("/app/?demo=1&signin=1&recap=off&webcontacts=web");
+    await page.evaluate(`window.__votesAnswer = ${votes}`);
+    await page.evaluate(async (profile) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { getProfile } = DemoAPI.prototype;
+        DemoAPI.prototype.getProfile = async function (id) { return { ...(await getProfile.call(this, id)), ...(id === this.user.id && profile) }; };
+        window.__votesReads = 0;
+        window.__demoVotesWaiting = async () => {
+            window.__votesReads += 1;
+            const answer = await window.__votesAnswer();
+            window.__votesAnswered = true;
+            return answer;
+        };
+    }, profile);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    return chooseThree(page);
+}
+async function inviteMila(page, screen) {
+    await screen.getByRole("checkbox", { name: "Mila Fontaine" }).click();
+    await screen.getByRole("button", { name: "Invite 1" }).click();
+    await expect.poll(async () => (await messages(page)).length).toBe(1);
+    return wordsOf((await messages(page))[0]);
+}
+
+for (const [profile, words] of [
+    [{ first_name: "  Mo & D'Arcy 🌸 ", school_name: "St. Mary's & Trinity" }, "Mo ＆ D'Arcy 🌸 at St. Mary's ＆ Trinity invited you to Valid!"],
+    [{ first_name: "Maya", school_name: null }, "Maya invited you to Valid!"],
+    [{ first_name: " " }, ""],
+]) {
+    test(`Contacts: the text of ${JSON.stringify(profile)}`, async ({ page }) => {
+        const screen = await chooseThreeAs(page, { profile });
+        expect(await inviteMila(page, screen)).toBe(words);
+    });
+}
+
+for (const [name, votes] of [
+    ["never comes", () => new Promise(() => {})],
+    ["fails", () => Promise.reject(Object.assign(new Error("Unavailable"), { status: 503 }))],
+    ["is switched off", () => ({})],
+]) {
+    test(`Contacts: when the count ${name}, the text goes at once without it`, async ({ page }) => {
+        const screen = await chooseThreeAs(page, { votes });
+        await expect.poll(() => page.evaluate(() => [window.__votesReads, Boolean(window.__votesAnswered)])).toEqual([1, name === "is switched off"]);
+        expect(await inviteMila(page, screen)).toBe("Jules at Westview High School invited you to Valid!");
+    });
+}
+
+test("a contact's own Invite says the votes when Contacts has read them already", async ({ page }) => {
+    const screen = await chooseThreeAs(page, { votes: () => ({ votes_waiting: [{ phone_number: "a4a1a5a5a5a5a0a1a2a3".padStart(64, "0"), voters: 2 }] }) });
+    await expect.poll(() => page.evaluate(() => window.__votesAnswered)).toBe(true);
+    await page.evaluate(() => { window.__demoPickedContacts = [{ name: ["Zara Novak"], tel: ["4155550123"] }]; });
+    await screen.getByRole("button", { name: "Choose More Friends" }).click();
+    await page.locator("#contactsSheet").getByRole("button", { name: "Invite Zara Novak" }).click();
+    await expect.poll(async () => (await messages(page)).map(wordsOf)).toEqual(["Jules at Westview High School invited you to Valid! You have 2 votes."]);
+    expect(await page.evaluate(() => window.__votesReads)).toBe(1);
+});
+
+test("Contacts: the votes are read once for the people there, and again only for somebody new", async ({ page }) => {
+    const screen = await chooseThreeAs(page);
+    const reads = () => page.evaluate(() => window.__votesReads);
+    await expect.poll(reads).toBe(1);
+    await screen.getByRole("checkbox", { name: "Mila Fontaine" }).click();
+    await screen.getByRole("tab", { name: /^On Valid/ }).click();
+    await screen.getByRole("tab", { name: /^Not on Valid/ }).click();
+    await page.evaluate(() => window.dispatchEvent(new Event("valid:contacts-changed")));
+    await page.waitForTimeout(300);
+    expect(await reads()).toBe(1);
+    await page.evaluate(() => { window.__demoPickedContacts = [{ name: ["Casey Demo"], tel: ["4155550112"] }]; });
+    await screen.getByRole("checkbox", { name: "Mila Fontaine" }).click();
+    await screen.getByRole("button", { name: "Choose More Friends" }).click();
+    await expect(page.locator("#contactsSheet").getByText("Casey Demo")).toBeVisible();
+    await expect.poll(reads).toBe(2);
+});
+
+test("Contacts: without a number to text there is nothing to pick, and Invite stays", async ({ page }) => {
+    await actAs(page, CHROME_PHONE);
+    await signIn(page, "iphone-on");
+    const screen = await openContacts(page);
+    await screen.getByRole("tab", { name: "Not on Valid (61)" }).click();
+    await expect(screen.getByRole("button", { name: "Invite Zara Novak" })).toBeVisible();
+    await expect(screen.getByRole("checkbox")).toHaveCount(0);
+    // Picked in this tab: circles for those three, and Invite for everybody else.
+    await page.goBack();
+    await chooseThree(page);
+    await screen.getByRole("button", { name: "Show more" }).click();
+    await expect(screen.getByRole("checkbox")).toHaveCount(3);
+    await expect(screen.getByRole("button", { name: /^Invite / })).toHaveCount(60);
+});
+
+test.describe("on a computer", () => {
+    test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" });
+    test("Contacts keeps an Invite for each person", async ({ page }) => {
+        await signIn(page, "web");
+        await page.evaluate(() => { window.__votesReads = 0; window.__demoVotesWaiting = () => { window.__votesReads += 1; return {}; }; });
+        const screen = await chooseThree(page);
+        await expect(screen.getByRole("button", { name: /^Invite / })).toHaveCount(3);
+        await expect(screen.getByRole("checkbox")).toHaveCount(0);
+        await expect(screen.getByRole("button", { name: "Choose More Friends" })).toBeVisible();
+        // No text goes from here, so nothing is read for one.
+        expect(await page.evaluate(() => window.__votesReads)).toBe(0);
+    });
 });
 
 test("a failed upload keeps the picks with one Try again", async ({ page }) => {
@@ -224,23 +405,31 @@ test("turning the switch off stops an upload, and nobody in it comes back as pic
     await empty();
 });
 
-test("Samsung: a card under sign-in that keeps the invite, and stays away after Not now", async ({ page }) => {
+// Jason, 12-24: a new account is made in Chrome on Android and in the app on an iPhone. Log in stays.
+const elsewhere = (page) => page.locator("#signupElsewhere");
+const APP_STORE = "https://apps.apple.com/us/app/valid-compliment-classmates/id6755367062";
+test("Samsung: a new account is made in Chrome, with the invite, and Log in stays", async ({ page }) => {
     await page.goto("/app/?demo=1&signup=1&webcontacts=samsung&invite=demo-invite-token");
-    const card = page.getByRole("region", { name: "Valid works best in Chrome" });
-    await expect(card).toBeVisible();
-    await expect(card.getByRole("link", { name: "Open in Chrome" })).toHaveAttribute("href", /^intent:\/\/validapp\.lol\/app\/\?signup=1&invite=demo-invite-token#Intent;scheme=https;package=com\.android\.chrome;/);
-    await expect(page.getByRole("button", { name: /Log in/ })).toBeInViewport();
-    await card.getByRole("button", { name: "Not now" }).click();
-    await expect(card).toHaveCount(0);
-    await page.goto("/app/?demo=1&signup=1&webcontacts=samsung");
-    await expect(page.locator("#signupDialog")).toBeVisible();
-    await page.waitForTimeout(500);
-    await expect(card).toHaveCount(0);
+    await expect(elsewhere(page)).toContainText("Valid works best in Chrome");
+    await expect(elsewhere(page).getByRole("link", { name: "Open in Chrome" })).toHaveAttribute("href", /^intent:\/\/validapp\.lol\/app\/\?signup=1&invite=demo-invite-token#Intent;scheme=https;package=com\.android\.chrome;/);
+    await expect(page.getByRole("button", { name: "Not now" })).toHaveCount(0);
+    await expect(page.locator("#signupAgeWheel")).toBeHidden();
+    await expect(page.getByRole("button", { name: "Get Started!" })).toBeHidden();
+    // Enter on the hidden step goes nowhere, with an age the browser put back.
+    await page.evaluate(() => { document.querySelector("#signupAge").value = "16"; document.querySelector(".signup-age-step [data-signup-next]").disabled = false; document.querySelector("#signupForm").requestSubmit(); });
+    await page.waitForTimeout(200);
+    await expect(elsewhere(page)).toBeVisible();
+    const login = page.getByRole("button", { name: /Log in/ });
+    await expect(login).toBeInViewport();
+    await login.click();
+    // The demo signs in with the tap.
+    await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
 });
 
-// Jason: the card is for every Android browser that isn't Chrome, and only those.
+// Jason: every Android browser that isn't Chrome, and only those.
 const ANDROID = "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 const chromium = (name) => [{ brand: name, version: "131" }, { brand: "Chromium", version: "131" }, { brand: "Not_A Brand", version: "24" }];
+const CHROME_PHONE = { userAgent: ANDROID, brands: chromium("Google Chrome") };
 const BROWSERS = [
     ["Samsung Internet", true, { userAgent: ANDROID.replace("Chrome/", "SamsungBrowser/27.0 Chrome/") }],
     ["Firefox", true, { userAgent: "Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0" }],
@@ -249,34 +438,68 @@ const BROWSERS = [
     ["Brave by its brand", true, { userAgent: ANDROID, brands: chromium("Brave") }],
     ["Brave by its own mark", true, { userAgent: ANDROID, brave: true }],
     ["DuckDuckGo", true, { userAgent: `${ANDROID} DuckDuckGo/5`, brands: chromium("DuckDuckGo") }],
-    ["Chrome", false, { userAgent: ANDROID, brands: chromium("Google Chrome") }],
+    ["Chrome", false, CHROME_PHONE],
     ["the installed app", false, { userAgent: ANDROID.replace("Chrome/", "SamsungBrowser/27.0 Chrome/"), standalone: true }],
     ["Instagram's own browser", false, { userAgent: ANDROID.replace("; K)", "; K; wv)") + " Instagram 360.0.0.0", brands: chromium("Android WebView") }],
     ["Facebook's own browser", false, { userAgent: `${ANDROID} [FB_IAB/FB4A;FBAV/490.0.0.0;]` }],
     ["Firefox on an iPhone", false, { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15", platform: "iOS" }],
     ["Edge on a computer", false, { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0", brands: chromium("Microsoft Edge"), platform: "Windows" }],
 ];
-for (const [name, shown, browser] of BROWSERS) {
-    test(`Chrome card: ${shown ? "shown once in" : "never in"} ${name}`, async ({ page }) => {
-        await page.addInitScript(({ userAgent, brands, brave, standalone, platform = "Android" }) => {
-            const set = (key, value) => Object.defineProperty(navigator, key, { configurable: true, get: () => value });
-            set("userAgent", userAgent);
-            set("userAgentData", brands ? { brands, platform, mobile: platform === "Android" } : undefined);
-            set("standalone", standalone === true);
-            if (brave) set("brave", { isBrave: async () => true });
-        }, browser);
+const IPHONE = (os) => ({ userAgent: `Mozilla/5.0 (iPhone; CPU iPhone OS ${os} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1`, platform: "iOS" });
+const actAs = (page, browser, before = {}) => page.addInitScript(({ userAgent, brands, brave, standalone, touchPoints, platform = "Android", before }) => {
+    const set = (key, value) => Object.defineProperty(navigator, key, { configurable: true, get: () => value });
+    set("userAgent", userAgent);
+    set("userAgentData", brands ? { brands, platform, mobile: platform === "Android" } : undefined);
+    set("standalone", standalone === true);
+    if (touchPoints) set("maxTouchPoints", touchPoints);
+    if (brave) set("brave", { isBrave: async () => true });
+    for (const [key, value] of Object.entries(before)) sessionStorage.setItem(key, value);
+}, { ...browser, before });
+const signsUpHere = async (page) => {
+    await expect(page.locator("#signupAgeWheel")).toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(elsewhere(page)).toBeHidden();
+    await page.locator("[data-signup-age='16']").click();
+    await page.getByRole("button", { name: "Get Started!" }).click();
+    await expect(page.locator(".signup-age-step")).toBeHidden();
+};
+for (const [name, chrome, browser] of BROWSERS.filter(([name]) => name !== "Firefox on an iPhone")) {
+    test(`a new account ${chrome ? "is made in Chrome, not in" : "can be made in"} ${name}`, async ({ page }) => {
+        await actAs(page, browser);
         await page.goto("/app/?demo=1&signup=1");
-        await expect(page.locator("#signupDialog")).toBeVisible();
-        const card = page.getByRole("region", { name: "Valid works best in Chrome" });
-        if (!shown) {
-            await page.waitForTimeout(600);
-            return expect(card).toHaveCount(0);
-        }
-        await expect(card.getByRole("link", { name: "Open in Chrome" })).toHaveAttribute("href", /^intent:.*package=com\.android\.chrome;/);
-        await card.getByRole("button", { name: "Not now" }).click();
-        await page.reload();
-        await expect(page.locator("#signupDialog")).toBeVisible();
-        await page.waitForTimeout(600);
-        await expect(card).toHaveCount(0);
+        if (!chrome) return signsUpHere(page);
+        await expect(elsewhere(page).getByRole("link", { name: "Open in Chrome" })).toHaveAttribute("href", /^intent:.*package=com\.android\.chrome;/);
+        await expect(page.locator("#signupAgeWheel")).toBeHidden();
+    });
+}
+for (const [name, browser] of [
+    ["Safari", IPHONE("18_6")],
+    ["the oldest iOS the app runs on", IPHONE("18_2")],
+    ["Chrome", { userAgent: IPHONE("18_5").userAgent.replace("Version/18.0", "CriOS/131.0.0.0"), platform: "iOS" }],
+    ["Firefox", { userAgent: IPHONE("18_1").userAgent.replace("18_1", "26_0").replace("Version/18.0", "FxiOS/133.0"), platform: "iOS" }],
+    ["Instagram's own browser", { userAgent: `${IPHONE("18_6").userAgent} Instagram 360.0.0.0`, platform: "iOS" }],
+    ["the Home Screen app", { ...IPHONE("18_6"), standalone: true }],
+    ["an iPad that says it is a Mac", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15", platform: "MacIntel", touchPoints: 5 }],
+]) {
+    test(`a new account on an iPhone is made in the app: ${name}`, async ({ page }) => {
+        await actAs(page, browser);
+        await page.goto("/app/?demo=1&signup=1&invite=demo-invite-token");
+        await expect(elsewhere(page).getByRole("link", { name: "Download on the App Store" })).toHaveAttribute("href", APP_STORE);
+        await expect(elsewhere(page).getByText("Valid works best in Chrome")).toBeHidden();
+        await expect(page.locator("#signupAgeWheel")).toBeHidden();
+        await page.getByRole("button", { name: /Log in/ }).click();
+        await expect(page.getByRole("button", { name: "Feed", exact: true })).toBeVisible();
+    });
+}
+test("an iPhone too old for the app signs up here", async ({ page }) => {
+    await actAs(page, IPHONE("17_7"));
+    await page.goto("/app/?demo=1&signup=1");
+    await signsUpHere(page);
+});
+for (const [name, browser] of [["Samsung Internet", BROWSERS[0][2]], ["an iPhone", IPHONE("18_6")]]) {
+    test(`a Smartest School score waiting in this tab is not left behind: ${name}`, async ({ page }) => {
+        await actAs(page, browser, { "valid:quiz-claim": JSON.stringify({ key: "a".repeat(64) }) });
+        await page.goto("/app/?demo=1&signup=1&quiz=rankings");
+        await signsUpHere(page);
     });
 }

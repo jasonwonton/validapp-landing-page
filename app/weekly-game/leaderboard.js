@@ -1,14 +1,14 @@
 // The weekly game's leaderboard, ported from iOS GameLeaderboardView: title
 // and reset time, a raised podium for the top three, card rows below it, this
 // player's row in peach, and their open spot when they haven't played.
+import { uiIcon } from "../ui-icons-more.js";
 import { mediaImageMarkup } from '../media-url.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const icon = body => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${body}</svg>`;
 // SF Symbols clock.fill, trophy.fill and plus.
-const CLOCK = icon('<path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1.1 4.6v5.6l3 3-1.6 1.6-3.6-3.7V6.6Z"/>');
-const TROPHY = icon('<path d="M6.5 2.5h11v1.7h3.7v2.6c0 3-1.8 5-4.5 5.3a5.6 5.6 0 0 1-3.3 2.7v2.7h2.3a1.5 1.5 0 0 1 1.5 1.5v1.9H6.8V19a1.5 1.5 0 0 1 1.5-1.5h2.3v-2.7a5.6 5.6 0 0 1-3.3-2.7C4.6 11.8 2.8 9.8 2.8 6.8V4.2h3.7ZM4.7 6.1v.7c0 1.6.7 2.7 1.9 3.2a9 9 0 0 1-.1-1.5V6.1Zm12.8 0v2.4c0 .5 0 1-.1 1.5 1.2-.5 1.9-1.6 1.9-3.2v-.7Z"/>');
-const PLUS = icon('<path d="M10.6 4h2.8v6.6H20v2.8h-6.6V20h-2.8v-6.6H4v-2.8h6.6Z"/>');
+const CLOCK = uiIcon("clock-filled");
+const TROPHY = uiIcon("trophy");
+const PLUS = uiIcon("plus");
 
 /** "Resets in 2d 5h" from `resets_at`; null when it isn't a date or has passed. */
 export function resetText(resetsAt, now = Date.now()) {

@@ -977,8 +977,8 @@ test("locked Feed shows received votes, vote-to-unlock, and notification activat
     await expect(notificationButton).toBeVisible();
     await expect(notificationButton).toContainText("Know right away when someone picks you.");
     await notificationButton.click();
-    // iOS: the card opens the soft prompt first; Allow asks the browser.
-    await page.getByRole("button", { name: "Allow", exact: true }).click();
+    // The tap asks the browser itself: they already said yes to alerts.
+    await expect(page.locator(".notification-soft-prompt")).toHaveCount(0);
 
     await expect(notificationButton).toBeHidden();
     // The card hides once the browser allows; the subscription is sent just after.

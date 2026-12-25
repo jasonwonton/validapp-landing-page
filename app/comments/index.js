@@ -4,7 +4,7 @@ import { isContentRefusal, userMessage } from "../user-message.js";
 
 // Someone else's content refused (not visible to this account, or gone): the screen's own line, never the server's sentence.
 const readMessage = (error, fallback) => (isContentRefusal(error) ? fallback : userMessage(error, fallback));
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { clearRuntimeStyles, setRuntimeStyles } from "../runtime-style.js";
 
 const ROOT_PAGE_SIZE = 30;
@@ -201,7 +201,11 @@ export function createCommentsView(context) {
             .map((reaction) => ({ ...reaction, count: Number(comment.reaction_summary?.[reaction.type] || 0) }))
             .filter((reaction) => reaction.count > 0);
         if (!entries.length) return "";
-        return `<button class="comment-reaction-summary" type="button" data-comment-reactors="${escapeHTML(comment.id)}" aria-label="View ${Number(comment.reaction_count || 0)} reactions"><span aria-hidden="true">${entries.slice(0, 3).map((entry) => entry.emoji).join("")}</span><strong>${Number(comment.reaction_count || 0)}</strong></button>`;
+        // PollCommentReactionControl: the three most used, each with its count, then how many more.
+        const shown = [...entries].sort((left, right) => right.count - left.count).slice(0, 3);
+        const more = Number(comment.reaction_count || 0) - shown.reduce((sum, entry) => sum + entry.count, 0);
+        const pills = shown.map((entry) => `<span class="comment-reaction-pill ${entry.type === comment.current_user_reaction ? "selected" : ""}">${entry.emoji}<strong>${entry.count}</strong></span>`).join("");
+        return `<button class="comment-reaction-summary" type="button" data-comment-reactors="${escapeHTML(comment.id)}" aria-label="View ${Number(comment.reaction_count || 0)} reactions">${pills}${more > 0 ? `<span class="comment-reaction-pill"><strong>+${more}</strong></span>` : ""}</button>`;
     }
 
     function renderReactionPicker(comment) {
@@ -224,18 +228,17 @@ export function createCommentsView(context) {
         const selected = REACTION_BY_TYPE.get(comment.current_user_reaction);
         // CommentMoreButton: every comment opens iOS's one menu (CommentAction.available).
         const ownAction = commentActions(comment).length
-            ? `<button type="button" class="comment-more" data-comment-actions="${escapeHTML(comment.id)}" aria-label="More actions for ${escapeHTML(displayName(comment))}’s comment" aria-haspopup="dialog">•••</button>`
+            ? `<button type="button" class="comment-more" data-comment-actions="${escapeHTML(comment.id)}" aria-label="More actions for ${escapeHTML(displayName(comment))}’s comment" aria-haspopup="dialog">${uiIcon("more")}</button>`
             : "";
         return `<article class="comment-row ${reply ? "comment-reply" : ""} ${String(highlightedCommentId) === String(comment.id) ? "highlighted" : ""}" data-comment-id="${escapeHTML(comment.id)}">
             ${avatarMarkup(comment, "row-avatar comment-avatar")}
             <div class="comment-content">
-                <div class="comment-heading"><strong>${escapeHTML(displayName(comment))}</strong><time>${escapeHTML(relativeTime(comment.created_at))}</time></div>
+                <div class="comment-heading"><strong>${escapeHTML(displayName(comment))}</strong><time>${escapeHTML(relativeTime(comment.created_at))}</time>${ownAction}</div>
                 <p>${escapeHTML(comment.body || "Comment unavailable")}</p>
                 <div class="comment-actions">
                     ${restrictionActive() ? "" : `<button type="button" data-reply-comment="${escapeHTML(comment.id)}">Reply</button>`}
-                    <button class="${selected ? "selected" : ""}" type="button" data-toggle-comment-reactions="${escapeHTML(comment.id)}" ${busy ? "disabled" : ""}>${selected ? `${selected.emoji} ${escapeHTML(selected.label)}` : "React"}</button>
-                    ${ownAction}
                     ${renderReactionSummary(comment)}
+                    <button class="comment-react" type="button" data-toggle-comment-reactions="${escapeHTML(comment.id)}" aria-label="${selected ? `Your reaction is ${escapeHTML(selected.label)}. Change reaction` : "React"}" ${busy ? "disabled" : ""}><span class="comment-reaction-pill">${uiIcon("smile")}${Number(comment.reaction_count || 0) ? "" : "<b>React</b>"}</span></button>
                 </div>
                 ${renderReactionPicker(comment)}
             </div>
@@ -271,11 +274,11 @@ export function createCommentsView(context) {
             ? roots.map(renderThread).join("")
             : loading
             ? `<div class="comments-empty comments-loading" role="status"><span class="comments-spinner" aria-hidden="true"></span><p>Loading comments…</p></div>`
-            : `<div class="comments-empty"><strong>Start the conversation.</strong><p>Comments use your name. Be civil!</p></div>`;
+            : `<div class="comments-empty">${uiIcon("chat-pair")}<strong>Start the conversation.</strong><p>Comments use your name. Be civil!</p></div>`;
         $("#loadMoreComments").classList.toggle("hidden", !hasMoreRoots || roots.length >= MAX_ROOTS);
         const replyContext = $("#commentReplyContext");
         replyContext.classList.toggle("hidden", !replyingTo);
-        replyContext.innerHTML = replyingTo ? `<span>Replying to <strong>${escapeHTML(displayName(replyingTo))}</strong></span><button type="button" data-cancel-comment-reply aria-label="Cancel reply">×</button>` : "";
+        replyContext.innerHTML = replyingTo ? `<span>Replying to <strong>${escapeHTML(displayName(replyingTo))}</strong></span><button type="button" data-cancel-comment-reply aria-label="Cancel reply">${uiIcon("close-circle-filled")}</button>` : "";
         const restriction = restrictionText();
         $("#commentRestriction").textContent = restriction;
         // Restricted: the composer is replaced by that line (no field, no Reply).
@@ -526,7 +529,7 @@ export function createCommentsView(context) {
             const replyCount = comment.parent_comment_id ? 0 : Number(comment.visible_reply_count || 0);
             // CommentActionSheets.deleteMessage.
             const message = replyCount > 0 ? `Its ${replyCount === 1 ? "reply goes" : `${replyCount} replies go`} with it.` : "";
-            if (!await confirmSheet({ title: "Delete this comment?", message, confirmLabel: "Delete", destructive: true })) return;
+            if (!await confirmSheet({ title: "Delete this comment?", message, confirmLabel: "Delete", confirmIcon: "trash", destructive: true })) return;
         }
         const threadTarget = target;
         const snapshot = { roots: [...roots], replies: new Map(replies) };
@@ -567,9 +570,9 @@ export function createCommentsView(context) {
         return [
             ...(restrictionActive() ? [] : [{ value: "reply", label: "Reply", icon: "reply" }]),
             ...(String(comment.body || "") ? [{ value: "copy", label: "Copy text", icon: "copy" }] : []),
-            ...(mine ? [] : [{ value: "report", label: "Report…", icon: "flag", destructive: true }]),
+            ...(mine ? [] : [{ value: "report", label: "Report…", icon: "flag-line", destructive: true }]),
             ...(comment.viewer_can_delete || mine ? [{ value: "delete", label: "Delete comment", icon: "trash", destructive: true }] : []),
-            ...(mine || !firstName ? [] : [{ value: "block", label: `Block ${firstName}`, icon: "block", destructive: true }]),
+            ...(mine || !firstName ? [] : [{ value: "block", label: `Block ${firstName}`, icon: "block-line", destructive: true }]),
         ];
     }
 

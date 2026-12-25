@@ -118,6 +118,7 @@ async function deliver(api, record, { showToast = null } = {}) {
             await patchChatMediaOutbox(record.id, { attempts: MAX_MEDIA_AUTOMATIC_ATTEMPTS, refused: true }).catch(() => null);
         } else {
             await removeChatMediaOutbox(record.id).catch(() => null);
+            window.ValidPreferences?.haptic?.("error");
             showToast?.(userMessage(error, "Couldn't send"));
         }
     } finally {

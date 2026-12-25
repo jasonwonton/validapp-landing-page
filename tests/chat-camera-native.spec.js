@@ -92,8 +92,8 @@ for (const theme of ['light', 'dark']) test(`${theme}: profile and native chat c
     await expect(page.getByRole('button', { name: 'Add bio' })).toBeVisible();
     await expect(page.locator('.profile-bio-button')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(page.locator('.profile-streak .ui-icon')).toHaveCSS('color', theme === 'dark' ? 'rgb(255, 168, 82)' : 'rgb(255, 149, 0)');
-    const plus = await page.locator('.profile-add-bio-icon').evaluate(el => ({ ink: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor }));
-    expect(plus.ink).not.toBe(plus.background);
+    // Asked again when the profile was drawn anew in between: a node off the page has no colors.
+    await expect.poll(() => page.locator('.profile-add-bio-icon').evaluate(el => { const { color, backgroundColor } = getComputedStyle(el); return Boolean(color) && color !== backgroundColor; })).toBe(true);
     for (const id of ['hapticsToggle', 'testHaptics', 'hapticsStatus']) await expect(page.locator(`#${id}`)).toBeHidden();
     await expect(page.getByRole('group', { name: 'Appearance', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Chats', exact: true }).click();

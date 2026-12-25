@@ -722,7 +722,7 @@ test("anonymous inbox supports private answers and safety controls", async ({ pa
     await expect(answerDialog).not.toContainText("Their identity");
     await answerDialog.getByLabel("Your reply").fill("Helping my friends through a hard semester.");
     await answerDialog.getByRole("button", { name: "Send reply" }).click();
-    await expect(answerDialog.getByRole("button", { name: "✓ Reply sent" })).toBeVisible();
+    await expect(answerDialog.getByRole("button", { name: "Reply sent" })).toBeVisible();
     await expect(answerDialog.getByRole("button", { name: "Share answer to Snapchat" })).toBeVisible();
     await expect(answerDialog.getByRole("button", { name: "Share answer to Instagram" })).toBeVisible();
     await expect(answerDialog.getByRole("button", { name: "Share answer to TikTok" })).toBeVisible();
@@ -760,7 +760,7 @@ test("play answers a poll and advances", async ({ page }) => {
     await expect(page.locator("#auraCount")).toHaveText("1,280");
     const artworkBox = await page.locator("#playCard .question-artwork").boundingBox();
     expect(Math.abs(artworkBox.width - artworkBox.height)).toBeLessThan(1);
-    const choiceHeight = page.viewportSize().height < 670 ? 65 : page.viewportSize().height < 815 ? 85 : 90;
+    const choiceHeight = page.viewportSize().height < 670 ? 65 : page.viewportSize().height < 815 ? 85 : page.viewportSize().height < 900 ? 90 : 100;
     await expect(page.locator("#playCard .choice-button").first()).toHaveCSS("min-height", `${choiceHeight}px`);
     for (const name of [/Shuffle/, /Nominate/, /Skip \(3\)/]) {
         const button = page.getByRole("button", { name });

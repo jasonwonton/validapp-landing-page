@@ -13,9 +13,10 @@
 // contract (browser-playable media, 404 for_you_web_off): see the server's
 // docs/for-you-web.md. The words are the iPhone's.
 
+import { uiIcon } from "../ui-icons-more.js";
 import { COPY, formatShort } from "./model.js";
 import { createSearchAccounts } from "./discover-accounts.js";
-import { ICONS, esc, onAvatarError } from "./view.js";
+import { ICONS, esc } from "./view.js";
 import { createPostPlayer } from "./controller.js";
 import { isWebOff, linkExpiry, setVideoSource } from "./contract.js";
 import { screenElement, whenHidden } from "./profile.js";
@@ -25,6 +26,7 @@ import { NAME_FAILED, nameMarkup, nameSheet, soundTitle } from "./sound-name.js"
 import { supportPrompt } from "./support.js";
 import { alertSheet } from "../ui-dialogs.js";
 import { userMessage } from "../user-message.js";
+import { setRuntimeStyles } from "../runtime-style.js";
 
 export const DISCOVER_COPY = Object.freeze({
     search: "Search",
@@ -104,13 +106,19 @@ export function forgetRecents(userId, storage = globalThis.localStorage) {
     try { storage?.removeItem(recentsKey(userId)); } catch (_) { /* nothing kept */ }
 }
 
-const ICON_CLOCK = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.8h3.8M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const ICON_UP = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6 20 18H4Z" fill="currentColor"/></svg>';
-const ICON_PAUSE = '<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>';
+const ICON_CLOCK = uiIcon("clock-back", "fy-icon");
+const ICON_UP = uiIcon("triangle-up", "fy-icon");
+const ICON_PAUSE = uiIcon("pause", "fy-icon");
+
+// ChallengeCard's own colour, with dark text on a light one and white on a dark one.
+function tintChallenge(card, color) {
+    const parts = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color || "")?.slice(1).map((part) => parseInt(part, 16) / 255);
+    if (parts) setRuntimeStyles(card, { "--tint": color, "--on-tint": .2126 * parts[0] + .7152 * parts[1] + .0722 * parts[2] > .6 ? "#000" : "#fff" });
+}
 
 function trendMark(trend) {
     if (trend === "up") return `<span class="fy-trend" role="img" aria-label="${DISCOVER_COPY.rising}">${ICON_UP}</span>`;
-    if (trend === "new") return `<span class="fy-trend" role="img" aria-label="${DISCOVER_COPY.new}">new</span>`;
+    if (trend === "new") return `<span class="fy-trend" role="img" aria-label="${DISCOVER_COPY.new}">${ICON_UP}new</span>`;
     return "";
 }
 
@@ -120,6 +128,7 @@ function tileMarkup(post, index) {
     const views = Number(post.counts?.views) || 0;
     return `<button class="fy-tile" type="button" data-fy-list-tile="${index}" aria-label="${esc(`Post by @${post.owner?.username || ""}, ${views} views`)}">
         ${image ? `<img src="${esc(image)}" alt="" decoding="async" loading="lazy" width="240" height="320">` : ""}
+        ${post.kind === "carousel" && (post.media || []).length > 1 ? `<span class="fy-tile-stack">${ICONS.stack}</span>` : ""}
         <span class="fy-tile-views">${ICONS.play}${formatShort(views)}</span>
     </button>`;
 }
@@ -207,8 +216,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         return `<div class="fy-discover-row">
             <button class="fy-discover-row-main" type="button" data-fy-open-sound="${esc(item.id)}">
                 <span class="fy-sound-art">${item.artwork_url || item.avatar_url ? `<img src="${esc(item.artwork_url || item.avatar_url)}" alt="" decoding="async">` : ICONS.music}</span>
-                <span class="fy-discover-row-text"><strong>${esc(title)}</strong><small>${esc(trending ? trendingSoundLine(item) : soundDetail(item))}</small></span>
-                ${trending ? trendMark(item.trend) : ""}
+                <span class="fy-discover-row-text"><span class="fy-discover-row-title"><strong>${esc(title)}</strong>${trending ? trendMark(item.trend) : ""}</span><small>${esc(trending ? trendingSoundLine(item) : soundDetail(item))}</small></span>
             </button>
             <button class="fy-icon-button fy-sound-play" type="button" data-fy-sound-play="${esc(item.id)}" data-fy-sound-title="${esc(title)}" aria-label="Play ${esc(title)}">${ICONS.play}</button>
         </div>`;
@@ -366,9 +374,9 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         let scope = "everywhere";
         screen.innerHTML = `<header class="fy-screen-bar"><button class="fy-icon-button" type="button" data-fy-close aria-label="${COPY.back}">${ICONS.back}</button><strong>#${esc(tag)}</strong><span></span></header>
             <div class="fy-discover-body">
-                <div class="fy-tag-header" data-fy-tag-header><h2>#${esc(tag)}</h2></div>
-                <div class="fy-segments" role="group">${["top", "recent"].map((value) => `<button type="button" data-fy-sort="${value}" aria-pressed="${value === sort}">${value === "top" ? DISCOVER_COPY.top : DISCOVER_COPY.recentSort}</button>`).join("")}</div>
-                <div class="fy-segments" role="group">${["school", "everywhere"].map((value) => `<button type="button" data-fy-scope="${value}" aria-pressed="${value === scope}">${esc(value === "school" ? DISCOVER_COPY.atSchool(school) : DISCOVER_COPY.everywhere)}</button>`).join("")}</div>
+                <div class="fy-tag-header" data-fy-tag-header><span class="fy-tag-mark" aria-hidden="true">#</span><h2>#${esc(tag)}</h2></div>
+                <div class="fy-tag-switches"><div class="fy-segments" role="group">${["top", "recent"].map((value) => `<button type="button" data-fy-sort="${value}" aria-pressed="${value === sort}">${value === "top" ? DISCOVER_COPY.top : DISCOVER_COPY.recentSort}</button>`).join("")}</div>
+                <div class="fy-segments" role="group">${["school", "everywhere"].map((value) => `<button type="button" data-fy-scope="${value}" aria-pressed="${value === scope}">${esc(value === "school" ? DISCOVER_COPY.atSchool(school) : DISCOVER_COPY.everywhere)}</button>`).join("")}</div></div>
                 <div data-fy-tag-grid></div>
             </div>`;
         const grid = gridController(screen.querySelector("[data-fy-tag-grid]"), `#${tag}`,
@@ -394,9 +402,10 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
         void api.tag(tag).then((header) => {
             const host = screen.querySelector("[data-fy-tag-header]");
             if (!host || !header) return;
-            host.innerHTML = `<h2>#${esc(header.tag || tag)}</h2>
+            host.innerHTML = `<span class="fy-tag-mark" aria-hidden="true">${esc(header.challenge?.emoji || "#")}</span><h2>#${esc(header.tag || tag)}</h2>
                 <p class="fy-tag-count">${esc(countLine(header.posts_count || 0, "post", "posts"))}</p>
                 ${header.challenge ? `<p class="fy-tag-challenge">${esc(`${header.challenge.emoji} ${header.challenge.title}`)}</p>` : ""}`;
+            if (header.challenge) tintChallenge(host.querySelector(".fy-tag-challenge"), header.challenge.color);
         }).catch((error) => {
             if (isWebOff(error)) { hooks.turnOff(); closeScreen(screen); return; }
             const host = screen.querySelector("[data-fy-tag-grid]");
@@ -447,7 +456,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             const saved = detail.saved === true;
             save.setAttribute("aria-pressed", String(saved));
             save.setAttribute("aria-label", saved ? DISCOVER_COPY.savedRemove : DISCOVER_COPY.saveSound);
-            save.innerHTML = `<svg class="fy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v19l-6-4-6 4Z" fill="${saved ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>${saved ? DISCOVER_COPY.saved : DISCOVER_COPY.save}</span>`;
+            save.innerHTML = `${uiIcon(saved ? "bookmark-filled" : "bookmark", "fy-icon")}<span>${saved ? DISCOVER_COPY.saved : DISCOVER_COPY.save}</span>`;
         }
         function paintName() {
             const host = screen.querySelector("[data-fy-sound-name]");
@@ -612,7 +621,6 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             <div class="fy-discover-body" data-fy-discover-body></div>`;
         const body = screen.querySelector("[data-fy-discover-body]");
         const input = screen.querySelector("[data-fy-discover-query]");
-        body.addEventListener("error", onAvatarError, true);
 
         function section(title, inner, extra = "") {
             return `<section class="fy-discover-section"><div class="fy-section-title"><h2>${esc(title)}</h2>${extra}</div>${inner}</section>`;
@@ -644,6 +652,7 @@ export function createDiscover({ api, getUserId, getSchoolName = () => null, sel
             if (popular.length) parts.push(section(DISCOVER_COPY.popularSounds, `<div class="fy-discover-list">${popular.map((item) => soundRow(item)).join("")}</div>`));
             if (!challenges.length && !tags.length && !trendingSounds.length && !popular.length) parts.push(`<div class="fy-notice fy-discover-message"><strong>${DISCOVER_COPY.nothingTitle}</strong><p>${DISCOVER_COPY.nothingDetail}</p></div>`);
             body.innerHTML = parts.join("");
+            body.querySelectorAll(".fy-challenge").forEach((card, index) => tintChallenge(card, challenges[index].color));
             body.querySelectorAll("[data-fy-sound-play]").forEach(paintPlay);
         }
 

@@ -1,6 +1,6 @@
 // EnlargedProfilePictureView: a main profile's photo full screen, the same
 // picture its header shows. A tap, Close or Back closes it.
-import { uiIcon } from "../ui-icons.js";
+import { uiIcon } from "../ui-icons-more.js";
 
 export function enlargePhoto(button) {
     const picture = button.querySelector("img");

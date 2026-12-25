@@ -15,7 +15,7 @@
 .chat-reaction-slide.is-sliding::-webkit-scrollbar { display: none; }
 .chat-reaction-slide button:focus-visible { outline-offset: -3px; }
 .chat-message-actions .chat-reaction-more { flex: 0 0 40px; padding: 0; }
-.chat-message-actions .chat-reaction-more .ui-icon { box-sizing: border-box; width: 32px; height: 32px; padding: 8px; border-radius: 50%; background: var(--peach); color: var(--on-peach); stroke-width: 3.4; }
+.chat-message-actions .chat-reaction-more .ui-icon { box-sizing: border-box; width: 32px; height: 32px; padding: 6.6px; border-radius: 50%; background: var(--peach); color: var(--on-peach); --weight: 12; }
 
 /* ChatReactionStickerCluster: overlapping a little, no taller than the pill. */
 .chat-reaction-summary:has(.chat-reaction-mark) { padding: 0 7px 0 5px; }

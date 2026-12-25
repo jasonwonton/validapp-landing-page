@@ -1,6 +1,7 @@
 import { profileDetail } from "./profile-detail.js";
 import { forYouConfig, forYouUserId } from "./profile-gate.js";
 import { forYouEnabled } from "./contract.js";
+import { uiIcon } from "../ui-icons-more.js";
 import { ICONS, esc } from "./view.js";
 
 export function pickSong(editor, api, identity, draft, choose) {
@@ -18,13 +19,16 @@ export function pickSong(editor, api, identity, draft, choose) {
     const input = body.querySelector("input");
     const status = body.querySelector("[role=status]");
     const list = body.querySelector(".fy-setup-card");
+    // The iPhone's empty states: the icon above the words.
+    const say = (words, icon) => { status.innerHTML = `<p class="fy-song-says">${icon === "search" ? uiIcon("search") : uiIcon("music-list")}${words}</p>`; };
     let results = [], timer, sequence = 0, lastQuery, popular;
     function draw(songs, query) {
         results = songs.filter(s => s.track_id && s.title && !s.explicit && (!s.status || s.status === "ok")
             && (!s.provider || ["apple", "spotify"].includes(s.provider)));
         list.hidden = !results.length;
         status.hidden = Boolean(query && results.length);
-        status.textContent = !results.length ? "No songs found" : query ? "" : apple ? "Top songs on Apple Music" : "Popular this year";
+        if (!results.length) say("No songs found", "search");
+        else status.textContent = query ? "" : apple ? "Top songs on Apple Music" : "Popular this year";
         list.innerHTML = results.map((song, index) => `
             <button type="button" class="fy-privacy-option" data-song="${index}" aria-pressed="${draft?.track_id === song.track_id}">
                 <span>${esc(song.title)}<small>${esc(song.artist)}</small></span>
@@ -53,7 +57,7 @@ export function pickSong(editor, api, identity, draft, choose) {
         list.hidden = true;
         status.hidden = false;
         if ([...query].length === 1) {
-            status.textContent = "Find a song by its name or artist";
+            say("Find a song by its name or artist", "music-list");
             return;
         }
         status.textContent = "Loading…";

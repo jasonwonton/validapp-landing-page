@@ -13,6 +13,7 @@
 // (post-editor-export.js), so "Adding sound…" lasts as long as the clip, and ×
 // stops it.
 
+import { uiIcon } from "../ui-icons-more.js";
 import { prepareChatMedia } from "../chat/media.js";
 import { createPostAPI } from "../for-you/post-api.js";
 import { clock } from "../for-you/post-editor-model.js";
@@ -32,11 +33,10 @@ const NOT_ADDED = "The sound couldn't be added. Try again.";
 const DISMISS_DRAG = 60;
 const TILE_BARS = 22;
 
-const icon = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
 // slider.horizontal.3
-const SLIDERS = icon('<path d="M3 6h9M18 6h3M3 12h3M12 12h9M3 18h9M18 18h3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><g fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="15" cy="6" r="2.4"/><circle cx="9" cy="12" r="2.4"/><circle cx="15" cy="18" r="2.4"/></g>');
+const SLIDERS = uiIcon("sliders");
 // mic.fill
-const MIC = icon('<rect x="8.2" y="2" width="7.6" height="12.4" rx="3.8" fill="currentColor"/><path d="M5 11.2a7 7 0 0 0 14 0M12 18.4V22M8.6 22h6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>');
+const MIC = uiIcon("mic-filled");
 
 let styles = null;
 function reviewSoundStyles() {

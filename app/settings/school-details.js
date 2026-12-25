@@ -3,6 +3,7 @@
 // contacts (the default) or No one, which also takes them off the account's
 // own profile. GET/PUT /users/{id}/school-details; a pick shows at once and
 // the server's answer replaces it. One account at a time: sign-out forgets.
+import { uiIcon } from "../ui-icons-more.js";
 
 export const SCHOOL_DETAILS_COPY = Object.freeze({
     title: "School and grade",
@@ -99,15 +100,14 @@ export async function setSchoolDetails(api, userId, value) {
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]);
-const svg = (body) => `<svg class="privacy-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 // SchoolDetailsCopy.symbol: person.2.fill and eye.slash.fill.
 const CHOICE_ICONS = {
-    connections: svg('<circle cx="9" cy="8" r="3" fill="currentColor"/><circle cx="17" cy="9" r="2.4" fill="currentColor"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/><path d="M14.5 15.2A4.5 4.5 0 0 1 21 19h-6" fill="currentColor"/>'),
-    nobody: svg('<path d="M3 3l18 18"/><path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c5 0 8.5 4.5 9.5 7a13 13 0 0 1-2.6 3.8M6.2 6.6C4.2 8 2.9 10 2.5 12c1 2.5 4.5 7 9.5 7 1.6 0 3-.4 4.3-1.1"/><path d="M9.9 10a3 3 0 0 0 4.1 4.1"/>'),
+    connections: uiIcon("person-2-fill", "privacy-glyph"),
+    nobody: uiIcon("eye-slash-filled", "privacy-glyph"),
 };
-const CHECK = svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>');
+const CHECK = uiIcon("check", "privacy-glyph");
 /** graduationcap.fill, for the Privacy row. */
-export const SCHOOL_DETAILS_ROW_ICON = svg('<path d="M2 9.5 12 5l10 4.5-10 4.5Z" fill="currentColor"/><path d="M6 11.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-4.5"/><path d="M21 10v5"/>');
+export const SCHOOL_DETAILS_ROW_ICON = uiIcon("cap-filled", "privacy-glyph");
 
 /** The row's subtitle: the choice now (SchoolDetailsRow). */
 export function schoolDetailsSubtitle(userId) {

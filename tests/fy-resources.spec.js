@@ -35,15 +35,15 @@ test("a long feed keeps the snap targets but retires old rails, photos and poste
     // Explicitly settle before counting heavy subtrees. A video-only count
     // misses the image carousels, artwork and player chrome.
     await root.evaluate(root => root.dispatchEvent(new Event("scrollend")));
+    // Once the flicking stops: five behind for the way back, this one, two ahead.
+    await expect.poll(() => root.locator("[data-fy-media]").count()).toBeLessThanOrEqual(8);
     const stats = await root.evaluate(root => ({
         shells: root.querySelectorAll(".fy-page[data-fy-page]").length,
-        rendered: root.querySelectorAll("[data-fy-media]").length,
-        retiredImages: [...root.querySelectorAll(".fy-page")].slice(0,16).reduce((n, p) => n + p.querySelectorAll("img[src]").length, 0),
+        retiredImages: [...root.querySelectorAll(".fy-page")].slice(0,12).reduce((n, p) => n + p.querySelectorAll("img[src]").length, 0),
         videos: root.querySelectorAll("video[src]").length,
     }));
     expect(stats.shells).toBeGreaterThanOrEqual(19);
-    expect(stats.videos).toBeLessThanOrEqual(3);
-    expect(stats.rendered).toBeLessThanOrEqual(5);
+    expect(stats.videos).toBeLessThanOrEqual(4);
     expect(stats.retiredImages).toBe(0);
     await swipe(page, 0);
     await expect.poll(() => playing(active(page))).toBe(1);
@@ -79,14 +79,14 @@ test("an open profile player resumes alone and teardown frees its media", async 
     expect(await playing(page.locator(pager))).toBe(0);
 });
 
-test("low-memory browsers keep one decoder and can advance", async ({ page }) => {
+test("low-memory browsers keep at most three decoders and can advance", async ({ page }) => {
     await page.addInitScript(() => Object.defineProperty(navigator,"deviceMemory",{value:2}));
     await open(page);
     await swipe(page, 3);
     const root = page.locator(pager);
     await root.evaluate(root => root.dispatchEvent(new Event("scrollend")));
     await expect.poll(() => playing(root)).toBe(1);
-    expect(await root.locator("video[src]").count()).toBe(1);
+    expect(await root.locator("video[src]").count()).toBeLessThanOrEqual(3);
 });
 
 test("pagehide releases all decoders and a bfcache return restores the same post", async ({ page }) => {
@@ -147,6 +147,7 @@ test("a late carousel settle ignores artwork retired by a vertical swipe", async
         window.setTimeout = timer;
     });
     await swipe(page, 0);
+    await expect(photo).toHaveCount(0);
     await page.evaluate(() => window.lateSettle());
     await expect.poll(() => playing(active(page))).toBe(1);
 });

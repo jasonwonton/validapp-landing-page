@@ -160,8 +160,9 @@ export function createPokes({ getAPI, demoMode = false, getUserId, getConfig, op
         const { round, row } = shownButtons();
         const name = personName(profile.record);
         // Focus on Poke, Poke back or the banner stays on the profile's poke control across the repaint.
+        // (The button itself: the round one's holder outlives it.)
         const focused = dialog.contains(document.activeElement)
-            && document.activeElement.closest("[data-poke-round], [data-poke-act], [data-poke-dismiss]");
+            && document.activeElement.closest("[data-poke-round], [data-poke-act], [data-poke-dismiss]") && document.activeElement;
         let wrap = dialog.querySelector("[data-poke-row]");
         if (round) {
             if (!wrap) {

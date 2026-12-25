@@ -7,13 +7,13 @@
 }
 .school-offer .ui-sheet-content, .school-offer-body { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 .school-offer .ui-sheet-content { padding: 24px 20px 16px; gap: 10px; }
-.school-offer-body { display: grid; gap: 14px; font-size: 16px; line-height: 1.3; color: var(--muted); }
+.school-offer-body { display: grid; gap: 14px; font-size: 16px; color: var(--muted); }
 .school-offer p { margin: 0; }
 .school-offer-photos { display: flex; gap: 8px; height: min(30dvh, 210px); }
 .school-offer-photos img { width: 0; flex: 1; height: 100%; border-radius: 16px; background: var(--tab-selection); object-fit: contain; }
 .school-offer textarea { width: 100%; min-height: 52px; padding: 14px; border: 0; border-radius: 16px; background: var(--white); color: var(--ink); font: inherit; resize: none; }
 .school-offer-audience { display: flex; align-items: center; gap: 12px; text-align: left; font-size: 15px; }
+.school-offer-audience .ui-icon { width: 18.75px; height: 18.75px; --weight: 6.4; }
 .school-offer [role=alert] { color: var(--danger-text); }
 .school-offer [role=alert]:empty { display: none; }
-.school-offer .primary-button { min-height: var(--button-height-medium); font-size: 19px; }
 .school-offer-done { min-height: 44px; border: 0; background: transparent; color: var(--dark-teal); font-size: 17px; cursor: pointer; }

@@ -66,7 +66,7 @@ test("with suggestions switched off the slots keep the plain order", async ({ pa
     await open(page, { people: PEOPLE, config: { enable_invite_suggestions: false }, status: { god_mode_invite_progress: 0 } });
     await expect(card(page).locator(".invite-suggested em:first-of-type")).toHaveText(["Bea", "Eden", "Dee", "Cam"]);
     // One place left over: an open slot.
-    await expect(slots(page).last()).toHaveText("+Invite");
+    await expect(slots(page).last()).toHaveText("Invite");
 });
 
 test("a tap shares a link that counts, and the slot says Invited", async ({ page }) => {
@@ -98,7 +98,7 @@ test("a cancelled share leaves the slot as it was", async ({ page }) => {
 test("someone picked on this phone is invited in Messages, and no number is kept", async ({ page, isMobile }) => {
     test.skip(!isMobile, "phones only");
     await open(page, { query: "&webcontacts=web" });
-    await expect(slots(page).last()).toHaveText("+Invite");
+    await expect(slots(page).last()).toHaveText("Invite");
     await expect(card(page).locator(".invite-pick")).toHaveCount(0);
     await page.locator("#findContactsButton").click();
     const screen = page.getByRole("dialog", { name: "Contacts" });
@@ -122,7 +122,7 @@ test("someone picked on this phone is invited in Messages, and no number is kept
 test("without contacts the slots stay open and lead to the invite list", async ({ page }) => {
     await open(page, { people: [] });
     await expect.poll(async () => (await log(page)).reads).toBe(1);
-    await expect(slots(page).filter({ hasText: "Invite" })).toHaveText(["+Invite", "+Invite", "+Invite", "+Invite"]);
+    await expect(slots(page).filter({ hasText: "Invite" })).toHaveText(["Invite", "Invite", "Invite", "Invite"]);
     await expect(card(page).locator(".invite-suggested, .invite-pick")).toHaveCount(0);
     await slots(page).last().click();
     await expect(list(page)).toContainText("No contacts to invite");
@@ -151,7 +151,7 @@ test("nobody left to suggest: open slots and pick from your contacts", async ({ 
 test("a failed read is tried again on the next visit", async ({ page }) => {
     await open(page, { people: PEOPLE, failContacts: true });
     await expect.poll(async () => (await log(page)).reads).toBe(1);
-    await expect(slots(page).last()).toHaveText("+Invite");
+    await expect(slots(page).last()).toHaveText("Invite");
     await page.evaluate(() => { window.failContacts = false; });
     await page.locator('[data-panel="feed"].nav-item').click();
     await profile(page);
