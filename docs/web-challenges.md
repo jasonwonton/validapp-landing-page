@@ -8,14 +8,17 @@ five minutes, and never holds a screen up for more than a second and a half. Wit
 website shows the games it came with (`challenges-list.js`). `web_camera_games_enabled` off: it asks for nothing and
 keeps to 67 Challenge and Scuba.
 
-**How a game's script runs.** Always in a frame of its own: no camera, sound, network, storage or page around it. It is
-told positions and numbers, never a picture or a sound (`package-engine.js`).
+**How a game's script runs.** Always in a locked frame of its own: no camera, sound, network or storage. It is told
+positions and numbers, never a picture or a sound (`package-engine.js`).
 
 | The file | Its frame |
 | --- | --- |
 | One we carry in `assets/weekly-game/packages/` | A page prepared for that script alone (`camera-hosts.js`) |
-| One we don't carry, named by our server | `OPEN_HOST`: handed the script once the file's size and SHA-256 match, then a second rule stops every other script |
+| One we don't carry, named by our server | `OPEN_HOST`: handed the script once the file's size and SHA-256 match, and it runs in a worker of that frame |
 | Anything else | Never runs |
+
+In the worker a game has no page. The one thing it can ask a page for is a canvas to draw its pictures on, once, in
+`sprites()`: a game that needs anything else of a page doesn't load there, and `npm run games:play` shows that.
 
 67 Challenge is the first kind of game (`hand-package-v1`): the website plays it with its own code and never runs its script.
 

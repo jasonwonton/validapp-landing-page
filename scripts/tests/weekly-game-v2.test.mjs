@@ -73,7 +73,7 @@ test('a script whose file our server didn’t name never runs; a named one only 
     assert.equal(webPlayable(later),false);await assert.rejects(verifyPackage(later,made),refused);
     nameFiles([sha]);
     assert.equal(webPlayable(later),true);
-    const {host,code}=await verifyPackage(later,made);assert.equal(host,OPEN_HOST);assert.deepEqual(code,{script:json.script,style:json.style||''});
+    const {host,code}=await verifyPackage(later,made);assert.equal(host,OPEN_HOST);assert.deepEqual(code,{script:json.script});
     // Naming a file changes nothing about its bytes: one bit off, or another size, and it is refused.
     const bent=Buffer.from(made);bent[60]^=1;await assert.rejects(verifyPackage(later,bent),/incomplete/);
     await assert.rejects(verifyPackage({...later,bundle:{...later.bundle,byte_size:made.length+1}},made),/incomplete/);
@@ -84,13 +84,11 @@ test('a script whose file our server didn’t name never runs; a named one only 
     nameFiles([]);assert.equal(webPlayable(later),false);await assert.rejects(verifyPackage(later,made),refused);
 });
 
-test('the frame that is handed a script has the same locks, and starts nothing but that script',async()=>{
+test('the frame that is handed a script allows its own loader and one worker, and nothing else',async()=>{
     const html=await readFile(new URL(OPEN_HOST.slice(1),root),'utf8');assert.equal(OPEN_HOST,`/assets/weekly-game/host/${hex(html).slice(0,20)}/index.html`);
-    const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]),own=html.match(/content="([^"]+)"/)[1];assert.equal(scripts.length,1);
-    assert.equal(own.match(/script-src ([^;]+)/)[1],`'sha256-${b64(scripts[0])}' blob:`);
-    const prepared=(await readFile(new URL(CAMERA_HOSTS[release.bundle.sha256].host.slice(1),root),'utf8')).match(/content="([^"]+)"/)[1],rest=policy=>policy.replace(/script-src [^;]+/,'');
-    assert.equal(rest(own),rest(prepared));
-    assert.match(scripts[0],/if\(parent===self\|\|self\.origin!=='null'\)return;/);assert.match(scripts[0],/rule\.content="script-src 'none'"/);
+    const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);assert.equal(scripts.length,1);
+    assert.equal(html.match(/content="([^"]+)"/)[1],`default-src 'none'; script-src 'sha256-${b64(scripts[0])}'; worker-src blob:; base-uri 'none'; form-action 'none'`);
+    assert.match(scripts[0],/if\(parent===self\|\|self\.origin!=='null'\)return;/);
 });
 
 test('v2 releases are bounded before the package loads',()=>{

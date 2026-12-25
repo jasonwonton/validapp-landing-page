@@ -6,8 +6,8 @@
 //
 // One more frame comes without a game, for a file our server named after somebody
 // played it in a browser (app/weekly-game/live-list.js). The player checks the
-// file's size and SHA-256, then hands the script in: the same locks, and once it
-// has loaded a second rule lets no other script start.
+// file's size and SHA-256, then hands the script in, and it runs in a worker of
+// that frame: under the frame's locks, with no page to touch at all.
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 const root=new URL('../../',import.meta.url);
@@ -37,30 +37,47 @@ for(const entry of PUBLISHED){
     hosts[entry.sha]={script:entry.script,host:`/assets/weekly-game/camera/${hash}/index.html`};
     console.log(`${entry.game} camera sandbox`,hash);
 }
+// A game asks a page for one thing, a canvas to draw its pictures on, so the worker has that and nothing else of a
+// page. toDataURL answers at once there, and a worker's canvas can't: it keeps a copy, and the picture takes its
+// place in the answer.
+const inside=`(()=>{
+const say=postMessage.bind(self),canvas=OffscreenCanvas,reader=FileReaderSync,drawn=[];
+for(const name of Object.getOwnPropertyNames(self))if(/RTC|WebTransport/.test(name))delete self[name];
+class Canvas extends canvas{
+constructor(){super(300,150);}
+toDataURL(){if(!this.width||!this.height)return 'data:,';const copy=new canvas(this.width,this.height);copy.getContext('2d').drawImage(this,0,0);return 'drawn:'+(drawn.push(copy)-1);}
+}
+self.window=self;self.document={createElement:()=>new Canvas()};
+const pictures=async sheet=>{
+for(const [key,value] of Object.entries(sheet||{})){const copy=/^drawn:\\d+$/.test(value)&&drawn[value.slice(6)];if(copy)sheet[key]=new reader().readAsDataURL(await copy.convertToBlob({type:'image/png'}));}
+return sheet;
+};
+addEventListener('message',async({data:m})=>{
+const game=self.Six7Camera;
+if(m.type==='load')return say({type:'ready',loaded:typeof game?.frame==='function'});
+try{say({type:'result',id:m.id,value:String(JSON.stringify(m.type==='sprites'?(typeof game?.sprites==='function'?await pictures({...game.sprites(m.payload)}):{}):game[m.type](m.payload)))});}catch(_){say({type:'error',id:m.id});}
+});
+})();`;
 // It answers a page of this website only, and only while it is the locked frame: opened any other way this page has
 // our site's origin, and must run nothing.
-// The locks say nothing about a call straight to another device (WebRTC), so the window loses the means to make one.
 const opener=`(()=>{
 if(parent===self||self.origin!=='null')return;
-const token=location.hash.slice(1),bridge='valid-weekly-camera',send=m=>parent.postMessage({bridge,token,...m},'*');
-for(const name of Object.getOwnPropertyNames(self))if(/RTC|WebTransport/.test(name))delete self[name];
-let open=false;
+const token=location.hash.slice(1),bridge='valid-weekly-camera',send=m=>parent.postMessage({...m,bridge,token},'*');
+let game;
 addEventListener('message',({source,origin,data:m})=>{
-if(source!==parent||origin!==location.origin||m?.bridge!==bridge||m.token!==token||m.type!=='open'||open)return;open=true;
-const style=document.createElement('style');style.textContent=m.style;document.head.append(style);
-const script=document.createElement('script'),url=URL.createObjectURL(new Blob([m.script],{type:'text/javascript'}));
-const done=loaded=>{
-URL.revokeObjectURL(url);
-const rule=document.createElement('meta');rule.httpEquiv='Content-Security-Policy';rule.content="script-src 'none'";document.head.append(rule);
-send({type:'ready',loaded});
-};
-script.onload=()=>done(typeof window.Six7Camera?.frame==='function');script.onerror=()=>done(false);
-script.src=url;document.body.append(script);
+if(source!==parent||origin!==location.origin||m?.bridge!==bridge||m.token!==token)return;
+if(['sprites','start','frame'].includes(m.type))return game?.postMessage({type:m.type,id:m.id,payload:m.payload});
+if(m.type!=='open'||game)return;
+const url=URL.createObjectURL(new Blob([${JSON.stringify(inside)},'\\n',m.script],{type:'text/javascript'}));
+game=new Worker(url);
+// Only answers go on, never whatever else the game says.
+game.onmessage=({data:a})=>{if(a?.type==='ready'){URL.revokeObjectURL(url);send({type:'ready',loaded:a.loaded===true});}else if(a?.type==='result'||a?.type==='error')send({type:a.type,id:a.id,value:a.value});};
+game.postMessage({type:'load'});
 });
-${answers}
 send({type:'open'});
 })();`;
-const openPage=`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${locks.replace('SCRIPTS',`'sha256-${digest(opener)}' blob:`)}"><meta name="referrer" content="no-referrer"><title>Game</title></head><body><script>${opener}</script></body></html>`;
+const openPolicy=`default-src 'none'; script-src 'sha256-${digest(opener)}'; worker-src blob:; base-uri 'none'; form-action 'none'`;
+const openPage=`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${openPolicy}"><meta name="referrer" content="no-referrer"><title>Game</title></head><body><script>${opener}</script></body></html>`;
 const openHash=hex(openPage).slice(0,20),openFolder=new URL(`assets/weekly-game/host/${openHash}/`,root);
 await mkdir(openFolder,{recursive:true});await writeFile(new URL('index.html',openFolder),openPage);
 console.log('frame for a file our server named',openHash);
