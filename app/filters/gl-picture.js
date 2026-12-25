@@ -142,10 +142,13 @@ void main() {
     for (int i = -6; i <= 6; i++) { float x = float(i), w = exp(-.5 * x * x / (sigma * sigma)); sum += made(from, uv + along * x) * w; total += w; }
     gl_FragColor = vec4(shown(sum / total), 1.0);
 }`;
-const FINISH = (on) => `${COMMON}${MADE}varying vec2 uv; uniform sampler2D picture; uniform vec2 size; uniform float vignette;
-uniform sampler2D soft, softer, person, behind; uniform float bloom, wash, wall, levels; uniform vec3 light, dark, wallLight, wallDark; uniform vec4 personAt; uniform float personFlip, shownWall;
+// The mask is soft and a little wide: its outer half is the wall, not a rim around them.
+const PERSON = `uniform sampler2D person; uniform vec4 personAt; uniform float personFlip;
+float isPerson() { vec2 t = uv; if (personFlip > .5) t.x = 1.0 - t.x; return smoothstep(.45, .92, texture2D(person, personAt.xy + t * personAt.zw).r); }`;
+const SHAPE = `${COMMON}varying vec2 uv; ${PERSON} void main() { gl_FragColor = vec4(vec3(isPerson()), 1.0); }`;
+const FINISH = (on) => `${COMMON}${MADE}varying vec2 uv; ${PERSON} uniform sampler2D picture; uniform vec2 size; uniform float vignette;
+uniform sampler2D soft, softer, behind, shape; uniform vec3 rim; uniform float bloom, wash, wall, levels; uniform vec3 light, dark, wallLight, wallDark; uniform float shownWall;
 vec3 sweep(vec3 low, vec3 high) { vec2 p = vec2(uv.x, 1.0 - uv.y) * size; return mix(low, high, dot(p, size) / dot(size, size)); }
-float isPerson() { vec2 t = uv; if (personFlip > .5) t.x = 1.0 - t.x; return texture2D(person, personAt.xy + t * personAt.zw).r; }
 void main() {
     vec3 c = made(picture, uv);
     vec2 s = 1.69 / size;
@@ -154,10 +157,12 @@ void main() {
     ${on.BLOOM ? "c += bloom * max(vec3(0.0), made(soft, uv) - c);" : ""}
     ${on.WASH ? "c = clamp(c, 0.0, 1.0); c = softLight(c, sweep(light, dark), wash);" : ""}
     ${on.PERSON ? "float inFront = isPerson();" : ""}
-    ${on.WALL ? `vec3 wallpaper = ${on.WALL === "soft_blur" ? "made(softer, uv)" : "c"};
+    ${on.WALL || on.RIM ? `vec3 wallpaper = ${on.WALL === "soft_blur" ? "made(softer, uv)" : "c"};
     ${on.WALL === "soft_blur" && on.WASH ? "wallpaper = softLight(wallpaper, sweep(light, dark), wash);" : ""}
     ${on.WALL === "posterized" ? "if (levels > 1.0) wallpaper = floor(clamp(wallpaper, 0.0, 1.0) * (levels - 1.0) + .5) / (levels - 1.0);" : ""}
-    wallpaper = softLight(clamp(wallpaper, 0.0, 1.0), sweep(wallLight, wallDark), wall);
+    ${on.WALL ? "wallpaper = softLight(clamp(wallpaper, 0.0, 1.0), sweep(wallLight, wallDark), wall);" : ""}
+    // Their shape, wider by the outline and softened: half gone where the outline ends.
+    ${on.RIM ? "float near = made(shape, uv).r; wallpaper = mix(wallpaper, rim, near * 10.6 / (1.0 + near * 9.6));" : ""}
     c = mix(c, wallpaper, (1.0 - inFront) * shownWall);` : ""}
     vec2 d = (uv - .5) * vec2(1.0, size.y / size.x) * 2.0; float v = max(0.0, 1.0 - .142 * dot(d, d));
     c *= pow(v, 2.0 * vignette);
@@ -355,7 +360,7 @@ export function createPicture() {
             gl.disable(gl.BLEND);
             let camera;
             try { camera = upload("camera", source, null, { format: gl.RGB }); } catch (_) { return null; }
-            const { grade, tint, glow, worn, wall, person } = look, size = [width, height], short = Math.min(width, height);
+            const { grade, tint, glow, worn, wall, person } = look, rim = person && look.rim || null, size = [width, height], short = Math.min(width, height);
             const seen = { size, crop: [crop.x, crop.y, crop.width, crop.height], flip: mirrored ? 1 : 0 };
             const pictures = { camera }, values = { ...seen, colours: [grade.saturation, grade.contrast, grade.brightness] };
             if (tint) {
@@ -374,13 +379,21 @@ export function createPicture() {
             if (bloom) finish.soft = blurred("soft", first, width, height, Math.max(1, short * .006));
             if (style) Object.assign(numbers, { wall: wall.opacity, wallLight: wall.light, wallDark: wall.dark, levels: wall.levels });
             if (style === "soft_blur") finish.softer = blurred("softer", first, width, height, Math.max(2, short * .009));
-            if (style || behind) {
+            if (style || behind || rim) {
                 finish.person = upload("person", person, person.version, { format: gl.LUMINANCE });
                 Object.assign(numbers, { personAt: person.crop, personFlip: person.flip, shownWall: person.amount });
             }
+            if (rim) {
+                const shape = target("shape", Math.max(1, width >> 1), Math.max(1, height >> 1));
+                run(program("shape", () => SHAPE), shape, { person: finish.person }, numbers);
+                // The wider the blur, the smaller the copy it is made on: it reaches six pixels of that.
+                const sigma = .72 * Math.max(8, short * rim.width), less = Math.min(1, 9.6 / sigma);
+                finish.shape = blurred("rim", shape, width * less, height * less, sigma * less);
+                numbers.rim = rim.color;
+            }
             if (behind) finish.behind = upload("behind", behind.canvas, behind.version);
-            const finished = worn ? target("finished", width, height) : null, key = [bloom, wash, style, Boolean(behind)].join();
-            if (!run(program(`finish-${key}`, () => FINISH({ BLOOM: bloom, WASH: wash, WALL: style, PERSON: style || behind, BEHIND: behind })), finished, finish, numbers)) return null;
+            const finished = worn ? target("finished", width, height) : null, key = [bloom, wash, style, Boolean(behind), Boolean(rim)].join();
+            if (!run(program(`finish-${key}`, () => FINISH({ BLOOM: bloom, WASH: wash, WALL: style, PERSON: style || behind || rim, BEHIND: behind, RIM: rim })), finished, finish, numbers)) return null;
 
             if (worn) {
                 const light = faceLight(finished, worn, width, height);

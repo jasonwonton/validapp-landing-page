@@ -163,8 +163,8 @@ export function ensureFilterStyles() {
 
 // MARK: A filter's picture
 
-/** Where a drawing or icon is read from. The demo's "demo:" drawings are painted elsewhere: set this to their address. */
-export const drawings = { address: (url) => (url.startsWith("demo:") ? null : url) };
+/** Where a drawing or icon is read from. The demo's "demo:" drawings are painted on this device. */
+export const drawings = { address: async (url) => (url.startsWith("demo:") ? (await import("./demo-art.js")).demoArtURL(url) : url) };
 
 const TRIM = { threshold: 8, inset: 0.06 }, TILE_ART = 320, PAGE_ART = 1024;
 

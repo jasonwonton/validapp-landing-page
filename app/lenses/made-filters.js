@@ -4,7 +4,8 @@
 // goes on when they are ready, and the one worn comes back when the camera
 // reopens. What draws a filter loads only when one is worn.
 
-export function createMadeFilters() {
+/** `onWorn`: another one has just gone on. */
+export function createMadeFilters({ onWorn = () => {} } = {}) {
     const listeners = new Set();
     let lenses = null, coming = null, arrived = null, turn = 0, making = null, previewing = null;
     // The filter in the row, and whether it is on.
@@ -15,7 +16,9 @@ export function createMadeFilters() {
         kept = lens ? { lens, on } : null;
         const now = on ? lens.filter : null;
         if (now === worn) return;
+        const another = now && now.id !== worn?.id;
         worn = now;
+        if (another) onWorn();
         for (const listener of [...listeners]) listener(worn);
     }
     async function lensOf(filter) {

@@ -13,7 +13,10 @@ it loads on demand and stays hidden unless the server's /config says
 | `app/filters/api.js` | every server call; `filtersAPI({ api, demoMode })` |
 | `app/filters/model.js` | a saved filter, what this browser can draw, `lensFor(filter)` |
 | `app/filters/demo.js`, `demo-art.js` | the demo's pretend server and drawings (`?filters=1`) |
-| `app/filters/art.js`, `render.js`, `head-warp.js` | reading a drawing and putting it on the face |
+| `app/filters/art.js`, `render.js`, `head-warp.js`, `parts.js`, `symbols.js`, `made-face.js` | reading a drawing and putting it on the face |
+| `app/filters/gl-picture.js`, `face-mesh.js`, `face-paint.js` | the look of the whole picture, and what is painted on or done to the face |
+| `app/filters/person-finder.js`, `person-asset.js` | who is in the picture, for what goes behind them; its worker is `scripts/lenses/person-worker.js` |
+| `app/lenses/made-filters.js` | a made filter as one of the camera's lenses |
 | `app/filters/create.js`, `create.css`, `create-*.js`, `job.js`, `tries.js`, `picture.js` | Make a Filter: its sheet, its questions, the bar over the camera, what is kept of an unfinished one |
 | `app/filters/index.js` | what the chat camera opens and counts, for the account signed in; the only file `chat/index.js` loads |
 | `app/filters/explore.js`, `explore.css`, `page.js`, `yours.js` | Explore, a filter's page, Yours |

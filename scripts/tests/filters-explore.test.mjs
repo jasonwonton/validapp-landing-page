@@ -85,7 +85,7 @@ test("a link's filter goes on the camera of the account that opened it", async (
 test("added filters leave out ones that are gone or can't be drawn here", async () => {
     const storage = memory(), recipe = { render_mode: "live_recipe", schema_version: 6, renderer_kind: "generic", asset_parts: [] };
     for (const n of [3, 2, 1]) rememberFilterShare(storage, "ana", token(n));
-    const answers = { [token(1)]: { id: "a", recipe, minimumRenderer: 1 }, [token(2)]: { id: "b", recipe: { ...recipe, outline_enabled: true }, minimumRenderer: 1 } };
+    const answers = { [token(1)]: { id: "a", recipe, minimumRenderer: 1 }, [token(2)]: { id: "b", recipe: { ...recipe, background_style: "photo" }, minimumRenderer: 1 } };
     const api = { shared: async (one) => { if (!answers[one]) throw Object.assign(new Error("Filter not found"), { status: 404 }); return answers[one]; } };
     assert.deepEqual((await addedFilters({ api, userId: "ana" }, storage)).map(({ id }) => id), ["a"]);
 });
