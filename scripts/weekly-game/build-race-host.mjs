@@ -14,11 +14,12 @@ for (const { sha256, byte_size } of copies) {
 }
 
 // It answers a page of this website only, and only while it is the locked frame: opened any other way this page
-// has our site's origin, and must run nothing.
+// has our site's origin, and must run nothing. A game has no use for a call to another device, so it has none.
 const bootstrap = `(()=>{
 if(parent===self||self.origin!=='null')return;
 const bridge='valid-race',token=location.hash.slice(1),send=m=>parent.postMessage({bridge,token,...m},'*');
 const failed=()=>send({host:'failed'});
+for(const name of Object.getOwnPropertyNames(self))if(/RTC|WebTransport/.test(name))delete self[name];
 window.webkit={messageHandlers:{six7Game:{postMessage:m=>send({game:m})}}};
 let open=false;
 addEventListener('message',async({source,origin,data:m})=>{
@@ -39,6 +40,7 @@ send({host:'ready'});
 })();`;
 const policy = `default-src 'none'; script-src 'sha256-${createHash('sha256').update(bootstrap).digest('base64')}' blob:; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
 const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Game</title></head><body><div id="game"></div><script>${bootstrap}</script></body></html>`;
+// The pages of released versions stay in the folder: an app that is still open after an update asks for its own.
 const hash = createHash('sha256').update(html).digest('hex').slice(0, 20), folder = new URL(`assets/weekly-game/host/${hash}/`, root);
 await mkdir(folder, { recursive: true });
 await writeFile(new URL('index.html', folder), html);
