@@ -15,8 +15,8 @@ import { drawPart, drawWhole, trustedEyes } from "./parts.js";
 import { drawSymbols, particles, stickers } from "./symbols.js";
 
 const { hypot, max, min } = Math;
-/** Longest side the live picture is drawn at (the recording's size). */
-const SIDE = 1280;
+/** Longest side the live picture is drawn at (the recording's size), and on a slow phone. */
+const SIDE = 1280, SMALL_SIDE = 800;
 const ON_SKIN = new Set(["face", "forehead", "eyes", "left_eye", "right_eye", "nose", "cheeks", "left_cheek", "right_cheek", "mouth", "chin"]);
 const linearColor = (hex) => [1, 3, 5].map((i) => toLinear(parseInt(hex.slice(i, i + 2), 16) / 255));
 const tintOf = (recipe) => (recipe.semantic_effects || []).find((effect) => effect.target === "face_skin" && effect.operation === "tint" && (effect.amount ?? 1) > 0) || null;
@@ -71,7 +71,7 @@ export async function createMadeFilter(filter, { signal } = {}) {
 /** Null where this browser can't draw the filter (no WebGL). `art`: its drawing, an ImageBitmap or a canvas. */
 export function createRecipeRenderer({ recipe, art = null, person = null } = {}) {
     const wants = plan(recipe);
-    let picture = null, losses = 0;
+    let picture = null, losses = 0, side = SIDE;
     if (wants.picture && !(picture = createPicture())) return null;
     const made = new MadeFace(), warp = wants.layer && new HeadWarp(wants.layer), worn = wants.layer && art ? layerArt(wants.layer, art) : null;
     if (wants.layer && !worn) { picture?.destroy(); return null; }
@@ -155,7 +155,7 @@ export function createRecipeRenderer({ recipe, art = null, person = null } = {})
             picture = (losses += 1) < 3 ? createPicture() : null;
             if (!picture) return false;
         }
-        const crop = centerCrop(video.videoWidth, video.videoHeight, width / height), scale = preview ? min(1, SIDE / max(width, height), crop.height / height) : 1;
+        const crop = centerCrop(video.videoWidth, video.videoHeight, width / height), scale = preview ? min(1, side / max(width, height), crop.height / height) : 1;
         const size = { width: max(1, Math.round(width * scale)), height: max(1, Math.round(height * scale)) }, faces = place(main, others, video, size.width, size.height, mirrored);
         const mask = wants.person ? person?.mask(time, { crop, video, mirrored, still: !preview }) ?? null : null;
         const shown = {
@@ -175,8 +175,12 @@ export function createRecipeRenderer({ recipe, art = null, person = null } = {})
         /** For tests and the slow-phone check: waits for the picture to be drawn. */
         finish() { picture?.finish(); },
         get failed() { return wants.picture && !picture; },
-        /** A slow phone: leaves out what costs most, when there is something to leave out. */
-        lighten() { return false; },
+        /** A slow phone: the live picture is drawn smaller, once. False when there is nothing left to save. */
+        lighten() {
+            if (!wants.picture || side === SMALL_SIDE) return false;
+            side = SMALL_SIDE;
+            return true;
+        },
         /**
          * Draws the filter on `ctx`, which is over the video (`preview`) or
          * holds a frame of it. `main` and `others` are the tracker's faces;

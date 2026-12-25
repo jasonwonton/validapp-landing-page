@@ -53,13 +53,15 @@ export class HeadWarp {
     constructor(layer) { this.layer = layer; this.strength = 0; this.at = null; this.held = null; }
     /**
      * `face`: the MadeFace; `eyes`: its eyeFrame in the picture (null: nobody);
-     * `time` in seconds, or null for a picture that is kept: no fading there.
+     * `time` in seconds, or null for a picture that is kept: it has the layer
+     * as the live picture has it now, or, with none running, in full.
      */
     place(face, eyes, { mirror = false, time = null, now = time } = {}) {
         const { template, rigid, holes } = this.layer, seen = eyes && now - face.seenAt <= FADE.hold;
         const measured = eyes && face.points(eyes, { mirror, rigid }), live = measured && liveVertices(template, measured, rigid);
         const mesh = live && unfolded(template, live), target = mesh && seen ? shownAt(face.yaw, mesh.folded) : 0;
-        if (time === null) { if (!mesh || target <= .01) return null; } else {
+        const kept = this.at !== null && now - this.at < .5 ? this.strength : target;
+        if (time === null) { if (!mesh || kept <= .01) return null; } else {
             const step = this.at === null ? 1 : clamp(time - this.at, 0, .2) / FADE.seconds;
             this.at = time; this.strength += clamp(target - this.strength, -step, step);
             if (!mesh || this.strength <= .01) return null;
@@ -69,7 +71,7 @@ export class HeadWarp {
         const ring = (name) => { const points = region(measured, name); return new Float32Array([...points, points[0]].flatMap((p) => [p.x, p.y])); };
         const xs = measured.map((p) => p.x), ys = measured.map((p) => p.y), x = Math.min(...xs), y = Math.min(...ys);
         return {
-            vertices, order: new Uint16Array(mesh.triangles.flat()), folded: mesh.folded, strength: time === null ? target : this.strength, holes, rigid, eyes,
+            vertices, order: new Uint16Array(mesh.triangles.flat()), folded: mesh.folded, strength: time === null ? kept : this.strength, holes, rigid, eyes,
             rings: { left: ring("left_eye"), right: ring("right_eye"), lips: ring("inner_lips") },
             rect: { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y },
         };

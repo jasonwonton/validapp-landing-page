@@ -264,7 +264,7 @@ export function createLensEngine({ video, lenses = LENSES, sampleRate = 20, anal
         gaps.push(gap);
         if (gaps.length < SMOOTHING_WINDOW) return;
         tickMs = median(gaps); gaps = [];
-        // Smooth skin goes first, then what stands behind the person, then the filter.
+        // Smooth skin goes first, then the filter's own size, then the filter.
         if (tickMs <= SMOOTHING_FRAME_MS) madeSlow = 0;
         else if (smoothing) stopSmoothing();
         else if (made && tickMs > SLOW_FRAME_MS && !made.lighten() && (madeSlow += 1) > 1) takeOffMade();

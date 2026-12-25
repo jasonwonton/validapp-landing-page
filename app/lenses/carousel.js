@@ -22,7 +22,10 @@ export function leadingRestOffset({ index, entries, width, gap = 8 }) {
     return inset - gap;
 }
 
-export function createLensCarousel({ container, lenses, onSelect, selected = 'original', swipeTarget = null, onExplore = null, onMakeFilter = null, haptic = kind => window.ValidPreferences?.haptic?.(kind) }) {
+/** A made filter's tile held this long opens what it has; a finger that moves more is scrolling. */
+const HOLD_MS = 500, HOLD_TRAVEL = 10;
+
+export function createLensCarousel({ container, lenses, onSelect, selected = 'original', swipeTarget = null, onExplore = null, onMakeFilter = null, onHold = null, haptic = kind => window.ValidPreferences?.haptic?.(kind) }) {
     let items = [...lenses], current = selected, loadingId = null, busy = false, disabled = false, making = null, justMade = null;
     const root = document.createElement('div');
     root.className = 'lens-carousel';
@@ -125,7 +128,8 @@ export function createLensCarousel({ container, lenses, onSelect, selected = 'or
         const changed = id !== current;
         current = id;
         sync();
-        if (changed) { haptic('light'); onSelect?.(id, { source }); }
+        // A made filter buzzes once it is on (made-filters.js), as on the iPhone.
+        if (changed) { if (items.find(lens => lens.id === id).kind !== 'recipe') haptic('light'); onSelect?.(id, { source }); }
     }
 
     function cycle(offset) {
@@ -136,12 +140,40 @@ export function createLensCarousel({ container, lenses, onSelect, selected = 'or
 
     track.addEventListener('click', event => {
         const button = event.target.closest('.lens-carousel-item');
-        if (!button) return;
+        // The lift after a hold is no tap.
+        if (!button || held && event.detail) return;
         if (button.matches('[data-lens-explore]')) { if (!disabled) onExplore(); }
         else if (button.matches('[data-lens-make]')) { if (!disabled) onMakeFilter(); }
         else if (button.matches('[data-lens-making]')) button.scrollIntoView({ inline: 'center', block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
         else select(button.dataset.lensId);
     });
+
+    // Held (or its context menu, which a keyboard opens too): the made filter's own menu.
+    // Once a press: a phone sends its own context menu for the same one.
+    let holding = null, held = false;
+    const letGo = () => { clearTimeout(holding); holding = null; };
+    function hold(button) {
+        letGo();
+        const lens = items.find(item => item.id === button.dataset.lensId);
+        if (!lens || disabled || held) return;
+        held = true;
+        haptic('medium'); onHold(lens);
+    }
+    if (onHold) {
+        let from = null;
+        track.addEventListener('pointerdown', event => {
+            letGo(); held = false; from = { x: event.clientX, y: event.clientY };
+            const button = event.isPrimary && event.button === 0 && event.target.closest('.is-made');
+            if (button) holding = setTimeout(() => hold(button), HOLD_MS);
+        });
+        track.addEventListener('keydown', () => { held = false; });
+        track.addEventListener('pointermove', event => { if (holding && Math.hypot(event.clientX - from.x, event.clientY - from.y) > HOLD_TRAVEL) letGo(); });
+        for (const type of ['pointerup', 'pointercancel', 'scroll']) track.addEventListener(type, letGo);
+        track.addEventListener('contextmenu', event => {
+            const button = event.target.closest('.is-made');
+            if (button) { event.preventDefault(); hold(button); }
+        });
+    }
 
     // Swipe on the preview: at least 44 px sideways and clearly more sideways
     // than vertical, as on iOS (translation > 44, |x| > |y| * 1.35).
@@ -185,13 +217,16 @@ export function createLensCarousel({ container, lenses, onSelect, selected = 'or
             const had = items.find(lens => lens.kind === 'recipe')?.id, now = next.find(lens => lens.kind === 'recipe')?.id;
             // The one that was being made: an orange ring for a moment, as it lands.
             if (now && now !== had && Date.now() - finishedAt < 4000) { justMade = now; clearTimeout(landed); landed = setTimeout(() => { justMade = null; sync(false); }, 2000); }
-            items = [...next]; if (!items.some(lens => lens.id === current)) current = items[0]?.id ?? 'original'; render(); },
+            items = [...next];
+            if (!items.some(lens => lens.id === current)) current = items[0]?.id ?? 'original';
+            render();
+        },
         setSelected(id) { current = id; sync(); },
         /** `busy`: the model is still loading; `lensId`: the lens waiting on it. */
         setLoading(isBusy, lensId = null) { busy = Boolean(isBusy); loadingId = lensId; sync(false); },
         setDisabled(value) { disabled = Boolean(value); sync(false); },
         destroy() {
-            clearTimeout(landed);
+            clearTimeout(landed); letGo();
             resize?.disconnect();
             if (swipeTarget) {
                 swipeTarget.classList.remove('lens-swipe-surface');

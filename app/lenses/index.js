@@ -80,7 +80,7 @@ export function attachSkinSmoothing({ video, isMirrored }) {
     return smoothingSupport() ? attachOverlay({ video, isMirrored }) : null;
 }
 
-export function attachCameraLenses({ stage, video, isMirrored = () => video.classList.contains('mirrored'), engineOptions = {}, onExplore = null, onMakeFilter = null, made = null }) {
+export function attachCameraLenses({ stage, video, isMirrored = () => video.classList.contains('mirrored'), engineOptions = {}, onExplore = null, onMakeFilter = null, onHold = null, made = null }) {
     const overlay = attachOverlay({ video, isMirrored, engineOptions });
     const { engine } = overlay;
     const slot = document.createElement('div');
@@ -91,7 +91,7 @@ export function attachCameraLenses({ stage, video, isMirrored = () => video.clas
     let restoring = true;
 
     const carousel = createLensCarousel({
-        container: slot, lenses: engine.lenses, selected: kept?.on ? kept.lens.id : lastLensId, swipeTarget: stage, onExplore, onMakeFilter,
+        container: slot, lenses: engine.lenses, selected: kept?.on ? kept.lens.id : lastLensId, swipeTarget: stage, onExplore, onMakeFilter, onHold: onHold && (lens => onHold(lens.filter)),
         onSelect: id => { if (id !== engine.madeLens?.id) lastLensId = id; void engine.setLens(id); },
     });
 

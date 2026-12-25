@@ -40,7 +40,10 @@ export const HOLES = Object.freeze({
     eyes: { regions: ["left_eye", "right_eye"], dilate: .02, feather: .09 },
     mouth: { regions: ["inner_lips"], dilate: -.065, feather: .04 },
 });
-export const FADE = Object.freeze({ yawStart: .45, yawEnd: .72, hold: .25, seconds: .15, folded: .12 });
+// The iPhone holds a missed face .25 s, looking 30 times a second. Here a look
+// is answered up to .15 s late and may be a tenth of a second from the next, so
+// it holds as long as the camera's own lenses do.
+export const FADE = Object.freeze({ yawStart: .45, yawEnd: .72, hold: .4, seconds: .15, folded: .12 });
 export const SHADING = Object.freeze({ amount: .85, relief: 1.6, core: .88 });
 
 // head-template-v2 is that face at .55 of its size, lower on a bigger square.
@@ -91,12 +94,19 @@ export function affine([a, b, c], [p, q, r]) {
 const apply = (m, { x, y }) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
 const anchors = (points) => ["left_eye", "right_eye", "nose"].map((name) => mean(region(points, name)));
 
+// The top of the nose's outline is on the bridge, between its last two points.
+// Measured on a live face it comes out above both, and the mesh would cross
+// itself there: a hairline down the nose. It is kept in its place instead.
+const NOSE_TOP = { at: RANGE.nose[0] + 2, after: RANGE.nose_crest[1] - 2, part: (.551 - .5283) / (.57 - .5283) };
+
 /** Every corner of the template's mesh on a live face. `rigid`: a worn object keeps its shape. */
 export function liveVertices(template, measured, rigid = false) {
     const map = measured?.length === COUNT && affine(anchors(template.points), anchors(measured));
     if (!map) return null;
     if (rigid) return template.vertices.map((p) => apply(map, p));
-    return spread(template, [...measured.slice(0, COUNT - 2), ...template.forehead.map((p) => apply(map, p))], template.frame.map((p) => apply(map, p)));
+    const own = measured.slice(0, COUNT - 2), [above, below] = [own[NOSE_TOP.after], own[NOSE_TOP.after + 1]];
+    own[NOSE_TOP.at] = { x: above.x + (below.x - above.x) * NOSE_TOP.part, y: above.y + (below.y - above.y) * NOSE_TOP.part };
+    return spread(template, [...own, ...template.forehead.map((p) => apply(map, p))], template.frame.map((p) => apply(map, p)));
 }
 
 const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
