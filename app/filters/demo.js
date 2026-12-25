@@ -6,9 +6,12 @@
 //             pieces (its stages, one a second) | stuck (never done) | undrawable (a kind this browser can't draw)
 //   &filterlook=none | slow | refused | person | mask | sticker | background | filter    what a picture would become (a hat to wear)
 //   &filterlost=1     the first start's answer is lost on the way back
-//   &filterfail=rename | remove | share    that call fails
 //   &filtermatch=0    no "Ready now" filters
+//   &filtermany=N     N more filters in Explore, and &filterpage=N how many a page holds
+//   &filterfail=browse,yours    these calls fail; __demoFilters.fail says how, by name:
+//                               { shareToExplore: { status: 422, message: "…" } }, until it is deleted
 // window.__demoFilters.offline = true: no call gets through.
+// window.__demoFilters.age = N: every job is N milliseconds old, until it is null again.
 // Jobs and tries are kept in sessionStorage, so a reload finds them.
 // Drawings are "demo:<name>" addresses that demo-art.js paints.
 import { DailyLimitReached } from "./api.js";
@@ -66,8 +69,16 @@ function filters() {
             { colors: ["#FFE066", "#5B4BC4"], listed: { category: "stickers", wears: 35 } }),
         // Hair color needs a hair mask the web doesn't have: never offered.
         saved(6, "Blue hair", { schema_version: 7, semantic_effects: [{ target: "hair", operation: "tint", color: "#2A6FFF", amount: 0.8, radius: 0.02 }] }, { renderer: 5, listed: { wears: 999 } }),
+        saved(7, "Frosty", { saturation: 0.8, brightness: 0.06, wash_opacity: 0.16, particle_kind: "sparkle", particle_color: "#E8F6FF", particle_count: 20, particle_size: 0.02, particle_speed: 0.3 },
+            { colors: ["#D6F0FF", "#5B9BD5"], listed: { category: "spooky", wears: 164, posts: 3, maker: { identity_id: uuid(902), username: "sam_draws" } } }),
+        saved(8, "Paper hearts", { sticker_kind: "heart", sticker_color: "#FF7AA8", sticker_count: 8, sticker_size: 0.08, sticker_orbit_radius: 0.22, sticker_speed: 0.4 },
+            { colors: ["#FFC2D6", "#E0457B"], listed: { category: "stickers", wears: 1204, posts: 31 } }),
+        saved(9, "Old movie", { saturation: 0, contrast: 1.15, vignette_intensity: 0.5 }, { colors: ["#E8E3D8", "#4A4640"], listed: { category: "characters", wears: 1, posts: 0 } }),
     ];
 }
+/** Plain color filters, for a list long enough to scroll. */
+const more = (count) => Array.from({ length: count }, (_, index) => saved(100 + index, `Color ${index + 1}`, { saturation: 1.1 + (index % 5) / 10, wash_opacity: 0.12 },
+    { minutes: 9_000 + index, colors: [`#${((index * 47 + 90) % 200 + 40).toString(16)}C8F0`, `#4060${((index * 31) % 180 + 60).toString(16)}`], listed: { category: "makeup", wears: Math.max(0, 30 - index) } }));
 
 const KEPT = "valid:demo.filters";
 /** The jobs and tries of this address, from before a reload. */
@@ -87,10 +98,12 @@ function demo() {
     if (state) return state;
     const query = new URLSearchParams(location.search), god = query.get("filtergod") === "1", limit = god ? 25 : 3, before = kept();
     state = {
-        rows: filters(), jobs: new Map(before?.jobs), calls: [], god, limit, next: 50,
+        rows: [...filters(), ...more(Number(query.get("filtermany")) || 0)], jobs: new Map(before?.jobs), calls: [], god, limit, next: 50,
         remaining: before?.remaining ?? Math.min(limit, query.has("filtertries") ? Number(query.get("filtertries")) : limit),
+        pageSize: Number(query.get("filterpage")) || Infinity,
+        fail: Object.fromEntries((query.get("filterfail") || "").split(",").filter(Boolean).map((name) => [name, {}])),
         outcome: query.get("filterjob") || "ready", matches: query.get("filtermatch") !== "0",
-        look: query.get("filterlook") || "wear", lost: query.get("filterlost") === "1" && !before, fails: query.get("filterfail"), offline: false,
+        look: query.get("filterlook") || "wear", lost: query.get("filterlost") === "1" && !before, offline: false, age: null,
     };
     for (const n of [3, 4]) Object.assign(state.rows[n - 1], { mine: true });
     if (typeof window !== "undefined") window.__demoFilters = state;
@@ -102,8 +115,17 @@ const refusal = (message, status) => Object.assign(new Error(message), { status,
 export function demoFiltersAPI() {
     const server = demo();
     const answer = async (ms) => { await wait(ms); if (server.offline) throw refusal("You're offline.", 0); };
-    const log = (name, detail) => { server.calls.push({ name, detail }); return answer(120); };
-    const failing = (name) => { if (server.fails === name) throw refusal("Something went wrong. Please try again.", 500); };
+    const log = async (name, detail) => {
+        server.calls.push({ name, detail });
+        await answer(120);
+        const failure = server.fail[name];
+        if (failure) throw refusal(failure.message || "Service unavailable", failure.status || 503);
+    };
+    /** One page of rows. As on the server, what a browser can't draw is left out after the page is cut: a page can be short, or empty with more behind it. */
+    const cut = (rows, offset) => ({
+        filters: rows.slice(offset, offset + server.pageSize).map(read).filter((row) => wearable(row.filter)),
+        nextOffset: offset + server.pageSize < rows.length ? offset + server.pageSize : null,
+    });
     const find = (id) => server.rows.find((row) => row.filter.id === String(id).toLowerCase());
     const read = (row) => ({ ...row, filter: parseSavedFilter(row.filter) });
     const balance = () => ({ requiresTry: true, dailyLimit: server.limit, remaining: server.remaining, resetAt: midnight(), godMode: server.god, upgradeAvailable: !server.god });
@@ -138,7 +160,7 @@ export function demoFiltersAPI() {
             const job = server.jobs.get(jobId), outcome = server.outcome;
             if (!job) throw refusal("Filter generation was not found.", 404);
             const open = { status: "running", filter: null, progress: null, error: null, refusalKind: null, refusalReason: null };
-            const age = Date.now() - job.startedAt;
+            const age = server.age ?? Date.now() - job.startedAt;
             if (outcome === "pieces" && age < 12_000) {
                 if (age < 3_000) return { ...open, status: "queued" };
                 return { ...open, progress: { recipe: true, approved: age < 6_000 ? 0 : age < 9_000 ? 1 : 2, total: 2 } };
@@ -160,7 +182,7 @@ export function demoFiltersAPI() {
         },
         async cancelJob(jobId) { await log("cancelJob", jobId); server.jobs.delete(jobId); server.remaining += 1; keep(); return "cancelled"; },
         async recordTryOn(jobId, durationMs) { await log("recordTryOn", { jobId, durationMs }); },
-        async rename(filter, name) { await log("rename", name); failing("rename"); const row = find(filter.id); row.filter.name = row.filter.recipe.name = name; return read(row).filter; },
+        async rename(filter, name) { await log("rename", name); const row = find(filter.id); row.filter.name = row.filter.recipe.name = name; return read(row).filter; },
         async mine() { await log("mine"); return server.rows.filter((row) => row.mine).map((row) => read(row).filter); },
         async shared(token) {
             await log("shared", token);
@@ -170,22 +192,22 @@ export function demoFiltersAPI() {
             if (!wearable(filter)) throw refusal("Update the app to use this filter.", 409);
             return filter;
         },
-        async remove(filterId) { await log("remove", filterId); failing("remove"); server.rows = server.rows.filter((row) => row.filter.id !== filterId); },
+        async remove(filterId) { await log("remove", filterId); server.rows = server.rows.filter((row) => row.filter.id !== filterId); },
         async event(filterId, kind, where) { await log("event", { filterId, kind, where }); },
         async browse({ tab = "popular", category, search, offset = 0 } = {}) {
             await log("browse", { tab, category, search, offset });
             const words = (search || "").trim().toLowerCase();
             const rows = server.rows.filter((row) => (!row.mine || row.state === "listed") && (!category || row.category === category) && (!words || row.filter.name.toLowerCase().includes(words)));
-            if (tab === "popular") rows.sort((a, b) => b.wears - a.wears);
-            return { filters: rows.map(read).filter((row) => wearable(row.filter)), nextOffset: null };
+            rows.sort(tab === "popular" ? (a, b) => b.wears - a.wears : (a, b) => b.filter.created_at.localeCompare(a.filter.created_at));
+            return cut(rows, offset);
         },
         async filterPage(filterId) { await log("filterPage", filterId); const row = find(filterId); if (!row) throw refusal("That filter isn't available.", 404); return read(row); },
         async countWear(filterId) { await log("countWear", filterId); },
         async report(filterId, reason) { await log("report", { filterId, reason }); },
         async matches(prompt) { await log("matches", prompt); return server.matches ? server.rows.slice(0, 2).map(read) : []; },
-        async yours() { await log("yours"); return { filters: server.rows.filter((row) => row.mine).map(read), nextOffset: null }; },
+        async yours({ offset = 0 } = {}) { await log("yours", { offset }); return cut(server.rows.filter((row) => row.mine), offset); },
         async shareState(filterId) { await log("shareState", filterId); const row = find(filterId); return { state: row.state, shareable: true, wears: row.wears, posts: row.posts }; },
-        async shareToExplore(filterId) { await log("shareToExplore", filterId); failing("share"); const row = find(filterId); row.state = "listed"; return { state: "listed", shareable: true, wears: row.wears, posts: row.posts }; },
+        async shareToExplore(filterId) { await log("shareToExplore", filterId); const row = find(filterId); row.state = "listed"; return { state: "listed", shareable: true, wears: row.wears, posts: row.posts }; },
         async unshare(filterId) { await log("unshare", filterId); find(filterId).state = "none"; return { state: "none", shareable: true }; },
     };
 }

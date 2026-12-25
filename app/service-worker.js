@@ -871,6 +871,7 @@ async function presentPush(payload) {
         url.searchParams.delete("notification");
         url.searchParams.set("tab", tab);
         url.searchParams.set("open", open);
+        if (type === "camera_filter_ready" && payload.data?.filter_id) url.searchParams.set("made", payload.data.filter_id);
     }
     const data = { url: url.href, type };
     const title = payload.title || "Valid";

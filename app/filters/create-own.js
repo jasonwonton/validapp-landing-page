@@ -12,7 +12,7 @@ const NOTE = "Anyone on Valid can find and wear it. Turn it off any time.";
 
 /** Its little picture on a mint plate, or its colors where it has none. */
 export function filterPicture(filter, name = "") {
-    const colors = el("i", { class: "filter-colors" }), plate = el("span", { class: `filter-plate ${name}`, "aria-hidden": "true" }, colors);
+    const colors = el("i", { class: "maker-colors" }), plate = el("span", { class: `maker-plate ${name}`, "aria-hidden": "true" }, colors);
     setRuntimeStyles(colors, { background: `linear-gradient(135deg, ${filter.colors[0]}, ${filter.colors[1]})` });
     if (/^https:/.test(filter.iconURL || "")) {
         const image = el("img", { alt: "", decoding: "async" });
@@ -29,23 +29,23 @@ const countsLine = ({ state, wears, posts }) => {
 };
 /** "Show in Explore", for a filter just made. Nothing where the server has no Explore, or the filter can't be shown. */
 export function exploreSwitch({ api }, filterId) {
-    const row = el("div", { class: "filter-explore-row", hidden: true });
+    const row = el("div", { class: "maker-explore-row", hidden: true });
     let state = null, working = false;
-    const note = el("span", { class: "filter-explore-note" }), counts = el("span", { class: "filter-match-wears" });
-    const control = el("button", { class: "filter-switch", role: "switch", "aria-label": "Show in Explore", on: { click: () => void change() } }, el("i"));
-    const id = `filter-explore-${filterId}`;
+    const note = el("span", { class: "maker-explore-note" }), counts = el("span", { class: "maker-match-wears" });
+    const control = el("button", { class: "maker-switch", role: "switch", "aria-label": "Show in Explore", on: { click: () => void change() } }, el("i"));
+    const id = `maker-explore-${filterId}`;
     note.id = id;
     control.setAttribute("aria-describedby", id);
     function draw(message = null) {
         row.hidden = !state || (state.state !== "removed" && !state.shareable);
         if (row.hidden) return;
-        if (state.state === "removed") return void row.replaceChildren(el("p", { class: "filter-explore-note", text: "This filter can't be shown in Explore." }));
+        if (state.state === "removed") return void row.replaceChildren(el("p", { class: "maker-explore-note", text: "This filter can't be shown in Explore." }));
         control.setAttribute("aria-checked", String(state.state === "listed"));
         control.disabled = working;
         note.textContent = message || NOTE;
         counts.textContent = countsLine(state);
         counts.hidden = !counts.textContent;
-        if (!control.isConnected || !row.firstChild) row.replaceChildren(el("div", {}, el("span", { class: "filter-explore-title", text: "Show in Explore", on: { click: () => control.click() } }), note, counts), control);
+        if (!control.isConnected || !row.firstChild) row.replaceChildren(el("div", {}, el("span", { class: "maker-explore-title", text: "Show in Explore", on: { click: () => control.click() } }), note, counts), control);
     }
     async function change() {
         if (working || !state) return;
@@ -66,8 +66,8 @@ export function exploreSwitch({ api }, filterId) {
 }
 
 /** The link, through the phone's own share sheet or copied. `made`: just made, so it has the Explore switch. */
-export const shareOptions = (context, filter, { made = false } = {}) => smallSheet("filter-share", (done, id) => {
-    const said = el("p", { class: "filter-share-said", role: "status", hidden: true });
+export const shareOptions = (context, filter, { made = false } = {}) => smallSheet("maker-share", (done, id) => {
+    const said = el("p", { class: "maker-share-said", role: "status", hidden: true });
     const say = (text) => { said.textContent = text; said.hidden = !text; };
     const shared = () => void context.api.event(filter.id, "shared").catch(() => {});
     const open = async () => {
@@ -77,16 +77,16 @@ export const shareOptions = (context, filter, { made = false } = {}) => smallShe
         try { await navigator.clipboard.writeText(filter.shareURL); shared(); say("Link copied."); } catch (error) { say(userMessage(error)); }
     };
     return [
-        el("div", { class: "filter-share-title" }, el("h2", { id, class: "filter-title", tabindex: "-1", text: "Share filter" }), el("button", { class: "filter-back", icon: "close", "aria-label": "Close", on: { click: () => done() } })),
-        el("div", { class: "filter-share-card" }, filterPicture(filter, "filter-share-art"), el("div", {}, el("span", { class: "filter-share-kind", text: "Filter" }), el("span", { class: "filter-share-name", text: filter.name }))),
+        el("div", { class: "maker-share-title" }, el("h2", { id, class: "maker-title", tabindex: "-1", text: "Share filter" }), el("button", { class: "maker-back", icon: "close", "aria-label": "Close", on: { click: () => done() } })),
+        el("div", { class: "maker-share-card" }, filterPicture(filter, "maker-share-art"), el("div", {}, el("span", { class: "maker-share-kind", text: "Filter" }), el("span", { class: "maker-share-name", text: filter.name }))),
         navigator.share && el("p", { text: "Choose an app for this filter link." }), navigator.share && action("Open share sheet", () => void open()),
         quiet("Copy link", () => void copy()), said, made && context.getConfig?.()?.camera_filter_directory_enabled === true && exploreSwitch(context, filter.id)];
 });
 
 /** Resolves the filter with its new name, or null. */
-export const renameFilter = (context, filter) => smallSheet("filter-rename", (done, id) => {
+export const renameFilter = (context, filter) => smallSheet("maker-rename", (done, id) => {
     let working = false;
-    const field = el("textarea", { id: `${id}-field`, rows: "1", maxlength: String(LONGEST_NAME), enterkeyhint: "done" }), problem = el("p", { class: "filter-count", role: "status", hidden: true });
+    const field = el("textarea", { id: `${id}-field`, rows: "1", maxlength: String(LONGEST_NAME), enterkeyhint: "done" }), problem = el("p", { class: "maker-count", role: "status", hidden: true });
     field.value = filter.name;
     const save = action("Save name", () => void submit());
     const draw = () => {
@@ -110,13 +110,13 @@ export const renameFilter = (context, filter) => smallSheet("filter-rename", (do
     field.addEventListener("input", draw);
     field.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); void submit(); } });
     draw();
-    return [el("h2", { id, class: "filter-title", tabindex: "-1", text: "Rename filter" }), el("label", { class: "filter-count", for: field.id, text: "Filter name" }), field, problem, save, quiet("Go back", () => done())];
+    return [el("h2", { id, class: "maker-title", tabindex: "-1", text: "Rename filter" }), el("label", { class: "maker-count", for: field.id, text: "Filter name" }), field, problem, save, quiet("Go back", () => done())];
 });
 
 /** Asks first. Resolves true once it is gone. */
 export async function deleteFilter(context, filter) {
     const answer = await actionSheet({
-        title: "Delete this filter?", message: "It will be removed from your camera.", className: "filter-keep-first",
+        title: "Delete this filter?", message: "It will be removed from your camera.", className: "maker-keep-first",
         actions: [{ value: "keep", label: "Keep filter" }, { value: "delete", label: "Delete filter", destructive: true }],
     });
     if (answer !== "delete") return false;

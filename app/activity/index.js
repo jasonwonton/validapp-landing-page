@@ -90,20 +90,21 @@ export function activityEntry(item, id, index, api, at, isUnread, line, canOpen 
  * @param {(filter: "polls"|"tbhs"|"ask_me") => void} options.openInboxFilter the Feed Inbox on a filter
  * @param {(destination: object) => void} [options.openPokes] the Pokes list, once the web has one
  * @param {(destination: object) => void} [options.openForYou] For You screens
+ * @param {(destination: object) => (void|false)} [options.openFilter] the camera with a filter you made on it; false where Make a Filter is off
  * @param {() => void} options.showChats
  * @param {() => {permission: string, categories: object}} options.notificationReach
  * @param {(destination: object) => boolean} options.bannerAllowed
  */
 export function createActivityInbox({
     getAPI, demoMode = false, contactsHost, getUserId, getConfig, openScreen, closeScreen, routeTo, openChat, openInboxFilter,
-    openPokes, openForYou, getForYou, showChats, notificationReach, notifications, bannerAllowed, storage = globalThis.localStorage, now = () => new Date(),
+    openPokes, openForYou, openFilter, getForYou, showChats, notificationReach, notifications, bannerAllowed, storage = globalThis.localStorage, now = () => new Date(),
 }) {
     let people, forYou;
     const canOpen = (id, writing) => Boolean(forYou?.activityActor(id, writing));
     let demoConfig = null;
     let plans;
     const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
-    const hooks = { openPokes, openForYou };
+    const hooks = { openPokes, openForYou, openFilter };
     const bells = new Set();
     let screen = null;
     let list = null;
@@ -646,8 +647,10 @@ export function createActivityInbox({
         } else if (action.type === "hook") {
             const hook = hooks[action.name];
             // Until the web has that screen, the row stays put, as an unknown route.
-            if (typeof hook === "function") hook(destination, current);
-        } else if (action.type === "none" && !isOpen() && current()) {
+            if (typeof hook === "function" && hook(destination, current) === false) openList();
+        } else if (action.type === "none") openList();
+        function openList() {
+            if (isOpen() || !current()) return;
             // MainTabView.showInbox sends a removed post or a future
             // destination back to Activity, now in the Chats bell.
             showChats?.();

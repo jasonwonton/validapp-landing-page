@@ -1895,7 +1895,7 @@ function openChatFromElsewhere(chatId) {
 }
 
 // What a tapped push's link can carry besides its tab and chat (six7 app/services/web_push.py).
-const PUSH_LINK_PARAMS = ["notification", "open", "r", "bell", "notice_id", "tbh_request_id", "tbh_response_id", "question_answer_id",
+const PUSH_LINK_PARAMS = ["notification", "open", "made", "r", "bell", "notice_id", "tbh_request_id", "tbh_response_id", "question_answer_id",
     "submission_id", "streak_warning_id", "feedback_id", "activity_id", "comment_id", "root_comment_id", "boost_type", "target_user_id",
     "anonymous_question_id", "anonymous_answer_id", "identity_id", "post_id", "for_you_chat_id", "plan_id"];
 
@@ -3044,6 +3044,7 @@ function activityInbox() {
         openChat: openChatFromElsewhere,
         openInboxFilter: openFeedInboxFilter,
         openPokes: () => void pokes().then((module) => module.open()).catch(() => null),
+        openFilter: ({ filter_id: id }) => state.config?.enable_web_make_a_filter === true && void openCamera({ filter: { id, mine: true } }),
         showChats: () => { if (state.activePanel !== "chats") switchPanel("chats"); },
         notificationReach: () => ({
             permission: notificationPermissionState() === "allowed" && Notification.permission === "granted" ? "allowed" : "off",
@@ -4328,6 +4329,7 @@ async function openPendingSharedLink() {
         route: routeToAppURL,
         openForYouPost: (postId) => openForYouFromLink("for_you_post", { post_id: postId }, userId),
         openForYouProfile: (identityId) => openForYouFromLink("for_you_profile", { identity_id: identityId }, userId),
+        openFilter: state.config?.enable_web_make_a_filter === true ? (token) => openCamera({ filter: { token } }) : null,
     });
     if (outcome !== "retry" && api?.user?.id === userId) forgetSharedLink();
 }
@@ -10897,6 +10899,7 @@ function chatsRouteContext() {
         // Chats → Requests: the Friends store's add requests beside the invitations.
         getFriends: () => (friendsMayShow() ? friends() : null), offerAdds,
         openProfile: (person) => openClassmateProfile(person.user_id, person), safety: safetyFlows,
+        openForYouProfile: (identityId) => openForYouFromLink("for_you_profile", { identity_id: identityId }, api.user?.id), openGodMode: openGodModePitch,
         onPlay: async () => {
             if (!state.profile?.school_id) return showToast('Join a school to play the Game of the Week.');
             await openWeeklyGame({ launch: true });
@@ -10965,7 +10968,7 @@ function preloadCameraRoute() {
     return preloadRoute("chats").then((route) => (chatsRouteModule = route));
 }
 
-async function openCamera({ startsWithStory = false, day1 = null, video = null } = {}) {
+async function openCamera({ startsWithStory = false, day1 = null, video = null, filter = null } = {}) {
     if (!api.user?.id || !(chatsOn() || storiesOn())) return false;
     const status = mementosOn() ? mementoDay.status() : null;
     // CameraTabState.opening: no answer yet counts as due. The day-one step
@@ -10976,8 +10979,9 @@ async function openCamera({ startsWithStory = false, day1 = null, video = null }
     if (!route) { showToast("The camera needs a connection to load. Try again."); return false; }
     const view = route.ensureView(chatsRouteContext());
     return view.openCaptureFlow({
-        mode: mementoAvailable ? "memento" : "snap",
-        startsWithStory, mementoAvailable, day1, video,
+        // A filter to put on needs the camera that has them; today's Memento stays one tap away.
+        mode: mementoAvailable && !filter ? "memento" : "snap",
+        startsWithStory, mementoAvailable, day1, video, filter,
         inviteNumbers: contactNumbers,
         postedChatIds: () => mementoDay.postedChatIds(),
         mementoDay: () => mementoDay.status(),

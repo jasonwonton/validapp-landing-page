@@ -124,7 +124,7 @@ function createMaker(userId, api) {
         state.error = null;
         const slow = setTimeout(() => { state.creating = true; draw(); }, NOTICED_MS);
         const noticed = () => { clearTimeout(slow); if (state.creating) { state.creating = false; draw(); } };
-        document.activeElement?.matches?.(".filter-create textarea, .filter-create input") && document.activeElement.blur();
+        document.activeElement?.matches?.(".maker-create textarea, .maker-create input") && document.activeElement.blur();
         try { return await work(noticed) === true; } finally { working = false; noticed(); draw(); }
     }
     /** The tries, the first-time question, then the request; true once it is on its way. */
@@ -307,7 +307,8 @@ function createMaker(userId, api) {
     });
     tries.subscribe(draw);
 
-    const share = (filter) => context.onShare ? context.onShare(filter, { made: true }) : shareOptions(context, filter, { made: true });
+    // Only a filter just made has "Show in Explore" beside its share; one held in the row has it in its menu.
+    const share = (filter, just = { made: true }) => (context.onShare || ((...asked) => shareOptions(context, ...asked)))(filter, just);
     const maker = {
         userId,
         /** The camera open now, and who to tell. */
@@ -369,7 +370,7 @@ export function openCreate(context, { worn = null, onMade, onChanged, onDeleted 
         await ensureStyles();
         if (closed || !context.host.isConnected) return;
         const mine = makerFor(context, { onMade });
-        if (worn) return void ownFilterMenu(context, worn, { onWear: mine.wear, onShare: mine.share, onChanged, onDeleted });
+        if (worn) return void ownFilterMenu(context, worn, { onWear: mine.wear, onShare: (filter) => mine.share(filter, { made: false }), onChanged, onDeleted });
         await mine.resume();
         if (!closed) sheet = mine.open();
     })();

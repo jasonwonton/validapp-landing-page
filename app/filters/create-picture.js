@@ -46,28 +46,28 @@ export async function preparePicture(source, crop = WHOLE) {
 }
 
 /** "Use a photo", large, at the top of the sheet. */
-export const pictureTarget = ({ preparing, pick, example }) => el("div", { class: "filter-picture-target" },
-    el("button", { class: "filter-pick", disabled: preparing, "aria-label": "Use a photo", "aria-description": "Pick a photo or meme from your library.", on: { click: pick } },
-        el("span", { class: "filter-pick-mark", "aria-hidden": "true", ...(preparing ? {} : { icon: "photo-plus" }) }, preparing && spinner()),
-        el("span", { class: "filter-pick-words" }, el("span", { class: "filter-title", text: "Use a photo" }), el("span", { class: "filter-line", text: "Pick a photo or meme from your library." }))),
+export const pictureTarget = ({ preparing, pick, example }) => el("div", { class: "maker-picture-target" },
+    el("button", { class: "maker-pick", disabled: preparing, "aria-label": "Use a photo", "aria-description": "Pick a photo or meme from your library.", on: { click: pick } },
+        el("span", { class: "maker-pick-mark", "aria-hidden": "true", ...(preparing ? {} : { icon: "photo-plus" }) }, preparing && spinner()),
+        el("span", { class: "maker-pick-words" }, el("span", { class: "maker-title", text: "Use a photo" }), el("span", { class: "maker-line", text: "Pick a photo or meme from your library." }))),
     quiet("Use example picture", example, { disabled: preparing }));
 
 const thumbnail = (url) => el("img", { src: url, alt: "", decoding: "async" });
 /** Its square (a tap edits the crop) with the × that takes it away. */
-const croppable = (picture, { crop, remove }) => el("div", { class: "filter-thumb-holder" },
-    el("button", { class: "filter-thumb", "aria-label": "Edit crop", disabled: !picture.source, on: { click: crop } }, thumbnail(picture.url)),
-    el("button", { class: "filter-thumb-remove", "aria-label": "Remove picture", on: { click: remove } }, el("span", { icon: "close" })));
+const croppable = (picture, { crop, remove }) => el("div", { class: "maker-thumb-holder" },
+    el("button", { class: "maker-thumb", "aria-label": "Edit crop", disabled: !picture.source, on: { click: crop } }, thumbnail(picture.url)),
+    el("button", { class: "maker-thumb-remove", "aria-label": "Remove picture", on: { click: remove } }, el("span", { icon: "close" })));
 
 /** "Use your picture?": the consent in full, so a tap on a button is the yes. */
 export function pictureCard({ picture, count, out, use, colors, crop, remove }) {
     const softened = out ? " is-softened" : "";
-    return el("section", { class: "filter-card" },
-        el("div", { class: "filter-card-top" }, croppable(picture, { crop, remove }), el("div", { class: "filter-card-words" },
-            el("h3", { class: "filter-title", text: "Use your picture?" }),
-            el("p", { class: "filter-line", text: "Photos of people only give their colors. Add words to say what to make." }),
-            el("p", { class: "filter-line", text: "Valid sends your picture to the services we use to make and check filters." }))),
-        el("div", { class: `filter-card-buttons${softened}` }, action("Turn into a filter", use), action("Use its colors", colors, { flat: true })),
-        count && el("p", { class: "filter-count", text: count }));
+    return el("section", { class: "maker-card" },
+        el("div", { class: "maker-card-top" }, croppable(picture, { crop, remove }), el("div", { class: "maker-card-words" },
+            el("h3", { class: "maker-title", text: "Use your picture?" }),
+            el("p", { class: "maker-line", text: "Photos of people only give their colors. Add words to say what to make." }),
+            el("p", { class: "maker-line", text: "Valid sends your picture to the services we use to make and check filters." }))),
+        el("div", { class: `maker-card-buttons${softened}` }, action("Turn into a filter", use), action("Use its colors", colors, { flat: true })),
+        count && el("p", { class: "maker-count", text: count }));
 }
 
 /**
@@ -77,15 +77,15 @@ export function lookCard({ picture, look, choose, make, colors, cancel }) {
     const checking = look.phase === "checking", refusal = look.phase === "refused" ? pictureRefusal(look.reason) : null, kind = KINDS[look.kind];
     const title = checking ? "Checking your picture…" : refusal?.title || kind.title, line = checking ? null : refusal?.message || kind.line(look.noun);
     const others = look.phase === "ready" && !look.making ? look.choices.filter((one) => one !== look.kind) : [];
-    return el("section", { class: "filter-card" },
-        el("div", { class: "filter-card-top" },
-            el("div", { class: "filter-thumb-holder", "aria-hidden": "true" }, el("span", { class: "filter-thumb is-whole" }, thumbnail(picture.url)), look.phase === "ready" && el("span", { class: "filter-thumb-kind", icon: kind.icon })),
-            el("div", { class: "filter-card-words" },
-                el("div", { role: "status", class: "filter-card-words" }, el("h3", { class: `filter-title${checking ? " is-small" : ""}`, text: title }), line && el("p", { class: "filter-line", text: line })),
-                checking && el("div", { class: "filter-checking" }, spinner(), quiet("Cancel", cancel)))),
+    return el("section", { class: "maker-card" },
+        el("div", { class: "maker-card-top" },
+            el("div", { class: "maker-thumb-holder", "aria-hidden": "true" }, el("span", { class: "maker-thumb is-whole" }, thumbnail(picture.url)), look.phase === "ready" && el("span", { class: "maker-thumb-kind", icon: kind.icon })),
+            el("div", { class: "maker-card-words" },
+                el("div", { role: "status", class: "maker-card-words" }, el("h3", { class: `maker-title${checking ? " is-small" : ""}`, text: title }), line && el("p", { class: "maker-line", text: line })),
+                checking && el("div", { class: "maker-checking" }, spinner(), quiet("Cancel", cancel)))),
         refusal && action(COLORS_ONLY, colors),
-        look.phase === "ready" && look.making && el("p", { class: "filter-making-now" }, spinner(), "Making your filter…"),
-        others.length > 0 && el("div", { class: "filter-chips" }, others.map((one) => el("button", { class: "filter-chip", on: { click: () => choose(one) } }, el("span", { icon: KINDS[one].icon, "aria-hidden": "true" }), KINDS[one].title))),
+        look.phase === "ready" && look.making && el("p", { class: "maker-making-now" }, spinner(), "Making your filter…"),
+        others.length > 0 && el("div", { class: "maker-chips" }, others.map((one) => el("button", { class: "maker-chip", on: { click: () => choose(one) } }, el("span", { icon: KINDS[one].icon, "aria-hidden": "true" }), KINDS[one].title))),
         look.phase === "ready" && !look.making && action("Make it", make));
 }
 
@@ -96,10 +96,10 @@ const ADJUSTMENTS = [
 ];
 
 /** The crop, full height. Resolves the picture with its new square, or null. */
-export const cropSheet = (picture) => smallSheet("filter-crop", (done, id, content) => {
+export const cropSheet = (picture) => smallSheet("maker-crop", (done, id, content) => {
     let { source, crop } = picture, busy = false;
-    const pointers = new Map(), canvas = el("canvas", { class: "filter-crop-picture", role: "img", "aria-label": "Reference crop" }), problem = el("p", { role: "status", hidden: true });
-    const box = el("div", { class: "filter-crop-box" }, canvas), use = action("Use this crop", () => void accept()), change = el("button", { class: "filter-quiet filter-crop-change", icon: "photo", on: { click: () => void replace() } }, el("span", { text: "Change picture" }));
+    const pointers = new Map(), canvas = el("canvas", { class: "maker-crop-picture", role: "img", "aria-label": "Reference crop" }), problem = el("p", { role: "status", hidden: true });
+    const box = el("div", { class: "maker-crop-box" }, canvas), use = action("Use this crop", () => void accept()), change = el("button", { class: "maker-quiet maker-crop-change", icon: "photo", on: { click: () => void replace() } }, el("span", { text: "Change picture" }));
     const say = (text) => { problem.textContent = text; problem.hidden = !text; };
     const lock = (value) => { busy = value; use.disabled = change.disabled = value; };
     function draw() {
@@ -145,7 +145,7 @@ export const cropSheet = (picture) => smallSheet("filter-crop", (done, id, conte
     }
     const parts = [
         backTitle(id, "Crop your picture", () => done(), { after: true }), el("p", { text: "Drag to move. Pinch to zoom." }), box, problem,
-        el("div", { class: "filter-crop-steps", role: "group", "aria-label": "Fine adjustments" }, ADJUSTMENTS.map(([label, icon, by]) => el("button", { "aria-label": label, icon, on: { click: () => move(by) } }, !icon && el("i", { class: "filter-minus" })))),
+        el("div", { class: "maker-crop-steps", role: "group", "aria-label": "Fine adjustments" }, ADJUSTMENTS.map(([label, icon, by]) => el("button", { "aria-label": label, icon, on: { click: () => move(by) } }, !icon && el("i", { class: "maker-minus" })))),
         change, use];
     new ResizeObserver(() => {
         // As wide as there is room, never more than a little over half the height.

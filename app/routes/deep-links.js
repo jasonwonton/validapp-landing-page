@@ -5,7 +5,8 @@
 //   ?tbh=<token>      validapp.lol/t|tbh/<token>    → the TBH as this viewer sees it (GET /tbhs/shared/{token})
 //   ?profile=<uuid>   validapp.lol/u|profile/<id>   → the For You profile
 //   ?post=<uuid>[&s=] validapp.lol/v|post/<id>      → the For You post (s = the share's token)
-//   ?filter=<token>   validapp.lol/f|filter/<token> → kept for the camera's filters (CameraFilterDeepLinkStore)
+//   ?filter=<token>   validapp.lol/f|filter/<token> → kept for the camera's filters (CameraFilterDeepLinkStore),
+//                                                    and worn there at once where Make a Filter is on (filters/link.js)
 // A link is read once and taken out of the URL at once. A signed-out visitor's
 // link waits (a day at most) and opens for the account that signs in next; a
 // sign-out forgets it, so it never opens for a later account on this browser.
@@ -83,8 +84,10 @@ export function filterSharesKey(userId) {
     return `valid:camera-filter-shares-v2-${String(userId).toLowerCase()}`;
 }
 
+export const isFilterToken = (token) => FILTER_TOKEN.test(String(token || ""));
+
 export function rememberFilterShare(storage, userId, token) {
-    if (!userId || !FILTER_TOKEN.test(String(token || ""))) return [];
+    if (!userId || !isFilterToken(token)) return [];
     let tokens = [];
     try { tokens = JSON.parse(storage?.getItem(filterSharesKey(userId)) || "[]"); } catch (_) { tokens = []; }
     const next = [token, ...(Array.isArray(tokens) ? tokens : []).filter((item) => item !== token)].slice(0, 12);
@@ -103,10 +106,12 @@ export function rememberFilterShare(storage, userId, token) {
  * @param {(href: string) => Promise<void>} context.route the app's in-app router (routeToAppURL)
  * @param {(postId: string, shareToken?: string) => (boolean|Promise<boolean>)} [context.openForYouPost]
  * @param {(identityId: string) => (boolean|Promise<boolean>)} [context.openForYouProfile]
+ * @param {(token: string) => (void|Promise<void>)} [context.openFilter] opens the camera wearing it (only where
+ *   Make a Filter is on); without it the link is kept, and nothing opens
  * @param {Storage} [context.storage]
  * @returns {Promise<"opened"|"gone"|"retry">} opened; gone (no such link, or nothing to open it with); retry (a failed read: kept for the next sign-in or start)
  */
-export async function openLink(link, { api, userId, route, openForYouPost, openForYouProfile, storage }) {
+export async function openLink(link, { api, userId, route, openForYouPost, openForYouProfile, openFilter, storage }) {
     const owner = userId();
     if (!link || !owner) return "retry";
     const stillOwner = () => userId() === owner;
@@ -127,6 +132,8 @@ export async function openLink(link, { api, userId, route, openForYouPost, openF
         }
         if (link.kind === "filter") {
             rememberFilterShare(storage, owner, link.value);
+            // Kept already: a camera that can't open now doesn't lose it.
+            if (openFilter) await (async () => openFilter(link.value))().catch(() => {});
             return "opened";
         }
         if (link.kind === "post") {
