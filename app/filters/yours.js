@@ -82,7 +82,7 @@ export function yoursView(context, { onMake, onEdit = null, wore }) {
         rest.replaceChildren(...(reading || list.loading ? [spinner()] : mine.length ? [] : list.failed ? [
             make("p", { className: "filter-failed", role: "alert", text: SHARED.loadFailed }), action(SHARED.retry, () => void list.load(true), "is-fitted"),
         ] : others.length ? [make("p", { text: COPY.emptyLine }), makeButton()] : [
-            make("div", { className: "filter-face", "aria-hidden": "true" }, [make("img", { src: new URL("../../assets/lenses/art/heart_shades_filter_glasses.webp", import.meta.url).href, alt: "", decoding: "async" })]),
+            make("div", { className: "filter-face", "aria-hidden": "true" }, [make("img", { src: "/assets/lenses/art/heart_shades_filter_glasses.webp", alt: "", decoding: "async" })]),
             make("div", { className: "filter-empty-words" }, [make("h3", { text: COPY.emptyTitle }), make("p", { text: COPY.emptyLine })]), makeButton(),
         ]));
         end.look(made.lastElementChild);

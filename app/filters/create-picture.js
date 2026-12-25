@@ -6,7 +6,7 @@ import { action, backTitle, el, quiet, smallSheet, spinner } from "./create-shee
 import { COLORS_ONLY, pictureRefusal } from "./create-job.js";
 import { adjusted, cropPicture, cropRect, NOT_OPENED, openPicture, WHOLE } from "./picture.js";
 
-const EXAMPLE = new URL("../../assets/app/filter-example.webp", import.meta.url).href;
+const EXAMPLE = "/assets/app/filter-example.webp";
 const ACCEPT = "image/*,.heic,.heif";
 
 /** CameraFilterPictureCardCopy: each kind's name, line and mark. */

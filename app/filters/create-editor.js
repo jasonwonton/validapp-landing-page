@@ -7,9 +7,9 @@ import { lookCard, pictureCard, pictureTarget } from "./create-picture.js";
 export const LONGEST_IDEA = 240;
 const MOTH_DETAIL = "Open your mouth to spread the wings.";
 const STARTERS = [
-    ["Moon moths", "../../assets/app/filter-moth.webp", null],
-    ["Tiny crown", "../../assets/lenses/art/crown_filter_crown.webp", "crown"],
-    ["Heart shades", "../../assets/lenses/art/heart_shades_filter_glasses.webp", "heart-shades"],
+    ["Moon moths", "/assets/app/filter-moth.webp", null],
+    ["Tiny crown", "/assets/lenses/art/crown_filter_crown.webp", "crown"],
+    ["Heart shades", "/assets/lenses/art/heart_shades_filter_glasses.webp", "heart-shades"],
 ];
 
 export const blankDraft = () => ({ idea: "", detail: null, detailOpen: false, picture: null });
@@ -23,7 +23,7 @@ export const detailOf = ({ idea, detail }) => detail ?? (/moth/i.test(idea) ? MO
 export function createEditor(state, does) {
     const picture = el("div", { class: "maker-picture" }), problem = el("p", { class: "maker-problem", role: "alert", hidden: true });
     const starters = el("div", { class: "maker-starters" }, STARTERS.map(([name, art, lens]) => el("button", { class: "maker-starter", on: { click: () => (lens ? does.starter(lens) : write(name)) } },
-        el("img", { src: new URL(art, import.meta.url).href, alt: "", decoding: "async" }), el("span", { text: name }))));
+        el("img", { src: art, alt: "", decoding: "async" }), el("span", { text: name }))));
     const idea = el("textarea", { class: "maker-idea", rows: "2", maxlength: String(LONGEST_IDEA), autocapitalize: "sentences" });
     const counter = el("span", { class: "maker-counter" });
     const detail = el("input", { type: "text", class: "maker-detail-field", placeholder: "Optional detail", "aria-label": "Optional detail" });
