@@ -1,17 +1,20 @@
 import { expect, test } from "@playwright/test";
 import { modulePath } from "./fixtures/app-modules.js";
 
-async function openGame(page, { theme = "light", width = 412, board = null } = {}) {
+/** `counts`: a tap game, whose score is saved from here. The demo's own is a camera game, which is practice here. */
+async function openGame(page, { theme = "light", width = 412, board = null, counts = false } = {}) {
     await page.setViewportSize({ width, height: 915 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.goto("/app/?demo=1&signin=1&recap=off");
-    if (board) await page.evaluate(async ({ path, board }) => {
+    if (board) await page.evaluate(async ({ path, board, counts }) => {
         const { DemoAPI } = await import(path);
         DemoAPI.prototype.getWeeklyGameLeaderboard = async () => {
             if (board === "fail" && !window.boardWorks) throw new Error("Offline");
             return board === "fail" ? { unlocked: true, personal_best: 0, entries: [], me: null } : board;
         };
-    }, { path: modulePath("demo-api.js"), board });
+        const own = DemoAPI.prototype.getWeeklyGame;
+        if (counts) DemoAPI.prototype.getWeeklyGame = async function () { const featured = await own.call(this); return { ...featured, release: { ...featured.release, runtime: "web-v1", game_id: "tap-game" } }; };
+    }, { path: modulePath("demo-api.js"), board, counts });
     await page.getByRole("button", { name: /^sign in$/i }).first().click();
     await page.locator("#weeklyGameRoot [data-weekly-game-open]").click();
     return page.getByRole("dialog", { name: "Game of the Week" });
@@ -33,13 +36,21 @@ for (const [theme, width] of [["light", 412], ["dark", 412], ["light", 320]]) {
     });
 }
 
+const FEW = { unlocked: true, personal_best: 0, me: null, resets_at: "soon", entries: [{ user_id: "a", rank: 1, name: "Maya Chen", score: 9 }, { user_id: "b", rank: 2, name: "Noah", score: 4 }] };
 test("someone who hasn't played sees an open podium place and their open spot", async ({ page }) => {
-    const home = await openGame(page, { board: { unlocked: true, personal_best: 0, me: null, resets_at: "soon",
-        entries: [{ user_id: "a", rank: 1, name: "Maya Chen", score: 9 }, { user_id: "b", rank: 2, name: "Noah", score: 4 }] } });
+    const home = await openGame(page, { counts: true, board: FEW });
     await expect(home.getByRole("img", { name: "Third place: open" })).toBeVisible();
     await expect(home.locator(".game-board-spot")).toHaveText("Your spotPlay to get on the board");
     await expect(home.locator(".game-board-reset")).toHaveCount(0);
     await page.screenshot({ path: "artifacts/social/leaderboard-not-played.png", scale: "css" });
+});
+
+test("a camera game is practice here, so its board never invites this player onto it", async ({ page }) => {
+    const home = await openGame(page, { board: FEW });
+    await expect(home.getByRole("img", { name: "Third place: open" })).toBeVisible();
+    await expect(home.locator(".game-board-spot")).toHaveCount(0);
+    await page.reload(); const empty = await openGame(page, { board: { ...FEW, entries: [] } });
+    await expect(empty).toContainText("No scores yet this week"); await expect(empty).not.toContainText("take the top spot");
 });
 
 const LONG = ["Maya Chen", "Noah Williams", "Ava Patel", "Leo Park", "Zoe Diaz"].map((name, at) => ({ user_id: `p${at}`, rank: at + 1, name, score: 716 - at * 9, score_text: `0:28.${4 + at}` }));
