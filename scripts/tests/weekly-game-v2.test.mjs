@@ -138,7 +138,8 @@ test('every published camera game is here byte for byte, with a page that runs o
 
 test('the Challenges list offers every challenge the web can play, in our order',()=>{
     assert.equal(CHALLENGES.length,18);assert.deepEqual(CHALLENGES.slice(0,3).map(({release})=>release.game_id),['67-challenge','scuba','hand-ninja']);
-    assert.ok(!CHALLENGES.some(({release})=>release.game_id==='dont-laugh'));
+    // Deleted 12-24: not in the list, and none of its files here.
+    assert.ok(![...CHALLENGES.map(({release})=>release.game_id),...published.map(p=>p.game)].includes('dont-laugh'));
     const missing=CHALLENGES.filter(({release})=>!webPlayable(release)).map(({release})=>release.game_id);
     assert.deepEqual(missing,['zoo-tryouts'],'waits until the web can name a sound');
     for(const {dare,uses,sheet,release} of CHALLENGES){

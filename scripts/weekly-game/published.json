@@ -1,12 +1,5 @@
 [
   {
-    "game": "dont-laugh",
-    "sha256": "f59870705165af1a57461c14e3c01885992641213f29448e06a90308d4db0475",
-    "byte_size": 19997,
-    "camera_mode": "hand-package-v4",
-    "script_sha256": "f811ae4114cfee5d105907b39bd8b54eb48aeeebb85addd5c73c2ac267b9e03e"
-  },
-  {
     "game": "loud-duck",
     "sha256": "7878f73b20d35afab21deeb57f4718433efb3cfb2961d0b9b2882e3d0ffcf50e",
     "byte_size": 20508,
