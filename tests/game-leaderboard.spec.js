@@ -42,6 +42,30 @@ test("someone who hasn't played sees an open podium place and their open spot", 
     await page.screenshot({ path: "artifacts/social/leaderboard-not-played.png", scale: "css" });
 });
 
+const LONG = ["Maya Chen", "Noah Williams", "Ava Patel", "Leo Park", "Zoe Diaz"].map((name, at) => ({ user_id: `p${at}`, rank: at + 1, name, score: 716 - at * 9, score_text: `0:28.${4 + at}` }));
+for (const [theme, width] of [["light", 320], ["dark", 412]]) test(`a race's times stand where the numbers do, and are read out · ${theme} ${width}`, async ({ page }) => {
+    const me = { user_id: "demo-user", rank: 212, name: "Jules Rivera", score: 2, score_text: "1:39.8" };
+    const home = await openGame(page, { theme, width, board: { unlocked: true, personal_best: 2, score_text: "1:39.8", me, entries: LONG, near: [me] } });
+    await expect(home.locator(".weekly-game-home-stats strong")).toHaveText(["1:39.8", "#212"]);
+    await expect(home.locator(".game-board-place strong")).toHaveText(["0:28.5", "0:28.4", "0:28.6"]);
+    await expect(home.locator(".game-board-row strong")).toHaveText(["0:28.7", "0:28.8", "1:39.8"]);
+    await expect(home.getByRole("img", { name: "First place: Maya Chen, 0:28.4", exact: true })).toBeVisible();
+    await expect(home).not.toContainText(/points|716/);
+    expect(await home.locator("strong").evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth + 1).map((one) => one.textContent))).toEqual([]);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: `artifacts/social/leaderboard-times-${theme}-${width}.png`, scale: "css" });
+});
+
+test("a text that doesn't fit one short line leaves the number", async ({ page }) => {
+    const odd = ["", "   ", "0:28.4 or so", "0:28\n.4", 28.4];
+    const home = await openGame(page, { board: { unlocked: true, personal_best: 1200, score_text: "12345678901", me: null,
+        entries: odd.map((score_text, at) => ({ user_id: `p${at}`, rank: at + 1, name: `P${at}`, score: 50 - at, score_text })) } });
+    await expect(home.locator(".weekly-game-home-stats strong").first()).toHaveText("1,200");
+    await expect(home.locator(".game-board-place strong")).toHaveText(["49", "50", "48"]);
+    await expect(home.locator(".game-board-row strong")).toHaveText(["47", "46"]);
+    await expect(home.getByRole("img", { name: "First place: P0, 50 points", exact: true })).toBeVisible();
+});
+
 test("a leaderboard that fails to load can be retried", async ({ page }) => {
     const home = await openGame(page, { board: "fail" });
     const retry = home.getByRole("button", { name: "Retry leaderboard" });

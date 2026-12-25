@@ -32,6 +32,8 @@ screens as the iPhone app: `EasterEggWebGameView.swift`, `GameEndingBar.swift` a
   `/<game id>/heads`. A race's link is `/race/<id>?game=<game id>`; one that names no game is Late Bell's, and one with a name
   that can't be a game of ours opens no race.
 - The game's own words are drawn as they come (`readEnding`), after a check of their length.
+- Our server may send `score_text` beside a score, like a race's time (0:28.4). It stands where the number would, on the
+  board, under "Your best" and after a round, if it fits one short line (`scoreText` in `weekly-game/leaderboard.js`).
 
 ## A new version of the game
 

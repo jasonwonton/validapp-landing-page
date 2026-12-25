@@ -19,6 +19,10 @@ export function resetText(resetsAt, now = Date.now()) {
     return hours ? `Resets in ${hours}h` : `Resets in ${minutes}m`;
 }
 
+/** What a board shows for a score (iOS ScoreText): our server's own text for it where there is one, like a race's time,
+ *  in one short line. Null for anything else, and the number stands there. The number still ranks. */
+export const scoreText = text => typeof text === 'string' && text.trim() && Array.from(text).length <= 10 && !/[\n\v\f\r\x85\u2028\u2029]/.test(text) ? text : null;
+
 /** "Ana Bright" → "Ana B." so the narrow podium keeps a readable name. */
 export function shortName(name) {
     const parts = String(name || '').split(' ').filter(Boolean);
@@ -33,13 +37,13 @@ function avatar(entry) {
 function place(rank, entry, isMe) {
     const label = ['First place', 'Second place', 'Third place'][rank - 1];
     const name = entry ? (isMe ? 'You' : shortName(entry.name)) : 'Open';
-    return `<div class="game-board-place place-${rank}${entry ? '' : ' open'}" role="img" aria-label="${escape(entry ? `${label}: ${isMe ? 'You' : entry.name}, ${entry.score} points` : `${label}: open`)}">
+    return `<div class="game-board-place place-${rank}${entry ? '' : ' open'}" role="img" aria-label="${escape(entry ? `${label}: ${isMe ? 'You' : entry.name}, ${scoreText(entry.score_text) ?? `${entry.score} points`}` : `${label}: open`)}">
         <span class="game-board-photo">${entry ? avatar(entry) : '<span class="game-board-avatar">?</span>'}${rank === 1 && entry ? '<i>\u{1F451}</i>' : ''}</span>
-        <b>${escape(name)}</b><strong>${entry ? escape(entry.score) : '&nbsp;'}</strong><span class="game-board-pedestal">${rank}</span></div>`;
+        <b>${escape(name)}</b><strong>${entry ? escape(scoreText(entry.score_text) ?? entry.score) : '&nbsp;'}</strong><span class="game-board-pedestal">${rank}</span></div>`;
 }
 
 function row(entry, isMe) {
-    return `<li class="game-board-row${isMe ? ' me' : ''}"><span class="game-board-rank">${escape(entry.rank)}</span>${avatar(entry)}<span class="game-board-name">${escape(entry.name)}</span>${isMe ? '<em>You</em>' : ''}<strong>${escape(entry.score)}</strong></li>`;
+    return `<li class="game-board-row${isMe ? ' me' : ''}"><span class="game-board-rank">${escape(entry.rank)}</span>${avatar(entry)}<span class="game-board-name">${escape(entry.name)}</span>${isMe ? '<em>You</em>' : ''}<strong>${escape(scoreText(entry.score_text) ?? entry.score)}</strong></li>`;
 }
 
 export function leaderboardMarkup(board, userId, now = Date.now()) {

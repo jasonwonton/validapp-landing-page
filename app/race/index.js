@@ -3,6 +3,7 @@
 import { userMessage } from '../user-message.js';
 import { uiIcon } from '../ui-icons-more.js';
 import { gameArtMarkup } from '../weekly-game/home.js';
+import { scoreText } from '../weekly-game/leaderboard.js';
 import { shareResultFile, snapchatGlyph } from '../weekly-game/share.js';
 import { LEADERBOARD, UUID, createBridge, readEnding } from './bridge.js';
 import { HOST } from './files.js';
@@ -41,7 +42,7 @@ const accepts = (run, release) => run?.release_id === release.id && run.version 
 export function createRaceGame({ api, getProfilePhoto = () => null, getUsername = () => null, getConfig = () => null, race = null, onClose = () => {} }) {
     let dialog, frame, bridge, abort, game, release, run, token, session, timer, evidence, hadHistory = false, invite, then, haptics = {}, cards = new Map(), picture, drawnFaces;
     // Each round and each frame starts from this.
-    const FRESH = { loaded: false, completed: false, score: null, saving: false, racing: false, sharing: null, error: '', note: '', ending: null };
+    const FRESH = { loaded: false, completed: false, score: null, shown: '', saving: false, racing: false, sharing: null, error: '', note: '', ending: null };
     let is = { ...FRESH, progress: 0, restarting: '' };
     const $ = (selector) => dialog.querySelector(selector);
     const set = (change) => { Object.assign(is, change); render(); };
@@ -62,7 +63,7 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getUsername 
         const bar = $('[data-bar]');
         bar.hidden = !is.completed;
         if (!is.completed) return;
-        $('[data-score]').textContent = is.score !== null ? `Score: ${is.score}` : is.saving ? COPY.saving : COPY.unsaved;
+        $('[data-score]').textContent = is.score !== null ? `Score: ${is.shown}` : is.saving ? COPY.saving : COPY.unsaved;
         const apps = $('[data-apps]');
         apps.hidden = is.score === null;
         for (const button of apps.children) { button.disabled = Boolean(is.sharing || is.restarting); button.toggleAttribute('aria-busy', is.sharing === button.dataset.app); }
@@ -234,10 +235,10 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getUsername 
         const { signal } = abort, asked = session;
         set({ saving: true, error: '' });
         try {
-            const { score } = await api.finishWeeklyGameRun(release.id, run.run_id, evidence, { signal });
+            const { score, score_text: text } = await api.finishWeeklyGameRun(release.id, run.run_id, evidence, { signal });
             if (asked !== session || signal.aborted) return;
             if (!Number.isInteger(score) || score < 0) throw Error('score');
-            set({ saving: false, score });
+            set({ saving: false, score, shown: scoreText(text) ?? score });
         } catch { if (asked === session && !signal.aborted) set({ saving: false, error: COPY.save }); }
     }
     /** A button under the finished round, as the game named it. The game hears of a tap when what it does is for the game to say. */

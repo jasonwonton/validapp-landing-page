@@ -22,7 +22,7 @@ export const FRIENDS = { you: "Zoe", slips: true, map: 2, best: { 1: { version: 
 
 /**
  * @param {object} [server] what our server says: `live` (people may race), `home` (saved runs), `links` by id, `racers` in a
- *   room, `heads` (which photos this player may see; all of them unless named), `release`, `also` (more of the account's
+ *   room, `heads` (which photos this player may see; all of them unless named), `release`, `time` (what to show for a saved score), `also` (more of the account's
  *   games), `page` (any browser can open a link), `chat` (the one with whoever a slip is for), `before` (the server from before it knew that word)
  */
 export async function openApp(page, server = {}, { dark = false } = {}) {
@@ -46,7 +46,7 @@ export async function openApp(page, server = {}, { dark = false } = {}) {
             async getWeeklyGame() { return { release: game, games: [game, ...(said.also || [])].filter(Boolean).map((release) => ({ release, kind: "weekly" })) }; },
             async getWeeklyGameLeaderboard() { return { unlocked: true, personal_best: log.score, me: null, entries: [] }; },
             async startWeeklyGameRun(id) { log.runs++; return { release_id: id, version: 1, run_id: crypto.randomUUID(), seed: 7, ...(said.live && { live: true }) }; },
-            async finishWeeklyGameRun(id, run, evidence) { if (said.saveFails) refuse(503); log.finished.push(evidence); log.score = Math.max(log.score, evidence.score); return { score: evidence.score }; },
+            async finishWeeklyGameRun(id, run, evidence) { if (said.saveFails) refuse(503); log.finished.push(evidence); log.score = Math.max(log.score, evidence.score); return { score: evidence.score, ...(said.time && { score_text: said.time }) }; },
             async sendChatMessage(owner, chat, message) { log.sent.push({ chat, body: message.body }); return sendChatMessage.call(this, owner, chat, message); },
             async request(path, options = {}) {
                 if (/\/link-previews\?/.test(path) && /\/race\//.test(decodeURIComponent(path)) && said.card) return said.card;

@@ -66,6 +66,18 @@ test("a friend you beat gets the slip in three taps", async ({ page }) => {
     await expect(screen).toBeVisible();
 });
 
+test("a saved round shows the time our server says, and saves the number", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openApp(page, { time: "0:29.0" });
+    const { screen, game } = await play(page);
+    await race(game, 1, 29);
+    await expect(screen.locator("[data-score]")).toHaveText("Score: 0:29.0");
+    expect(await screen.locator("[data-score]").evaluate((line) => line.scrollWidth - line.clientWidth)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await said(page)).finished[0].score - 710)).toBeLessThan(3);
+    await screen.locator("[data-big]").click();
+    await expect(screen.locator("[data-score]")).toBeHidden();
+});
+
 test("the chat with whoever you beat comes first and ticked, and the game never hears of it", async ({ page }) => {
     await openApp(page, { live: true, home: FRIENDS });
     const { screen, game } = await play(page);
