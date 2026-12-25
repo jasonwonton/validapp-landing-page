@@ -245,11 +245,11 @@ let presenceLifecycle = null;
 let callListenerStarted = false;
 let quizDialog = null;
 let quizSignupClaim = null;
-async function showSchoolQuiz(destination = 'home', challenge = null, stillHere = () => true) {
+async function showSchoolQuiz(destination = 'home', challenge = null, stillHere = () => true, room = null) {
     if (!api.user?.id) return;
     if (quizDialog?.open) {
         // A result alert may replace any screen except a match that is starting or on the clock.
-        if (destination !== 'results' || quizDialog.querySelector('.sq-clock,.sq-matchup,[data-action=cancel]')) return;
+        if (destination !== 'results' || quizDialog.querySelector('.sq-clock,.sq-matchup:not(.sq-start),[data-action=cancel]')) return;
         quizDialog.close();
     }
     const sameAccount = accountScope();
@@ -259,7 +259,7 @@ async function showSchoolQuiz(destination = 'home', challenge = null, stillHere 
         if (quizSignupClaim) await quizSignupClaim;
         if (current()) await claimGuestElo(api);
         if (current() && !quizDialog?.open) {
-            quizDialog = openQuiz({api, destination, challenge, profile:openFeedRowProfile});
+            return quizDialog = openQuiz({api, destination, challenge, room, profile:openFeedRowProfile, me:()=>state.profile, config:()=>state.config});
         }
     } catch { if (current()) showToast('Could not open Smartest School.'); }
 }

@@ -65,6 +65,10 @@
 .chat-valid-card .chat-link-card .chat-card-picture.is-off { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .chat-link-card .chat-card-picture.is-off .ui-icon { width: 37.5px; height: 37.5px; --weight: 8.8; }
 .chat-card-picture > img { width: 100%; height: 118.5px; object-fit: contain; }
+/* A Smartest School challenge: one picture in light and dark. */
+.chat-valid-card .chat-link-card .chat-card-picture.is-quiz { position: relative; overflow: hidden; background: #a6efe8; color: #08090a; }
+.chat-card-picture.is-quiz > img { position: absolute; inset: 0; height: 100%; }
+.chat-valid-card .chat-link-card .chat-quiz-name { position: absolute; inset: 86px 0 auto; font-size: 20px; line-height: 1.1; text-align: center; -webkit-text-stroke: 5px #fff; paint-order: stroke; stroke-linejoin: round; }
 .chat-valid-card .chat-link-card .chat-card-avatar { display: grid; place-items: center; width: 84px; height: 84px; overflow: hidden; border: 1.5px solid #000; border-radius: 50%; background: rgb(255,178,94); color: #000; font-size: 40px; }
 .chat-card-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .chat-link-card.is-loading :is(b, .chat-card-detail) { display: block; height: 1em; height: 1lh; padding: 0; margin: 0; color: transparent; }

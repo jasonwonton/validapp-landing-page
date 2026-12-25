@@ -355,6 +355,7 @@ span.fy-owner { cursor: default; line-height: 44px; }
 }
 .fy-share-header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-bottom: -7px; }
 .fy-share-header h2 { margin: 0; font-size: 20px; line-height: 1.15; font-weight: 400; }
+.fy-share-header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; line-height: 1.15; }
 .fy-share-close { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -6px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
 .fy-share-close .fy-icon { box-sizing: content-box; width: 18.75px; height: 18.75px; padding: 7.625px; --weight: 10.5; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .fy-share-row, .fy-share-chat-row {

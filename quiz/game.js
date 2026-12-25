@@ -57,11 +57,15 @@ function standingWords({school, rank, seats, next, you, move, scope, level}) {
     };
 }
 
-export function mount(root, {request, member = false, photo, close, profile, destination = 'home', challenge: memberChallenge, returning = () => true}) {
+// friends: the member's own face and chats (app/school-quiz.js). room: the chat a challenge was opened from.
+export function mount(root, {request, member = false, photo, close, profile, friends, room, destination = 'home', challenge: memberChallenge, returning = () => true}) {
     let timer, clock, rivalTimer, generation = 0, last, active, schools = [], scope = 'school', board;
     // friend: who sent this challenge. practice: the browser's own round, when live is full.
     // told: this screen said that the challenge's maker will see the score.
     let friend, deal, practice, owned, seen, told, drawn, buzzed;
+    // sending: this game ends in the chats, with `to` picked there when it is a rematch.
+    // mate, mates: the chats a rematch can go to, from this challenge and from each row of your own.
+    let sending, mate, mates = [];
     const code = member ? memberChallenge : new URL(location.href).searchParams.get('c');
     const challenge = destination !== 'results' && UUID.test(code) ? code : null;
     if (!challenge && UUID.test(code)) owned = code;
@@ -69,8 +73,11 @@ export function mount(root, {request, member = false, photo, close, profile, des
     const endpoint = '/school-quiz/' + (member ? 'play' : 'guest');
     const post = body => request(endpoint, {
         method:'POST',body:JSON.stringify(body),
-        // Without the second word, the maker's list shows this player as Someone.
-        headers:body.op==='join'?{'X-Easter-Egg-Features':'school-quiz-cpu-elo-v1'+(body.challenge&&told?', school-quiz-results-v1':'')}:{}
+        headers:body.op==='join'?{'X-Easter-Egg-Features':['school-quiz-cpu-elo-v1',
+            // Without this word, the maker's list shows this player as Someone.
+            ...(body.challenge&&told?['school-quiz-results-v1']:[]),
+            // Five new questions, and nobody on the other side.
+            ...(sending?.to?['school-quiz-solo-v1']:[])].join(', ')}:{}
     });
     const cancelRequests = () => { clearTimeout(timer); clearTimeout(rivalTimer); generation++; };
     const stopClock = () => { clearInterval(clock?.ticker); clock = null; };
@@ -102,9 +109,10 @@ export function mount(root, {request, member = false, photo, close, profile, des
     const shareRow = (label, type = '') => `<div class="sq-share">${btn('share',label,type)}
         <button type="button" data-action="copy" aria-label="Copy link" title="Copy link">${icon(22,
         'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19',2.3)}</button></div>`;
+    const small = html => `<div class="sq-share">${html}</div>`;
     const home = () => {
         stop();
-        practice = null;
+        practice = sending = null;
         told = false;
         const mine = member && !challenge;
         screen('Smartest School', `<div class="sq-center sq-hero"><div class="sq-emblem">${logo}</div>
@@ -115,7 +123,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
             ${challenge && member ? '<small class="sq-seen"></small>' : ''}
             <small>5 questions · 10 seconds each</small>
             ${btn('join',challenge ? 'Play' : 'Play 1v1','sq-main')}
-            ${mine ? btn('board','Rankings') : ''}`);
+            ${mine ? small(btn('best','Challenge a friend')) + btn('board','Rankings') + '<div role="status"></div>' : ''}`);
         if (!seen) tally(challenge ? 'link_open' : 'open');
         seen = true;
         if (challenge) return dare();
@@ -154,18 +162,38 @@ export function mount(root, {request, member = false, photo, close, profile, des
         };
         if (!friend) {
             const slow = setTimeout(show,1200);
-            try {
-                const {challenger, target, seen, hidden} = await post({op:'rating',challenge});
-                const name = member && challenger?.name?.trim();
-                friend = {...(name && challenger),name,target,seen,hidden};
-            } catch { /* The challenge can still be played without its score. */ }
+            try { friend = await look(); } catch { /* The challenge can still be played without its score. */ }
             clearTimeout(slow);
+            // Your own link, once someone has played it, is a list of scores.
+            if (friend?.mine && friend.plays && token === generation) {
+                owned = challenge;
+                return results();
+            }
         }
         show();
     }
+    // Who sent this challenge, and the score to beat.
+    async function look() {
+        const named = (challenger, rest) => {
+            const name = member && challenger?.name?.trim();
+            return {...(name && challenger),name,...rest};
+        };
+        if (member) try {
+            const {challenger, score, seen, hidden, mine, plays, entries = []} =
+                await request(`/school-quiz/scores?challenge=${challenge}${room ? '&room='+encodeURIComponent(room) : ''}`,{quietDiagnostics:true});
+            if (!Number.isInteger(score)) throw score;
+            // A rematch needs a chat to go to: the one this was opened from, or the maker's own.
+            if (friends && !mine && [challenger,...entries].some(p=>p?.user_id)) {
+                friends.find({room,user:challenger?.user_id}).then(chat=>{ mate = chat; }).catch(()=>{});
+            }
+            return named(challenger,{target:score,seen,hidden,mine,plays});
+        } catch { /* An older server only knows the score to beat. */ }
+        const {challenger, target, seen, hidden} = await post({op:'rating',challenge});
+        return named(challenger,{target,seen,hidden});
+    }
     function error(err, retry) {
         if (err.status === 409) {
-            screen('Smartest School','<div class="sq-center"><h2>Match in progress</h2></div>'+btn('again','Resume match','sq-main'));
+            screen('Smartest School','<div class="sq-center"><h2>Match in progress</h2></div>'+btn(retry==='set'?retry:'again','Resume match','sq-main'));
             return;
         }
         const missing = err.status === 404;
@@ -193,8 +221,15 @@ export function mount(root, {request, member = false, photo, close, profile, des
     function classmate(person, fallback, elo, award) {
         return `<div>${award || avatar(person)}<span>${esc(person.name || fallback)}</span>${elo}</div>`;
     }
+    // Your own face beside a friend's. Both come from what this member can already see.
+    const facing = (theirs, middle, awards = [], type = '') => `<div class="sq-scores${type}">
+        ${classmate({profile_picture_url:friends?.me()?.profile_picture_url},'You','',awards[0])}
+        <div class="sq-total"><strong>${middle}</strong></div>${classmate(theirs || {},'Friend','',awards[1])}</div>`;
     function scores(data) {
         const intro = data.phase === 'matched' && data.matchup;
+        // The friend plays later, so there is no score to show for them yet.
+        if (data.mode === 'solo') return facing(sending?.to,data.score + ' – ?',
+            [data.phase === 'reveal' && Number.isInteger(data.points) ? `<div class="sq-award">+${data.points} pts</div>` : '']);
         const simulated = data.mode === 'bot';
         const elo = n => (data.mode === 'human' || simulated) && data.phase !== 'result' && Number.isInteger(n)
             ? `<small class="sq-elo">${n} Elo</small>` : '';
@@ -292,7 +327,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
             if (buzzed !== data.match + data.index) buzz(data.points > 0);
             buzzed = data.match + data.index;
             root.querySelector('.sq-locked')?.remove();
-        } else if (!locked && 'rival_locked' in data) watchRival(data,clock.deadline);
+        } else if (!locked && 'rival_locked' in data && data.mode !== 'solo') watchRival(data,clock.deadline);
         const status = root.querySelector('[role=status]');
         if (status.textContent !== feedback) status.textContent = feedback;
         root.querySelectorAll('[data-pick]').forEach((button,i) => {
@@ -339,13 +374,18 @@ export function mount(root, {request, member = false, photo, close, profile, des
     }
     function result(data) {
         last = data;
-        const duel = data.mode === 'friend', drill = data.mode === 'practice';
+        const duel = data.mode === 'friend', drill = data.mode === 'practice', solo = data.mode === 'solo';
         if (duel && friend) friend.seen = false;
+        if (duel) data.mate = mate;
+        const auto = sending;
+        if (auto) data.to = auto.to;
+        sending = null;
         const weekly = data.weekly === true && !duel;
         const verdict = data.result || (data.score > data.rival_score ? 'win' : data.score === data.rival_score ? 'draw' : 'loss');
         const name = friend?.name;
         const title = (duel ? {win:`You beat ${name || 'it'}!`,loss:name ? name + ' still has it' : 'Still standing',draw:'Dead even'} :
             {win:'You won! 🎉',loss:data.rival_score - data.score <= 60 ? 'So close' : 'You lost',draw:'Draw'})[verdict];
+        const headline = solo ? data.score : title;
         const margin = data.tiebreak_ms ? `<p>${verdict === 'win' ? 'Faster' : 'Slower'} by ${Number(data.tiebreak_ms)} ms on correct answers</p>` : '';
         const rated = ['human','bot'].includes(data.mode) && Number.isInteger(data.starting_rating) &&
             Number.isInteger(data.rating) && Number.isInteger(data.change);
@@ -357,19 +397,20 @@ export function mount(root, {request, member = false, photo, close, profile, des
             <strong>${esc(from)}#${rank.after}</strong> ›</button>` : '') : '';
         const rating = rated ? `<small>Rating ${data.rating}${data.change ? ` (${signed(data.change)})` : ''}</small>` : '';
         const live = member && weekly;
-        const detail = duel ? `<small>Challenges are for bragging.${friend?.hidden ? '' : '<br>Live games count for your school.'}</small>` :
+        const detail = solo ? '' : duel ? `<small>Challenges are for bragging.${friend?.hidden ? '' : '<br>Live games count for your school.'}</small>` :
             drill ? '<p>Practice doesn’t count for your school.</p>' :
             live ? `<div class="sq-slot">${data.standing ? rankCard(data.standing) : '<div class="sq-rank"></div>'}${rating}</div>
                 <p class="sq-aloud" aria-live="polite"></p>` : weekly ? rating : elo;
-        const again = type => `<button type="button" data-action="again" class="${type}">${replayIcon}Play again</button>`;
-        screen(drill ? 'Practice round' : 'Smartest School',`<div class="sq-center sq-outcome"><h1>${esc(title)}</h1>
-            <p>${data.correct} of 5 correct${rated || weekly || duel || drill ? '' : ' · ' + unrated}</p>
-            ${scores(data)}${margin}${detail}</div>
-            ${duel && !friend?.hidden ? btn('again','Play one for ' + (data.school?.name || 'your school'),'sq-main') :
-            duel || drill ? btn('again','Try a live game','sq-main') + (drill ? btn('practice','Practice again') : '') :
-            member ? again('sq-main') : `<div class="sq-result-actions">${btn('rep','Rep my school','sq-main')}${again('')}</div>`}
-            ${drill ? '' : shareRow(duel ? 'Send yours back' : 'Challenge a friend')}
-            <div role="status"></div>`);
+        const again = `<button type="button" data-action="again">${replayIcon}Play again</button>`;
+        const actions = drill ? btn('again','Try a live game','sq-main') + btn('practice','Practice again') :
+            member ? data.mate ? btn('rematch','Rematch','sq-main') + small(btn('share','Challenge a friend')) :
+                btn('share','Challenge a friend','sq-main') + small(again) :
+            duel ? btn('again','Play one for your school','sq-main') + shareRow('Send yours back') :
+            `<div class="sq-result-actions">${btn('rep','Rep my school','sq-main')}${again}</div>${shareRow('Challenge a friend')}`;
+        screen(drill ? 'Practice round' : 'Smartest School',`<div class="sq-center sq-outcome${solo ? ' sq-solo' : ''}"><h1>${esc(headline)}</h1>
+            <p>${data.correct} of 5 correct${rated || weekly || duel || drill || solo ? '' : ' · ' + unrated}</p>
+            ${solo ? '' : scores(data)}${margin}${detail}</div>${actions}<div role="status"></div>`);
+        if (auto) share(root.querySelector('[data-action=share]'),'share');
         if (!live || data.standing) return;
         const token = generation, slot = root.querySelector('.sq-slot');
         request('/school-quiz/standing?match='+encodeURIComponent(data.match),{timeoutMs:8000}).then(standing=>{
@@ -385,7 +426,8 @@ export function mount(root, {request, member = false, photo, close, profile, des
             if (token === generation) slot.innerHTML = elo;
         });
     }
-    const wait = (text, extra = '') => screen('Smartest School',`<div class="sq-center"><h2>${text}</h2></div>${extra}`);
+    const errand = () => sending ? `<p class="sq-pitch">Set your score, then send it${sending.to ? ' to ' + esc(sending.to.name) : ''}.</p>` : '';
+    const wait = (text, extra = '') => screen('Smartest School',`<div class="sq-center"><h2>${text}</h2>${errand()}</div>${extra}`);
     async function send(op, extra = {}, retries = 0) {
         if (op === 'join') {
             stop();
@@ -395,7 +437,9 @@ export function mount(root, {request, member = false, photo, close, profile, des
         const payload = op === 'join' ? {op,...extra} : {op,match:active.match,...extra};
         if (op === 'join' && !retries) {
             last = active = null;
-            wait('Finding a rival…');
+            // A rematch has no rival to find: its own screen stays until the questions come.
+            if (sending?.to) root.querySelectorAll('button.sq-main').forEach(b=>b.disabled=true);
+            else wait('Finding a rival…');
         }
         try {
             const data = await (practice || post)(payload);
@@ -405,7 +449,7 @@ export function mount(root, {request, member = false, photo, close, profile, des
                 if (!root.querySelector('[data-action=cancel]')) wait('Finding a rival…',btn('cancel','Cancel'));
                 later(() => send('sync'),Math.min(data.remaining+10,250));
             } else if (data.phase === 'matched') {
-                screen(practice ? 'Practice round' : 'Smartest School','<div class="sq-center">'+scores(data)+'</div>');
+                screen(practice ? 'Practice round' : 'Smartest School','<div class="sq-center">'+scores(data)+errand()+'</div>');
                 later(()=>send('sync'),data.remaining+10);
             } else if (data.phase === 'cancelled') home();
             else if (data.phase === 'result') {
@@ -419,11 +463,12 @@ export function mount(root, {request, member = false, photo, close, profile, des
             const minute = String(err.retryAfterSeconds ?? err.retryAfter) === '60';
             const full = err.status === 429 || err.status === 503;
             const lost = !full && (!err.status || err.status === 408 || err.status > 501);
+            const retry = extra.challenge ? 'join' : sending ? 'set' : 'again';
             const give = () => full ? screen('Smartest School',`<div class="sq-center"><h2>${minute ? 'Try again in a minute.' :
-                'Live games are full.'}</h2></div>${btn(extra.challenge ? 'join' : 'again','Try again','sq-main')}`) :
-                error(err,extra.challenge ? 'join' : 'again');
-            // A challenge waits for its own five questions. A live game becomes a practice round.
-            const settle = () => extra.challenge ? give() : offer(full,give);
+                'Live games are full.'}</h2></div>${btn(retry,'Try again','sq-main')}`) : error(err,retry);
+            // A challenge waits for its own five questions, and a score to send has to be a real one.
+            // Any other live game becomes a practice round.
+            const settle = () => extra.challenge || sending ? give() : offer(full,give);
             if (!full && !(lost && !extra.challenge)) return give();
             // Only retry a refused or unanswered start. Answers must never be
             // replayed, and school-wide minute limits need time.
@@ -608,12 +653,46 @@ export function mount(root, {request, member = false, photo, close, profile, des
             if (token !== generation) return;
             // Sharing from here sends the same link again.
             last = {challenge:owned,link:data.link,score:data.score};
+            // Every row keeps room for the button, so nothing moves once the chats are known.
+            const paired = friends && data.entries.some(r=>r.user_id);
             const rows = data.entries.map(r=>`<div class="sq-row">${avatar(r)}<span>${esc(r.name || 'Someone')}
-                <small>${{loss:'Beat you',win:'You won',draw:'Tied'}[r.result] || ''}</small></span><strong>${Number(r.score)}</strong></div>`).join('');
+                <small>${{loss:'Beat you',win:'You won',draw:'Tied'}[r.result] || ''}</small></span><strong>${Number(r.score)}</strong>${
+                paired ? '<span class="sq-again"></span>' : ''}</div>`).join('');
             screen('Your challenge',`<h2 class="sq-tally">${data.plays ? `${Number(data.plays)} played<br>` : ''}<span>${data.wins ?
                 `${Number(data.wins)} couldn’t beat your` : 'Your score:'} ${Number(data.score)}</span></h2>
-                <div class="sq-list">${rows}</div>${shareRow('Challenge a friend','sq-main')}${btn('again','Play again')}<div role="status"></div>`);
+                <div class="sq-list">${rows}</div>${btn('share','Challenge a friend','sq-main')}${
+                paired ? '' : small(btn('again','Play again'))}<div role="status"></div>`);
+            mates = [];
+            if (paired) data.entries.forEach((r,i)=>r.user_id && friends.find({user:r.user_id}).then(chat=>{
+                if (!chat || token !== generation) return;
+                mates[i] = chat;
+                root.querySelectorAll('.sq-again')[i].innerHTML = `<button type="button" data-action="rematch-${i}"
+                    aria-label="Rematch ${esc(r.name)}">Rematch</button>`;
+            }).catch(()=>{}));
         } catch (err) { if (token === generation) error(err,'results'); }
+    }
+    // Five new questions first. The score goes to that chat afterwards, and only when Send is tapped.
+    function rematch(to) {
+        stop();
+        sending = {to};
+        screen('Smartest School',`<div class="sq-center sq-hero">${facing(to,'VS',[],' sq-matchup sq-start')}
+            <h1 class="sq-ask">Set your score, then send it to ${esc(to.name)}.</h1></div>
+            <small>5 questions · 10 seconds each</small>${btn('set','Play','sq-main')}`);
+    }
+    // Your best game of the week goes out as it is. With none, one game sets the score first.
+    async function best(button) {
+        const token = generation;
+        button.disabled = true;
+        let game;
+        try { game = await request('/school-quiz/best',{method:'POST',body:'{}',quietDiagnostics:true}); } catch { /* Play one first. */ }
+        if (token !== generation) return;
+        button.disabled = false;
+        if (Number.isInteger(game?.score) && UUID.test(game.challenge)) {
+            last = {score:game.score,challenge:game.challenge,link:game.link};
+            return share(button,'share');
+        }
+        sending = {};
+        send('join');
     }
     async function deliver(button, text, url, action, token) {
         const current = () => token === generation && button.isConnected && root.contains(button);
@@ -646,21 +725,26 @@ export function mount(root, {request, member = false, photo, close, profile, des
         }
     }
     async function share(button, action) {
-        const token = generation;
+        const token = generation, game = last;
         const status = root.querySelector('[role=status]');
         const buttons = root.querySelectorAll('[data-action=share],[data-action=copy]');
-        buttons.forEach(b=>b.disabled=true);
+        const hold = on => buttons.forEach(b=>b.disabled=on);
+        status.replaceChildren();
+        hold(true);
         try {
-            if (!last.challenge) {
-                const data = await post({op:'share',match:last.match});
+            if (!game.challenge) {
+                const data = await post({op:'share',match:game.match});
                 if (generation !== token || !button.isConnected || !root.contains(button)) return;
-                last.challenge = data.challenge;
-                last.link = data.link;
+                game.challenge = data.challenge;
+                game.link = data.link;
             }
-            const url = last.link || `${location.origin}/quiz/?c=${last.challenge}`;
-            await deliver(button,`I got ${last.score} out of 600 in Smartest School 🧠 Beat me?`,url,action,token);
+            const url = game.link || `${location.origin}/quiz/?c=${game.challenge}`;
+            const text = `I got ${game.score} out of 600 in Smartest School 🧠 Beat me?`;
+            hold(false);
+            if (friends && await friends.send({score:game.score,url,text,to:game.to,sent:()=>tally('link_share')})) return;
+            await deliver(button,text,url,action,token);
         } catch { status.textContent = 'Couldn’t share. Try again.'; }
-        finally { buttons.forEach(b=>b.disabled=false); }
+        finally { hold(false); }
     }
     root.addEventListener('error',e=>{ if(e.target.closest?.('.sq-mark')) e.target.remove(); },true);
     root.onclick = e => {
@@ -675,7 +759,11 @@ export function mount(root, {request, member = false, photo, close, profile, des
             return send('answer',{choice:Number(b.dataset.pick),index:active.index});
         }
         const id = b.dataset.action;
-        if (id === 'join' || id === 'again') return send('join',id==='join' && challenge ? {challenge} : {});
+        if (id === 'join' || id === 'again') {
+            sending = null;
+            return send('join',id==='join' && challenge ? {challenge} : {});
+        }
+        if (id === 'set') return send('join');
         if (id === 'leave-queue') return home();
         if (id === 'cancel' || id === 'sync') return send(id);
         if (id === 'close') {
@@ -698,6 +786,9 @@ export function mount(root, {request, member = false, photo, close, profile, des
         if (id === 'rank-share') return shareRank(b,boardPicture(),btn('board','Back to rankings'));
         if (id === 'card-share') return shareRank(b,cardPicture(last.standing),btn('back','Back'));
         if (id === 'back') return result(last);
+        if (id === 'best') return best(b);
+        if (id === 'rematch') return rematch(last.mate);
+        if (id.startsWith('rematch-')) return rematch(mates[Number(id.slice(8))]);
         if (id === 'results') return results();
         if (id === 'rank-copy') return deliver(b,'',new URL('/quiz/',location.origin).href,id,generation);
         if (id === 'board') return rankings();

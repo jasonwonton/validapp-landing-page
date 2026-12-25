@@ -125,7 +125,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     realtime.subscribe((event) => { if (activation) void handleRealtimeEvent(event); });
     let lastListLoad = 0;
     let activation = null;
-    let linkHandler, linkCard, storyCard;
+    let linkHandler, linkCard, linkCards, storyCard;
     let selectedMementoFile = null;
     let selectedMementoSecondaryFile = null;
     let selectedMementoSourceFile = null;
@@ -1772,12 +1772,13 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         if (chatDestinations && !linkHandler) {
             void Promise.all([import("./valid-link.js"), import("./link-cards.js")]).then(async ([{ createLinkHandler, renderLinkCard }, cards]) => {
                 await cards.ensureCardStyles();
-                if (!linkCard) cards.createLinkCards({ api, timeline: roomTimeline, forYou: () => chatDestinations.forYouMayShow() ? getForYou() : null });
+                if (!linkCard) linkCards = cards.createLinkCards({ api, timeline: roomTimeline, room: () => store.state.activeChatId, forYou: () => chatDestinations.forYouMayShow() ? getForYou() : null });
                 linkCard = renderLinkCard;
                 storyCard = cards.storyCardMarkup;
                 linkHandler ||= createLinkHandler({
                     api, chatDestinations, getForYou, showToast, softHaptic, closeMessageActions,
                     room: () => store.state.activeChatId, visit: () => activation, generation: () => roomGeneration,
+                    refreshCard: (kind, value) => linkCards.refresh(kind, value),
                 });
             }).catch(() => {}); // Ordinary anchors still work when offline.
         }

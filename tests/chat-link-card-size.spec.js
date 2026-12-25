@@ -10,6 +10,8 @@ const LINKS = {
     loaded: preview(), avatar: preview({ image_style: "avatar", initial: "M" }), bare: preview({ subtitle: null }), long: preview({ title: LONG, subtitle: LONG, action: LONG }),
     gone: { available: false, title: "This link isn't available", subtitle: null, action: null }, failed: "failed", loading: "loading",
 };
+const challenge = (more = {}) => preview({ kind: "quiz", title: "Beat my 459", subtitle: null, action: "Play now", image_style: "tiles", emoji: "🧠", ...more });
+const QUIZZES = { loaded: challenge(), bare: challenge(), done: challenge({ title: "Beat Eli’s 576", action: "See scores" }), long: challenge({ title: LONG, subtitle: LONG, action: LONG }), gone: LINKS.gone, failed: "failed", loading: "loading" };
 const person = (more = {}) => ({ shows: true, profile: { username: "nightdrives", bio: "late drives, louder songs", ...more } });
 const PROFILES = { loaded: person(), bare: person({ bio: null }), private: person({ bio: "  ", is_private: true }), long: person({ username: LONG.replaceAll(" ", ""), bio: LONG }), gone: null, failed: "failed", loading: "loading" };
 const POSTS = {
@@ -25,9 +27,9 @@ async function cards(page, kind, states) {
         document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: styles.href }));
         await ensureCardStyles();
         const answer = (key) => states[key] === "failed" ? Promise.reject(new Error("offline")) : states[key] === "loading" ? new Promise(() => {}) : Promise.resolve(states[key]);
-        const path = { poll: "p", tbh: "tbh", ask: "a", add: "add", post: "v", profile: "u" }[kind];
+        const path = { poll: "p", tbh: "tbh", ask: "a", add: "add", post: "v", profile: "u", quiz: "quiz/c" }[kind];
         const keys = Object.keys(states), id = (index) => `c3000000-0000-4000-8000-00000000000${index + 1}`;
-        const value = (index) => ["post", "profile"].includes(kind) ? id(index) : kind === "add" ? `demo.person${index}` : `demo-token-${index}`;
+        const value = (index) => ["post", "profile", "quiz"].includes(kind) ? id(index) : kind === "add" ? `demo.person${index}` : `demo-token-${index}`;
         const timeline = document.body.appendChild(document.createElement("div"));
         timeline.id = "cards";
         Object.assign(timeline.style, { position: "fixed", inset: "0", overflow: "auto", zIndex: "9999", background: "var(--aqua)", display: "flex", flexWrap: "wrap", alignContent: "flex-start", gap: "4px" });
@@ -53,9 +55,9 @@ async function cards(page, kind, states) {
 
 // The iPhone's measures (ChatLinkCardParts.swift): 12 px in on each side, 3 px between lines, 10 px above a 34 px
 // button, a 64 px photo or a 121.5 px picture. The text's lines are as tall as the app makes them.
-const REST = { poll: 195.5, tbh: 195.5, ask: 195.5, add: 146, profile: 146 };
+const REST = { poll: 195.5, tbh: 195.5, ask: 195.5, quiz: 195.5, add: 146, profile: 146 };
 for (const [kind, rest] of Object.entries(REST)) test(`a ${kind} card is one height in every state`, async ({ page }, info) => {
-    const all = await cards(page, kind, kind === "profile" ? PROFILES : LINKS);
+    const all = await cards(page, kind, { profile: PROFILES, quiz: QUIZZES }[kind] || LINKS);
     const line = await page.evaluate(() => parseFloat(getComputedStyle(document.body).lineHeight) / parseFloat(getComputedStyle(document.body).fontSize) || 1.25);
     const { height } = all[0];
     expect(Math.abs(height - rest - line * (12 + 16 * (kind === "poll" ? 2 : 1) + 13))).toBeLessThanOrEqual(1);

@@ -37,10 +37,26 @@ this list sends the same link again. Without `link` in the answer the page
 shares the older ?c= form.
 
 Only a tap on Challenge a friend, Send yours back or Copy link creates the
-replay. The first two open the share sheet. Copy link copies the URL even if
-sharing is supported. Cancel leaves the clipboard alone. Without native
-sharing, copy the URL alone. If both APIs are unavailable, select the link
-for manual copying.
+replay. For a guest the first two open the share sheet of the device. Copy
+link copies the URL even if sharing is supported. Cancel leaves the clipboard
+alone. Without native sharing, copy the URL alone. If both APIs are
+unavailable, select the link for manual copying.
+
+A member picks chats in the sheet For You uses, with the row of apps under
+them. Chats get the link alone. Home sends the best game of the week from
+POST /best. When there is none, or the server is older, a game is played first
+and the sheet opens after it.
+
+GET /scores reads a challenge for a member. An older server answers 404 and
+the page asks for the rating instead. Rematch shows only for a player the
+server gave a user id and who has a chat with you. Asked from a group, it goes
+to that group. A rematch is five questions alone (school-quiz-solo-v1): no
+opponent, no Elo. It ends with that chat picked in the sheet. Nothing is sent
+until Send.
+
+A challenge link in a chat is a card. It asks the server what to say, once,
+and once more after the quiz it opened is closed. It is one height while it
+loads, when it fails and when the link is gone.
 
 ## Practice round
 
@@ -124,7 +140,8 @@ use the local crest so third-party logos cannot break PNG export.
 - {rating} Elo / +{n} Elo / −{n} Elo / 0 Elo / {before} → {after} / Your Elo / Guest Elo / {n} of 5 correct
 - You won! 🎉 / So close / You lost / Draw / Faster by {n} ms on correct answers / Slower by {n} ms on correct answers / Guest Elo {rating} ({change}) / Elo {rating} ({change}) / Unranked / Challenge a friend / Copy link / Play again / Rep my school
 - #{rank} / {school} / High schools within 50 mi / Middle schools within 50 mi / High schools in your state / Middle schools in your state / Up from #{rank}. You added {n}. / You added {n}. / Your best this week is {score}. / {n} points behind {school} / Top of the board / {n} spots open. Bring a friend. / Take the first spot / Share school rank / Rating {rating} ({change})
-- You beat {name}! / {name} still has it / You beat it! / Still standing / Dead even / Challenges are for bragging. Live games count for your school. / Play one for {school} / Play one for your school / Send yours back
+- You beat {name}! / {name} still has it / You beat it! / Still standing / Dead even / Challenges are for bragging. Live games count for your school. / Play one for your school / Send yours back / Rematch
+- Set your score, then send it. / Set your score, then send it to {name}. / Beat my {score} / Trivia / Play now / See scores
 - Practice round / Live games are full. / Couldn’t connect. / Play a quick practice round. / Play / Computer / Practice doesn’t count for your school. / Try a live game / Practice again
 - Lots of players. Retrying… / Live games are full. / Try again in a minute. / Try again / Cancel
 - Your challenge / {n} played / {n} couldn’t beat your {score} / Your score: {score} / Someone / Beat you / You won / Tied / Loading…

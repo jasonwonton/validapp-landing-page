@@ -32,8 +32,9 @@
 .sq .sq-main:has(svg){display:flex;align-items:center;justify-content:center;gap:8px}
 .sq-share{display:flex;align-items:center;gap:10px}
 .sq-share button{background:var(--soft);border:2px solid black;border-radius:28px;min-height:48px}
-.sq-share [data-action=share]{flex:1;min-width:0}
+.sq-share button:not([data-action=copy]){flex:1;min-width:0}
 .sq-share [data-action=copy]{display:grid;place-items:center;width:50px}
+.sq-share button:has(svg):not([data-action=copy]){display:flex;align-items:center;justify-content:center;gap:7px}
 .sq-other{display:flex;justify-content:space-evenly;color:var(--muted)}
 .sq-other button{flex:1}
 .sq-panel,.sq-center,.sq-prompt{display:flex;flex-direction:column;flex:1 0 auto;justify-content:center;gap:12px}
@@ -93,6 +94,8 @@ dialog.sq .sq-current{overflow-wrap:anywhere;max-width:100%}
 .sq-matchup>div>span:not(.sq-mark,.sq-avatar){font-size:clamp(18px,5vw,22px)}
 .sq-matchup>div:not(.sq-total) small{font-size:16px;-webkit-line-clamp:3}
 .sq-matchup strong{font-size:34px}
+.sq .sq-hero .sq-ask{font-size:clamp(26px,8.2vw,32px);max-width:9.5em}
+.sq .sq-solo h1{font-size:60px;line-height:1}
 .sq-scores .sq-elo{color:var(--muted);white-space:nowrap}
 .sq-matchup .sq-elo{background:var(--soft);border-radius:15px;padding:5px 11px}
 .sq .sq-outcome{gap:10px}
@@ -204,6 +207,7 @@ dialog.sq .sq-current{overflow-wrap:anywhere;max-width:100%}
 .sq-grid .right{background:#b5f4cd;color:#004128;border-color:#248752}
 .sq-grid .wrong{background:#ffd4d8;color:#7c1429;border-color:#ba4860}
 .sq [role=status]{min-height:32px;padding-top:8px}
+.sq [data-action=board] + [role=status]:empty{display:none}
 .sq .sq-tabs{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0}
 .sq-tabs .segment{font-size:clamp(14px,4vw,18px);padding:4px 0;min-width:0;border-radius:8px}
 .sq-tabs .segment.active{background:var(--peach);color:var(--on-peach)}
@@ -233,6 +237,10 @@ dialog.sq .sq-current{overflow-wrap:anywhere;max-width:100%}
 .sq-list button,.sq-list .sq-row{width:100%;text-align:left;border-bottom:1px solid var(--line);padding:12px 4px;border-radius:0}
 .sq-row{display:flex;align-items:center;gap:10px}
 .sq-row strong{margin-left:auto;font-size:21px}
+.sq-again{flex:none;width:86px;height:36px;margin-left:2px}
+.sq .sq-again button{position:relative;width:100%;min-height:36px;padding:0;text-align:center;font-size:14px;
+    background:var(--soft);border:2px solid black;border-radius:20px}
+.sq-again button:after{content:"";position:absolute;inset:-7px 0}
 .sq-row.me{color:var(--bar)}
 @media(prefers-color-scheme:dark){
     .sq-change.gain strong{color:#73edbc}
