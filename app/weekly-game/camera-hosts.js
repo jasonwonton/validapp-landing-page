@@ -96,5 +96,65 @@ export const CAMERA_HOSTS={
     "b645347016958f4bd610eb9c810cffc1b48e740ce350022dfdc5101344678985": {
         "script": "e0e96e257e87ca986d8eeb00dc66284454d4c63e3ef4bbbd61556fe98397addd",
         "host": "/assets/weekly-game/camera/53ed99d57cb83eb2d998/index.html"
+    },
+    "32eca9e3d72ee562e0f8a1794f6b48c1d840618dd9cc559c3146c2a4557516b6": {
+        "script": "bab12c608e93276bf8603036c6fdbb71f573a6a425f5ca5e455fe82bdb2fd4ec",
+        "host": "/assets/weekly-game/camera/d03747dda4f330e4a306/index.html"
+    },
+    "aec4ed2b88aa956449d3e999fc2a5e5e5cbe7ec83406ca42907aff2acdd13bf6": {
+        "script": "ec1e5d7ac81868204e473981c9256ecd87eee15a895f261a34ab2ace4a3c6aaa",
+        "host": "/assets/weekly-game/camera/4405779e98d9458acc1e/index.html"
+    },
+    "7d07a03b69b0bc9be7e5787948601016a0de3afca9ba1f16db5915ec30207b50": {
+        "script": "ed7942e07cc1789fcd7d9635d1f8f56ab60b4bd64da6637eae37a047c28492d1",
+        "host": "/assets/weekly-game/camera/9f3995a3617f87ccd8a8/index.html"
+    },
+    "78734eed156b884a0497bdf2162bedd9099caae35c50b819c1fa84e35720c88e": {
+        "script": "ded7fe63df935c3ef2ce1cdb361385f85774bfa9bac9bcfd9c99c7df42a45002",
+        "host": "/assets/weekly-game/camera/69be377dfb951a930d1f/index.html"
+    },
+    "2147787e8e6c3a5917e91881c2652a7c5508d4735b9d421a178761c4f4a690a4": {
+        "script": "94cfa638d0baa18191ef2c438e91fa960ffb1bd796dfb2f0a2849234abd3281e",
+        "host": "/assets/weekly-game/camera/70a2c8b68df6d6943fd6/index.html"
+    },
+    "7a6a0a97e25a87bce411daa51c5474499e70b75abd4b9cbef856e05430950452": {
+        "script": "f63da596009bbd618a45a41cf55965a2ecfa4b8c99827d71a36baac57294efcf",
+        "host": "/assets/weekly-game/camera/d3dba0364bc222b4b717/index.html"
+    },
+    "7cebaf14c718de0633b9db1d656f7a440245aaf283edca4583451559e272bcf4": {
+        "script": "5c42b3f58a4dbc9019c6dcae8989217891a324b3f057d3a9119dd17ebb48a696",
+        "host": "/assets/weekly-game/camera/713d744f97630c428ffd/index.html"
+    },
+    "dbec9a6b10e4d3e2997fc2d282a4bba77e0c4c3fc95f77c7b5b77991dd100641": {
+        "script": "f04d3766d201075bebbc91f002a50670123b0229bc5081161f7f30d96ea114eb",
+        "host": "/assets/weekly-game/camera/8b9db4fd1fbbd9480833/index.html"
+    },
+    "e532f5ee5f99049b527a567cbab64bfde8846fd1822e19abb7dfff24321dbf8c": {
+        "script": "d6d3e571b797d2f565cca1db3c00e8a4675410f7bb5f942dfd6abae5f0d40791",
+        "host": "/assets/weekly-game/camera/a1693f39c629fc426a7c/index.html"
+    },
+    "39e0817f2d8f44869c8d2a5dbb41f23dc19aafc82130d3251e30a4eb7049756f": {
+        "script": "f35c71fbf563b0d9a09a993edd1d5da6ab868d99d6de291346d6b1e5428ee67c",
+        "host": "/assets/weekly-game/camera/b76265c52a46174a488f/index.html"
+    },
+    "f59cb5c8833459e88c5238f56e13c4bbd82f0c601973295712528eae07cbfae4": {
+        "script": "849e5cb581a862d0e0b80661098fe088d1cbd7c654cdbcc85effb5b392a73d5c",
+        "host": "/assets/weekly-game/camera/14bc3bf558c92e94fd6d/index.html"
+    },
+    "7b2c34b1f6e3d943bfb24c49edc6e9e027c855ec7565be31d2cb6bb0e14de0e4": {
+        "script": "b9e54d09b45ca88bff42da35aa782acf761ec6270eb63f65d341a89d01216b21",
+        "host": "/assets/weekly-game/camera/4977a2b1ed3669ebc4f6/index.html"
+    },
+    "4ecb48f651485264ce34dd02f9d728fb58dd8e5be01c8df3198bd0a6461957ac": {
+        "script": "f3fb47d3c770cfdd8cc73f28a67b5521026fa076c5cd9373ddd7a1bbd2f07202",
+        "host": "/assets/weekly-game/camera/7649fb35deea7f1edcb9/index.html"
+    },
+    "229dcc87d14db804c29a16a0ec41c6cc2b727805fd5c433ec46d615cffdf9447": {
+        "script": "a68d3db7b90a31aa9da1f2472068f542227733ae9ef913c1cbcc974164025da5",
+        "host": "/assets/weekly-game/camera/454f7ce59ef787ff2ca2/index.html"
+    },
+    "33e5ce3b6ee9cf98506a125dc17abfb9bd06e5f4e9176be28fb7928e3f31cfa7": {
+        "script": "37aa2f12e426ba7ed6f0c5a2b9c4447be133028b11447666153087029d567313",
+        "host": "/assets/weekly-game/camera/36b683abba0c68a33bc5/index.html"
     }
 };
