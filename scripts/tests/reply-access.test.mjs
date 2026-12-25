@@ -253,6 +253,19 @@ test("every For You call asks for replies, and a fresh read leaves out a source 
     assert.equal(sent["X-Valid-Online-Replies"], "1");
 });
 
+test("a main account's post that is gone is left out, and the others still get their answer", async () => {
+    const main = { id: "main", owner: { user_id: "friend", identity_kind: "main" } }, alt = reply();
+    const failed = (status, code) => Object.assign(new Error("no"), { status, detail: { code } });
+    let answer = failed(404, "post_unavailable");
+    const api = { refreshPosts: async () => ({ posts: [alt] }), post: async () => { throw answer; } };
+    assert.deepEqual([...(await readCards(api, [main, alt])).keys()], [alt.id]);
+    // Anything else is no answer.
+    for (const other of [failed(0), failed(503), failed(404, "for_you_web_off")]) {
+        answer = other;
+        await assert.rejects(readCards(api, [main, alt]), (error) => error === other);
+    }
+});
+
 test("no Save video when what it answers says no, whoever may see it and whoever made it", () => {
     const own = { user_id: "profile", identity_kind: "alt", is_mine: true };
     assert.equal(canSaveVideo(reply(), "viewer"), true);

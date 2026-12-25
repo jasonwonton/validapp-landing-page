@@ -4,7 +4,7 @@
 // to for-you/demo.js instead. Nothing here touches api.js.
 
 import { isAltOwner } from "./model.js";
-import { clientHeaders } from "./contract.js";
+import { clientHeaders, isGone } from "./contract.js";
 
 const enc = encodeURIComponent;
 
@@ -19,16 +19,17 @@ export async function readReactionCard(api, post, signal) {
 
 /**
  * Fresh copies of these posts by id. One that is missing is gone. The batch
- * endpoint deliberately leaves out main-account posts, so those are read singly.
+ * endpoint deliberately leaves out main-account posts, so those are read singly
+ * (one that is gone says so itself, and doesn't spoil the others' answer).
  */
 export async function readCards(api, posts, signal) {
     const ids = posts.filter(isAltOwner).map(post => post.id);
     const main = posts.filter(post => !isAltOwner(post));
     const [page, ...singles] = await Promise.all([
         ids.length ? api.refreshPosts(ids, { signal }) : { posts: [] },
-        ...main.map(post => api.post(post.id, { signal })),
+        ...main.map(post => api.post(post.id, { signal }).catch(error => { if (!isGone(error)) throw error; })),
     ]);
-    return new Map([...page.posts, ...singles].map(post => [post.id, post]));
+    return new Map([...page.posts, ...singles.filter(Boolean)].map(post => [post.id, post]));
 }
 
 export function createForYouAPI({ getAPI, getUserId, getConfig = () => null, demo = null }) {

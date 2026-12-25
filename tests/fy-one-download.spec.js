@@ -147,9 +147,9 @@ test("a removed post's clip leaves the worker's memory", async ({ page }) => {
 // Going back plays from memory, so a post that is gone has to be caught there.
 // The app's own post player, with a made-up API that says what is still up.
 test.describe("a clip in memory whose post is gone", () => {
-    async function openPosts(page, { to = 6, rate = 0 } = {}) {
+    async function openPosts(page, { to = 6, rate = 0, owners = "alt" } = {}) {
         const feed = await open(page, { rate });
-        await page.evaluate(async (origin) => {
+        await page.evaluate(async ({ origin, owners }) => {
             pager.destroy();
             const { createPostPlayer } = await import("/app/for-you/controller.js");
             // A minute passes when the test says so, and the one after For You left the screen is a second.
@@ -157,11 +157,11 @@ test.describe("a clip in memory whose post is gone", () => {
             window.later = 0;
             performance.now = () => now.call(performance) + window.later;
             window.setTimeout = (run, ms, ...rest) => wait(run, ms === 60_000 ? 1000 : ms, ...rest);
-            window.answers = { gone: new Set(), down: false, slow: 150, asked: [] };
+            window.answers = { gone: new Set(), down: false, slow: 150, asked: [], together: [] };
             // As from our API: every answer has a new link.
             let link = 0;
             const make = (at) => ({
-                id: String(at), kind: "video", caption: "", counts: {}, hashtags: [], owner: { user_id: `maker-${at}`, username: "o", identity_kind: "alt" },
+                id: String(at), kind: "video", caption: "", counts: {}, hashtags: [], sound: { id: "s" }, owner: { user_id: `maker-${at}`, username: "o", identity_kind: owners },
                 media: [{ content_type: "video/mp4", width: 720, height: 1280, request_headers: { "x-valid-media-key": "fixture" }, thumbnail_url: `${origin}/poster-${at}.jpg?v=f`, url: `${origin}/clip-${at}.mp4?v=f&t=${link}` }],
             });
             const posts = Array.from({ length: 12 }, (_, at) => make(at));
@@ -169,30 +169,44 @@ test.describe("a clip in memory whose post is gone", () => {
             const hooks = {
                 hearts: { stale: new WeakSet(), apply: nothing, toggle: nothing }, friendBlocked: () => false,
                 reposts: { preview: () => null, subscribe: () => nothing, enabled: () => false, retryFor: () => null, apply: nothing },
+                // A profile or a sound's page over the feed, until the test closes it.
+                discoverOn: true, openFriend: () => new Promise((resolve) => { window.closeOver = resolve; }), openSound: () => new Promise((resolve) => { window.closeOver = resolve; }),
                 actorCheck: async () => true, turnOff: nothing, removePost: (id) => player.remove((post) => post.id === id),
             };
             const api = {
-                userId: () => "viewer",
+                userId: () => "viewer", account: () => "viewer", shareSession: () => () => true,
                 refreshPosts: async (ids) => {
                     answers.asked.push(...ids);
+                    answers.together.push(ids);
                     await new Promise((resolve) => wait(resolve, answers.slow));
                     if (answers.down) throw Object.assign(new Error("offline"), { status: 0 });
                     link += 1;
                     return { posts: ids.filter((id) => !answers.gone.has(id)).map((id) => make(Number(id))) };
+                },
+                // A main account's post is read by itself.
+                post: async (id) => {
+                    const { posts: [post] } = await api.refreshPosts([id]);
+                    if (!post) throw Object.assign(new Error("gone"), { status: 404, detail: { code: "post_unavailable" } });
+                    return post;
                 },
             };
             window.player = createPostPlayer({ root: document.getElementById("r"), api, mediaKeys: keys, outbox: () => null, selection: () => null, hooks, sound: { on: false, set: nothing } });
             window.pager = player.pager;
             player.setPosts(posts, { end: { kind: "end" } });
             player.show();
-            // For how many frames did this post's clip play on screen?
+            // For how many frames did this post's clip play on screen, and how long after it came up did it move?
             window.frames = {};
+            window.waited = {};
             (function look() {
                 const post = pager.activePost(), video = post && pager.videoFor(post.id);
-                if (video && !video.paused && video.currentTime > 0) frames[post.id] = (frames[post.id] || 0) + 1;
+                if (post && post.id !== window.on) Object.assign(window, { on: post.id, cameUp: Date.now(), from: video?.currentTime || 0 });
+                if (video && !video.paused && video.currentTime > 0) {
+                    frames[post.id] = (frames[post.id] || 0) + 1;
+                    if (video.currentTime !== from && !(post.id in waited)) waited[post.id] = Date.now() - cameUp;
+                }
                 requestAnimationFrame(look);
             })();
-        }, feed.origin);
+        }, { origin: feed.origin, owners });
         await feed.moving(0);
         for (let at = 1; at <= to; at++) { await feed.go(at); await feed.moving(at); await page.waitForTimeout(500); }
         return feed;
@@ -215,6 +229,11 @@ test.describe("a clip in memory whose post is gone", () => {
         Object.assign(video, { muted: true, crossOrigin: "anonymous", onloadeddata: () => resolve("played"), onerror: () => resolve("refused"), src });
         video.load();
     }), `${feed.origin}/clip-${at}.mp4?v=f&again=${asks += 1}`);
+    /** How long the clip took to move once it was the one on screen. */
+    async function waited(page, id) {
+        await expect.poll(() => page.evaluate((post) => post in waited, id), { timeout: 8000 }).toBe(true);
+        return page.evaluate((post) => waited[post], id);
+    }
     const hasPicture = (page, id) => page.evaluate((post) => (pager.videoFor(post)?.readyState || 0) >= 2, id);
 
     test("within a minute nobody is asked; after it the post leaves, and its clip can't come back from memory", async ({ page }) => {
@@ -265,28 +284,132 @@ test.describe("a clip in memory whose post is gone", () => {
         feed.close();
     });
 
-    for (const [way, name] of [[1, "on"], [-1, "back"]]) test(`after more than a minute on one clip, the one swiped ${name} to never moves if it is gone, and plays if it is not`, async ({ page }) => {
+    // The ones either side wait in players of their own. Live plays them at once, whatever our API does.
+    for (const [how, slow] of [["in 1 s", 1000], ["in 3 s", 3000], ["with an error", 150], ["not at all, offline", 150]]) test(`after more than a minute on one clip, the ones beside it play at once and are not downloaded again: our API answers ${how}`, async ({ page }) => {
         const feed = await openPosts(page, { to: 5 });
+        await expect.poll(async () => await hasPicture(page, "4") && await hasPicture(page, "6")).toBe(true);
+        await page.evaluate((ms) => { Object.assign(answers, { slow: ms, down: ms === 150 }); window.later = 61_000; window.waited = {}; }, slow);
+        if (how.endsWith("offline")) feed.offline();
+        // Watching on asks nobody.
+        await page.waitForTimeout(1000);
+        expect(await page.evaluate(() => answers.asked)).toEqual([]);
+        const took = {};
+        for (const [way, id] of [[1, "6"], [-1, "5"], [-1, "4"]]) {
+            await page.evaluate((post) => { delete waited[post]; }, id);
+            await swipe(page, way);
+            took[id] = await waited(page, id);
+            await page.waitForTimeout(id === "6" ? 2500 : 900);
+            // It plays on, whatever came of the question.
+            const [then, later] = await page.evaluate(async () => { const video = pager.activeVideo(), then = video.currentTime; await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))); return [then, video.currentTime]; });
+            expect(later).not.toBe(then);
+        }
+        console.log("moved after", JSON.stringify(took), "ms");
+        expect(Math.max(...Object.values(took))).toBeLessThan(350);
+        for (const id of [4, 5, 6]) {
+            expect(await page.locator(`[data-fy-page='${id}'] [data-fy-pill]:not([hidden])`).count()).toBe(0);
+            expect(feed.counts()[`clip ${id}`]).toBe(1);
+        }
+        // Asked about all the same, and once: not again and again while we don't answer.
+        const asked = await page.evaluate(() => answers.asked);
+        expect(asked).toEqual(expect.arrayContaining(["4", "6"]));
+        for (const id of ["4", "5", "6"]) expect(asked.filter((one) => one === id).length).toBeLessThanOrEqual(1);
+        feed.close();
+    });
+
+    for (const [way, name, owners] of [[1, "on", "alt"], [-1, "back", "alt"], [1, "on", "main"]]) test(`after more than a minute on one clip, the one swiped ${name} to leaves with the answer if it is gone, and stays if it is not (${owners} account)`, async ({ page }) => {
+        const feed = await openPosts(page, { to: 5, owners });
         const next = String(5 + way), other = String(5 - way);
-        // Both are loaded in players of their own.
         await expect.poll(async () => await hasPicture(page, next) && await hasPicture(page, other)).toBe(true);
         feed.gone.add(`clip ${next}`);
-        await page.evaluate((id) => { answers.gone.add(id); window.later = 61_000; window.frames = {}; }, next);
-        // Watching on asks nobody.
-        await page.waitForTimeout(1500);
-        expect(await page.evaluate(() => answers.asked)).toEqual([]);
+        await page.evaluate((id) => { answers.gone.add(id); answers.slow = 1000; window.later = 61_000; window.frames = {}; }, next);
         await swipe(page, way);
         await expect.poll(() => shown(page)).not.toContain(next);
         await expect.poll(() => at(page)).not.toBe(next);
-        expect(await frames(page, next)).toBe(0);
-        // One question, for that way only, and the finger's start was enough to ask it.
-        expect(await page.evaluate(() => answers.asked)).toEqual([next, String(5 + 2 * way)]);
-        // The other one is still up: it waits for the answer, then plays, from memory. (Not in the middle of this swipe.)
+        // Asked as the finger started, for that way only, and each post once. Its clip can't come back from memory.
+        const asked = await page.evaluate(() => answers.asked);
+        expect(asked.slice(0, 2)).toEqual([next, String(5 + 2 * way)]);
+        expect(new Set(asked).size).toBe(asked.length);
+        expect(await askFor(page, feed, next)).toBe("refused");
+        // The one that took its place plays, and so does the other side, from memory. (Not in the middle of this swipe.)
+        const now = await at(page), before = feed.asked.length;
+        await expect.poll(() => frames(page, now)).toBeGreaterThan(0);
         await page.waitForTimeout(700);
-        const before = feed.asked.length;
         await page.evaluate((id) => pager.scrollToIndex(player.posts.findIndex((post) => post.id === id), { smooth: false }), other);
         await expect.poll(() => frames(page, other)).toBeGreaterThan(0);
         expect(feed.asked.slice(before).filter((name) => name === `clip ${other}`)).toEqual([]);
+        feed.close();
+    });
+
+    test("an answer in time takes a removed clip away before anyone gets there", async ({ page }) => {
+        const feed = await openPosts(page, { to: 5 });
+        feed.gone.add("clip 6");
+        await page.evaluate(() => { answers.gone.add("6"); answers.slow = 50; window.later = 61_000; window.frames = {}; });
+        await swipe(page, 1);
+        await expect.poll(() => at(page)).toBe("7");
+        expect(await frames(page, "6")).toBe(0);
+        feed.close();
+    });
+
+    test("back from another app after more than a minute, both ways are asked about in one request, so neither waits", async ({ page }) => {
+        const feed = await openPosts(page, { to: 5 });
+        await page.evaluate(() => { player.hide(); answers.slow = 400; window.later = 61_000; window.waited = {}; player.show(); });
+        await expect.poll(() => page.evaluate(() => answers.together)).toEqual([["6", "7", "4"]]);
+        await page.waitForTimeout(500);
+        await page.evaluate(() => { answers.slow = 3000; });
+        await swipe(page, -1);
+        expect(await waited(page, "4")).toBeLessThan(350);
+        await page.waitForTimeout(700);
+        await swipe(page, 1);
+        await feed.moving(5);
+        await page.waitForTimeout(700);
+        await swipe(page, 1);
+        expect(await waited(page, "6")).toBeLessThan(350);
+        feed.close();
+    });
+
+    test("after a jump back, looking again at the same post still asks about the ones further back", async ({ page }) => {
+        const feed = await openPosts(page);
+        await feed.go(3);
+        await feed.moving(3);
+        await page.waitForTimeout(700);
+        await page.evaluate(() => { window.later = 61_000; document.getElementById("r").dispatchEvent(new Event("scrollend")); });
+        await expect.poll(() => page.evaluate(() => answers.asked.length)).toBeGreaterThan(0);
+        await page.waitForTimeout(400);
+        expect(await page.evaluate(() => answers.asked)).toEqual(["2", "1"]);
+        feed.close();
+    });
+
+    // A clip from memory keeps still until our answer. It isn't paused, so it plays when that page closes.
+    for (const over of ["profile", "sound"]) for (const [when, open] of [["after", 1600], ["before", 150]]) test(`a ${over} page opened over a clip that waits, closed ${when} the answer: it plays`, async ({ page }) => {
+        const feed = await openPosts(page, { owners: over === "profile" ? "main" : "alt" });
+        await page.evaluate(() => { answers.slow = 1000; window.later = 61_000; window.frames = {}; });
+        await feed.go(2);
+        await expect.poll(() => at(page)).toBe("2");
+        await page.waitForTimeout(150);
+        await page.evaluate((action) => pager.page("2").querySelector(`[data-fy-action=${action}]`).click(), over);
+        await expect.poll(() => page.evaluate(() => player.covered())).toBe(true);
+        await page.waitForTimeout(open);
+        expect(await frames(page, "2")).toBe(0);
+        await page.evaluate(() => closeOver());
+        await expect.poll(() => frames(page, "2")).toBeGreaterThan(10);
+        // One the viewer paused stays so.
+        await page.evaluate(() => { pager.togglePlay(); pager.page("2").querySelector(`[data-fy-action=${player.current().owner.identity_kind === "main" ? "profile" : "sound"}]`).click(); });
+        await expect.poll(() => page.evaluate(() => player.covered())).toBe(true);
+        await page.evaluate(() => closeOver());
+        await page.waitForTimeout(500);
+        expect(await page.evaluate(() => pager.activeVideo().paused)).toBe(true);
+        feed.close();
+    });
+
+    for (const over of ["profile", "sound"]) test(`a clip that leaves under an open ${over} page: the next one plays when that closes`, async ({ page }) => {
+        const feed = await openPosts(page, { to: 3, owners: over === "profile" ? "main" : "alt" });
+        await page.evaluate((action) => pager.page("3").querySelector(`[data-fy-action=${action}]`).click(), over);
+        await expect.poll(() => page.evaluate(() => player.covered())).toBe(true);
+        await page.evaluate(() => { window.frames = {}; player.remove((post) => post.id === "3"); });
+        await page.waitForTimeout(400);
+        expect(await frames(page, "4")).toBe(0);
+        await page.evaluate(() => closeOver());
+        await expect.poll(() => frames(page, "4")).toBeGreaterThan(10);
         feed.close();
     });
 
@@ -303,6 +426,20 @@ test.describe("a clip in memory whose post is gone", () => {
         await expect.poll(() => frames(page, "3"), { timeout: 6000 }).toBeGreaterThan(0);
         expect(Date.now() - started).toBeLessThan(3500);
         expect(feed.asked.filter((name) => name === "clip 3").length).toBe(2);
+        feed.close();
+    });
+
+    for (const [then, down] of [["brings a new link: it plays", false], ["never comes: it says so", true]]) test(`the host refuses the old link while our slow answer is on its way, which ${then}`, async ({ page }) => {
+        const feed = await openPosts(page);
+        feed.expired.add("0");
+        await page.evaluate((no) => { Object.assign(answers, { slow: 2500, down: no }); window.later = 61_000; window.frames = {}; }, down);
+        await feed.go(3);
+        const pill = page.locator("[data-fy-page='3'] [data-fy-pill]:not([hidden])");
+        if (down) await expect(pill).toBeVisible({ timeout: 9000 });
+        else {
+            await expect.poll(() => frames(page, "3"), { timeout: 9000 }).toBeGreaterThan(10);
+            expect(await pill.count()).toBe(0);
+        }
         feed.close();
     });
 
