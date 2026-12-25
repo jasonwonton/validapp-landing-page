@@ -284,7 +284,7 @@ test.describe("a clip in memory whose post is gone", () => {
         feed.close();
     });
 
-    // The ones either side wait in players of their own. Live plays them at once, whatever our API does.
+    // The ones either side wait in players of their own.
     for (const [how, slow] of [["in 1 s", 1000], ["in 3 s", 3000], ["with an error", 150], ["not at all, offline", 150]]) test(`after more than a minute on one clip, the ones beside it play at once and are not downloaded again: our API answers ${how}`, async ({ page }) => {
         const feed = await openPosts(page, { to: 5 });
         await expect.poll(async () => await hasPicture(page, "4") && await hasPicture(page, "6")).toBe(true);

@@ -253,12 +253,15 @@ test("every For You call asks for replies, and a fresh read leaves out a source 
     assert.equal(sent["X-Valid-Online-Replies"], "1");
 });
 
-test("a main account's post that is gone is left out, and the others still get their answer", async () => {
+test("a main account's post that is gone or was made private is left out, and the others still get their answer", async () => {
     const main = { id: "main", owner: { user_id: "friend", identity_kind: "main" } }, alt = reply();
     const failed = (status, code) => Object.assign(new Error("no"), { status, detail: { code } });
-    let answer = failed(404, "post_unavailable");
+    let answer;
     const api = { refreshPosts: async () => ({ posts: [alt] }), post: async () => { throw answer; } };
-    assert.deepEqual([...(await readCards(api, [main, alt])).keys()], [alt.id]);
+    for (const code of ["post_unavailable", "post_private"]) {
+        answer = failed(404, code);
+        assert.deepEqual([...(await readCards(api, [main, alt])).keys()], [alt.id], code);
+    }
     // Anything else is no answer.
     for (const other of [failed(0), failed(503), failed(404, "for_you_web_off")]) {
         answer = other;

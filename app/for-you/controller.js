@@ -325,9 +325,8 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
 
     /**
      * A clip already here plays without the media host's say, so once that is
-     * over a minute old (the host itself takes that long to notice that a post
-     * is gone) our API is asked: as the finger starts towards it, one swipe
-     * ahead, or as it comes up. Gone, or its creator blocked: it leaves
+     * over a minute old our API is asked: as the finger starts towards it, one
+     * swipe ahead, or as it comes up. Gone, or its creator blocked: it leaves
      * (refreshPosts). Watching on asks nobody, and a video reply has its own
      * minute (reply-access.js).
      */
