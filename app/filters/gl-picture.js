@@ -145,7 +145,8 @@ void main() {
 const FINISH = (on) => `${COMMON}${MADE}varying vec2 uv; uniform sampler2D picture; uniform vec2 size; uniform float vignette;
 uniform sampler2D soft, softer, person, behind; uniform float bloom, wash, wall, levels; uniform vec3 light, dark, wallLight, wallDark; uniform vec4 personAt; uniform float personFlip, shownWall;
 vec3 sweep(vec3 low, vec3 high) { vec2 p = vec2(uv.x, 1.0 - uv.y) * size; return mix(low, high, dot(p, size) / dot(size, size)); }
-float isPerson() { vec2 t = uv; if (personFlip > .5) t.x = 1.0 - t.x; return texture2D(person, personAt.xy + t * personAt.zw).r; }
+// The mask is soft and a little wide: its outer half is the wall, not a rim around them.
+float isPerson() { vec2 t = uv; if (personFlip > .5) t.x = 1.0 - t.x; return smoothstep(.45, .92, texture2D(person, personAt.xy + t * personAt.zw).r); }
 void main() {
     vec3 c = made(picture, uv);
     vec2 s = 1.69 / size;

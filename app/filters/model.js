@@ -54,7 +54,7 @@ export function needsArt(recipe) {
  * (api.js): a kind added later is then never handed to a page that has been
  * open for a week. A kind goes in here with the code that draws it.
  */
-export const DRAWS = Object.freeze(["parts", "face_mask", "look_layer", "mouth_open", "jaw_open", "several_faces", "stickers", "particles", "grade", "skin_tint", "smooth_skin", "big_eyes", "cheeks"]);
+export const DRAWS = Object.freeze(["parts", "face_mask", "look_layer", "mouth_open", "jaw_open", "several_faces", "stickers", "particles", "grade", "skin_tint", "smooth_skin", "big_eyes", "cheeks", "behind_person", "background_gradient", "background_soft_blur", "background_posterized"]);
 
 const GRADE = [["saturation", 1], ["contrast", 1], ["brightness", 0], ["bloom_intensity", 0], ["vignette_intensity", 0], ["wash_opacity", 0]];
 const GLOW_UP = [["smooth_skin", "smoothing"], ["big_eyes", "eye_enlargement"], ["cheeks", "cheek_fullness"], ["jaw", "jaw_slim"]];

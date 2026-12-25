@@ -36,18 +36,20 @@ export function plan(recipe) {
         style, opacity: recipe.background_opacity > .001 ? recipe.background_opacity : 0, levels: recipe.posterize_levels || 0,
         light: linearColor(recipe.background_secondary_color), dark: linearColor(recipe.background_color),
     };
-    const tint = tintOf(recipe), layer = wornLayer(recipe), behind = flat.filter(isBehind);
+    const tint = tintOf(recipe), layer = wornLayer(recipe), behind = flat.filter(isBehind), whole = !parts.length && recipe.asset_status === "generated";
+    const symbols = [["sticker_kind", "sticker_count"], ["particle_kind", "particle_count"]].some(([kind, count]) => recipe[count] > 0 && recipe[kind] !== "none");
+    const inFront = parts.length > behind.length || whole || symbols || graded || tint || options;
     return {
         grade, wall, layer, behind, painted: flat.filter(onSkin), front: flat.filter((part) => !isBehind(part) && !onSkin(part)),
         tint: tint && { color: linearColor(tint.color), amount: tint.amount ?? 1, foundation: tint.opaque_foundation ? 1 : 0 },
         glow: options && { smoothing: toLinear(options.smoothing ?? .18), eyes: options.eye_enlargement ?? 0, cheeks: options.cheek_fullness ?? 0, fitted: options.expression_fitted_cheeks === true },
-        whole: !parts.length && recipe.asset_status === "generated", everyFace: recipe.tracks_every_face === true,
+        whole, everyFace: recipe.tracks_every_face === true,
         /** Needs the whole picture drawn, not only art over it. */
         picture: Boolean(graded || tint || options || layer || wall || behind.length),
-        /** Needs to know where the person is. */
-        person: Boolean(wall || behind.length),
-        /** Needs to know where the face is: colours and drifting particles don't. */
-        face: Boolean(tint || options || layer || recipe.sticker_count > 0 && recipe.sticker_kind !== "none" || flat.some((part) => !["screen", "body"].includes(part.anchor)) || !parts.length && recipe.asset_status === "generated"),
+        /** Needs to know where the person is; without that, a filter that is mostly behind them is not shown at all. */
+        person: Boolean(wall || behind.length), mostlyBehind: behind.some((part) => part.kind === "base") || Boolean(behind.length && behind.length === parts.length || wall && !inFront),
+        /** Needs to know where the face is: colours and drifting particles don't. (A background: how many people are in front.) */
+        face: Boolean(wall || behind.length || tint || options || layer || recipe.sticker_count > 0 && recipe.sticker_kind !== "none" || flat.some((part) => !["screen", "body"].includes(part.anchor)) || whole),
         /** Evens the skin itself, so the camera's own smoothing stays off (CameraSkinPassPolicy); not when it was asked to smooth. */
         treatsFace: Boolean(options && !(options.smoothing > 0)),
     };
@@ -64,11 +66,19 @@ export function cheekTravel(fullness, face, eyes, axis, mouthOpen, fitted) {
 /** A saved filter ready to draw, its drawing read; null when it can't be drawn here. */
 export async function createMadeFilter(filter, { signal } = {}) {
     const art = needsArt(filter.recipe) ? await loadArt(filter.artURL, { signal }) : null;
-    if (signal?.aborted || needsArt(filter.recipe) && !art) return null;
-    return createRecipeRenderer({ recipe: filter.recipe, art });
+    if (needsArt(filter.recipe) && !art) return null;
+    const wants = plan(filter.recipe);
+    let person = null;
+    if (wants.person) {
+        const { canFindPeople, createPersonFinder } = await import("./person-finder.js");
+        if (canFindPeople()) { if (!signal?.aborted) person = createPersonFinder(); } else if (wants.mostlyBehind) return null;
+    }
+    const renderer = signal?.aborted ? null : createRecipeRenderer({ recipe: filter.recipe, art, person });
+    if (!renderer) person?.destroy();
+    return renderer;
 }
 
-/** Null where this browser can't draw the filter (no WebGL). `art`: its drawing, an ImageBitmap or a canvas. */
+/** Null where this browser can't draw the filter (no WebGL). `art`: its drawing, an ImageBitmap or a canvas; `person`: person-finder.js's. */
 export function createRecipeRenderer({ recipe, art = null, person = null } = {}) {
     const wants = plan(recipe);
     let picture = null, losses = 0, side = SIDE;
@@ -83,6 +93,7 @@ export function createRecipeRenderer({ recipe, art = null, person = null } = {})
         const found = faces.map((face, i) => anchors[i] && look(face.points, width, height, anchors[i]));
         const seen = found[main] ?? null;
         made.observe(seen, time);
+        person?.people?.(anchors.filter(Boolean));
         if (seen) for (const paint of [tintPaint, artPaint]) paint?.update(seen.local);
         mouths = found.map((one, i) => one && { x: anchors[i].bounds.x + anchors[i].bounds.width / 2, y: anchors[i].bounds.y + anchors[i].bounds.height / 2, mouthOpen: one.mouthOpen, jawOpen: one.jawOpen }).filter(Boolean);
     }
@@ -157,7 +168,8 @@ export function createRecipeRenderer({ recipe, art = null, person = null } = {})
         }
         const crop = centerCrop(video.videoWidth, video.videoHeight, width / height), scale = preview ? min(1, side / max(width, height), crop.height / height) : 1;
         const size = { width: max(1, Math.round(width * scale)), height: max(1, Math.round(height * scale)) }, faces = place(main, others, video, size.width, size.height, mirrored);
-        const mask = wants.person ? person?.mask(time, { crop, video, mirrored, still: !preview }) ?? null : null;
+        const mask = person?.mask(time, { crop, video, mirrored, still: !preview, main }) ?? null;
+        if (preview) person?.look?.(video, time);
         const shown = {
             grade: wants.grade, wall: wants.wall, person: mask, tint: tintAt(faces[0], size, mirrored), glow: glowAt(faces),
             behind: mask && wants.behind.length ? drawBehind(faces, size, time) : null, worn: null,
@@ -174,11 +186,12 @@ export function createRecipeRenderer({ recipe, art = null, person = null } = {})
         wants, observe,
         /** For tests and the slow-phone check: waits for the picture to be drawn. */
         finish() { picture?.finish(); },
-        get failed() { return wants.picture && !picture; },
-        /** A slow phone: the live picture is drawn smaller, once. False when there is nothing left to save. */
+        get failed() { return wants.picture && !picture || wants.mostlyBehind && Boolean(person?.failed); },
+        /** A slow phone: the live picture is drawn smaller, then without its background. False when there is nothing left to save. */
         lighten() {
-            if (!wants.picture || side === SMALL_SIDE) return false;
-            side = SMALL_SIDE;
+            if (wants.picture && side !== SMALL_SIDE) side = SMALL_SIDE;
+            else if (person && !person.failed && !wants.mostlyBehind) person.giveUp();
+            else return false;
             return true;
         },
         /**
@@ -200,6 +213,6 @@ export function createRecipeRenderer({ recipe, art = null, person = null } = {})
             if (recipe.sticker_count > 0 && recipe.sticker_kind !== "none") { drawSymbols(ctx, recipe.sticker_kind, recipe.sticker_color, stickers(recipe, first.rect, size, time)); drawn = true; }
             return { covers, drawn };
         },
-        destroy() { picture?.destroy(); picture = null; },
+        destroy() { picture?.destroy(); picture = null; person?.destroy?.(); },
     };
 }
