@@ -198,7 +198,8 @@ test("destinations map to the web's existing screens, or stay put", () => {
     assert.deepEqual(destinationAction({ route: "plan" }), { type: "none" });
     assert.deepEqual(destinationAction({ route: "pokes" }), { type: "hook", name: "openPokes" });
     for (const route of ["post", "for_you_profile", "for_you_follow_requests"]) assert.deepEqual(destinationAction({ route }), { type: "hook", name: "openForYou" });
-    assert.deepEqual(destinationAction({ route: "camera_filter", filter_id: "f" }), { type: "none" });
+    assert.deepEqual(destinationAction({ route: "camera_filter", filter_id: "f" }), { type: "hook", name: "openFilter" });
+    assert.deepEqual(destinationAction({ route: "camera_filter" }), { type: "none" });
     assert.deepEqual(destinationAction({ route: "who_knows" }), { type: "none" });
     assert.deepEqual(destinationAction(null), { type: "none" });
 });

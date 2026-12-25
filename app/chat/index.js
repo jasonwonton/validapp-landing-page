@@ -107,7 +107,7 @@ function localLedgerDate(date = new Date()) {
     return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 
-export function createChatsView({ chatDestinations, demoMode, contactsHost, memories, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, offerAdds = null, openProfile = null, safety = null }) {
+export function createChatsView({ chatDestinations, demoMode, contactsHost, memories, isBlocked, ensureBlocks, openChatFromElsewhere, openDetailScreen, closeDetailScreen, getForYou, root, api, getUser, getProfile = getUser, getConfig, presence, softHaptic, successHaptic, haptic, showToast, installSwipeBack, onUnreadChange, onPlay, notifications, onChatsLoaded, getFriends = null, offerAdds = null, openProfile = null, openForYouProfile = null, openGodMode = null, safety = null }) {
     const feedback = (kind) => (haptic || globalThis.ValidPreferences?.haptic)?.(kind);
     const attentionPriority = chat => chatAttentionPriority(chat, {
         dailyLedgerEnabled: dailyLedgerEnabled(),
@@ -985,13 +985,40 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         chatCamera?.close();
         openChallenges({
             onClose: () => { if ($('[data-chat-media-dialog]').open) void startChatCamera(); },
-            // A finished round is reviewed and sent like any other video. Without the ingest only a short MP4 can be.
-            onVideo: ingestEnabled(getConfig()) ? async ({ file, durationMs, poster, game }) => {
-                if (!$('[data-chat-media-dialog]').open) return;
-                await prepareSelectedChatMedia(file, { durationMsHint: durationMs, poster });
-                if (selectedChatMedia) selectedChatMedia.cameraChallenge = { game };
-            } : null,
+            onVideo: challengeVideo(),
         });
+    }
+    // A finished round is reviewed and sent like any other video. Without the ingest only a short MP4 can be.
+    const challengeVideo = () => ingestEnabled(getConfig()) ? async ({ file, durationMs, poster, game }) => {
+        if (!$('[data-chat-media-dialog]').open) return;
+        await prepareSelectedChatMedia(file, { durationMsHint: durationMs, poster });
+        if (selectedChatMedia) selectedChatMedia.cameraChallenge = { game };
+    } : null;
+    // Filters people make (filters/index.js), behind the server's switch.
+    let madeFilters = null, waitingFilter = null;
+    const madeFiltersOn = () => getConfig()?.enable_web_make_a_filter === true;
+    const loadMadeFilters = () => madeFilters ||= import('../filters/index.js').then(({ createCameraFilters }) => createCameraFilters({
+        host: $('[data-chat-camera]'), camera: () => chatCamera, api, userId, getConfig, demoMode, haptic: feedback,
+        toast: (words) => showToast?.(words), openProfile: openForYouProfile, openGodMode,
+        isOpen: () => $('[data-chat-media-dialog]').open,
+        challenges: getConfig().web_camera_games_enabled === false ? null : {
+            lend: () => { chatCameraToken++; chatCamera?.close(); },
+            giveBack: () => { if ($('[data-chat-media-dialog]').open) void startChatCamera(); },
+            onVideo: challengeVideo(),
+        },
+    })).catch((error) => { madeFilters = null; throw error; });
+    const madeFilter = (action) => () => void loadMadeFilters().then(action).catch((error) => showToast?.(userMessage(error)));
+    const wornFilterId = () => chatCamera?.filters?.worn?.id || null;
+    /** What was just taken keeps the made filter it was taken with: it goes with a For You post, and its use is counted. */
+    async function takeWith(cameraFilterId, prepare) {
+        const work = prepare(), generation = chatMediaPreparationGeneration;
+        await work;
+        if (!cameraFilterId || !selectedChatMedia || generation !== chatMediaPreparationGeneration) return;
+        selectedChatMedia.cameraFilterId = cameraFilterId;
+        void loadMadeFilters().then((filters) => filters.captured()).catch(() => {});
+    }
+    function countFilterUse(media, places) {
+        if (media?.cameraFilterId && places.length) void loadMadeFilters().then((filters) => filters.used(media.cameraFilterId, { video: media.kind === 'video', places })).catch(() => {});
     }
     async function startChatCamera() {
         if (chatMediaPublishing) return;
@@ -1009,9 +1036,12 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                     initialFacing: 'user',
                     maxDimension: 3840,
                     haptic: cameraHaptic,
-                    onCapture: async ([bitmap]) => { showChatMediaReview(); await prepareSelectedChatMedia(bitmap); },
+                    onCapture: ([bitmap]) => takeWith(wornFilterId(), () => { showChatMediaReview(); return prepareSelectedChatMedia(bitmap); }),
                     // The same switch as the app's Explore, and the web's own for its camera games.
-                    onExplore: getConfig()?.camera_filter_directory_enabled === true && getConfig().web_camera_games_enabled !== false ? exploreChallenges : null,
+                    onExplore: getConfig()?.camera_filter_directory_enabled !== true ? null
+                        : madeFiltersOn() ? madeFilter((filters) => filters.explore()) : getConfig().web_camera_games_enabled !== false ? exploreChallenges : null,
+                    onMakeFilter: madeFiltersOn() && getConfig().camera_filter_create_enabled === true ? madeFilter((filters) => filters.make()) : null,
+                    onMadeFilter: madeFiltersOn() ? { held: (filter) => madeFilter((filters) => filters.held(filter))(), share: (filter) => madeFilter((filters) => filters.share(filter))() } : null,
                     onFallback: ({ failed }) => {
                         phoneCameraSince = failed ? Date.now() : 0;
                         void openLibrary();
@@ -1021,7 +1051,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                         limitFor: (mimeType) => ingestEnabled(getConfig())
                             ? Number(getConfig()?.web_media_ingest_video_max_duration_ms) || 60_000
                             : mimeType.startsWith('video/mp4') ? 15_000 : 0,
-                        onRecorded: ({ file, durationMs, poster }) => { showChatMediaReview(); void prepareSelectedChatMedia(file, { durationMsHint: durationMs, poster }); },
+                        onRecorded: ({ file, durationMs, poster }) => void takeWith(wornFilterId(), () => { showChatMediaReview(); return prepareSelectedChatMedia(file, { durationMsHint: durationMs, poster }); }),
                     },
                 });
             }
@@ -1036,6 +1066,11 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         if (token !== chatCameraToken || !$('[data-chat-media-dialog]').open) return releaseStreamRequest(streamRequest);
         phoneCameraSince = 0;
         chatCamera.open({ stream: streamRequest });
+        if (madeFiltersOn()) {
+            const waiting = waitingFilter;
+            waitingFilter = null;
+            void loadMadeFilters().then((filters) => filters.opened(waiting)).catch(() => {});
+        }
         memoriesPage = await memories?.() || null;
         void memoriesPage?.paintCameraButton($('[data-chat-camera] [data-camera-library]')).catch(() => null);
     }
@@ -5187,7 +5222,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
     // The Camera tab (CameraTabCover): the Memento camera while one is due,
     // otherwise the shoot-first camera; the Story rail's + opens the latter
     // with My Story ticked in Send to.
-    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null, video = null } = {}) {
+    function openCaptureFlow({ mode = "snap", startsWithStory = false, mementoAvailable = false, postedChatIds = null, mementoDay = null, onClose = null, onMementoSent = null, day1 = null, inviteNumbers = null, filter = null, video = null } = {}) {
         if (chatMediaPublishing || mementoPublishing) return false;
         const context = { startsWithStory, mementoAvailable, postedChatIds, mementoDay, onClose, onMementoSent, day1, inviteNumbers };
         document.activeElement?.blur();
@@ -5202,6 +5237,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         } else {
             shootFirst = context;
             mementoFromTab = null;
+            waitingFilter = filter;
             if (voiceMode) resetChatMediaComposer();
             renderCameraModeBars("snap");
             $(".chat-media-file-input").accept = ingestEnabled(getConfig()) ? "image/*,video/*" : "image/*,video/mp4";
@@ -5469,7 +5505,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
             const contentType = media.ingest ? media.contentType : file.type;
             await saveCapture({ ...media, file, contentType, textOverlays }, `valid-${Date.now()}.${extension}`, {
                 isCurrent: () => media === selectedChatMedia, status: $('.chat-media-status'),
-                mark(saved) { chatMediaSaved = saved; renderChatMediaSave(); if (saved) feedback('success'); },
+                mark(saved) { chatMediaSaved = saved; renderChatMediaSave(); if (saved) { feedback('success'); countFilterUse(media, ['saved']); } },
             });
         } catch (error) {
             $(".chat-media-status").textContent = userMessage(error, "Couldn't save that.");
@@ -5973,6 +6009,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         const { queueCapture, queueFailureMessage } = await loadCaptureQueue();
         const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.story && reviewEditor ? reviewEditor.storyTags(choice.tags) : choice.tags, chatIds: choice.chatIds, viewOnce: chatViewOnce, showToast });
         chatMediaPublishing = false;
+        countFilterUse(media, [choice.chatIds.length && !failed.chats && 'chat', choice.story && !failed.story && 'story', choice.forYou && 'post'].filter(Boolean));
         if (failed.story || failed.chats) {
             const { alertSheet } = await import("../ui-dialogs.js");
             await alertSheet({ title: "Couldn't send", message: queueFailureMessage(failed), confirmLabel: "Close" });
@@ -6005,14 +6042,17 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
         });
         if (!choice || media !== selectedChatMedia || store.state.activeChatId !== chat.id) return;
         const others = choice.chatIds.filter(chatId => String(chatId) !== String(chat.id));
+        const places = choice.forYou ? ['post'] : [];
         if (choice.story || others.length) {
             const { queueCapture } = await loadCaptureQueue();
             const failed = await queueCapture({ api, userId: userId(), media: payload, story: choice.story, tags: choice.story && reviewEditor ? reviewEditor.storyTags(choice.tags) : choice.tags, chatIds: others, viewOnce: chatViewOnce, showToast });
+            if (choice.story && !failed.story) places.push('story');
             if (failed.story || failed.chats) {
                 showToast?.(failed.story && failed.chats ? "This didn't send to your other chats or Story. It still sent here."
                     : failed.story ? "This wasn't added to your Story. It still sent here." : "This didn't send to your other chats. It still sent here.");
             }
         }
+        countFilterUse(media, places);
         await publishChatMedia();
     }
 
@@ -6055,6 +6095,7 @@ export function createChatsView({ chatDestinations, demoMode, contactsHost, memo
                 : "This media could not be saved for a safe retry. Free some device storage and try again.";
             return;
         }
+        countFilterUse(media, ['chat']);
         chatMediaUploadRequestId = chatMediaSendRequestId = null;
         chatMediaPublishing = false;
         chatMediaEncoded = null;

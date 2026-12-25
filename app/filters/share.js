@@ -75,7 +75,7 @@ async function readRecipients(api, userId, signal) {
 }
 
 /** @returns {{ close(): void }} */
-export function openFilterShare(context, { filter }) {
+export function openFilterShare(context, { filter, extra = null }) {
     const api = context.chatAPI || null, owner = ownerOf(context), userId = api ? String(api.user?.id || owner) : owner;
     const usage = context.usage || createFilterUsage({ api: context.api });
     const state = { view: api ? "friends" : "options", loading: true, query: "", sending: false, message: "", limit: PEOPLE_BATCH, recipients: { chats: [], people: [] }, chosen: new Map(), started: new Map(), startIds: new Map() };
@@ -111,7 +111,8 @@ export function openFilterShare(context, { filter }) {
         leave.innerHTML = ""; leave.append(...make("i", { icon: goesBack ? "back" : "close" }).childNodes);
         leave.setAttribute("aria-label", goesBack ? COPY.back : SHARED.close);
         leave.disabled = state.sending;
-        const footer = make("footer", { className: "filter-share-send" }, [message, send]);
+        // `extra`: a filter just made has its Show in Explore row under Send.
+        const footer = make("footer", { className: "filter-share-send" }, [message, send, extra]);
         if (options) {
             // Where the browser has no share sheet, the link can still be copied.
             const system = typeof navigator.share === "function";
