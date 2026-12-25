@@ -312,9 +312,9 @@ test("This might be hurtful: Edit keeps the words; Post anyway posts it, held, a
     await expect(held).toContainText("Only you can see this");
     const posts = (await commentRequests(page)).filter((request) => request.method === "POST");
     expect(posts.map((request) => request.body.nudge_response)).toEqual([undefined, "edited", "posted_anyway"]);
-    await held.getByRole("button", { name: "Ask for a review" }).click();
-    await expect(held).toContainText("Only you can see this · Review requested");
-    await expect(sheet.locator("[data-c-toast]")).toContainText("Review requested");
+    await held.getByRole("button", { name: "Ask to check again" }).click();
+    await expect(held).toContainText("Only you can see this · Checking again");
+    await expect(sheet.locator("[data-c-toast]")).toContainText("Checking again");
     await expect(sheet.locator("[data-c-toast]")).toContainText("If it's within the rules, everyone will see it again.");
 });
 

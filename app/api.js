@@ -524,7 +524,7 @@ export class ValidAPI {
         return this.request(`/users/${userId}/comment-moderation/notice`);
     }
 
-    /** A comment pause's one "Ask for a review" (409 not_paused / appeal_already_requested). */
+    /** A comment pause's one "Ask to check again" (409 not_paused / appeal_already_requested). */
     appealCommentModeration(userId) {
         return this.request(`/users/${userId}/comment-moderation/appeal`, { method: "POST", body: JSON.stringify({}) });
     }

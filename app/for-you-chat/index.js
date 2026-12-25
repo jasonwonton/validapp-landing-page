@@ -535,11 +535,11 @@ function inbox(context, folder, select, find, openGroup) {
         pause.innerHTML = `<span class="dm-cant-send">${uiIcon("pause-circle-filled")}<span>${esc(data.message)}</span></span>`;
         if (!data.can_appeal) return;
         const appeal = document.createElement("button");
-        appeal.textContent = "Ask for a review";
+        appeal.textContent = "Ask to check again";
         appeal.onclick = async () => {
             appeal.disabled = true;
             try { renderPause(await request(path + "/appeal", { method: "POST", body: {} })); }
-            catch (_) { if (valid()) { appeal.disabled = false; showToast("Couldn't request a review."); } }
+            catch (_) { if (valid()) { appeal.disabled = false; showToast("Couldn’t send that. Try again."); } }
         };
         pause.append(appeal);
     }
