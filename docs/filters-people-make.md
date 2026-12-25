@@ -1,0 +1,45 @@
+# Filters people make, in the browser
+
+Wear, find and make filters in the chat camera, as the iPhone app does. All of
+it loads on demand and stays hidden unless the server's /config says
+`web_make_a_filter_enabled: true` (and the app's own switches:
+`camera_filter_create_enabled`, `camera_filter_directory_enabled`,
+`camera_filter_directory_search_enabled`, `camera_filter_yours_enabled`).
+
+## Files
+
+| File | What it does |
+|---|---|
+| `app/filters/api.js` | every server call; `filtersAPI({ api, demoMode })` |
+| `app/filters/model.js` | a saved filter, what this browser can draw, `lensFor(filter)` |
+| `app/filters/demo.js`, `demo-art.js` | the demo's pretend server and drawings (`?filters=1`) |
+| `app/filters/art.js`, `render.js`, `head-warp.js` | reading a drawing and putting it on the face |
+| `app/filters/create.js`, `create.css`, `job.js`, `tries.js`, `picture.js` | Make a Filter |
+| `app/filters/explore.js`, `explore.css`, `page.js`, `yours.js` | Explore, a filter's page, Yours |
+
+## How the parts meet
+
+The live camera (`createLiveCamera`) has one `filters` object:
+
+    camera.filters.wear(filter)      Promise<boolean>: true once it is on the picture; false when it can't be
+    camera.filters.worn              the filter now on, or null
+    camera.filters.setMine(filters)  the person's own filters, shown in the row of lenses
+    camera.filters.preview(filter)   shows an unsaved version (the editor); null puts the worn one back
+    camera.filters.subscribe(fn)     called when the worn filter changes; returns a function that stops it
+
+Each screen is one function that opens it over the camera and gives back
+`{ close() }`. `context` is the same object for all of them:
+
+    { host, api, camera, userId, getConfig, demoMode, toast, haptic }
+    host   the element the sheet goes in (inside the camera's dialog)
+    api    app/filters/api.js's client, already made
+
+    openCreate(context, { worn, onMade(filter), onExplore })
+    openExplore(context, { tab, onMake, onWear(filter) })
+    openFilterPage(context, { filterId | token, from, onWear(filter) })
+
+A filter this browser can't draw (`unsupported(filter)`) is never offered and
+never shown half drawn.
+
+Words come from the iPhone app exactly. Nothing here sends a person's camera
+picture anywhere: only typed words, and a picture they chose, are sent.
