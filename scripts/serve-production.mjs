@@ -16,6 +16,7 @@ const CONTENT_TYPES = new Map([
     [".jpeg", "image/jpeg"],
     [".jpg", "image/jpeg"],
     [".js", "text/javascript; charset=utf-8"],
+    [".mjs", "text/javascript; charset=utf-8"],
     [".json", "application/json; charset=utf-8"],
     [".mp4", "video/mp4"],
     [".png", "image/png"],
@@ -26,23 +27,20 @@ const CONTENT_TYPES = new Map([
     [".wasm", "application/wasm"],
 ]);
 
-async function readAppHeaders(root) {
+async function readHeaders(root, rule) {
     const source = await readFile(path.join(root, "_headers"), "utf8");
     const headers = {};
-    let inAppRule = false;
+    let inRule = false;
     for (const line of source.split(/\r?\n/)) {
         if (!line.trim()) continue;
         if (!/^\s/.test(line)) {
-            inAppRule = line.trim() === "/app/*";
+            inRule = line.trim() === rule;
             continue;
         }
-        if (!inAppRule) continue;
+        if (!inRule) continue;
         const separator = line.indexOf(":");
         if (separator < 1) continue;
         headers[line.slice(0, separator).trim()] = line.slice(separator + 1).trim();
-    }
-    if (!headers["Content-Security-Policy"]?.includes("frame-ancestors 'none'")) {
-        throw new Error("dist/_headers must define an /app/* CSP with frame-ancestors 'none'");
     }
     return Object.freeze(headers);
 }
@@ -60,7 +58,7 @@ function requestPath(rawURL = "/") {
 }
 
 async function resolveFile(root, pathname) {
-    if (pathname === "/quiz") pathname = "/quiz/";
+    if (pathname === "/quiz" || pathname === "/make") pathname += "/";
     const candidatePath = pathname.endsWith("/") ? `${pathname}index.html` : pathname;
     const resolved = path.resolve(root, `.${candidatePath}`);
     if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) return null;
@@ -88,10 +86,13 @@ function sendText(response, status, body, headers = {}) {
 
 export async function createStaticOrigin({ root = defaultRoot } = {}) {
     const absoluteRoot = await realpath(path.resolve(root));
-    const appHeaders = await readAppHeaders(absoluteRoot);
+    const appHeaders = await readHeaders(absoluteRoot, "/app/*"), makeHeaders = await readHeaders(absoluteRoot, "/make/*");
+    if (!appHeaders["Content-Security-Policy"]?.includes("frame-ancestors 'none'")) {
+        throw new Error("dist/_headers must define an /app/* CSP with frame-ancestors 'none'");
+    }
     return createServer(async (request, response) => {
         const pathname = requestPath(request.url);
-        const securityHeaders = (pathname?.startsWith("/app/") || pathname === "/quiz" || pathname?.startsWith("/quiz/")) ? appHeaders : {};
+        const securityHeaders = (pathname?.startsWith("/app/") || pathname === "/quiz" || pathname?.startsWith("/quiz/")) ? appHeaders : (pathname === "/make" || pathname?.startsWith("/make/")) ? makeHeaders : {};
         if (!pathname) return sendText(response, 400, "Bad request\n", securityHeaders);
         if (!new Set(["GET", "HEAD"]).has(request.method || "GET")) {
             return sendText(response, 405, "Method not allowed\n", { Allow: "GET, HEAD", ...securityHeaders });
