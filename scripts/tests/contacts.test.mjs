@@ -158,6 +158,8 @@ test("Open in Chrome keeps the page, the invite and a waiting link, and falls ba
     assert.deepEqual(Object.fromEntries(url.searchParams), { signup: "1", utm_source: "text", invite: "tok_1", post: "abc", s: "s1" });
     assert.equal(url.hash, "#hangout=plan1");
     assert.match(intent, /^#Intent;scheme=https;package=com\.android\.chrome;S\.browser_fallback_url=https%3A%2F%2Fplay\.google\.com%2F[^;]+;end$/);
+    const race = chromeLink({ href: "https://validapp.lol/app/", sharedLink: { kind: "race", value: "abc", game: "hall-dash" } });
+    assert.match(race, /^intent:\/\/validapp\.lol\/app\/\?race=abc&game=hall-dash#Intent;/);
     const signedIn = chromeLink({ href: "http://localhost:4000/app/?demo=1&tab=play", signedIn: true });
     assert.match(signedIn, /^intent:\/\/validapp\.lol\/app\/\?tab=play&signin=1#Intent;/);
 });

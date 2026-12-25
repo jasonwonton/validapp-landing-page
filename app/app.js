@@ -499,8 +499,8 @@ async function refreshWeeklyGame({ forceRanks = false } = {}) {
     } catch (_) { /* Feed remains usable if the optional game request fails. */ }
 }
 
-/** A race's link (race/link.js). `room`: the chat it was in. The link names no game; it is Late Bell's. */
-async function showRace(id, room = null, stillHere = () => true) {
+/** A race's link (race/link.js). `room`: the chat it was in. `game`: whose race it is, when the link names one. */
+async function showRace(id, { game = 'late-bell', room = null, stillHere = () => true } = {}) {
     const sameAccount = accountScope();
     const current = () => sameAccount() && stillHere();
     const { openRace } = await import('./race/link.js');
@@ -509,7 +509,7 @@ async function showRace(id, room = null, stillHere = () => true) {
         current,
         find: async (fresh) => {
             if (fresh) await refreshWeeklyGame();
-            return [weeklyGameState.featured?.release, ...weeklyGameState.slots.map((slot) => slot.release)].find((release) => release?.game_id === 'late-bell');
+            return [weeklyGameState.featured?.release, ...weeklyGameState.slots.map((slot) => slot.release)].find((release) => release?.runtime === 'web-v1' && release.game_id === game);
         },
         play: (release) => openWeeklyGame({ release, race: { id, room } }),
     });
@@ -4334,7 +4334,7 @@ function addLinks() {
 }
 if (new URLSearchParams(location.search).has("add")) void addLinks().catch(() => null);
 
-// Shared links (routes/deep-links.js): ?poll= ?tbh= ?profile= ?post=[&s=] ?filter= ?race= are taken
+// Shared links (routes/deep-links.js): ?poll= ?tbh= ?profile= ?post=[&s=] ?filter= ?race=[&game=] are taken
 // out of the URL at once, kept for a day, and opened for the account signed in now or next.
 const SHARED_LINK_PARAMS = ["poll", "tbh", "profile", "post", "filter", "race"];
 let sharedLinksPromise = null;
@@ -4348,6 +4348,7 @@ const arrivingSharedLink = (() => {
     const search = location.search;
     for (const name of SHARED_LINK_PARAMS) params.delete(name);
     if (new URLSearchParams(search).has("post")) params.delete("s");
+    if (new URLSearchParams(search).has("race")) params.delete("game");
     history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
     return sharedLinks().then((links) => {
         const link = links.linkFromSearch(search);

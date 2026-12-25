@@ -39,6 +39,7 @@ export function chatTarget(href) {
             && !linkUsername(value))) return null;
         return { kind: "ask", value, ...(/^[A-Za-z0-9_-]{6,32}$/.test(s) ? { shareToken: s } : {}) };
     }
+    if (path === "race") return linkFromSearch([["race", value], ...url.searchParams.getAll("game").map(game => ["game", game])]);
     const kind = ({ v: "post", u: "profile", p: "poll", t: "tbh" })[path] || path;
     return linkFromSearch({ [kind]: kind === "post" || kind === "profile" ? expandId(value) : value, s });
 }
@@ -57,7 +58,7 @@ export function createLinkHandler({ api, chatDestinations, getForYou, showToast,
             if (value) dialog?.addEventListener("close", () => refreshCard?.(kind, value), { once: true });
             return;
         }
-        if (kind === "race") return chatDestinations.showRace(value, chat, current);
+        if (kind === "race") return chatDestinations.showRace(value, { game: target.game, room: chat, stillHere: current });
         if (kind === "ask" || kind === "add") {
             const module = await (kind === "ask" ? asks() : addLinks());
             if (!current()) return;

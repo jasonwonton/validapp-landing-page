@@ -29,7 +29,8 @@ screens as the iPhone app: `EasterEggWebGameView.swift`, `GameEndingBar.swift` a
   other apps too only when our server says that any browser can open the link (`web`).
 - The game names its buttons under a finished round, from a short list this app knows (`readEnding`).
 - A game with a live side says so in its run (`live`). Its addresses on our server come from its id: `/<game id>/live` and
-  `/<game id>/heads`. A `/race/` link names no game and is Late Bell's.
+  `/<game id>/heads`. A race's link is `/race/<id>?game=<game id>`; one that names no game is Late Bell's, and one with a name
+  that can't be a game of ours opens no race.
 - The game's own words are drawn as they come (`readEnding`), after a check of their length.
 
 ## A new version of the game

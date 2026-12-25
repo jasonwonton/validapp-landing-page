@@ -22,8 +22,8 @@ export const FRIENDS = { you: "Zoe", slips: true, map: 2, best: { 1: { version: 
 
 /**
  * @param {object} [server] what our server says: `live` (people may race), `home` (saved runs), `links` by id, `racers` in a
- *   room, `heads` (which photos this player may see; all of them unless named), `release`, `page` (any browser can open a
- *   link), `chat` (the one with whoever a slip is for), `before` (the server from before it knew that word)
+ *   room, `heads` (which photos this player may see; all of them unless named), `release`, `also` (more of the account's
+ *   games), `page` (any browser can open a link), `chat` (the one with whoever a slip is for), `before` (the server from before it knew that word)
  */
 export async function openApp(page, server = {}, { dark = false } = {}) {
     if (dark) await page.emulateMedia({ colorScheme: "dark" });
@@ -43,17 +43,17 @@ export async function openApp(page, server = {}, { dark = false } = {}) {
         const game = said.release === null ? null : { ...release, ...said.release };
         Object.assign(demo, {
             baseURL: "/api/v1",
-            async getWeeklyGame() { return { release: game, games: game ? [{ release: game, kind: "weekly" }] : [] }; },
+            async getWeeklyGame() { return { release: game, games: [game, ...(said.also || [])].filter(Boolean).map((release) => ({ release, kind: "weekly" })) }; },
             async getWeeklyGameLeaderboard() { return { unlocked: true, personal_best: log.score, me: null, entries: [] }; },
             async startWeeklyGameRun(id) { log.runs++; return { release_id: id, version: 1, run_id: crypto.randomUUID(), seed: 7, ...(said.live && { live: true }) }; },
             async finishWeeklyGameRun(id, run, evidence) { if (said.saveFails) refuse(503); log.finished.push(evidence); log.score = Math.max(log.score, evidence.score); return { score: evidence.score }; },
             async sendChatMessage(owner, chat, message) { log.sent.push({ chat, body: message.body }); return sendChatMessage.call(this, owner, chat, message); },
             async request(path, options = {}) {
                 if (/\/link-previews\?/.test(path) && /\/race\//.test(decodeURIComponent(path)) && said.card) return said.card;
-                const [live, heads] = ["live", "heads"].map((what) => `/${game?.game_id}/${what}`);
-                if (path !== live && path !== heads) return request.call(this, path, options);
+                const [, what] = path.match(/^\/[a-z0-9-]+\/(live|heads)$/) || [];
+                if (!what) return request.call(this, path, options);
                 const body = JSON.parse(options.body); log.asks.push({ path, ...body });
-                if (path === heads) return { heads: Object.fromEntries(body.heads.filter((head) => !said.heads || said.heads.includes(head)).map((head) => [head, `https://validappcdn.com/profile-pictures/${head}.jpg`])) };
+                if (what === "heads") return { heads: Object.fromEntries(body.heads.filter((head) => !said.heads || said.heads.includes(head)).map((head) => [head, `https://validappcdn.com/profile-pictures/${head}.jpg`])) };
                 const { op, invite, map = 1, face } = body;
                 // With a runner you come to race: a place in a room, and the line to it.
                 if (face !== undefined) return { invite: op === "find" ? null : invite ?? ROOM, map, live: { url: "wss://live.validappcdn.com/late-bell/room", pass: "a-made-up-pass" }, ...(said.racers && { racers: said.racers }) };

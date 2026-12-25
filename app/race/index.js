@@ -23,7 +23,8 @@ const COPY = {
 };
 const PLAY_AGAIN = { text: 'Play again', faces: [], does: 'again', quiet: [LEADERBOARD] };
 const SITE = 'https://validapp.lol';
-export const raceLink = (id) => `${SITE}/race/${id}`;
+/** `game`: whose race it is. Late Bell's links came first and name none. */
+export const raceLink = (id, game) => `${SITE}/race/${id}${game === 'late-bell' ? '' : `?game=${game}`}`;
 
 const accepts = (run, release) => run?.release_id === release.id && run.version === release.renderer_version
     && Number.isInteger(run.seed) && run.seed >= 0 && run.seed <= 0xffffffff && /^[a-f0-9-]{36}$/i.test(run.run_id || '');
@@ -187,7 +188,7 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getUsername 
         if (!dialog || asked !== session || !frame) return;
         if (run.live === true && GAME_ID.test(release.game_id)) bridge ||= createBridge({
             api, game: release.game_id, tell: told => send('hear', { with: told }), racing: racing => set({ racing }),
-            invite: (id, about) => void sendLink(raceLink(id), about),
+            invite: (id, about) => void sendLink(raceLink(id, release.game_id), about),
         }); else { bridge?.end(); bridge = null; }
         send('start', { with: {
             protocol: 1, session, seed: run.seed, rules: release.rules, reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -264,7 +265,7 @@ export function createRaceGame({ api, getProfilePhoto = () => null, getUsername 
         if (image !== false && (typeof image !== 'string' || image.length > MOST_CARD || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image))) throw Error('card');
         const { scorePicture } = await import('./poster.js');
         const file = new File([await scorePicture({ image, title: release.title, score: is.score, username: getUsername() })], `${release.game_id}.png`, { type: 'image/png' });
-        return { file, text: UUID.test(id) ? raceLink(id.toLowerCase()) : '' };
+        return { file, text: UUID.test(id) ? raceLink(id.toLowerCase(), release.game_id) : '' };
     });
     async function share(target) {
         const asked = session;

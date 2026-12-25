@@ -514,6 +514,63 @@ test("only a page of this website can run anything in the locked frame", async (
     expect(await embed(there.href)).toEqual(["ready"]);
 });
 
+test.describe("a second live game", () => {
+    const HALL = { ...RELEASE, id: "c".repeat(64), game_id: "hall-dash", title: "Hall Dash" }, theirs = `${link(ARRIVED)}?game=hall-dash`;
+
+    test("its links say whose they are, and one from a chat opens that game", async ({ page }) => {
+        await openApp(page, { live: true, home: { ...FRIENDS, links: true }, also: [HALL], page: true, links: { [ARRIVED]: slip() } });
+        await chat(page);
+        await (await inChat(page, theirs)).click();
+        const { screen, game } = await ready(page);
+        await expect(screen).toContainText("Hall Dash");
+        await race(game, 2, 26);
+        await over(screen);
+        await screen.getByRole("button", { name: "Send Maya the slip" }).click();
+        const sheet = page.getByRole("dialog", { name: "Invite" });
+        await sheet.locator("[data-fy-send]").click();
+        await expect(sheet).toHaveCount(0);
+        await screen.getByRole("button", { name: "Share on Snapchat" }).click();
+        await expect.poll(async () => (await said(page)).shared.length).toBe(1);
+        const { asks, sent, shared } = await said(page);
+        expect(sent.map(({ body }) => body)).toEqual([theirs, `${link(SLIP)}?game=hall-dash`]);
+        expect(shared[0]).toMatchObject({ title: "Hall Dash", text: `${link(SLIP)}?game=hall-dash` });
+        expect(new Set(asks.map(({ path }) => path))).toEqual(new Set(["/hall-dash/live", "/hall-dash/heads"]));
+    });
+
+    test("a link that names no game is Late Bell's, whatever else is on the row", async ({ page }) => {
+        await openApp(page, { live: true, home: FRIENDS, release: HALL, also: [RELEASE], links: { [ARRIVED]: slip() } });
+        await chat(page);
+        await (await inChat(page, link(ARRIVED))).click();
+        const { screen, game } = await ready(page);
+        await expect(screen).toContainText("Late Bell");
+        await expect(game.locator("#slip.on .sender-name")).toHaveText("Maya");
+        expect(new Set((await said(page)).asks.map(({ path }) => path))).toEqual(new Set(["/late-bell/live", "/late-bell/heads"]));
+    });
+
+    test("a game this account doesn't have: This race is over, and never another game", async ({ page }) => {
+        await openApp(page, { live: true, home: FRIENDS, links: { [ARRIVED]: slip() } });
+        await chat(page);
+        await (await inChat(page, theirs)).click();
+        await expect(page.getByRole("dialog", { name: "Race" })).toContainText("This race is over");
+        await expect(page.locator("dialog.race-game")).toHaveCount(0);
+        expect((await said(page)).asks).toEqual([]);
+    });
+
+    test("the app's own address keeps the game until sign-in, and a name that can't be one opens nothing", async ({ page }) => {
+        const waiting = () => page.evaluate(() => JSON.parse(localStorage.getItem("valid:sharedLink.pending.v1")));
+        await page.goto(`/app/?demo=1&signin=1&recap=off&race=${ARRIVED}&game=hall-dash`);
+        await expect(page).not.toHaveURL(/race=|game=/);
+        await expect.poll(waiting).toMatchObject({ kind: "race", value: ARRIVED, game: "hall-dash" });
+        for (const game of ["Hall-Dash", "../late-bell", "studio-abc", "", "hall-dash&game=late-bell"]) {
+            await page.evaluate(() => localStorage.removeItem("valid:sharedLink.pending.v1"));
+            await page.goto(`/app/?demo=1&signin=1&recap=off&race=${ARRIVED}&game=${game}`);
+            await expect(page).not.toHaveURL(/race=|game=/);
+            await expect(page.getByRole("button", { name: /^sign in$/i }).first()).toBeVisible();
+            expect(await waiting(), game).toBeNull();
+        }
+    });
+});
+
 test("a link to a race for an account without the game: This race is over", async ({ page }) => {
     await openApp(page, { release: null });
     await chat(page);
