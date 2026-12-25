@@ -14,7 +14,7 @@ import { GENERIC_ERROR_MESSAGE } from "../user-message.js";
 
 const MAX_LIBRARY_BYTES = 512 * 1024 * 1024;
 
-export function createProject(config, { reply = null, sound = null, caption = "" } = {}) {
+export function createProject(config, { reply = null, sound = null, caption = "", challengeId = null } = {}) {
     const supportsLong = config?.for_you_long_video_enabled === true;
     const project = {
         model: new ClipModel({ supportsLong }),
@@ -22,7 +22,7 @@ export function createProject(config, { reply = null, sound = null, caption = ""
         sound,
         // Texts already burned into a clip (a kept video that needs another sound): still sent to be checked.
         burned: [],
-        post: { caption, audience: null, commentsByProfile: {}, reply },
+        post: { caption, challengeId, audience: null, commentsByProfile: {}, reply },
         made: null,
         /** Lets go of files no clip uses. */
         freeUnused() {
@@ -36,7 +36,7 @@ export function createProject(config, { reply = null, sound = null, caption = ""
             project.freeUnused();
             project.forgetMade();
             project.burned = [];
-            project.post = { caption, audience: null, commentsByProfile: {}, reply: project.post.reply };
+            project.post = { caption, challengeId, audience: null, commentsByProfile: {}, reply: project.post.reply };
         },
         forgetMade() { project.made?.opened.release(); project.made = null; },
         close() { project.model.clips = []; project.freeUnused(); project.forgetMade(); },

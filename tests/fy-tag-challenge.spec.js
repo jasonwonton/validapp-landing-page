@@ -265,3 +265,86 @@ test("Retake in that camera still answers the challenge; the camera opened by it
     await review(page).locator(".chat-media-publish").click();
     await expect(sendTo(page).getByRole("button", { name: "Post to For You", exact: true }).first()).toHaveAttribute("aria-pressed", "false", { timeout: 15_000 });
 });
+
+// ---- Drafts keep their challenge -------------------------------------------------------
+const KICKFLIP = "f1000000-0000-4000-8000-000000000001";
+const VIDEO = path.resolve("tests/fixtures/for-you/post/portrait.mp4");
+
+async function saveDraft(page) {
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByRole("dialog", { name: "Post to For You" })).toHaveCount(0);
+}
+
+/** The recorder's Drafts, opened from the feed's own + (no challenge there). */
+async function openOnlyDraft(page) {
+    await page.evaluate(() => void window.__validForYouPost.open(null));
+    await page.getByRole("button", { name: "Drafts: 1" }).click();
+    await page.getByRole("dialog", { name: "Drafts" }).getByRole("button", { name: /^(Photo|Video) draft, / }).click();
+}
+
+async function videoToPostStep(page) {
+    await expect(page.locator("[data-fy-ed-clip]")).toHaveCount(1, { timeout: 15_000 });
+    await page.locator("[data-fy-ed-next]").click();
+    await expect(page.locator("[data-fy-step] video.fy-step-video")).toBeVisible({ timeout: 30_000 });
+}
+
+test("photos saved as a draft from Try it still answer the challenge when posted later", async ({ page }) => {
+    await openTag(page, "skate");
+    await tryIt(page).click();
+    await photosToPostStep(page);
+    await saveDraft(page);
+    await openOnlyDraft(page);
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    // Saved again from the draft, and opened once more.
+    await saveDraft(page);
+    await openOnlyDraft(page);
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Caption, #skate/ })).toBeVisible();
+    expect(await postedBody(page)).toMatchObject({ kind: "carousel", challenge_id: KICKFLIP });
+});
+
+test("a video draft keeps it too", async ({ page }) => {
+    await openTag(page, "skate", { query: "foryou=1&foryoudiscover=on&ingest=1&fypost=ingest,nosounds" });
+    await tryIt(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles(VIDEO);
+    await videoToPostStep(page);
+    await saveDraft(page);
+    await openOnlyDraft(page);
+    await videoToPostStep(page);
+    expect(await postedBody(page)).toMatchObject({ kind: "video", challenge_id: KICKFLIP });
+});
+
+test("a draft made without a challenge gets none from the camera it is opened in", async ({ page }) => {
+    await openTag(page, "skate");
+    await page.evaluate(() => void window.__validForYouPost.open(null));
+    await photosToPostStep(page);
+    await saveDraft(page);
+    await tryIt(page).click();
+    await page.getByRole("button", { name: "Drafts: 1" }).click();
+    await page.getByRole("dialog", { name: "Drafts" }).getByRole("button", { name: /^Photo draft, / }).click();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    // No caption: Post asks for one first.
+    await page.locator("[data-fy-step-post]").click();
+    await page.getByRole("button", { name: "Post anyway" }).click();
+    expect(await sentBody(page)).not.toHaveProperty("challenge_id");
+});
+
+test("a video sent back to Drafts for its sound keeps its challenge", async ({ page }) => {
+    await openTag(page, "skate", { query: "foryou=1&foryoudiscover=on&ingest=1&fypost=ingest,soundgone" });
+    await tryIt(page).click();
+    await page.locator("[data-fy-rec-file]").setInputFiles(VIDEO);
+    // A silent video gets a random sound.
+    await expect(page.locator('[data-fy-ed-track="sound"]')).toBeVisible({ timeout: 15_000 });
+    await videoToPostStep(page);
+    await page.locator("[data-fy-step-post]").click();
+    await expect(page.locator(".fy-post-status")).toContainText("Pick another sound to post this video.", { timeout: 20_000 });
+    const saved = await page.evaluate(() => new Promise((resolve, reject) => {
+        const open = indexedDB.open("valid-for-you-posts");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const read = open.result.transaction("drafts").objectStore("drafts").getAll();
+            read.onsuccess = () => { open.result.close(); resolve(read.result.map(({ caption, challengeId }) => ({ caption: caption.trim(), challengeId }))); };
+        };
+    }));
+    expect(saved).toEqual([{ caption: "#skate", challengeId: KICKFLIP }]);
+});
