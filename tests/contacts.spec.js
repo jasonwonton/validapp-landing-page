@@ -18,6 +18,15 @@ async function openContacts(page) {
     return screen;
 }
 
+/** The message in an address, as this browser hands it on. */
+const textOf = (link) => decodeURIComponent(new URL(link).search.split("&body=")[1]);
+/** What it says before the link, which is always whole and last. */
+function wordsOf(link) {
+    const [, words, url] = textOf(link).match(/^(.*?)(https:\/\/validapp\.lol\/invite\/[\w-]+)$/) || [];
+    expect(url).toBeTruthy();
+    return words.trimEnd();
+}
+
 test("Choose Friends: names at once, then Add and Invite, and everyone is in the app without a reload", async ({ page }) => {
     await signIn(page, "web");
     const screen = await openContacts(page);
@@ -43,12 +52,14 @@ test("Choose Friends: names at once, then Add and Invite, and everyone is in the
     await row("Lena Ortiz").getByRole("button", { name: /^Add/ }).click();
     await expect(row("Lena Ortiz")).toContainText("Requested");
 
-    // Messages to that person with the tracked link; the person sends it.
+    // Messages to that person, from Jules, with the tracked link; the person sends it.
     await row("Zara Novak").getByRole("button", { name: "Invite Zara Novak" }).click();
     await expect(row("Zara Novak")).toContainText("Invited");
     const opened = await page.evaluate(() => window.__validOpenedMessages);
     expect(opened).toHaveLength(1);
-    expect(opened[0]).toMatch(/^sms:\+14155550123\?&body=https%3A%2F%2Fvalidapp\.lol%2Finvite%2F/);
+    expect(opened[0]).toMatch(/^sms:\+14155550123\?&body=/);
+    // Not on Valid hasn't been opened, so nobody's votes have been read: they aren't read for this.
+    expect(wordsOf(opened[0])).toBe("Jules at Westview High School invited you to Valid!");
     await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(1);
 
     await sheet.getByRole("button", { name: "Done" }).click();
@@ -133,9 +144,92 @@ test("Contacts: pick several, then Messages for one person at a time, each with 
     await expect(screen.getByRole("button", { name: "Choose More Friends" })).toBeVisible();
     await expect(screen.getByText("Invited")).toHaveCount(3);
     const opened = await messages(page);
-    expect(opened.map((link) => link.match(/^sms:\+1(\d{10})\?&body=https%3A%2F%2Fvalidapp\.lol%2Finvite%2F[\w-]+$/)?.[1])).toEqual(["4155550123", "4155550125", "4155550124"]);
+    expect(opened.map((link) => link.match(/^sms:\+1(\d{10})\?&body=/)?.[1])).toEqual(["4155550123", "4155550125", "4155550124"]);
+    // Who it is from, never who it is to, and how many voted for them: not the row's own number (Zara's says 5).
+    expect(opened.map(wordsOf).sort()).toEqual([
+        "Jules at Westview High School invited you to Valid!",
+        "Jules at Westview High School invited you to Valid! You have 1 vote.",
+        "Jules at Westview High School invited you to Valid! You have 3 votes.",
+    ]);
     expect(new Set(opened.map((link) => link.split("body=")[1])).size).toBe(3);
     await expect.poll(() => page.evaluate(() => window.__validDemoInviteSends?.length)).toBe(3);
+});
+
+/** Contacts with the viewer's own profile and the votes the server answers (a function run in the page). */
+async function chooseThreeAs(page, { profile = {}, votes = () => ({ votes_waiting: [] }) } = {}) {
+    await actAs(page, CHROME_PHONE);
+    await page.goto("/app/?demo=1&signin=1&recap=off&webcontacts=web");
+    await page.evaluate(`window.__votesAnswer = ${votes}`);
+    await page.evaluate(async (profile) => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const { getProfile } = DemoAPI.prototype;
+        DemoAPI.prototype.getProfile = async function (id) { return { ...(await getProfile.call(this, id)), ...(id === this.user.id && profile) }; };
+        window.__votesReads = 0;
+        window.__demoVotesWaiting = async () => {
+            window.__votesReads += 1;
+            const answer = await window.__votesAnswer();
+            window.__votesAnswered = true;
+            return answer;
+        };
+    }, profile);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    return chooseThree(page);
+}
+async function inviteMila(page, screen) {
+    await screen.getByRole("checkbox", { name: "Mila Fontaine" }).click();
+    await screen.getByRole("button", { name: "Invite 1" }).click();
+    await expect.poll(async () => (await messages(page)).length).toBe(1);
+    return wordsOf((await messages(page))[0]);
+}
+
+for (const [profile, words] of [
+    [{ first_name: "  Mo & D'Arcy 🌸 ", school_name: "St. Mary's & Trinity" }, "Mo ＆ D'Arcy 🌸 at St. Mary's ＆ Trinity invited you to Valid!"],
+    [{ first_name: "Maya", school_name: null }, "Maya invited you to Valid!"],
+    [{ first_name: " " }, ""],
+]) {
+    test(`Contacts: the text of ${JSON.stringify(profile)}`, async ({ page }) => {
+        const screen = await chooseThreeAs(page, { profile });
+        expect(await inviteMila(page, screen)).toBe(words);
+    });
+}
+
+for (const [name, votes] of [
+    ["never comes", () => new Promise(() => {})],
+    ["fails", () => Promise.reject(Object.assign(new Error("Unavailable"), { status: 503 }))],
+    ["is switched off", () => ({})],
+]) {
+    test(`Contacts: when the count ${name}, the text goes at once without it`, async ({ page }) => {
+        const screen = await chooseThreeAs(page, { votes });
+        await expect.poll(() => page.evaluate(() => [window.__votesReads, Boolean(window.__votesAnswered)])).toEqual([1, name === "is switched off"]);
+        expect(await inviteMila(page, screen)).toBe("Jules at Westview High School invited you to Valid!");
+    });
+}
+
+test("a contact's own Invite says the votes when Contacts has read them already", async ({ page }) => {
+    const screen = await chooseThreeAs(page, { votes: () => ({ votes_waiting: [{ phone_number: "a4a1a5a5a5a5a0a1a2a3".padStart(64, "0"), voters: 2 }] }) });
+    await expect.poll(() => page.evaluate(() => window.__votesAnswered)).toBe(true);
+    await page.evaluate(() => { window.__demoPickedContacts = [{ name: ["Zara Novak"], tel: ["4155550123"] }]; });
+    await screen.getByRole("button", { name: "Choose More Friends" }).click();
+    await page.locator("#contactsSheet").getByRole("button", { name: "Invite Zara Novak" }).click();
+    await expect.poll(async () => (await messages(page)).map(wordsOf)).toEqual(["Jules at Westview High School invited you to Valid! You have 2 votes."]);
+    expect(await page.evaluate(() => window.__votesReads)).toBe(1);
+});
+
+test("Contacts: the votes are read once for the people there, and again only for somebody new", async ({ page }) => {
+    const screen = await chooseThreeAs(page);
+    const reads = () => page.evaluate(() => window.__votesReads);
+    await expect.poll(reads).toBe(1);
+    await screen.getByRole("checkbox", { name: "Mila Fontaine" }).click();
+    await screen.getByRole("tab", { name: /^On Valid/ }).click();
+    await screen.getByRole("tab", { name: /^Not on Valid/ }).click();
+    await page.evaluate(() => window.dispatchEvent(new Event("valid:contacts-changed")));
+    await page.waitForTimeout(300);
+    expect(await reads()).toBe(1);
+    await page.evaluate(() => { window.__demoPickedContacts = [{ name: ["Casey Demo"], tel: ["4155550112"] }]; });
+    await screen.getByRole("checkbox", { name: "Mila Fontaine" }).click();
+    await screen.getByRole("button", { name: "Choose More Friends" }).click();
+    await expect(page.locator("#contactsSheet").getByText("Casey Demo")).toBeVisible();
+    await expect.poll(reads).toBe(2);
 });
 
 test("Contacts: without a number to text there is nothing to pick, and Invite stays", async ({ page }) => {
@@ -157,10 +251,13 @@ test.describe("on a computer", () => {
     test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" });
     test("Contacts keeps an Invite for each person", async ({ page }) => {
         await signIn(page, "web");
+        await page.evaluate(() => { window.__votesReads = 0; window.__demoVotesWaiting = () => { window.__votesReads += 1; return {}; }; });
         const screen = await chooseThree(page);
         await expect(screen.getByRole("button", { name: /^Invite / })).toHaveCount(3);
         await expect(screen.getByRole("checkbox")).toHaveCount(0);
         await expect(screen.getByRole("button", { name: "Choose More Friends" })).toBeVisible();
+        // No text goes from here, so nothing is read for one.
+        expect(await page.evaluate(() => window.__votesReads)).toBe(0);
     });
 });
 

@@ -28,6 +28,12 @@ export function decodeVotesWaiting(answer) {
         .map((row) => [String(row.phone_number).toLowerCase(), Number(row.voters)]));
 }
 
+/** How many different people voted lately for each contact not on Valid, by phone hash; null when that can't be had. */
+export async function readVotesWaiting({ getAPI, demoMode, userId }) {
+    const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
+    return request(`/users/${encodeURIComponent(userId)}/contacts/votes-waiting`).then(decodeVotesWaiting).catch(() => null);
+}
+
 /** InviteVotesWaiting.apply: people with votes waiting first, most first; the rest keep their order. */
 export function applyVotesWaiting(voters, contacts) {
     if (!voters?.size) return contacts;
@@ -40,9 +46,7 @@ export function applyVotesWaiting(voters, contacts) {
 /** The invite sheet's people, in the order it opens with: votes waiting first, with their words. */
 export async function withVotesWaiting({ getAPI, demoMode, userId, contacts, firstName }) {
     ensurePlayExtrasStylesheet();
-    const request = createFeatureRequest({ getAPI, demoMode, loadDemo: () => import("./demo.js") });
-    const read = request(`/users/${encodeURIComponent(userId)}/contacts/votes-waiting`).then(decodeVotesWaiting).catch(() => null);
-    const voters = await Promise.race([read, new Promise((resolve) => setTimeout(resolve, VOTES_WAIT_MS, null))]);
+    const voters = await Promise.race([readVotesWaiting({ getAPI, demoMode, userId }), new Promise((resolve) => setTimeout(resolve, VOTES_WAIT_MS, null))]);
     return applyVotesWaiting(voters, contacts).map((contact) => ({ ...contact, votes_label: votesWaitingLabel(contact.voters_waiting, firstName(contact)) }));
 }
 
