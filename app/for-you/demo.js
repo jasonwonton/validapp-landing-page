@@ -12,6 +12,7 @@ import { NOT_MINE, createSetupDemo } from "./setup-demo.js";
 
 import { createChatDemo } from "../for-you-chat/demo.js";
 import { createOwnerDemo } from "./owner-actions-demo.js";
+import { createBoostsDemo } from "./boosts-demo.js";
 import { createCommentsDemo } from "./comments-demo.js";
 
 const FIXTURES = "/tests/fixtures/for-you";
@@ -202,6 +203,7 @@ export function createDemoBackend({ getUserId }) {
         reply_access_expires_at: { get: () => Date.now() / 1000 + replySeconds, enumerable: true },
     });
     const ownerDemo = createOwnerDemo({ posts, params, commentsDemo, error });
+    const boostsDemo = createBoostsDemo({ params, error });
 
     async function request(path, { method = "GET", body, headers = {} } = {}) {
         const url = new URL(path, location.origin);
@@ -247,6 +249,8 @@ export function createDemoBackend({ getUserId }) {
                 ({id, username, is_private, creator_badge, friend_first_name: i ? "Priya" : "Maya"}));
             return { suggestions, next_cursor: null };
         }
+        const boost = boostsDemo(p, method, body);
+        if (boost !== undefined) return boost;
         const alerts = ownerDemo.alerts(p, method, body);
         if (alerts) return alerts;
         if (ownerDemo.write(p, method, body)) return null;

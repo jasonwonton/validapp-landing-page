@@ -169,7 +169,10 @@ export function createPostPlayer({ root, api, mediaKeys, outbox, selection, visi
     }
 
     function showInsight(post) {
-        if (post.owner?.is_mine) void import("./post-insight.js").then(m => m.showInsight({ api, post, page: () => pager.page(post.id) })).catch(() => null);
+        if (!post.owner?.is_mine) return;
+        const page = () => pager.page(post.id);
+        void import("./post-insight.js").then(m => m.showInsight({ api, post, page })).catch(() => null);
+        void import("./boosts.js").then(m => m.showBoost({ api, post, page, withSheet, active: () => !signal.aborted && current?.post.id === post.id })).catch(() => null);
     }
 
     function endShowing({ pagedAway = false, leftApp = false } = {}) {

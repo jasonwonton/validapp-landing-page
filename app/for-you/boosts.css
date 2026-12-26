@@ -1,0 +1,62 @@
+/* Boosting your own post (boosts.js, boost-sheet.js), measured from the
+   iPhone's ForYouBoostSheet.swift. Loaded only on the viewer's own posts. */
+
+/* 36 px of peach in a 44 px target, clear of the name's own. */
+.fy-boost {
+    justify-self: start; min-width: 44px; height: 44px; margin-block: -4px 5px; padding: 0;
+    border: 0; background: none; color: var(--on-peach); font: inherit; font-size: 15px; text-shadow: none;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.fy-boost > span { display: flex; gap: 6px; align-items: center; height: 36px; padding-inline: 13px 15px; border-radius: 999px; background: var(--peach); }
+.fy-boost .fy-icon { width: 17.5px; height: 17.5px; --weight: 10.5; }
+.fy-boost:active > span { opacity: var(--button-pressed-opacity); }
+.fy-boost:focus-visible { outline: none; }
+.fy-boost:focus-visible > span { outline: 3px solid #fff; outline-offset: 2px; }
+
+.fy-boost-sheet { background: var(--modal-fill); border-radius: 32px 32px 0 0; }
+.fy-boost-sheet .fy-sheet-body { gap: 0; padding: 12px max(24px, env(safe-area-inset-right)) calc(16px + var(--safe-bottom)) max(24px, env(safe-area-inset-left)); }
+.fy-boost-sheet .fy-grabber { margin-bottom: 17px; }
+.fy-boost-sheet h2 { margin: 0 0 8px; font-size: 22px; font-weight: 400; outline: none; }
+.fy-boost-sheet p { margin: 0; }
+.fy-boost-line { color: var(--muted); font-size: 16px; line-height: 1.2; text-wrap: pretty; }
+.fy-boost-wait { display: block; margin: 36px auto; }
+
+.fy-boost-options { display: grid; gap: 10px; margin-block: 18px 16px; }
+.fy-boost-option {
+    position: relative; display: flex; gap: 8px; align-items: center; justify-content: space-between; min-height: 56px; padding: 8px 18px;
+    border: 2px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 18px; font-size: 18px; cursor: pointer;
+}
+.fy-boost-option span:last-child { flex: none; }
+/* Over the whole choice, unseen: the choice itself shows which one is picked. */
+.fy-boost-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.fy-boost-option:has(:checked) { border-color: var(--peach); background: color-mix(in srgb, var(--peach) 14%, transparent); }
+.fy-boost-option:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+.fy-boost-main { position: relative; width: 100%; min-height: 54px; padding: 8px 18px; border: 0; border-radius: 999px; background: var(--peach); color: var(--on-peach); font: inherit; font-size: 18px; cursor: pointer; }
+.fy-boost-main:active { opacity: var(--button-pressed-opacity); }
+.fy-boost-main[aria-busy] > span { opacity: 0; }
+.fy-boost-main[aria-busy]::after {
+    content: ""; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px;
+    border: 3px solid rgba(0,0,0,.2); border-top-color: #000; border-radius: 50%; animation: fy-spin .8s linear infinite;
+}
+.fy-boost-quiet { width: 100%; min-height: 48px; margin-top: 6px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 16px; cursor: pointer; }
+.fy-boost-quiet.is-destructive { color: var(--danger-text); }
+.fy-boost-quiet[aria-busy] { opacity: var(--button-disabled-opacity); }
+.fy-boost-line + .fy-boost-main { margin-top: 18px; }
+.fy-boost-tiles + .fy-boost-main { margin-top: 16px; }
+.fy-boost-sheet .fy-boost-note { margin-top: 12px; color: var(--muted); font-size: 13px; line-height: 1.2; text-align: center; text-wrap: balance; }
+.fy-boost-sheet .fy-boost-message { font-size: 15px; line-height: 1.2; text-align: center; text-wrap: balance; }
+.fy-boost-sheet .fy-boost-message:not(:empty) { margin-block: 14px 4px; }
+
+.fy-boost-count strong { display: block; font-size: 46px; font-weight: 400; }
+.fy-boost-count span { color: var(--muted); font-size: 16px; }
+.fy-boost-bar { display: block; width: 100%; height: 10px; margin-block: 18px; border: 0; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--ink) 8%, transparent); appearance: none; }
+.fy-boost-bar::-webkit-progress-bar { background: none; }
+.fy-boost-bar::-webkit-progress-value { border-radius: 999px; background: var(--peach); }
+.fy-boost-bar::-moz-progress-bar { border-radius: 999px; background: var(--peach); }
+.fy-boost-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.fy-boost-tiles p { padding: 14px; border-radius: 16px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.fy-boost-tiles strong { display: block; margin-bottom: 4px; font-size: 22px; font-weight: 400; }
+.fy-boost-tiles span { color: var(--muted); font-size: 14px; }
+
+@media (min-width: 701px) { .fy-boost-sheet { border-radius: 32px; } }
