@@ -9209,6 +9209,12 @@ addEventListener("valid:snap-aura-awarded", (event) => {
     })).catch(() => null);
 });
 
+// A boost paid with aura (for-you/boosts.js): the balance shown everywhere is the new one.
+addEventListener("valid:aura-spent", () => {
+    clearOptimisticEarnedProfile();
+    void refreshProfile();
+});
+
 // The account and session a read started under: its answer is dropped when
 // either has changed since (a sign-out in place, another account signing in).
 function accountScope() {

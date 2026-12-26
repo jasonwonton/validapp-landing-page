@@ -69,8 +69,9 @@ function createBoost({ api, post }) {
         const available = options?.available === true;
         const saved = available ? Math.min(Math.max(options.balance, 0), MOST_SAVED) : 0;
         const packs = available ? options.packs.filter((pack) => pack.web_price) : [];
-        // Views for aura, only where the server offers them: { views, price, balance, state, again_on }.
-        const aura = available && options.aura ? options.aura : null;
+        // Views for aura, while the server offers them (also when only the packs are sold out):
+        // { views, price, balance, state, again_on }.
+        const aura = options?.aura || null;
         const forAura = aura?.state === "ready";
         const canBoost = saved > 0 || packs.length > 0 || forAura;
         const screen = soon ? "soon" : !options ? "loading" : live ? (stopping ? "stop" : "running") : last && !again ? "finished" : "pick";
@@ -226,6 +227,7 @@ function createBoost({ api, post }) {
                     tab?.close();
                     throw error;
                 }
+                if (pay.pay === "aura") dispatchEvent(new Event("valid:aura-spent"));
                 // Started: from saved views or aura, or by a page they had paid already.
                 if (!order.checkout_url) return tab?.close();
                 paying = order.checkout_session_id;

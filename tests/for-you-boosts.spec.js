@@ -189,10 +189,46 @@ test("aura: one more row, only where the server offers it, and nothing about Str
     await expect(sheet(page).getByRole("radio", { name: "1,000 views $9.29" })).toBeChecked();
     await row.click();
     await expect(sheet(page).locator(".fy-boost-note")).toHaveText("Runs up to 7 days, with a “Boosted” label.");
-    await sheet(page).getByRole("button", { name: "Boost for 2,000 aura" }).click();
+    await page.evaluate(async () => {
+        const { DemoAPI } = await import("/app/demo-api.js");
+        const read = DemoAPI.prototype.getProfile;
+        DemoAPI.prototype.getProfile = async function getProfile(id) { return { ...(await read.call(this, id)), aura_points: 1240 }; };
+    });
+    await expect(page.locator("#auraCount")).toHaveText("1,280");
+    // Tapped twice: one boost.
+    await sheet(page).getByRole("button", { name: "Boost for 2,000 aura" }).evaluate((tapped) => { tapped.click(); tapped.click(); });
     await expect(sheet(page).getByText("of 100 views")).toBeVisible();
     expect(await tabs(page)).toEqual([]);
+    await expect(page.locator("#auraCount"), "Play's balance is read again").toHaveText("1,240");
     expect((await calls(page, "POST")).map((item) => item.body)).toEqual([{ post_id: POST, from_web: true, pay: "aura", aura: 2000 }]);
+});
+
+test("aura: stopping saves the views, and it is back in a week", async ({ page }) => {
+    await open(page, "pick", "&fyaura=ready");
+    await button(page).click();
+    await sheet(page).getByRole("radio", { name: /2,000 aura/ }).click();
+    await sheet(page).getByRole("button", { name: "Boost for 2,000 aura" }).click();
+    await sheet(page).getByRole("button", { name: "Stop boost" }).click();
+    await sheet(page).getByRole("button", { name: "Stop and save 100 views" }).click();
+    await sheet(page).getByRole("button", { name: "Boost again" }).click();
+    await expect(sheet(page).getByRole("radio", { name: "100 saved views Already paid" })).toBeChecked();
+    await expect(sheet(page).getByText(/Once a week\. Back [A-Z][a-z]{2} \d+\./)).toBeVisible();
+    await expect(sheet(page).getByRole("radio", { name: /2,000 aura/ })).toBeDisabled();
+});
+
+test("aura: still for sale while the packs are sold out", async ({ page }) => {
+    await open(page, "soldout", "&fyaura=ready");
+    await button(page).click();
+    await expect(sheet(page).getByRole("radio")).toHaveCount(1);
+    await expect(sheet(page).getByText(/sold out/i)).toHaveCount(0);
+    await sheet(page).getByRole("button", { name: "Boost for 2,000 aura" }).click();
+    await expect(title(page, "Your boost is running")).toBeVisible();
+});
+
+test("aura: nothing left to buy at all has no button", async ({ page }) => {
+    await open(page, "soldout", "&fyaura=short");
+    await expect.poll(async () => (await calls(page, "GET")).length).toBe(1);
+    await expect(button(page)).toHaveCount(0);
 });
 
 for (const [state, words] of [["short", "You need 760 more aura"], ["used", /Once a week\. Back [A-Z][a-z]{2} \d+\./], ["sold_out", "Sold out today. Try again tomorrow."]]) {
