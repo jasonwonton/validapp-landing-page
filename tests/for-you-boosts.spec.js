@@ -180,6 +180,32 @@ test("saved views start at once, with nothing to pay", async ({ page }) => {
     expect((await calls(page, "POST"))[0].body).toEqual({ post_id: POST, from_web: true, pay: "balance" });
 });
 
+test("aura: one more row, only where the server offers it, and nothing about Stripe", async ({ page }) => {
+    await open(page, "pick", "&fyaura=ready");
+    await button(page).click();
+    const row = sheet(page).getByRole("radio", { name: "100 views You have 3,240 aura 2,000 aura" });
+    await expect(sheet(page).getByRole("radio")).toHaveCount(4);
+    await expect(sheet(page).getByRole("radio").first()).toHaveAccessibleName(/2,000 aura/);
+    await expect(sheet(page).getByRole("radio", { name: "1,000 views $9.29" })).toBeChecked();
+    await row.click();
+    await expect(sheet(page).locator(".fy-boost-note")).toHaveText("Runs up to 7 days, with a “Boosted” label.");
+    await sheet(page).getByRole("button", { name: "Boost for 2,000 aura" }).click();
+    await expect(sheet(page).getByText("of 100 views")).toBeVisible();
+    expect(await tabs(page)).toEqual([]);
+    expect((await calls(page, "POST")).map((item) => item.body)).toEqual([{ post_id: POST, from_web: true, pay: "aura", aura: 2000 }]);
+});
+
+for (const [state, words] of [["short", "You need 760 more aura"], ["used", /Once a week\. Back [A-Z][a-z]{2} \d+\./], ["sold_out", "Sold out today. Try again tomorrow."]]) {
+    test(`aura, ${state}: the row stays and says why, and can't be picked`, async ({ page }) => {
+        await open(page, "pick", `&fyaura=${state}`);
+        await button(page).click();
+        await expect(sheet(page).getByText(words)).toBeVisible();
+        await expect(sheet(page).getByRole("radio", { name: /2,000 aura/ })).toBeDisabled();
+        await sheet(page).getByRole("radio", { name: /2,000 aura/ }).click({ force: true });
+        await expect(sheet(page).getByRole("button", { name: "Boost for $9.29" })).toBeVisible();
+    });
+}
+
 test("running: the views come in while it is watched, and stopping saves the rest", async ({ page }) => {
     await page.clock.install();
     await open(page, "running");
@@ -232,8 +258,8 @@ for (const [width, height, colorScheme] of [[320, 568, "dark"], [390, 844, "ligh
     test.describe(`${width} ${colorScheme}`, () => {
         test.use({ viewport: { width, height }, colorScheme });
         test("the button and every state fit, with full-size targets", async ({ page }, info) => {
-            for (const state of ["pick", "saved", "running", "finished"]) {
-                await open(page, state);
+            for (const [state, extra] of [["pick"], ["saved", "&fyaura=short"], ["running"], ["finished"]]) {
+                await open(page, state, extra);
                 const box = await button(page).boundingBox();
                 expect(box.height).toBeGreaterThanOrEqual(44);
                 // Its whole target is its own: the name under it takes none of it.

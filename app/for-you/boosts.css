@@ -26,7 +26,14 @@
     position: relative; display: flex; gap: 8px; align-items: center; justify-content: space-between; min-height: 56px; padding: 8px 18px;
     border: 2px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 18px; font-size: 18px; cursor: pointer;
 }
-.fy-boost-option span:last-child { flex: none; }
+.fy-boost-option span:last-child { display: flex; flex: none; gap: 5px; align-items: center; }
+.fy-boost-option img { width: 22px; height: 22px; object-fit: contain; }
+.fy-boost-option small { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; }
+/* Not now: the row is quiet, and the line that says why stays easy to read. */
+.fy-boost-option:has([data-boost=aura]:disabled) { color: var(--muted); }
+.fy-boost-option:has([data-boost=aura]:disabled) :is(input, img) { cursor: default; }
+.fy-boost-option:has([data-boost=aura]:disabled) img { filter: grayscale(1); opacity: .6; }
+.fy-boost-option:has([data-boost=aura]:disabled) small { color: var(--ink); }
 /* Over the whole choice, unseen: the choice itself shows which one is picked. */
 .fy-boost-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .fy-boost-option:has(:checked) { border-color: var(--peach); background: color-mix(in srgb, var(--peach) 14%, transparent); }
@@ -60,3 +67,8 @@
 .fy-boost-tiles span { color: var(--muted); font-size: 14px; }
 
 @media (min-width: 701px) { .fy-boost-sheet { border-radius: 32px; } }
+/* Every choice still fits on the shortest phones. */
+@media (max-height: 600px) {
+    .fy-boost-options { gap: 8px; }
+    .fy-boost-option { min-height: 50px; padding-block: 6px; }
+}

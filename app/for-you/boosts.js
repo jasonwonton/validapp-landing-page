@@ -69,10 +69,13 @@ function createBoost({ api, post }) {
         const available = options?.available === true;
         const saved = available ? Math.min(Math.max(options.balance, 0), MOST_SAVED) : 0;
         const packs = available ? options.packs.filter((pack) => pack.web_price) : [];
-        const canBoost = saved > 0 || packs.length > 0;
+        // Views for aura, only where the server offers them: { views, price, balance, state, again_on }.
+        const aura = available && options.aura ? options.aura : null;
+        const forAura = aura?.state === "ready";
+        const canBoost = saved > 0 || packs.length > 0 || forAura;
         const screen = soon ? "soon" : !options ? "loading" : live ? (stopping ? "stop" : "running") : last && !again ? "finished" : "pick";
         return {
-            screen, last, live, saved, packs, canBoost, working, choice,
+            screen, last, live, saved, packs, aura, forAura, canBoost, working, choice,
             offered: last !== null || canBoost,
             pack: packs.find((pack) => pack.product_id === choice) || null,
             message: soon ? SOON : message || (screen === "pick" && !canBoost && (options.reason || "Couldn't load prices. Try again.")) || "",
@@ -81,11 +84,13 @@ function createBoost({ api, post }) {
 
     /** The size they left with, else saved views first, then the middle pack. */
     function chooseFirst() {
-        const { saved, packs, pack } = view();
+        const { saved, packs, pack, forAura } = view();
         const left = wanted && packs.find((item) => item.views === wanted);
         wanted = null;
         if (left) choice = left.product_id;
-        else if (!pack && !(choice === "saved" && saved)) choice = saved ? "saved" : packs[Math.floor(packs.length / 2)]?.product_id || null;
+        else if (!pack && !(choice === "saved" && saved) && !(choice === "aura" && forAura)) {
+            choice = saved ? "saved" : packs[Math.floor(packs.length / 2)]?.product_id || (forAura ? "aura" : null);
+        }
     }
 
     /** Keeps what is shown when the read fails. */
@@ -205,21 +210,23 @@ function createBoost({ api, post }) {
             return work(() => send(`/${encodeURIComponent(last.id)}/stop`));
         },
 
-        /** Buys the chosen pack on Stripe's page, or spends the saved views. */
+        /** Buys the chosen pack on Stripe's page, or spends the saved views or the aura. */
         async start() {
-            const { pack } = view();
-            if (working || (!pack && choice !== "saved")) return;
+            const { pack, aura } = view();
+            if (working || !choice) return;
+            // The price they were shown goes along: another one is refused, never taken.
+            const pay = pack ? { pay: "stripe", views: pack.views } : choice === "aura" ? { pay: "aura", aura: aura.price } : { pay: "balance" };
             const tab = pack && navigator.onLine !== false ? window.open(WAIT_PAGE, "_blank") : null;
             await work(async () => {
                 let order;
                 try {
-                    order = await send("", { post_id: post.id, from_web: true, ...(pack ? { pay: "stripe", views: pack.views } : { pay: "balance" }) });
+                    order = await send("", { post_id: post.id, from_web: true, ...pay });
                     if (!mine() || (order.checkout_url && new URL(order.checkout_url).protocol !== "https:")) throw new Error("checkout");
                 } catch (error) {
                     tab?.close();
                     throw error;
                 }
-                // Started: from saved views, or by a page they had paid already.
+                // Started: from saved views or aura, or by a page they had paid already.
                 if (!order.checkout_url) return tab?.close();
                 paying = order.checkout_session_id;
                 returned = false;

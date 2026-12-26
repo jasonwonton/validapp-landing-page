@@ -17,8 +17,22 @@ const busy = (working) => (working ? 'aria-busy="true" aria-disabled="true"' : "
 const main = (name, text, working) => `<button class="fy-boost-main" type="button" data-boost="${name}" ${busy(working)}><span>${esc(text)}</span></button>`;
 const quiet = (name, text, working, className = "") => `<button class="fy-boost-quiet ${className}" type="button" data-boost="${name}" ${busy(working)}>${esc(text)}</button>`;
 
-function option(id, name, price, { choice, working }) {
-    return `<label class="fy-boost-option"><input type="radio" name="fy-boost" value="${esc(id)}" data-boost="${esc(id)}" data-haptic="selection" ${id === choice ? "checked" : ""} ${working ? "disabled" : ""}><span>${esc(name)}</span><span>${esc(price)}</span></label>`;
+function option(id, name, price, { choice, working }, off = false) {
+    return `<label class="fy-boost-option"><input type="radio" name="fy-boost" value="${esc(id)}" data-boost="${esc(id)}" data-haptic="selection" ${id === choice ? "checked" : ""} ${working || off ? "disabled" : ""}><span>${name}</span><span>${price}</span></label>`;
+}
+
+/** The views aura buys. When it can't buy them now, the row stays and says why. */
+function auraOption(view) {
+    const { views, price, balance, state, again_on: again } = view.aura;
+    const note = {
+        ready: () => `You have ${count(balance)} aura`,
+        short: () => `You need ${count(price - balance)} more aura`,
+        used: () => `Once a week. Back ${day(`${again}T12:00`)}.`,
+        sold_out: () => "Sold out today. Try again tomorrow.",
+    }[state];
+    if (!note) return "";
+    return option("aura", `${count(views)} views <small>${note()}</small>`,
+        `<img src="../assets/app/aura.webp" alt="" width="22" height="22">${count(price)} aura`, view, !view.forAura);
 }
 
 function result(boost, caption, date, dateName) {
@@ -35,14 +49,15 @@ const SCREENS = {
     loading: ({ message }, { sell }) => [sell, message ? "" : `<span class="fy-spinner fy-spinner-dark fy-boost-wait" role="status" aria-label="Loading"></span>`],
     soon: (view, { sell }) => [sell, ""],
     pick(view, { sell }) {
-        const { saved, packs, pack, working } = view;
+        const { saved, packs, pack, aura, choice, working } = view;
         if (!view.canBoost) return [sell, ""];
         return [sell, `${line(saved ? `You have ${count(saved)} saved views.` : "Pick how many people see it on For You.")}
             <div class="fy-boost-options" role="radiogroup" aria-label="${sell}">
                 ${saved ? option("saved", `${count(saved)} saved views`, "Already paid", view) : ""}
-                ${packs.map((item) => option(item.product_id, `${count(item.views)} views`, item.web_price, view)).join("")}
+                ${aura ? auraOption(view) : ""}
+                ${packs.map((item) => option(item.product_id, `${count(item.views)} views`, esc(item.web_price), view)).join("")}
             </div>
-            ${main("start", pack ? `Boost for ${pack.web_price}` : `Use ${count(saved)} saved views`, working)}
+            ${main("start", pack ? `Boost for ${pack.web_price}` : choice === "aura" ? `Boost for ${count(aura.price)} aura` : `Use ${count(saved)} saved views`, working)}
             <p class="fy-boost-note">${pack ? `You’ll pay with Stripe. ${RUNS}` : RUNS}</p>`];
     },
     running({ last }) {

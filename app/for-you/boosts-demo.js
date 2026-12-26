@@ -1,10 +1,15 @@
 // Localhost demo only: boosts of the viewer's own post (`?fysetup=mine&fyboost=`):
 // pick, saved, running, finished, or refused (it can't start); without it, the
 // server's switch is off.
-// Paying is made up: `window.__validBoostPayment` is what Stripe says of the
+// `&fyaura=` adds the views aura buys: ready, short (not enough), used (this
+// week) or sold_out. Paying is made up: `window.__validBoostPayment` is what Stripe says of the
 // page (paid unless a test says unpaid, or down).
 export function createBoostsDemo({ params, error }) {
     const state = params.get("fyboost");
+    const aura = params.has("fyaura") ? {
+        views: 100, price: 2000, state: params.get("fyaura"), balance: params.get("fyaura") === "short" ? 1240 : 3240,
+        again_on: params.get("fyaura") === "used" ? new Date(Date.now() + 5 * 86_400_000).toLocaleDateString("en-CA") : null,
+    } : null;
     const packs = [[400, "$4.69"], [1000, "$9.29"], [3000, "$22.99"]]
         .map(([views, web_price]) => ({ product_id: `boost.${views}`, views, web_price }));
     const inDays = (days) => new Date(Date.now() + days * 86_400_000).toISOString();
@@ -26,7 +31,7 @@ export function createBoostsDemo({ params, error }) {
         if (navigator.onLine === false) throw error(0, null, "");
         if (what === "/options") {
             if (!state) return { available: false, reason: "Boosts aren't available right now.", latest: null, balance: 0, packs: [] };
-            return structuredClone({ available: !running(), reason: null, latest, balance, packs });
+            return structuredClone({ available: !running(), reason: null, latest, balance, packs, ...(aura && { aura }) });
         }
         if (method !== "POST") throw error(404);
         if (what === "/web-purchase") {
@@ -44,6 +49,7 @@ export function createBoostsDemo({ params, error }) {
         }
         if (state === "refused") throw error(409, null, "Boosts aren't available right now.");
         if (running()) throw error(409, null, "This post already has a boost.");
+        if (body.pay === "aura") return start(aura.views);
         if (body.pay === "balance") {
             const views = balance;
             balance = 0;
